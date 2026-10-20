@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "paths": { "@/*": ["./src/*"] },
+    "lib": ["ESNext", "DOM"],
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleDetection": "force",
+    "jsx": "react-jsx",
+    "allowJs": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
+    // noUnusedLocals, noUnusedParameters and noPropertyAccessFromIndexSignature are deliberately
+    // absent. effect-qb publishes TypeScript source as its public types ("types": "./src/index.ts",
+    // and no .d.ts anywhere in its dist), so every compiler option here applies to its code as well
+    // as ours — those three produce 219 errors inside it and none in this package. skipLibCheck does
+    // not help, since it only skips .d.ts files. The alternative is vendoring generated declarations
+    // for the whole dependency, which costs more to carry than three stylistic checks are worth.
+    "types": ["bun", "vite/client"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts"],
+  "exclude": ["dist", "node_modules"]
+}

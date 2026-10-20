@@ -1,0 +1,22 @@
+diff --git a/src/internal/runtime/schema.ts b/src/internal/runtime/schema.ts
+index 9e893a58bf2e8c39cbb2b28de46b7e55470e7638..98ff157fe5a8a9f58913678396344d963d6980b3 100644
+--- a/src/internal/runtime/schema.ts
++++ b/src/internal/runtime/schema.ts
+@@ -121,7 +121,7 @@ const unionAst = (asts: ReadonlyArray<SchemaAST.AST>): SchemaAST.AST | undefined
+   if (asts.length === 1) {
+     return asts[0]
+   }
+-  return new SchemaAST.Union(asts, "anyOf")
++  return new SchemaAST.Union(asts, { mode: "anyOf" })
+ }
+ 
+ const propertyAstOf = (
+@@ -226,7 +226,7 @@ const setJsonPathAst = (
+   if (head === undefined) return next
+   if (ast._tag === "Suspend") return setJsonPathAst(ast.thunk(), segments, next)
+   if (ast._tag === "Union") {
+-    return new SchemaAST.Union(ast.types.map((member) => setJsonPathAst(member, segments, next)), "anyOf")
++    return new SchemaAST.Union(ast.types.map((member) => setJsonPathAst(member, segments, next)), { mode: "anyOf" })
+   }
+   if (head.kind === "key" && ast._tag === "Objects") {
+     const existing = ast.propertySignatures.find((property) => property.name === head.key)
