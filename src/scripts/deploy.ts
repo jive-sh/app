@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { ensureNpm, publishPackage, releaseDistTag, releaseVersion } from "jive-template-library";
+import { ensureNpm, publishPackage, releaseDistTag, releaseVersion } from "jive-abstract-library";
 import { resolve } from "node:path";
 import { hostnames, readAppManifest } from "./app-config";
 import { CloudflareAccessError, verifyDomainAccess } from "./cloudflare-access";

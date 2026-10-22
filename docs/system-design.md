@@ -184,7 +184,7 @@ protects it.
 `@cloudflare/vite-plugin`, and lays out `@jive-sh/app-client` — the contract plus a typed client derived
 from it. The app itself is `private: true` and never published; the client package is the only artifact.
 
-Release mechanics are reused from `jive-template-library` (`releaseVersion`, `releaseDistTag`, `ensureNpm`,
+Release mechanics are reused from `jive-abstract-library` (`releaseVersion`, `releaseDistTag`, `ensureNpm`,
 `publishPackage`) rather than restated, and `effect` is pinned to that package's exact version, because two
 copies of Effect break type identity.
 

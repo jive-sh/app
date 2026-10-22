@@ -59,10 +59,10 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.1",
     "alchemy": "2.0.0-beta.79",
-    "jive-template-library": "file:../../jive-template-library/dist/base",
     "react-native": "^0.83.0",
     "typescript": "^5.9.3",
-    "vite": "^8.3.1"
+    "vite": "^8.3.1",
+    "jive-abstract-library": "file:../../jive-abstract-library/dist/base"
   },
   "patchedDependencies": {
     "effect-qb@0.23.1": "patches/effect-qb@0.23.1.patch"

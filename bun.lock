@@ -23,7 +23,7 @@
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.1.1",
         "alchemy": "2.0.0-beta.79",
-        "jive-template-library": "file:../../jive-template-library/dist/base",
+        "jive-abstract-library": "file:../../jive-abstract-library/dist/base",
         "react-native": "^0.83.0",
         "typescript": "^5.9.3",
         "vite": "^8.3.1",
@@ -1002,7 +1002,7 @@
 
     "jest-worker": ["jest-worker@29.7.0", "", { "dependencies": { "@types/node": "*", "jest-util": "^29.7.0", "merge-stream": "^2.0.0", "supports-color": "^8.0.0" } }, "sha512-eIz2msL/EzL9UFTFFx7jBTkeZfku0yUAyZZZmJ93H2TYEiroIx2PQjEXcwYtYl8zXCxb+PAmA2hLIt/6ZEkPHw=="],
 
-    "jive-template-library": ["jive-template-library@file:../../jive-template-library/dist/base", { "optionalDependencies": { "jive-template-library-darwin-x64": "file:/Users/alex/github.com/chaine-dance/chaine/packages/jive-template-library/dist/darwin-x64" }, "peerDependencies": { "effect": "^4.0.0-rc.115", "typescript": "^5.9.3" }, "bin": { "jive-template": "./bin/jive-template" } }],
+    "jive-abstract-library": ["jive-abstract-library@file:../../jive-abstract-library/dist/base", { "optionalDependencies": { "jive-abstract-library-darwin-x64": "file:/Users/alex/github.com/chaine-dance/chaine/packages/jive-abstract-library/dist/darwin-x64" }, "peerDependencies": { "effect": "^4.0.0", "typescript": "^5.9.3" }, "bin": { "jive-library": "./bin/jive-library" } }],
 
     "js-base64": ["js-base64@3.9.4", "", {}, "sha512-PtOMXpEGuP0RRiRXsjzHzl44dMHxSu2CPvAhinupR1tBa88me+1DPqsobl7eupn5UukjLkln1ZnAOAOXOrYG0Q=="],
 
@@ -1568,7 +1568,7 @@
 
     "jest-worker/supports-color": ["supports-color@8.1.1", "", { "dependencies": { "has-flag": "^4.0.0" } }, "sha512-MpUEN2OodtUzxvKQl72cUF7RQ5EiHsGvSsVG0ia9c5RbWGL2CI4C7EpPS8UTBIplnlzZiNuV56w+FuNxy3ty2Q=="],
 
-    "jive-template-library/jive-template-library-darwin-x64": ["jive-template-library-darwin-x64@file:../../jive-template-library/dist/darwin-x64", {}],
+    "jive-abstract-library/jive-abstract-library-darwin-x64": ["jive-abstract-library-darwin-x64@file:../../jive-abstract-library/dist/darwin-x64", {}],
 
     "libsql/detect-libc": ["detect-libc@2.0.2", "", {}, "sha512-UX6sGumvvqSaXgdKGUsgZWqcUyIXZ/vZTrlRT/iobiKhGL0zL4d3osHj3uqllWJK+i+sixDS/3COVEOFbupFyw=="],
 
