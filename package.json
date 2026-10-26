@@ -9,7 +9,7 @@
     "jive:cicd:get-config": "node -p \"JSON.stringify(require('./package.json').jive)\"",
     "jive:cicd:build": "bun src/scripts/build.ts",
     "jive:cicd:audit": "tsc --noEmit -p tsconfig.json && bun test src",
-    "jive:cicd:deploy:url": "bun src/scripts/deploy-url.ts",
+    "jive:cicd:deploy:plan": "bun src/scripts/deploy-plan.ts",
     "jive:cicd:upload-artifacts": "echo 'Nothing to upload yet'",
     "jive:cicd:deploy": "bun src/scripts/deploy.ts",
     "test": "bun test src"
