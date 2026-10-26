@@ -1,5 +1,5 @@
-import { Effect } from "effect";
-import { ensureNpm, publishPackage, releaseDistTag, releaseVersion } from "jive-abstract-library";
+import { Effect, Option } from "effect";
+import { ensureNpm, planNpmRelease, publishPackage, releaseDistTag, releaseVersion } from "jive-abstract-library";
 import { resolve } from "node:path";
 import { hostnames, readAppManifest } from "./app-config";
 import { CloudflareAccessError, verifyDomainAccess } from "./cloudflare-access";
@@ -13,7 +13,8 @@ import { withNpmAuth } from "./npm-auth";
 /**
  * Applies this environment's Cloudflare resources, then publishes the client package describing the
  * API those resources now serve. Resources first: a client published ahead of its service describes
- * an API that does not exist yet.
+ * an API that does not exist yet. A client version already on npm, as after a push without a version
+ * bump, is left as it is: the Worker still deploys, and callers keep using that client.
  */
 
 const environment = process.env["JIVE_DEPLOY_ENVIRONMENT"];
@@ -154,6 +155,17 @@ if (String(listed.stdout).includes("CONNECTION_KEY")) {
 
 console.error(`Deployed https://${domains.website}`);
 
+const clientName = `${manifest.name}${CLIENT_PACKAGE_SUFFIX}`;
+const clientPlan = await Effect.runPromise(Effect.result(planNpmRelease({ name: clientName, version, registry: Option.none() })));
+if (clientPlan._tag === "Failure") {
+  console.error(`✗ ${clientPlan.failure}`);
+  process.exit(1);
+}
+if (!clientPlan.success.deploy) {
+  console.error(`Not publishing ${clientName}@${version}: it is already on npm, and callers keep using it`);
+  process.exit(0);
+}
+
 const npmToken = process.env["NPM_TOKEN"];
 if (!npmToken) {
   console.error("NPM_TOKEN is not set — it is what authenticates the client package publish");
@@ -179,4 +191,4 @@ if (result._tag === "Failure") {
   process.exit(1);
 }
 
-console.error(`Deployed ${manifest.name}${CLIENT_PACKAGE_SUFFIX}@${version}`);
+console.error(`Deployed ${clientName}@${version}`);
