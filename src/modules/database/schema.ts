@@ -251,6 +251,33 @@ class SessionGrantsDefinition extends Table.Class<SessionGrantsDefinition>("sess
 }
 
 /**
+ * A request from a program on someone's machine — the Jive daemon — to be signed in by a person in a browser.
+ *
+ * The daemon opens one and keeps `claim_secret_hash`'s secret; the person opens the login page with the request
+ * id, signs in with a passkey, and that sign-in records which account and project approved it. The daemon then
+ * claims it with the secret and receives a session minted at that moment, so the session's token passes through
+ * no browser and is never stored. A claim sets `claimed_at` and `claim_nonce` in one conditional update, so of
+ * two claims exactly one wins.
+ *
+ * In D1 rather than KV because it grants authority, and KV's eventual consistency could let a stale replica
+ * answer a second claim.
+ */
+class SignInRequestsDefinition extends Table.Class<SignInRequestsDefinition>("sign_in_requests")({
+  /** An identifier, not a credential: it travels in the login page's URL. */
+  request_id: pipe(Column.text(), Column.primaryKey),
+  /** SHA-256 of the secret only the program that opened the request holds. */
+  claim_secret_hash: Column.text(),
+  approved_account_id: pipe(Column.text(), Column.nullable),
+  approved_project_id: pipe(Column.text(), Column.nullable),
+  approved_at: pipe(instant(), Column.nullable),
+  claimed_at: pipe(instant(), Column.nullable),
+  /** Random per claim attempt; the attempt whose nonce is stored is the one that won. */
+  claim_nonce: pipe(Column.text(), Column.nullable),
+  created_at: instant(),
+  expires_at: instant(),
+}) {}
+
+/**
  * What every query uses. Aliasing each class to its own name changes nothing in the rendered SQL — the
  * table is still `"accounts"`, not `"accounts" as "a"` — and yields the table form `innerJoin` accepts.
  */
@@ -264,6 +291,7 @@ export const ExternalSystemIntegrations = Table.alias(ExternalSystemIntegrations
 export const ExternalSystemIntegrationConnections = Table.alias(ExternalSystemIntegrationConnectionsDefinition, "external_system_integration_connections");
 export const Sessions = Table.alias(SessionsDefinition, "sessions");
 export const SessionGrants = Table.alias(SessionGrantsDefinition, "session_grants");
+export const SignInRequests = Table.alias(SignInRequestsDefinition, "sign_in_requests");
 
 /**
  * Every statement that brings an empty database up to this schema, in the order foreign keys require. Each
@@ -286,6 +314,7 @@ export const MIGRATION = [
   Query.createTable(ExternalSystemIntegrationConnectionsDefinition as never, { ifNotExists: true }),
   Query.createTable(SessionsDefinition as never, { ifNotExists: true }),
   Query.createTable(SessionGrantsDefinition as never, { ifNotExists: true }),
+  Query.createTable(SignInRequestsDefinition as never, { ifNotExists: true }),
 
   // SQLite cannot declare an index inside `create table`, so the indexes declared on the tables above are
   // created here. Keys and unique constraints are not repeated: those the table form does carry.

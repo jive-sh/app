@@ -27,13 +27,13 @@ export class SecretsImpl extends implementing(appModules.Secrets).uses(appModule
   }
 
   *webAuthn(): EffectGen<IWebAuthnConfig, MissingSecret> {
-    const { website } = yield* this.origins();
+    const { website, websiteOrigin } = yield* this.origins();
     return {
       // The relying party is the host without its port: a port is part of an origin but not of a domain, and
       // WebAuthn binds a credential to the domain.
       relyingPartyId: website.split(":")[0] as string,
       relyingPartyName: "Jive",
-      allowedOrigins: [originOf(website)],
+      allowedOrigins: [websiteOrigin],
     };
   }
 
@@ -45,6 +45,7 @@ export class SecretsImpl extends implementing(appModules.Secrets).uses(appModule
     return {
       website: WEBSITE_DOMAIN,
       api: API_DOMAIN,
+      websiteOrigin: originOf(WEBSITE_DOMAIN),
       sameOrigin: WEBSITE_DOMAIN === API_DOMAIN,
     };
   }

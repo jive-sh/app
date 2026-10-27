@@ -11,6 +11,7 @@ import type { IIntegrations } from "./integrations/interface";
 import type { ISessions } from "./sessions/interface";
 import type { IChallenges } from "./challenges/interface";
 import type { INaming } from "./naming/interface";
+import type { ISignInRequests } from "./sign-in-requests/interface";
 import type { IWebAuthn } from "./webauthn/interface";
 
 /**
@@ -32,6 +33,7 @@ export enum AppModules {
   Challenges = "Challenges",
   WebAuthn = "WebAuthn",
   Naming = "Naming",
+  SignInRequests = "SignInRequests",
 }
 
 export const appModules = interfaces<AppModules, {
@@ -48,4 +50,5 @@ export const appModules = interfaces<AppModules, {
   Challenges: IChallenges;
   WebAuthn: IWebAuthn;
   Naming: INaming;
+  SignInRequests: ISignInRequests;
 }>(AppModules);

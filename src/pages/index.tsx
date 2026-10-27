@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   createAccount,
+  describeSignInRequest,
   forget,
   loadAccount,
   signIn,
+  signInRequestOfPage,
   storedToken,
   type Account,
   type Passkey,
+  type SignInRequestId,
 } from "./session";
 
 /**
@@ -19,6 +22,11 @@ import {
  * approve a passkey.
  */
 export default function Page() {
+  const approving = signInRequestOfPage();
+  return approving === undefined ? <AccountPage /> : <ApproveSignInRequestPage requestId={approving} />;
+}
+
+function AccountPage() {
   const [state, setState] = useState<State>({ status: "starting" });
 
   const refresh = useCallback(async () => {
@@ -107,6 +115,85 @@ export default function Page() {
   );
 }
 
+/**
+ * The login page as `/login?request=<id>`: the Jive daemon on this person's machine is waiting to be signed in.
+ * The page shows the request's confirmation code, which the person compares with the one the Jive extension
+ * shows, then signs in or creates an account with that request. A fresh passkey ceremony every time, even if
+ * this tab already holds a session: the approval is what gives the daemon a session of its own.
+ */
+function ApproveSignInRequestPage({ requestId }: { readonly requestId: SignInRequestId }) {
+  const [state, setState] = useState<ApprovalState>({ status: "starting" });
+
+  useEffect(() => {
+    describeSignInRequest(requestId).then(
+      (request) => setState(request.status === "pending"
+        ? { status: "confirm", confirmationCode: request.confirmationCode }
+        : { status: "failed", message: "This sign-in request has already been approved." }),
+      () => setState({ status: "failed", message: "This sign-in link has expired or was already used. Start again from the Jive extension." }),
+    );
+  }, [requestId]);
+
+  const approve = useCallback(async (confirmationCode: string, ceremony: (approving: SignInRequestId) => Promise<unknown>) => {
+    setState({ status: "working", confirmationCode });
+    try {
+      await ceremony(requestId);
+      setState({ status: "approved" });
+    } catch (cause) {
+      setState({ status: "failed", message: messageOf(cause) });
+    }
+  }, [requestId]);
+
+  return (
+    <View style={styles.container}>
+      <Text style={styles.title}>Jive</Text>
+      <Text style={styles.subtitle}>Sign in the Jive daemon on this computer</Text>
+
+      {state.status === "starting" ? <View style={styles.panel}><ActivityIndicator /></View> : null}
+
+      {state.status === "confirm" || state.status === "working" ? (
+        <View style={styles.panel}>
+          <Text style={styles.note}>Your Jive extension shows a code. Continue only if it is this one:</Text>
+          <Text accessibilityLabel="Confirmation code" style={styles.code}>{state.confirmationCode}</Text>
+          {state.status === "working" ? <ActivityIndicator /> : (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.primary}
+                onPress={() => void approve(state.confirmationCode, signIn)}
+              >
+                <Text style={styles.primaryLabel}>Sign in</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.secondary}
+                onPress={() => void approve(state.confirmationCode, createAccount)}
+              >
+                <Text style={styles.secondaryLabel}>Create an account</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      ) : null}
+
+      {state.status === "approved" ? (
+        <View style={styles.panel}>
+          <Text style={styles.handle}>Signed in</Text>
+          <Text style={styles.note}>The Jive daemon on this computer is signed in. You can close this tab.</Text>
+        </View>
+      ) : null}
+
+      {state.status === "failed" ? <Text style={styles.error}>{state.message}</Text> : null}
+    </View>
+  );
+}
+
+type ApprovalState =
+  | { readonly status: "starting" }
+  | { readonly status: "confirm"; readonly confirmationCode: string }
+  | { readonly status: "working"; readonly confirmationCode: string }
+  | { readonly status: "approved" }
+  | { readonly status: "failed"; readonly message: string };
+
 type State =
   | { readonly status: "starting" }
   | { readonly status: "anonymous" }
@@ -132,6 +219,7 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 16, opacity: 0.7 },
   panel: { alignItems: "center", gap: 12, marginTop: 24, minWidth: 260 },
   handle: { fontSize: 24, fontWeight: "500" },
+  code: { fontFamily: "monospace", fontSize: 28, fontWeight: "600", letterSpacing: 2 },
   note: { fontSize: 14, opacity: 0.6, textAlign: "center" },
   primary: { backgroundColor: "#111", borderRadius: 8, paddingHorizontal: 20, paddingVertical: 12 },
   primaryLabel: { color: "#fff", fontSize: 16, fontWeight: "500" },

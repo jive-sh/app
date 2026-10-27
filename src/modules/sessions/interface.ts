@@ -12,6 +12,12 @@ import type { Writes } from "../accounts/interface";
  * to read a token back out.
  */
 
+/**
+ * How long a person's own session lasts, however they signed in: long enough for a working day, short enough
+ * that a token left in a shell's history or on a machine is not a lasting credential.
+ */
+export const PERSON_SESSION_TTL_SECONDS = 12 * 60 * 60;
+
 export interface SessionRecord {
   readonly sessionId: string;
   readonly projectId: string;

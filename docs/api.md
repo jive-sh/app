@@ -88,6 +88,30 @@ what it holds and the server learns who is signing in from the assertion.
 
 A person's session lasts twelve hours. Minted sessions set their own lifetime, between a minute and a day.
 
+### Signing in a program on a person's machine
+
+The Jive daemon gets a person's session without it passing through the browser or the Jive extension:
+
+```
+POST /api/auth/sign-in-requests                      → { requestId, claimSecret, confirmationCode, loginUrl, expiresAt }
+GET  /api/auth/sign-in-requests/:requestId           → { confirmationCode, status: "pending" | "approved", expiresAt }
+POST /api/auth/sign-in-requests/:requestId/claim     { claimSecret }
+                                                     → { status: "pending" } | { status: "approved", session: { token, session } }
+```
+
+1. The daemon opens a request and keeps `claimSecret`, which only it ever holds (the server stores its digest).
+2. The daemon shows `confirmationCode` and opens `loginUrl`, `https://jive.sh/login?request=<requestId>`.
+3. The login page shows the same code. The person checks it matches, then signs in or creates an account with
+   `signInRequestId` in the `/api/auth/session` or `/api/auth/registration` body. That passkey ceremony approves
+   the request for the account and project it signs in to.
+4. The daemon polls `claim`. Once approved, the first claim with the right secret gets a new twelve-hour person
+   session, minted at that moment, and spends the request; any later claim is `404`. Membership is checked again at
+   claim time.
+
+A request lasts ten minutes and is approved once. Unknown, expired, used, and wrong-secret all answer the same
+`404`. The confirmation code is what keeps a person from approving a request someone else opened and sent them a
+link to: the code only matches their own extension's if the request is theirs.
+
 Every reason a token might be unusable — unknown, expired, revoked, or minted by someone who has since left
 the project — produces the same 401. A caller cannot tell a revoked token from a mistyped one.
 
@@ -154,6 +178,9 @@ else.
 | POST | `/api/auth/registration` | – | – | Create the account, its first project, and a session |
 | POST | `/api/auth/session/options` | – | – | Begin signing in |
 | POST | `/api/auth/session` | – | – | Exchange an assertion for a session |
+| POST | `/api/auth/sign-in-requests` | – | – | Open a request for a program to be signed in |
+| GET | `/api/auth/sign-in-requests/:requestId` | – | – | The request's confirmation code and status |
+| POST | `/api/auth/sign-in-requests/:requestId/claim` | claim secret | – | Collect the approved request's session, once |
 | POST | `/api/step-up/options` | token | – | Obtain a challenge bound to a statement |
 | GET | `/api/account` | token | – | The account and its active passkeys |
 | POST | `/api/account/passkeys/options` | token | – | Begin adding a passkey |

@@ -35,6 +35,8 @@ export interface IWebAuthnConfig {
 export interface IOrigins {
   readonly website: string;
   readonly api: string;
+  /** The website's origin, scheme included: where a link to one of its pages points. */
+  readonly websiteOrigin: string;
   /** True when one origin serves both, which is when no cross-origin answer is needed. */
   readonly sameOrigin: boolean;
 }

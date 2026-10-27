@@ -298,9 +298,11 @@ const auth = HttpApiGroup.make("auth")
     payload: Schema.Struct({
       challenge: Schema.NonEmptyString,
       response: Schema.Unknown,
+      /** Also approves this sign-in request for the new account (see `signInRequests`). */
+      signInRequestId: Schema.optionalKey(Uuid),
     }),
     success: Schema.Struct({ account: Account, project: Project, session: IssuedSession }),
-    error: [CeremonyRejected, Conflict, BadRequest],
+    error: [CeremonyRejected, Conflict, BadRequest, NotFound],
   }))
   .add(HttpApiEndpoint.post("signInOptions", "/auth/session/options", {
     success: CeremonyOptions,
@@ -312,9 +314,52 @@ const auth = HttpApiGroup.make("auth")
       response: Schema.Unknown,
       /** Which project the session is for. Omitted means the caller's first project. */
       projectId: Schema.optionalKey(Uuid),
+      /** Also approves this sign-in request, for the same account and project (see `signInRequests`). */
+      signInRequestId: Schema.optionalKey(Uuid),
     }),
     success: IssuedSession,
     error: [CeremonyRejected, NotFound, BadRequest],
+  }));
+
+/**
+ * Signing in a program on a person's machine, such as the Jive daemon, without its session passing through
+ * the browser. The program opens a request and keeps `claimSecret`; it shows the person `confirmationCode`
+ * and opens `loginUrl`; the login page shows the same code, and the person's passkey sign-in or registration
+ * (with `signInRequestId`) approves the request; the program then claims it and receives a session minted at
+ * that moment. A request lasts ten minutes and can be claimed once. Every way a request can be unusable
+ * (unknown, expired, claimed, wrong secret) is the same `NotFound`.
+ */
+export const OpenedSignInRequest = Schema.Struct({
+  requestId: Uuid,
+  claimSecret: Schema.NonEmptyString,
+  confirmationCode: Schema.NonEmptyString,
+  loginUrl: Schema.NonEmptyString,
+  expiresAt: Instant,
+});
+
+export const SignInRequestState = Schema.Struct({
+  confirmationCode: Schema.NonEmptyString,
+  status: Schema.Literals(["pending", "approved"]),
+  expiresAt: Instant,
+});
+
+export const SignInRequestClaim = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("pending") }),
+  Schema.Struct({ status: Schema.Literal("approved"), session: IssuedSession }),
+]);
+
+const signInRequests = HttpApiGroup.make("signInRequests")
+  .add(HttpApiEndpoint.post("open", "/auth/sign-in-requests", { success: OpenedSignInRequest }))
+  .add(HttpApiEndpoint.get("describe", "/auth/sign-in-requests/:requestId", {
+    params: Schema.Struct({ requestId: Uuid }),
+    success: SignInRequestState,
+    error: [NotFound],
+  }))
+  .add(HttpApiEndpoint.post("claim", "/auth/sign-in-requests/:requestId/claim", {
+    params: Schema.Struct({ requestId: Uuid }),
+    payload: Schema.Struct({ claimSecret: Schema.NonEmptyString }),
+    success: SignInRequestClaim,
+    error: [NotFound],
   }));
 
 /**
@@ -486,6 +531,7 @@ const sessions = HttpApiGroup.make("sessions")
 export const api = HttpApi.make("jive")
   .add(health)
   .add(auth)
+  .add(signInRequests)
   .add(stepUp)
   .add(account)
   .add(projects)

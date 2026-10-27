@@ -5,6 +5,7 @@ import { healthHandlers } from "./handlers/health";
 import { integrationHandlers } from "./handlers/integrations";
 import { projectHandlers } from "./handlers/projects";
 import { sessionHandlers } from "./handlers/sessions";
+import { signInRequestHandlers } from "./handlers/sign-in-requests";
 import { stepUpHandlers } from "./handlers/step-up";
 import { systemTypeHandlers } from "./handlers/system-types";
 import { authenticatedLayer } from "./middleware";
@@ -18,6 +19,7 @@ export * from "./contract";
 export const layer = Layer.mergeAll(
   healthHandlers,
   authHandlers,
+  signInRequestHandlers,
   stepUpHandlers,
   accountHandlers,
   projectHandlers,

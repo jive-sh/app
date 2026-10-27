@@ -114,9 +114,26 @@ session_grants
 - external_system_integration_id: text  │ composite PK, FK -> external_system_integrations
 - operation: text                       ┘ composite PK; an operation name, or '*'
   INDEX (external_system_integration_id)
+
+sign_in_requests
+- request_id: text PK                   # an identifier: it travels in the login page's URL
+- claim_secret_hash: text               # SHA-256 of the secret only the requesting program holds
+- approved_account_id: text NULL
+- approved_project_id: text NULL
+- approved_at: text NULL
+- claimed_at: text NULL
+- claim_nonce: text NULL                # set with claimed_at; the claim whose nonce is stored won
+- created_at: text
+- expires_at: text
 ```
 
 ## Why each of these looks the way it does
+
+**`sign_in_requests` is in D1, not KV, although it lives ten minutes.** Approving and claiming one grants a
+session, and KV's eventually consistent reads could let a stale replica answer a second claim. Approval and claim
+are each one conditional `update` (`... where claimed_at is null`), read back to see which attempt won, since D1
+serialises writes. Expired requests are deleted when a new one is opened: anyone may open one, and they grant
+nothing once expired.
 
 **`sessions.token_hash`, not `session_id`, is the credential.** A guid is not a secret: it appears in logs,
 in listings and in URLs. The token is 32 random bytes prefixed `jive_`, returned once at mint time, and

@@ -11,6 +11,7 @@ import { ProjectsImpl } from "../modules/projects/impl";
 import { SecretsImpl } from "../modules/secrets/impl";
 import { SessionsImpl } from "../modules/sessions/impl";
 import { NamingImpl } from "../modules/naming/impl";
+import { SignInRequestsImpl } from "../modules/sign-in-requests/impl";
 import { SqlDriverImpl } from "../modules/sql/impl";
 import { WebAuthnImpl } from "../modules/webauthn/impl";
 import { effunct } from "effective-modules";
@@ -24,7 +25,7 @@ export type AppServices =
   | AppModules.Accounts | AppModules.Projects | AppModules.Integrations | AppModules.Sessions
   | AppModules.Challenges | AppModules.WebAuthn | AppModules.Crypto | AppModules.Database
   | AppModules.SqlDriver | AppModules.KeyValue | AppModules.Secrets | AppModules.Bindings
-  | AppModules.Naming;
+  | AppModules.Naming | AppModules.SignInRequests;
 
 export const modulesLayer = (
   bindings: Layer.Layer<AppModules.Bindings>,
@@ -40,6 +41,7 @@ export const modulesLayer = (
     IntegrationsImpl.Layer,
     SessionsImpl.Layer,
     ChallengesImpl.Layer,
+    SignInRequestsImpl.Layer,
     webAuthn,
   ),
   Layer.provideMerge(DatabaseImpl.Layer),

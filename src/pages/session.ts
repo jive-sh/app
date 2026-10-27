@@ -84,27 +84,52 @@ export const forget = (): void => {
  * Creates an account. One call for options, the passkey ceremony, one call to finish — and no form, because
  * the handle is derived from the account id the server generated for these options.
  */
-export async function createAccount(): Promise<Account> {
+export async function createAccount(approving?: SignInRequestId): Promise<Account> {
   const { options } = await call<{ readonly options: Record<string, unknown> }>("POST", "/auth/registration/options");
   const response = await startRegistration({ optionsJSON: options as never });
   const result = await call<{ readonly account: Account; readonly session: { readonly token: string } }>(
     "POST",
     "/auth/registration",
-    { body: { challenge: options["challenge"], response } },
+    { body: { challenge: options["challenge"], response, ...approvalOf(approving) } },
   );
   remember(result.session.token);
   return result.account;
 }
 
 /** Signs in. No username is sent: the authenticator offers whatever passkeys it holds for this domain. */
-export async function signIn(): Promise<void> {
+export async function signIn(approving?: SignInRequestId): Promise<void> {
   const { options } = await call<{ readonly options: Record<string, unknown> }>("POST", "/auth/session/options");
   const response = await startAuthentication({ optionsJSON: options as never });
   const result = await call<{ readonly token: string }>("POST", "/auth/session", {
-    body: { challenge: options["challenge"], response },
+    body: { challenge: options["challenge"], response, ...approvalOf(approving) },
   });
   remember(result.token);
 }
 
 export const loadAccount = (): Promise<{ readonly account: Account; readonly passkeys: ReadonlyArray<Passkey> }> =>
   call("GET", "/account", { authenticated: true });
+
+/**
+ * A program on this person's machine (the Jive daemon) waiting to be signed in: the login page was opened as
+ * `/login?request=<id>`. Signing in or creating an account with it approves the request, and the program then
+ * collects a session of its own from the server; nothing is handed to the program through this page.
+ */
+export type SignInRequestId = string & { readonly SignInRequestId: unique symbol };
+
+export interface SignInRequestState {
+  readonly confirmationCode: string;
+  readonly status: "pending" | "approved";
+}
+
+/** The request this page was opened for, when it is the login page with `?request=`. */
+export const signInRequestOfPage = (): SignInRequestId | undefined => {
+  const url = new URL(window.location.href);
+  const requestId = url.pathname === "/login" ? url.searchParams.get("request") : null;
+  return requestId === null || requestId === "" ? undefined : requestId as SignInRequestId;
+};
+
+export const describeSignInRequest = (requestId: SignInRequestId): Promise<SignInRequestState> =>
+  call("GET", `/auth/sign-in-requests/${encodeURIComponent(requestId)}`);
+
+const approvalOf = (approving: SignInRequestId | undefined): { readonly signInRequestId?: string } =>
+  approving === undefined ? {} : { signInRequestId: approving };

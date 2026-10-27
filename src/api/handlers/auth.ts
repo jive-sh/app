@@ -2,16 +2,17 @@ import { Effect, Option } from "effect";
 import { HttpApiBuilder } from "effect/unstable/httpapi";
 import { appModules } from "../../modules";
 import { api, BadRequest, CeremonyRejected, Conflict, NotFound } from "../contract";
+import { PERSON_SESSION_TTL_SECONDS } from "../../modules/sessions/interface";
 import { credentialIdOf, handler, lift } from "./shared";
 
 /**
- * Registration and sign-in.
+ * Registration and sign-in. A person's own session lasts `PERSON_SESSION_TTL_SECONDS`; agent and pipeline
+ * sessions set their own lifetime when they are minted.
  *
- * A person's own session lasts twelve hours: long enough for a working day, short enough that a token
- * left in a shell's history is not a lasting credential. Agent and pipeline sessions set their own
- * lifetime when they are minted.
+ * Either ceremony may also approve a sign-in request (`signInRequestId`), so the program waiting on it gets a
+ * session from this same passkey touch. The request is checked before the ceremony, so an unusable one fails
+ * without spending the person's passkey prompt on it.
  */
-const SIGN_IN_TTL_SECONDS = 12 * 60 * 60;
 
 export const authHandlers = HttpApiBuilder.group(api, "auth", (handlers) => handlers
   .handle("registrationOptions", () => handler(function* () {
@@ -73,6 +74,7 @@ export const authHandlers = HttpApiBuilder.group(api, "auth", (handlers) => hand
     if (accountId === undefined || username === undefined) {
       return yield* Effect.fail(new BadRequest({ message: "That challenge was not issued for a registration" }));
     }
+    yield* requireUsableSignInRequest(payload.signInRequestId);
 
     const credential = yield* Effect.mapError(
       lift(() => webAuthn.verifyRegistration({
@@ -111,7 +113,7 @@ export const authHandlers = HttpApiBuilder.group(api, "auth", (handlers) => hand
       actorKind: "account",
       actorId: accountId,
       issuedByAccountId: accountId,
-      expiresInSeconds: SIGN_IN_TTL_SECONDS,
+      expiresInSeconds: PERSON_SESSION_TTL_SECONDS,
       grants: [],
     });
 
@@ -125,6 +127,7 @@ export const authHandlers = HttpApiBuilder.group(api, "auth", (handlers) => hand
       ...projectWrites.plans,
       ...sessionWrites.plans,
     ]);
+    yield* approveSignInRequest(payload.signInRequestId, { accountId, projectId });
 
     return {
       account: accountWrites.record,
@@ -151,6 +154,7 @@ export const authHandlers = HttpApiBuilder.group(api, "auth", (handlers) => hand
     const sessions = yield* appModules.Sessions;
     const webAuthn = yield* appModules.WebAuthn;
 
+    yield* requireUsableSignInRequest(payload.signInRequestId);
     yield* Effect.mapError(
       lift(() => challenges.consume(payload.challenge, { purpose: "sign-in" })),
       (error) => error._tag === "ChallengeRejected"
@@ -187,6 +191,7 @@ export const authHandlers = HttpApiBuilder.group(api, "auth", (handlers) => hand
       return yield* Effect.fail(new NotFound({ message: "No such project for this account" }));
     }
 
+    yield* approveSignInRequest(payload.signInRequestId, { accountId, projectId: chosen.project.projectId });
     const sessionId = yield* crypto.uuid();
     return yield* sessions.issue({
       sessionId,
@@ -194,7 +199,25 @@ export const authHandlers = HttpApiBuilder.group(api, "auth", (handlers) => hand
       actorKind: "account",
       actorId: accountId,
       issuedByAccountId: accountId,
-      expiresInSeconds: SIGN_IN_TTL_SECONDS,
+      expiresInSeconds: PERSON_SESSION_TTL_SECONDS,
       grants: [],
     });
   })));
+
+const unusableSignInRequest = () => new NotFound({ message: "No such sign-in request, or it has expired or been used" });
+
+/** Fails before the ceremony when the request it would approve can no longer be approved. */
+function* requireUsableSignInRequest(maybeRequestId: string | undefined) {
+  if (maybeRequestId === undefined) return;
+  const maybeState = yield* (yield* appModules.SignInRequests).describe(maybeRequestId);
+  if (Option.isNone(maybeState) || maybeState.value.status !== "pending") return yield* Effect.fail(unusableSignInRequest());
+}
+
+function* approveSignInRequest(maybeRequestId: string | undefined, approval: { readonly accountId: string; readonly projectId: string }) {
+  if (maybeRequestId === undefined) return;
+  const requests = yield* appModules.SignInRequests;
+  yield* Effect.mapError(
+    lift(() => requests.approve({ requestId: maybeRequestId, ...approval })),
+    (error) => error._tag === "SignInRequestUnusable" ? unusableSignInRequest() : error,
+  );
+}
