@@ -75,7 +75,7 @@ export class WebAuthnImpl extends implementing(appModules.WebAuthn).uses(appModu
     readonly allow: ReadonlyArray<string>;
   }): EffectGen<unknown, CeremonyFailed | MissingSecret> {
     const config = yield* this.dependencies.Secrets.webAuthn();
-    return yield* Effect.tryPromise({
+    const options = yield* Effect.tryPromise({
       try: () => generateAuthenticationOptions({
         rpID: config.relyingPartyId,
         // Bytes rather than a string, for the same reason as registration above.
@@ -85,6 +85,10 @@ export class WebAuthnImpl extends implementing(appModules.WebAuthn).uses(appModu
       }),
       catch: failed("authentication options"),
     });
+    // The library returns `extensions: undefined`, which the API's JSON encoding of `options` refuses, so
+    // `/api/auth/session/options` answered 400 and nobody could sign in. Dropping undefined fields is what
+    // JSON would do on the wire anyway.
+    return JSON.parse(JSON.stringify(options)) as unknown;
   }
 
   *verifyAuthentication(input: {
