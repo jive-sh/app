@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+import { HttpApiBuilder } from "effect/http-api";
 import { appModules } from "../../modules";
 import { api, Caller } from "../contract";
 import { handler, lift } from "./shared";

@@ -31,6 +31,8 @@ export interface AppManifest {
   readonly version: string;
   readonly license: string;
   readonly description?: string;
+  /** The `effect` version this app pins, which the published client is built against. */
+  readonly effectVersion: string;
   readonly config: AppCloudflareConfig;
 }
 
@@ -43,6 +45,7 @@ export async function readAppManifest(rootDir: string): Promise<AppManifest> {
     version: String(raw["version"]),
     license: String(raw["license"]),
     ...(typeof raw["description"] === "string" ? { description: raw["description"] } : {}),
+    effectVersion: String((raw["dependencies"] as Record<string, unknown>)["effect"]),
     config,
   };
 }

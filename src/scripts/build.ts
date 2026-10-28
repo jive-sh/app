@@ -38,6 +38,7 @@ const client = await layOutClientPackage({
   license: manifest.license,
   ...(manifest.description === undefined ? {} : { description: manifest.description }),
   apiDomain: domains.api,
+  effectVersion: manifest.effectVersion,
 });
 console.error(`Laid out ${client.name} in ${resolve(rootDir, "dist", "client")}`);
 console.error("Build complete");

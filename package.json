@@ -43,8 +43,8 @@
   "dependencies": {
     "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "14.0.3",
-    "effect": "4.0.0-rc.115",
-    "effect-qb": "0.23.1",
+    "effect": "4.0.7",
+    "effect-qb": "0.24.1",
     "effective-modules": "0.3.1-effect4",
     "friendly-words": "^1.3.1",
     "react": "^19.3.0",
@@ -62,9 +62,6 @@
     "react-native": "^0.83.0",
     "typescript": "^5.9.3",
     "vite": "^8.3.1",
-    "jive-abstract-library": "file:../../jive-abstract-library/dist/base"
-  },
-  "patchedDependencies": {
-    "effect-qb@0.23.1": "patches/effect-qb@0.23.1.patch"
+    "jive-abstract-library": "0.3.0"
   }
 }

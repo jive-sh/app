@@ -14,6 +14,8 @@ export async function layOutClientPackage(input: {
   readonly description?: string;
   /** Host the deployed API answers on, from `jive.app-cloudflare.domains`; the client's default base URL. */
   readonly apiDomain: string;
+  /** The app's pinned `effect` version; the client's contract and `HttpApiClient` need the same line. */
+  readonly effectVersion: string;
 }): Promise<{ packageDir: string; name: string }> {
   const packageDir = resolve(input.rootDir, OUTDIR, CLIENT_PACKAGE_DIR);
   const name = `${input.name}${CLIENT_PACKAGE_SUFFIX}`;
@@ -39,13 +41,13 @@ export async function layOutClientPackage(input: {
     types: "./src/index.ts",
     exports: { ".": { types: "./src/index.ts", import: "./src/index.ts" } },
     files: ["src"],
-    peerDependencies: { effect: "^4.0.0-rc.115" },
+    peerDependencies: { effect: `^${input.effectVersion}` },
   }, null, 2)}\n`);
 
   return { packageDir, name };
 }
 
-const CLIENT_SOURCE = (apiDomain: string) => `import { HttpApiClient } from "effect/unstable/httpapi";
+const CLIENT_SOURCE = (apiDomain: string) => `import { HttpApiClient } from "effect/http-api";
 
 export * from "./contract";
 import { api } from "./contract";

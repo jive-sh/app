@@ -1,6 +1,6 @@
 import { Effect, FileSystem, Layer, Path, pipe } from "effect";
-import { Etag, HttpPlatform, HttpRouter } from "effect/unstable/http";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+import { Etag, HttpPlatform, HttpRouter } from "effect/http";
+import { HttpApiBuilder } from "effect/http-api";
 import { api, layer as apiLayer } from "../api";
 import { effunct } from "effective-modules";
 import { appModules } from "../modules";

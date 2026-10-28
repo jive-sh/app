@@ -179,6 +179,8 @@ const publish = ensureNpm().pipe(
     outDir: resolve(rootDir, OUTDIR),
     version,
     distTag,
+    // The client is published with NPM_TOKEN; this app does not provision its packages through a Jive server.
+    provisionWithJive: Option.none(),
   })),
 );
 

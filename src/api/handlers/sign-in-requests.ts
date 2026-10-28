@@ -1,5 +1,5 @@
 import { Effect, Option } from "effect";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+import { HttpApiBuilder } from "effect/http-api";
 import { appModules } from "../../modules";
 import { PERSON_SESSION_TTL_SECONDS } from "../../modules/sessions/interface";
 import { api, NotFound } from "../contract";
