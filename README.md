@@ -10,7 +10,7 @@ through its published client, `@jive-sh/server-client`, whose `convexUrl` is the
 | Path | What it does |
 | --- | --- |
 | `/` | Create an account (a passkey and nothing else) or sign in with a `jive.sh` passkey; signed in, shows the account's handle and passkey count, and signs out. |
-| `/login?request=<id>` | A program on this person's machine (a CLI or the Jive daemon) is waiting to be signed in: shows the request's confirmation code to compare with the program's, then signs in or registers with that request, which approves it. The program claims its own session from the server. |
+| `/login?request=<id>` | A program on this person's machine (a CLI or the Jive daemon) is waiting to be signed in: Sign in or Create an account with that request, which approves it; no code to compare. The program claims its own session from the server. |
 
 The session token lives in `sessionStorage`, never in a cookie, and is sent as the `sessionToken` argument of each
 call. `src/` holds only React Native code; the web build is react-native-web.
