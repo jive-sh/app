@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Jive",
+    "slug": "jive-sh",
+    "version": "0.3.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "web": {
+      "output": "single"
+    },
+    "owner": "jive-sh",
+    "extra": {
+      "eas": {
+        "projectId": "e882dece-57c7-4915-aade-baafb77f0a0c"
+      }
+    }
+  }
+}

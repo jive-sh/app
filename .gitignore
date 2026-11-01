@@ -1,5 +1,7 @@
 node_modules
 dist
-.wrangler
+.expo
 .DS_Store
-.npmrc
+package.schema.json
+# Generated from package.json by every build (jive-abstract-app-expo).
+eas.json

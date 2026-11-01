@@ -1,18 +1,37 @@
 {
+  "$schema": "./package.schema.json",
   "name": "@jive-sh/app",
-  "version": "0.2.0",
+  "description": "Jive's website at jive.sh: an Expo app whose pages sign people in with their jive.sh passkey and approve a program's sign-in, calling @jive-sh/server through its published client.",
+  "version": "0.3.0",
   "license": "MIT",
-  "type": "module",
   "private": true,
+  "main": "index.ts",
   "scripts": {
-    "start": "bun src/scripts/dev.ts",
-    "jive:cicd:get-config": "node -p \"JSON.stringify(require('./package.json').jive)\"",
-    "jive:cicd:build": "bun src/scripts/build.ts",
-    "jive:cicd:audit": "tsc --noEmit -p tsconfig.json && bun test src",
-    "jive:cicd:deploy:plan": "bun src/scripts/deploy-plan.ts",
-    "jive:cicd:upload-artifacts": "echo 'Nothing to upload yet'",
-    "jive:cicd:deploy": "bun src/scripts/deploy.ts",
-    "test": "bun test src"
+    "jive:cicd:get-config": "jive-app-expo cicd get-config",
+    "jive:cicd:build": "jive-app-expo cicd build",
+    "jive:cicd:audit": "tsc --noEmit -p tsconfig.json && jive-app-expo cicd audit",
+    "jive:cicd:deploy:plan": "jive-app-expo cicd deploy-plan",
+    "jive:cicd:upload-artifacts": "jive-app-expo cicd upload-artifacts",
+    "jive:cicd:deploy": "jive-app-expo cicd deploy",
+    "dev": "jive-app-expo dev",
+    "start": "expo start --web"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "~58.0.15",
+    "@jive-sh/server-client": "^0.3.0",
+    "@simplewebauthn/browser": "^14.0.0",
+    "convex": "^1.48.0",
+    "expo": "~58.0.19",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.0",
+    "react-native-web": "^0.21.4"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "eas-cli": "^25.3.0",
+    "jive-abstract-app-expo": "^0.3.0",
+    "typescript": "~6.0.3"
   },
   "jive": {
     "cicd": {
@@ -29,39 +48,26 @@
       "runsOnPullRequests": true,
       "runsOn": "ubuntu-latest",
       "requiredSecrets": [
-        "CLOUDFLARE_API_TOKEN",
-        "NPM_TOKEN"
+        "EXPO_TOKEN"
       ]
     },
-    "app-cloudflare": {
-      "domains": {
-        "website": "jive.sh",
-        "api": "api.jive.sh"
-      }
+    "app-expo": {
+      "web": {
+        "subdomain": "jive-sh",
+        "customDomain": "jive.sh"
+      },
+      "native": {
+        "platforms": [],
+        "distribution": "internal"
+      },
+      "environments": {
+        "Production": {
+          "web": "production",
+          "easEnvironment": "production",
+          "variables": {}
+        }
+      },
+      "preview": null
     }
-  },
-  "dependencies": {
-    "@simplewebauthn/browser": "^14.0.0",
-    "@simplewebauthn/server": "14.0.3",
-    "effect": "4.0.7",
-    "effect-qb": "0.24.1",
-    "effective-modules": "0.3.1-effect4",
-    "friendly-words": "^1.3.1",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0",
-    "react-native-web": "^0.21.3"
-  },
-  "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.60.2",
-    "@types/bun": "^1.3.14",
-    "@types/friendly-words": "^1.2.2",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.1.1",
-    "alchemy": "2.0.0-beta.79",
-    "react-native": "^0.83.0",
-    "typescript": "^5.9.3",
-    "vite": "^8.3.1",
-    "jive-abstract-library": "0.3.0"
   }
 }
