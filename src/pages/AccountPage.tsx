@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { phoneApproval } from "../phoneApproval";
 import { createAccount, loadAccount, messageOf, signIn, signOut, type Account } from "../session";
 import { AddPhonePanel } from "./AddPhonePanel";
+import { InstallAppPanel } from "./InstallAppPanel";
 import { PhoneApprovalPanel } from "./PhoneApprovalPanel";
 import { styles } from "./styles";
 
@@ -82,6 +83,8 @@ export function AccountPage() {
       ) : null}
 
       {state.status === "failed" ? <Text style={styles.error}>{state.message}</Text> : null}
+
+      {Platform.OS === "web" ? <InstallAppPanel /> : null}
     </View>
   );
 }

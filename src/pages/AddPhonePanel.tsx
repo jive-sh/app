@@ -1,14 +1,14 @@
-import QRCode from "qrcode";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Image, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { messageOf, openPhoneLink, phoneLinkClaimed, type PhoneLink } from "../session";
 import { phoneLinkUrl } from "../signInRequestLink/parse";
+import { QrCode } from "./QrCode";
 import { styles } from "./styles";
 
 type State =
   | { readonly status: "idle"; readonly problem?: string }
   | { readonly status: "working" }
-  | { readonly status: "showing"; readonly link: PhoneLink; readonly qrCode: string; readonly expiresAt: number }
+  | { readonly status: "showing"; readonly link: PhoneLink; readonly expiresAt: number }
   | { readonly status: "added" };
 
 const CLAIM_POLL_MS = 2000;
@@ -25,8 +25,7 @@ export function AddPhonePanel() {
     setState({ status: "working" });
     try {
       const { expiresAt, ...link } = await openPhoneLink();
-      const svg = await QRCode.toString(phoneLinkUrl(window.location.origin, link), { type: "svg", margin: 1 });
-      setState({ status: "showing", link, expiresAt, qrCode: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` });
+      setState({ status: "showing", link, expiresAt });
     } catch (cause) {
       setState({ status: "idle", problem: messageOf(cause) });
     }
@@ -58,7 +57,7 @@ export function AddPhonePanel() {
       {state.status === "working" ? <ActivityIndicator /> : null}
       {state.status === "showing" ? (
         <>
-          <Image accessibilityLabel="QR code for the Jive app" source={{ uri: state.qrCode }} style={{ width: 220, height: 220 }} />
+          <QrCode text={phoneLinkUrl(window.location.origin, state.link)} label="QR code that signs in the Jive app on your phone" />
           <Text style={styles.note}>Scan this with your phone's camera. The Jive app opens and signs in. It works once, for ten minutes.</Text>
         </>
       ) : null}
