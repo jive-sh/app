@@ -1,8 +1,8 @@
 # @jive-sh/app
 
-Jive's website at `jive.sh`: only the frontend, an [Expo](https://expo.dev) app (web only for now) extending
-[`jive-abstract-app-expo`](https://github.com/jive-sh/jive-abstract-app-expo), whose pipeline exports it and deploys
-it to EAS Hosting. Everything it shows comes from [`@jive-sh/server`](https://github.com/jive-sh/server), called
+Jive's website at `jive.sh` and its Android app: only the frontend, one [Expo](https://expo.dev) app extending
+[`jive-abstract-app-expo`](https://github.com/jive-sh/jive-abstract-app-expo), whose pipeline exports the web app to
+EAS Hosting and builds the Android app (`sh.jive.app`) on EAS Build as an internally distributed APK. Everything it shows comes from [`@jive-sh/server`](https://github.com/jive-sh/server), called
 through its published client, `@jive-sh/server-client`, whose `convexUrl` is the server's address.
 
 ## Pages
@@ -10,17 +10,54 @@ through its published client, `@jive-sh/server-client`, whose `convexUrl` is the
 | Path | What it does |
 | --- | --- |
 | `/` | Create an account (a passkey and nothing else) or sign in with a `jive.sh` passkey; signed in, shows the account's handle and passkey count, and signs out. |
-| `/login?request=<id>` | A program on this person's machine (a CLI or the Jive daemon) is waiting to be signed in: Sign in or Create an account with that request, which approves it; no code to compare. The program claims its own session from the server. |
+| `/login?request=<id>` | A program on this person's machine (a CLI or the Jive daemon) is waiting to be signed in: Sign in or Create an account with that request, which approves it; no code to compare. The program claims its own session from the server. In the app, the same screen opens from a `https://jive.sh/login?request=<id>` link (App Links) or a sign-in notification; from a notification it asks for the passkey at once. |
+| `/` in the app, signed in | Also **Phone approval**: turn it on and this phone receives the account's program sign-in requests as notifications. |
+| `/` on the website, signed in | Also **Add a phone**: approves a sign-in request with this computer's passkey and shows its link as a QR code. |
+| `/add-phone?request=<id>&claim=<secret>` | In the app, opened by scanning that QR code: claims the session, creates a passkey on the phone for the account, and turns on phone approval, each step on its own. On the website it says to open the link on the phone. |
 
-The session token lives in `sessionStorage`, never in a cookie, and is sent as the `sessionToken` argument of each
-call. `src/` holds only React Native code; the web build is react-native-web.
+The session token is sent as the `sessionToken` argument of each call. `src/` holds only React Native code; the web
+build is react-native-web. What differs by platform is one interface per concern, with `index.web.ts` for the website
+and `index.ts` for the app, which Metro picks by platform:
+
+| Module | Website | App |
+| --- | --- | --- |
+| `src/device` | Token in `sessionStorage` (never a cookie); passkeys through `@simplewebauthn/browser` | Token in the platform keystore (`expo-secure-store`); passkeys through `react-native-passkeys` (Credential Manager on Android) |
+| `src/phoneApproval` | Not supported | Notification permission, the `sign-in-requests` channel, the Expo push token registered with `approvalDevices:enable` |
+| `src/signInRequestLink` | The page's URL | App Links and the last notification tap |
+
+## Phone approval
+
+Alex (2026-11-01): "once an account is registered someone can enable phone approval such that authn requests from cli
+will come to a signed in phone and if i approve on my phone then the session token will be granted to the
+requestor". The person signs in to the app with their `jive.sh` passkey and turns on Phone approval. When a program
+opens a sign-in request naming the account (`signInRequests:open({ previousSessionToken })`), `@jive-sh/server` pushes
+it through Expo's push service; tapping the notification opens the request and asks for the passkey, which approves
+it through `auth:signIn`, as the website does. The passkey works in the app because jive.sh's
+`/.well-known/assetlinks.json`, which the deploy writes from the signing keys EAS holds, grants `sh.jive.app`
+`delegate_permission/common.get_login_creds`; the server accepts the app's `android:apk-key-hash:` origin from the
+same file.
+
+**A phone without the account's passkey.** A passkey in iCloud Keychain does not reach an Android phone. So "Add a phone" on the website opens a sign-in request, approves it
+with the computer's passkey, and shows `/add-phone?request=<id>&claim=<secret>` as a QR code; the phone's camera opens
+it in the app (App Links), which claims that session (`signInRequests:claim`), creates a passkey on the phone with the
+account's own user handle (`auth:addPasskeyOptions`, `auth:addPasskey`) and turns on phone approval. The link works
+once, for ten minutes, like any sign-in request. A phone that already holds the account's passkey skips the passkey
+step (the options exclude it).
+
+Push on Android needs Firebase Cloud Messaging: the Firebase project `jive-sh` (owned by alex.l.leung@gmail.com)
+holds Android app `sh.jive.app`, whose client config is `google-services.json` (not a secret, committed so EAS Build
+receives it), and EAS holds the FCM v1 key of the `expo-push@jive-sh.iam.gserviceaccount.com` service account,
+which Expo's push service sends with. iOS comes later; it needs an Apple Developer membership on the EAS project.
 
 ## Deploying
 
-The `Production` environment deploys to `https://jive-sh.expo.app/`, and with `web.customDomain: "jive.sh"` the
+The `Production` environment deploys to `https://jive-sh.expo.app/`, and with `domain: "jive.sh"` the
 deploy registers `jive.sh` on the EAS project and logs the DNS records it needs. EAS custom domains need a paid Expo
 plan. The EAS project is `jive-sh/jive-sh`, linked once by `eas init` (its id is in `app.json`). The repository holds
-one secret, `EXPO_TOKEN`, a token of the `jive-ci` robot in the `jive-sh` Expo account.
+one secret, `EXPO_TOKEN`, a token of the `jive-ci` robot in the `jive-sh` Expo account. With Android on, a deploy starts an EAS
+Build of the `production` profile when no build exists for the app version (`runtimeVersion` is `appVersion`, so a
+version bump in `app.json` makes a new APK), then publishes the JavaScript as an EAS Update to channel `production`,
+which installed apps pick up. A project's first build generates the Android keystore EAS holds.
 
 Until 0.3.0 this package was also the backend, a Cloudflare Worker with D1 and KV; that code is in git history
 (`a38bd68`).

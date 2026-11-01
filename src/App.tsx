@@ -1,12 +1,17 @@
 import { AccountPage } from "./pages/AccountPage";
+import { AddThisPhonePage } from "./pages/AddThisPhonePage";
 import { ApproveSignInRequestPage } from "./pages/ApproveSignInRequestPage";
-import { signInRequestOfPage } from "./session";
+import { useVisit } from "./signInRequestLink";
 
 /**
- * jive.sh is one page app (`expo.web.output: "single"`): `/login?request=<id>` approves a program's sign-in, and
- * every other path is the account page.
+ * One screen at a time (`expo.web.output: "single"` on the website): a sign-in request to approve, reached by a
+ * `/login?request=<id>` link or, in the app, a sign-in notification; an "Add a phone" link scanned on the phone;
+ * otherwise the account page.
  */
 export default function App() {
-  const approving = signInRequestOfPage();
-  return approving === undefined ? <AccountPage /> : <ApproveSignInRequestPage requestId={approving} />;
+  const visit = useVisit();
+  if (visit === undefined) return <AccountPage />;
+  return visit.kind === "approve"
+    ? <ApproveSignInRequestPage key={visit.requestId} visit={visit} />
+    : <AddThisPhonePage key={visit.link.requestId} link={visit.link} />;
 }

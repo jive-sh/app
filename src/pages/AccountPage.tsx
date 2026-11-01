@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { phoneApproval } from "../phoneApproval";
 import { createAccount, loadAccount, messageOf, signIn, signOut, type Account } from "../session";
+import { AddPhonePanel } from "./AddPhonePanel";
+import { PhoneApprovalPanel } from "./PhoneApprovalPanel";
 import { styles } from "./styles";
 
 type State =
@@ -63,6 +66,8 @@ export function AccountPage() {
           </Pressable>
         </View>
       ) : null}
+
+      {state.status === "signed-in" ? (phoneApproval.supported ? <PhoneApprovalPanel /> : <AddPhonePanel />) : null}
 
       {state.status === "anonymous" || state.status === "failed" ? (
         <View style={styles.panel}>

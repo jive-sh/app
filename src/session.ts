@@ -1,16 +1,15 @@
-import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { api, convexUrl } from "@jive-sh/server-client";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexError } from "convex/values";
+import { deviceCredentials } from "./device";
 
 /**
  * The page's side of signing in, against @jive-sh/server (its address comes from the published client, so it has
- * one source, the server's own deploy). The session token is kept in `sessionStorage`: it is a bearer credential,
- * so it must not ride along in a cookie, and it should not outlive the tab.
+ * one source, the server's own deploy). Where the session token is kept and how a passkey is asked for differ by
+ * platform (`device/`); the calls are the same on the website and in the app.
  */
 
-const server = new ConvexHttpClient(convexUrl);
-const TOKEN_KEY = "jive.session.token";
+export const server = new ConvexHttpClient(convexUrl);
 
 export interface Account {
   readonly username: string;
@@ -18,40 +17,22 @@ export interface Account {
   readonly passkeys: ReadonlyArray<{ readonly credentialId: string; readonly createdAt: number }>;
 }
 
-/** A program on this person's machine waiting to be signed in: the page was opened as `/login?request=<id>`. */
-export type SignInRequestId = string & { readonly SignInRequestId: unique symbol };
+import type { PhoneLink, SignInRequestId } from "./signInRequestLink/parse";
 
-export function storedToken(): string | undefined {
-  try {
-    return sessionStorage.getItem(TOKEN_KEY) ?? undefined;
-  } catch {
-    // Private browsing and blocked storage throw rather than returning null.
-    return undefined;
-  }
-}
+export type { PhoneLink, SignInRequestId };
 
-function remember(token: string): void {
-  try {
-    sessionStorage.setItem(TOKEN_KEY, token);
-  } catch {
-    // Not fatal: the session only does not survive a reload.
-  }
-}
+export const storedToken = (): Promise<string | undefined> => deviceCredentials.readStoredToken();
 
 /** Revokes the session on the server and forgets it here. */
 export async function signOut(): Promise<void> {
-  const token = storedToken();
-  try {
-    sessionStorage.removeItem(TOKEN_KEY);
-  } catch {
-    // Nothing stored.
-  }
+  const token = await storedToken();
+  await deviceCredentials.forgetToken();
   if (token !== undefined) await server.mutation(api.sessions.signOut, { sessionToken: token });
 }
 
 /** The signed-in account, or undefined when the stored session is gone (expired, revoked, or never stored). */
 export async function loadAccount(): Promise<Account | undefined> {
-  const token = storedToken();
+  const token = await storedToken();
   if (token === undefined) return undefined;
   const account = await server.query(api.accounts.me, { sessionToken: token });
   return account ?? undefined;
@@ -60,24 +41,17 @@ export async function loadAccount(): Promise<Account | undefined> {
 /** Creates an account: a passkey and nothing else. Its handle is derived on the server. */
 export async function createAccount(approving?: SignInRequestId): Promise<void> {
   const { options } = await server.action(api.auth.registrationOptions, {});
-  const response = await startRegistration({ optionsJSON: options });
+  const response = await deviceCredentials.createPasskey(options);
   const opened = await server.action(api.auth.register, { challenge: options.challenge, response, ...approvalOf(approving) });
-  remember(opened.sessionToken);
+  await deviceCredentials.storeToken(opened.sessionToken);
 }
 
 /** Signs in with whatever passkey the authenticator offers for jive.sh; no username is asked for. */
 export async function signIn(approving?: SignInRequestId): Promise<void> {
   const { options } = await server.action(api.auth.signInOptions, {});
-  const response = await startAuthentication({ optionsJSON: options });
+  const response = await deviceCredentials.usePasskey(options);
   const opened = await server.action(api.auth.signIn, { challenge: options.challenge, response, ...approvalOf(approving) });
-  remember(opened.sessionToken);
-}
-
-export function signInRequestOfPage(): SignInRequestId | undefined {
-  if (typeof window === "undefined") return undefined;
-  const url = new URL(window.location.href);
-  const requestId = url.pathname === "/login" ? url.searchParams.get("request") : null;
-  return requestId === null || requestId === "" ? undefined : requestId as SignInRequestId;
+  await deviceCredentials.storeToken(opened.sessionToken);
 }
 
 export async function describeSignInRequest(requestId: SignInRequestId) {
@@ -98,4 +72,47 @@ export function messageOf(cause: unknown): string {
     return "That was cancelled. Try again when you are ready.";
   }
   return cause instanceof Error ? cause.message : String(cause);
+}
+
+/**
+ * "Add a phone", on the computer: opens a sign-in request and approves it with this computer's passkey at once,
+ * returning what the QR code carries, so the phone claims that session without a passkey of its own yet. The
+ * request is the same single-use, ten-minute kind a program opens (`signInRequests`).
+ */
+export async function openPhoneLink(): Promise<PhoneLink & { readonly expiresAt: number }> {
+  const request = await server.action(api.signInRequests.open, {});
+  await signIn(request.requestId as SignInRequestId);
+  return { requestId: request.requestId as SignInRequestId, claimSecret: request.claimSecret, expiresAt: request.expiresAt };
+}
+
+/** Whether the phone has claimed the link yet: the request reads as gone once claimed (or expired). */
+export async function phoneLinkClaimed(link: PhoneLink): Promise<boolean> {
+  return await server.query(api.signInRequests.describe, { requestId: link.requestId }) === null;
+}
+
+/** On the phone: claims the session the computer approved and keeps it here. */
+export async function claimPhoneLink(link: PhoneLink): Promise<void> {
+  const claimed = await server.action(api.signInRequests.claim, { requestId: link.requestId, claimSecret: link.claimSecret });
+  if (claimed.status !== "approved") {
+    throw new Error(claimed.status === "pending"
+      ? "The computer has not approved this code yet. Try again in a moment."
+      : "This code has expired or was already used. Show a new one on your computer.");
+  }
+  await deviceCredentials.storeToken(claimed.sessionToken);
+}
+
+/** On the phone, signed in: creates a passkey here for the account, so this phone can approve sign-ins. */
+export async function addPasskeyHere(): Promise<void> {
+  const sessionToken = await storedToken();
+  if (sessionToken === undefined) throw new Error("Sign in again: this session has ended.");
+  const { options } = await server.action(api.auth.addPasskeyOptions, { sessionToken });
+  let response: unknown;
+  try {
+    response = await deviceCredentials.createPasskey(options);
+  } catch (cause) {
+    // The account's passkey is already on this phone (synced), so the options excluded it: nothing to add.
+    if (cause instanceof Error && cause.name === "InvalidStateError") return;
+    throw cause;
+  }
+  await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response });
 }
