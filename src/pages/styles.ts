@@ -11,5 +11,6 @@ export const styles = StyleSheet.create({
   primaryLabel: { color: "#fff", fontSize: 16, fontWeight: "500" },
   secondary: { borderColor: "#ccc", borderRadius: 8, borderWidth: 1, paddingHorizontal: 20, paddingVertical: 12 },
   secondaryLabel: { fontSize: 16 },
+  publicKey: { fontFamily: "monospace", fontSize: 13, maxWidth: 360 },
   error: { color: "#b00", fontSize: 14, marginTop: 16, maxWidth: 360, textAlign: "center" },
 });

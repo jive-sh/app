@@ -116,3 +116,14 @@ export async function addPasskeyHere(): Promise<void> {
   }
   await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response });
 }
+
+/**
+ * The account's SSH public key, one OpenSSH line (`ssh-ed25519 … <handle>@jive.sh`), which the server holds and
+ * signs with (`ssh:publicKey`).
+ */
+export async function loadSshPublicKey(): Promise<string> {
+  const sessionToken = await storedToken();
+  if (sessionToken === undefined) throw new Error("Sign in again: this session has ended.");
+  const { publicKey } = await server.query(api.ssh.publicKey, { sessionToken });
+  return publicKey;
+}

@@ -1,0 +1,87 @@
+import { deployment } from "@jive-sh/server-client";
+import { Deferred, Effect, Stream } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { localConvexEnvironment, runToCompletion } from "./process";
+
+/**
+ * `@jive-sh/server` on an anonymous local Convex backend (no Convex account), at the commit the installed
+ * `@jive-sh/server-client` was generated from, so the website is tested against the server version it calls in
+ * production. The source is cloned into this package's gitignored `.e2e/` folder.
+ */
+
+const SERVER_REPOSITORY = "https://github.com/jive-sh/server.git";
+const SCRATCH_DIR = resolve(import.meta.dir, "../../.e2e");
+const SERVER_DIR = resolve(SCRATCH_DIR, "server");
+
+export interface LocalServer {
+  /** The local backend's Convex URL, which stands in for the client's `convexUrl`. */
+  readonly url: string;
+}
+
+const checkOutServerSource = Effect.fn(function* () {
+  if (!existsSync(SERVER_DIR)) {
+    yield* runToCompletion({ command: "git", args: ["clone", "--quiet", SERVER_REPOSITORY, SERVER_DIR], cwd: SCRATCH_DIR });
+  }
+  yield* runToCompletion({ command: "git", args: ["fetch", "--quiet", "origin"], cwd: SERVER_DIR });
+  yield* runToCompletion({ command: "git", args: ["checkout", "--quiet", "--force", deployment.sourceCommitSha], cwd: SERVER_DIR });
+  yield* runToCompletion({ command: "bun", args: ["install", "--frozen-lockfile"], cwd: SERVER_DIR });
+});
+
+/** The URL `.env.local` names, refusing anything but an anonymous backend on this machine, so no test writes elsewhere. */
+function localDeploymentUrl(): Effect.Effect<string, string> {
+  const envLocal = readFileSync(resolve(SERVER_DIR, ".env.local"), "utf8");
+  const deploymentName = envLocal.match(/^CONVEX_DEPLOYMENT=(.*)$/m)?.[1]?.trim() ?? "(none)";
+  const url = envLocal.match(/^CONVEX_URL=(.*)$/m)?.[1]?.trim() ?? "(none)";
+  return deploymentName.startsWith("anonymous:") && url.startsWith("http://127.0.0.1:")
+    ? Effect.succeed(url)
+    : Effect.fail(`refusing to run against ${deploymentName} at ${url}: this test only acts on an anonymous local deployment`);
+}
+
+/** A JWKS of one fresh RS256 key as a data URI: the server refuses to push while `GITHUB_ACTIONS_JWKS` is unset. */
+const githubActionsJwks = Effect.fn(function* () {
+  const pair = yield* Effect.promise(() => crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]));
+  const publicJwk = yield* Effect.promise(() => crypto.subtle.exportKey("jwk", pair.publicKey));
+  const jwks = JSON.stringify({ keys: [{ ...publicJwk, kid: "e2e", alg: "RS256", use: "sig" }] });
+  return `data:text/plain;charset=utf-8;base64,${Buffer.from(jwks).toString("base64")}`;
+});
+
+/**
+ * Starts the server for a website served at `websiteDomain` (`localhost:<port>`), which becomes the passkey relying
+ * party, and keeps `convex dev` running until the scope closes.
+ */
+export const startLocalServer = Effect.fn(function* (input: { readonly websiteDomain: string }) {
+  yield* checkOutServerSource();
+  const convex = (args: ReadonlyArray<string>) => runToCompletion({ command: "bunx", args: ["convex", ...args], cwd: SERVER_DIR });
+  yield* convex(["init"]);
+  yield* localDeploymentUrl();
+  const environment = {
+    GITHUB_ACTIONS_JWKS: yield* githubActionsJwks(),
+    WEBSITE_DOMAIN: input.websiteDomain,
+    CONNECTION_KEY: `1:${btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))}`,
+  };
+  for (const [name, value] of Object.entries(environment)) yield* convex(["env", "set", name, value]);
+
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const devServer = yield* Effect.acquireRelease(
+    spawner.spawn(ChildProcess.make("bunx", ["convex", "dev", "--tail-logs", "disable", "--typecheck", "disable"], {
+      cwd: SERVER_DIR, env: localConvexEnvironment, extendEnv: false, stdin: "ignore",
+    })),
+    // SIGINT lets convex dev stop its local backend; killing it harder would orphan the backend.
+    (handle) => Effect.ignore(handle.kill({ killSignal: "SIGINT" })),
+  );
+  yield* Effect.logInfo(`convex dev started, pid ${devServer.pid}`);
+  const ready = yield* Deferred.make<void>();
+  let printed = "";
+  yield* Effect.forkScoped(Stream.runForEach(Stream.decodeText(devServer.all), (chunk) => {
+    printed += chunk;
+    return /Convex functions ready/.test(printed) ? Deferred.succeed(ready, undefined) : Effect.void;
+  }));
+  yield* Effect.timeoutOrElse(Deferred.await(ready), {
+    duration: "4 minutes",
+    orElse: () => Effect.fail(`convex dev did not get ready:\n${printed}`),
+  });
+  return { url: yield* localDeploymentUrl() } satisfies LocalServer;
+});

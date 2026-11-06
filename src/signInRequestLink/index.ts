@@ -1,15 +1,16 @@
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
-import { useEffect, useState } from "react";
-import type { Visit } from "./interface";
+import { useCallback, useEffect, useState } from "react";
+import type { CurrentVisit, Visit } from "./interface";
 import { phoneLinkOfUrl, signInRequestOfNotificationData, signInRequestOfUrl } from "./parse";
 
 /**
  * In the app, a visit arrives two ways: Android opens a `https://jive.sh/login?request=<id>` or
  * `https://jive.sh/add-phone?…` link in the app (App Links, which the build configures for jive.sh), or the person
- * taps a sign-in notification. The newest one wins, so tapping a second notification moves to that request.
+ * taps a sign-in notification. The newest one wins, so tapping a second notification moves to that request. Going
+ * home drops the visit, so the account page shows.
  */
-export function useVisit(): Visit | undefined {
+export function useVisit(): CurrentVisit {
   const [visit, setVisit] = useState<Visit | undefined>(undefined);
   const url = Linking.useLinkingURL();
   const response = Notifications.useLastNotificationResponse();
@@ -29,5 +30,6 @@ export function useVisit(): Visit | undefined {
     if (requestId !== undefined) setVisit({ kind: "approve", requestId, openedFrom: "notification" });
   }, [response]);
 
-  return visit;
+  const goHome = useCallback(() => setVisit(undefined), []);
+  return { visit, goHome };
 }

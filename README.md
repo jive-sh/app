@@ -9,8 +9,9 @@ through its published client, `@jive-sh/server-client`, whose `convexUrl` is the
 
 | Path | What it does |
 | --- | --- |
-| `/` | Create an account (a passkey and nothing else) or sign in with a `jive.sh` passkey; signed in, shows the account's handle and passkey count, and signs out. |
-| `/login?request=<id>` | A program on this person's machine (a CLI or the Jive daemon) is waiting to be signed in: Sign in or Create an account with that request, which approves it; no code to compare. The program claims its own session from the server. In the app, the same screen opens from a `https://jive.sh/login?request=<id>` link (App Links) or a sign-in notification; from a notification it asks for the passkey at once. |
+| `/`, the home page | Create an account (a passkey and nothing else) or sign in with a `jive.sh` passkey; signed in, shows the account's handle and passkey count, signs out, and shows **Security key**: the account's SSH public key from `ssh:publicKey`, in full as one OpenSSH line, with Copy on the website (selectable text in the app). |
+| `/login` | The login page: the same screen as `/`; once signed in, the address becomes `/`. |
+| `/login?request=<id>` | A program on this person's machine (a CLI or the Jive daemon) is waiting to be signed in: Sign in or Create an account with that request, which approves it; no code to compare. The page then goes home to `/`, signed in. The program claims its own session from the server. In the app, the same screen opens from a `https://jive.sh/login?request=<id>` link (App Links) or a sign-in notification; from a notification it asks for the passkey at once. |
 | `/` in the app, signed in | Also **Phone approval**: turn it on and this phone receives the account's program sign-in requests as notifications. |
 | `/` on the website, anyone | **The Jive app**: on a computer, a QR code for the Android app's install page; on an Android phone, an "Install the Jive app" link to it. The link comes from `/install-links.json`, which every deploy writes from the newest EAS build of the production profile (jive-abstract-app-expo's install links), so it is never in this code. |
 | `/` on the website, signed in | Also **Add a phone**: approves a sign-in request with this computer's passkey and shows its link as a QR code. |
@@ -25,6 +26,16 @@ and `index.ts` for the app, which Metro picks by platform:
 | `src/device` | Token in `sessionStorage` (never a cookie); passkeys through `@simplewebauthn/browser` | Token in the platform keystore (`expo-secure-store`); passkeys through `react-native-passkeys` (Credential Manager on Android) |
 | `src/phoneApproval` | Not supported | Notification permission, the `sign-in-requests` channel, the Expo push token registered with `approvalDevices:enable` |
 | `src/signInRequestLink` | The page's URL | App Links and the last notification tap |
+
+## End-to-end test
+
+`bun run test:e2e` (`e2e/signIn.test.ts`) drives the web export the deploy uploads (`dist/web/Production`, written by
+`jive:cicd:build`) in headless Chromium with Chrome's virtual passkey authenticator, against `@jive-sh/server` on an
+anonymous local Convex backend. The server is cloned into the gitignored `.e2e/` at the commit the installed
+`@jive-sh/server-client` was generated from (its `deployment.sourceCommitSha`), and the page's calls to the client's
+`convexUrl` are answered by the local backend, so the bundle runs unchanged. It creates an account on `/login`, lands on
+`/` showing the key `ssh:publicKey` returns, copies it, and approves a program's sign-in request that ends on `/`.
+On a laptop run it with `HOME` set to a scratch folder (`.e2e-home` is gitignored).
 
 ## Phone approval
 

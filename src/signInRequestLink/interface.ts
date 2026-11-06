@@ -18,3 +18,12 @@ export interface AddPhoneVisit {
 }
 
 export type Visit = ApprovalVisit | AddPhoneVisit;
+
+/**
+ * The visit the app was opened for, and `goHome`, which leaves it for the account page at `/`: after signing in on the
+ * login page, and after approving a program's sign-in request.
+ */
+export interface CurrentVisit {
+  readonly visit: Visit | undefined;
+  goHome(): void;
+}

@@ -9,20 +9,20 @@ type State =
   /** `problem` is why the last passkey attempt failed; the buttons stay, so the person can try again. */
   | { readonly status: "ready"; readonly problem?: string }
   | { readonly status: "working" }
-  | { readonly status: "approved" }
   | { readonly status: "failed"; readonly message: string };
 
 /**
  * `/login?request=<id>`: a program on this person's machine (a CLI or the Jive daemon) is waiting to be signed
  * in. The person signs in or creates an account with that request, which approves it; the program then claims a
- * session of its own from the server. No code to compare (Alex, 2026-11-01: "a human just signs in with the passkey.
- * none of this code bullshit"). A fresh passkey ceremony every time, even if this tab holds a session already.
+ * session of its own from the server, and this page goes home, signed in with the session the ceremony opened. No
+ * code to compare (Alex, 2026-11-01: "a human just signs in with the passkey. none of this code bullshit"). A fresh
+ * passkey ceremony every time, even if this tab holds a session already.
  *
  * Opened from the app's sign-in notification, the page asks for the passkey at once: the tap was the person's yes,
  * and the passkey prompt is the only step left (Jive's one consent tap). If the platform refuses a prompt nobody
  * pressed a button for, the Sign in button is there as from a link.
  */
-export function ApproveSignInRequestPage({ visit }: { readonly visit: ApprovalVisit }) {
+export function ApproveSignInRequestPage({ visit, onApproved }: { readonly visit: ApprovalVisit; readonly onApproved: () => void }) {
   const { requestId, openedFrom } = visit;
   const [state, setState] = useState<State>({ status: "starting" });
 
@@ -41,11 +41,12 @@ export function ApproveSignInRequestPage({ visit }: { readonly visit: ApprovalVi
     setState({ status: "working" });
     try {
       await ceremony(requestId);
-      setState({ status: "approved" });
     } catch (cause) {
       setState({ status: "ready", problem: messageOf(cause) });
+      return;
     }
-  }, [requestId]);
+    onApproved();
+  }, [requestId, onApproved]);
 
   const [autoStarted, setAutoStarted] = useState(false);
   useEffect(() => {
@@ -73,13 +74,6 @@ export function ApproveSignInRequestPage({ visit }: { readonly visit: ApprovalVi
               </Pressable>
             </>
           )}
-        </View>
-      ) : null}
-
-      {state.status === "approved" ? (
-        <View style={styles.panel}>
-          <Text style={styles.handle}>Signed in</Text>
-          <Text style={styles.note}>The program is signed in. You can close this.</Text>
         </View>
       ) : null}
 

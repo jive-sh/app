@@ -5,6 +5,7 @@ import { createAccount, loadAccount, messageOf, signIn, signOut, type Account } 
 import { AddPhonePanel } from "./AddPhonePanel";
 import { InstallAppPanel } from "./InstallAppPanel";
 import { PhoneApprovalPanel } from "./PhoneApprovalPanel";
+import { SecurityKeyPanel } from "./SecurityKeyPanel";
 import { styles } from "./styles";
 
 type State =
@@ -17,8 +18,9 @@ type State =
 /**
  * The page at `/`: create an account or sign in. There is no form: creating an account creates a passkey and
  * nothing else, and the handle shown afterwards is derived on the server, so the person only approves a passkey.
+ * Reached at `/login` too, the login page: once signed in, `onSignedIn` takes the person home to `/`.
  */
-export function AccountPage() {
+export function AccountPage({ onSignedIn }: { readonly onSignedIn: () => void }) {
   const [state, setState] = useState<State>({ status: "starting" });
 
   const refresh = useCallback(async () => {
@@ -33,6 +35,10 @@ export function AccountPage() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (state.status === "signed-in") onSignedIn();
+  }, [state.status, onSignedIn]);
 
   const run = useCallback(async (label: string, action: () => Promise<unknown>) => {
     setState({ status: "working", label });
@@ -67,6 +73,8 @@ export function AccountPage() {
           </Pressable>
         </View>
       ) : null}
+
+      {state.status === "signed-in" ? <SecurityKeyPanel /> : null}
 
       {state.status === "signed-in" ? (phoneApproval.supported ? <PhoneApprovalPanel /> : <AddPhonePanel />) : null}
 
