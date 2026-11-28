@@ -4,25 +4,31 @@ import { api, convexUrl } from "@jive-sh/server-client";
 import { afterAll, beforeAll, expect, test as buntest } from "bun:test";
 import { ConvexHttpClient } from "convex/browser";
 import { Effect, Exit, Scope } from "effect";
+import { resolve } from "node:path";
 import { inBrowser, openWebsiteInBrowser, type WebsiteInBrowser } from "./support/browser";
 import { startLocalServer } from "./support/localServer";
+import { MACHINE_IP_ADDRESS, claimSignatureOf, createMachineKey, openMachineSignInRequest, type MachineKey, type MachineSignInRequest } from "./support/machine";
 import { serveWebsite } from "./support/website";
 
 /**
  * jive.sh end to end, before any deploy: the exported website in a real browser with a software passkey, against
  * `@jive-sh/server` on a local backend. Creating an account on the login page lands on the home page, which shows
  * the key `ssh:publicKey` returns; a program's sign-in request approved on the login page also ends on the home page,
- * and the program's claim gets a session for the same account.
+ * and the program's claim gets a session for the same account. A request from a machine, opened as `jive-daemon` opens
+ * it, shows the programs, the machine, its trust and its address, and approving it with and without "Trust this
+ * machine" sets the trust the next request shows.
  */
 
 const SETUP_TIMEOUT = 10 * 60 * 1000;
 const STEP_TIMEOUT = 60 * 1000;
 const SESSION_TOKEN_KEY = "jive.session.token";
+const SCREENSHOTS_DIR = resolve(import.meta.dir, "../.e2e/screenshots");
 
 let scope: Scope.Closeable;
 let website: { readonly origin: string; readonly domain: string };
 let browser: WebsiteInBrowser;
 let server: ConvexHttpClient;
+let siteUrl: string;
 
 const run = <A>(effect: Effect.Effect<A, unknown, BunServices.BunServices | Scope.Scope>) =>
   Effect.runPromise(Effect.provide(Scope.provide(effect, scope), BunServices.layer));
@@ -37,6 +43,7 @@ beforeAll(async () => {
     website = yield* serveWebsite();
     const local = yield* startLocalServer({ websiteDomain: website.domain });
     server = new ConvexHttpClient(local.url);
+    siteUrl = local.siteUrl;
     browser = yield* openWebsiteInBrowser({ origin: website.origin, productionServerUrl: convexUrl, localServerUrl: local.url });
   }));
 }, SETUP_TIMEOUT);
@@ -55,6 +62,15 @@ const expectHomeSignedIn = Effect.fn(function* () {
   yield* inBrowser("show the Security key section", () => browser.page.getByText("Security key", { exact: true }).waitFor());
   yield* inBrowser("show the key", () => browser.page.getByLabel("SSH public key").waitFor());
 });
+
+/** A request's login page, once it shows the request (its Sign in button). */
+const openRequestPage = Effect.fn(function* (requestId: string) {
+  yield* inBrowser("open the request's login page", () => browser.page.goto(`${website.origin}/login?request=${encodeURIComponent(requestId)}`));
+  yield* inBrowser("show the request", () => browser.page.getByRole("button", { name: "Sign in" }).waitFor());
+});
+
+/** Saves the page as it looks now to `.e2e/screenshots/<name>.png`, the evidence of what a person sees. */
+const screenshot = (name: string) => inBrowser(`screenshot ${name}`, () => browser.page.screenshot({ path: resolve(SCREENSHOTS_DIR, `${name}.png`), fullPage: true }));
 
 let publicKey: string;
 
@@ -83,7 +99,10 @@ test("Copy puts the whole key line on the clipboard", Effect.gen(function* () {
 
 test("approving a program's sign-in request on the login page ends on the home page, and the program gets the account's session", Effect.gen(function* () {
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
-  yield* inBrowser("open the request's login page", () => browser.page.goto(`${website.origin}/login?request=${encodeURIComponent(request.requestId)}`));
+  yield* openRequestPage(request.requestId);
+  // A request opened without a machine (the Jive app, jive 0.12 or older) names none, so there is nothing to trust.
+  expect(yield* inBrowser("count machine rows", () => detailRow("Machine").count())).toBe(0);
+  expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
   yield* inBrowser("sign in", () => browser.page.getByRole("button", { name: "Sign in" }).click());
   yield* expectHomeSignedIn();
   expect(yield* shownPublicKey()).toBe(publicKey);
@@ -93,6 +112,73 @@ test("approving a program's sign-in request on the login page ends on the home p
   if (claimed.status !== "approved") return;
   const programKey = yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: claimed.sessionToken }));
   expect(programKey.publicKey).toBe(publicKey);
+}));
+
+const MACHINE_OS_NAME = "E2E MacBook Pro";
+const PROGRAMS = ["launchd", "agenticloud-connect", "jive login"];
+let machineKey: MachineKey;
+
+/** Opens a request from the test's machine for the browser's account, as `jive-daemon` would for `PROGRAMS`. */
+const openMachineRequest = Effect.fn(function* () {
+  const token = yield* sessionToken();
+  return yield* openMachineSignInRequest({ siteUrl, key: machineKey, osName: MACHINE_OS_NAME, previousSessionToken: token!, programs: PROGRAMS });
+});
+
+/** The program's claim, signed with the machine's key, gets a session for the browser's account. */
+const expectMachineClaimsSession = Effect.fn(function* (request: MachineSignInRequest) {
+  const signature = yield* claimSignatureOf({ key: machineKey, requestId: request.requestId });
+  const claimed = yield* Effect.promise(() => server.action(api.signInRequests.claim, { requestId: request.requestId, claimSecret: request.claimSecret, signature }));
+  expect(claimed.status).toBe("approved");
+  if (claimed.status !== "approved") return;
+  expect((yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: claimed.sessionToken }))).publicKey).toBe(publicKey);
+});
+
+const detailRow = (label: string) => browser.page.getByRole("group", { name: label, exact: true });
+const trustBox = () => browser.page.getByRole("checkbox", { name: "Trust this machine" });
+const machineNameField = () => browser.page.getByLabel("Machine name", { exact: true });
+
+test("a machine's request shows the programs, the machine, its trust and its address; approving it unticked leaves the machine untrusted", Effect.gen(function* () {
+  machineKey = yield* createMachineKey();
+  const request = yield* openMachineRequest();
+  yield* openRequestPage(request.requestId);
+
+  expect(yield* inBrowser("read Asked by", () => detailRow("Asked by").textContent())).toBe("Asked bylaunchd › agenticloud-connect › jive login");
+  expect(yield* inBrowser("read Machine", () => detailRow("Machine").textContent())).toBe(`Machine${MACHINE_OS_NAME}`);
+  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("TrustUntrusted machine");
+  expect(yield* inBrowser("read IP address", () => detailRow("IP address").textContent())).toBe(`IP address${MACHINE_IP_ADDRESS}`);
+  expect(yield* inBrowser("read the trust box", () => trustBox().isChecked())).toBe(false);
+  expect(yield* inBrowser("read the machine name", () => machineNameField().inputValue())).toBe(MACHINE_OS_NAME);
+  yield* screenshot("machine-request-untrusted");
+
+  yield* inBrowser("sign in", () => browser.page.getByRole("button", { name: "Sign in" }).click());
+  yield* expectHomeSignedIn();
+  yield* expectMachineClaimsSession(request);
+
+  const next = yield* openMachineRequest();
+  expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
+    .toEqual({ name: MACHINE_OS_NAME, osName: MACHINE_OS_NAME, trusted: false, keyStorage: "file" });
+}));
+
+test("ticking Trust this machine with a new name trusts the machine under that name; its next request shows it trusted, with no box", Effect.gen(function* () {
+  const request = yield* openMachineRequest();
+  yield* openRequestPage(request.requestId);
+  yield* inBrowser("tick Trust this machine", () => trustBox().click());
+  expect(yield* inBrowser("read the trust box", () => trustBox().isChecked())).toBe(true);
+  yield* inBrowser("name the machine", () => machineNameField().fill("E2E work laptop"));
+  yield* screenshot("machine-request-trust-ticked");
+  yield* inBrowser("sign in", () => browser.page.getByRole("button", { name: "Sign in" }).click());
+  yield* expectHomeSignedIn();
+  yield* expectMachineClaimsSession(request);
+
+  const next = yield* openMachineRequest();
+  expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
+    .toEqual({ name: "E2E work laptop", osName: MACHINE_OS_NAME, trusted: true, keyStorage: "file" });
+  yield* openRequestPage(next.requestId);
+  expect(yield* inBrowser("read Machine", () => detailRow("Machine").textContent())).toBe("MachineE2E work laptop");
+  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("TrustTrusted machine");
+  expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
+  expect(yield* inBrowser("count name fields", () => machineNameField().count())).toBe(0);
+  yield* screenshot("machine-request-trusted");
 }));
 
 test("the pages threw no errors", Effect.gen(function* () {

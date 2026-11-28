@@ -18,6 +18,8 @@ const SERVER_DIR = resolve(SCRATCH_DIR, "server");
 export interface LocalServer {
   /** The local backend's Convex URL, which stands in for the client's `convexUrl`. */
   readonly url: string;
+  /** Where the local backend serves HTTP actions, such as `POST /sign-in-requests`, which `jive-daemon` calls. */
+  readonly siteUrl: string;
 }
 
 const checkOutServerSource = Effect.fn(function* () {
@@ -29,14 +31,18 @@ const checkOutServerSource = Effect.fn(function* () {
   yield* runToCompletion({ command: "bun", args: ["install", "--frozen-lockfile"], cwd: SERVER_DIR });
 });
 
-/** The URL `.env.local` names, refusing anything but an anonymous backend on this machine, so no test writes elsewhere. */
-function localDeploymentUrl(): Effect.Effect<string, string> {
+/**
+ * The URLs `.env.local` names, refusing anything but an anonymous backend on this machine, so no test writes
+ * elsewhere.
+ */
+function localDeploymentUrls(): Effect.Effect<LocalServer, string> {
   const envLocal = readFileSync(resolve(SERVER_DIR, ".env.local"), "utf8");
   const deploymentName = envLocal.match(/^CONVEX_DEPLOYMENT=(.*)$/m)?.[1]?.trim() ?? "(none)";
   const url = envLocal.match(/^CONVEX_URL=(.*)$/m)?.[1]?.trim() ?? "(none)";
-  return deploymentName.startsWith("anonymous:") && url.startsWith("http://127.0.0.1:")
-    ? Effect.succeed(url)
-    : Effect.fail(`refusing to run against ${deploymentName} at ${url}: this test only acts on an anonymous local deployment`);
+  const siteUrl = envLocal.match(/^CONVEX_SITE_URL=(.*)$/m)?.[1]?.trim() ?? "(none)";
+  return deploymentName.startsWith("anonymous:") && url.startsWith("http://127.0.0.1:") && siteUrl.startsWith("http://127.0.0.1:")
+    ? Effect.succeed({ url, siteUrl })
+    : Effect.fail(`refusing to run against ${deploymentName} at ${url} and ${siteUrl}: this test only acts on an anonymous local deployment`);
 }
 
 /** A JWKS of one fresh RS256 key as a data URI: the server refuses to push while `GITHUB_ACTIONS_JWKS` is unset. */
@@ -56,7 +62,7 @@ export const startLocalServer = Effect.fn(function* (input: { readonly websiteDo
   yield* checkOutServerSource();
   const convex = (args: ReadonlyArray<string>) => runToCompletion({ command: "bunx", args: ["convex", ...args], cwd: SERVER_DIR });
   yield* convex(["init"]);
-  yield* localDeploymentUrl();
+  yield* localDeploymentUrls();
   const environment = {
     GITHUB_ACTIONS_JWKS: yield* githubActionsJwks(),
     WEBSITE_DOMAIN: input.websiteDomain,
@@ -83,5 +89,5 @@ export const startLocalServer = Effect.fn(function* (input: { readonly websiteDo
     duration: "4 minutes",
     orElse: () => Effect.fail(`convex dev did not get ready:\n${printed}`),
   });
-  return { url: yield* localDeploymentUrl() } satisfies LocalServer;
+  return yield* localDeploymentUrls();
 });

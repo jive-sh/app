@@ -17,9 +17,10 @@ export interface Account {
   readonly passkeys: ReadonlyArray<{ readonly credentialId: string; readonly createdAt: number }>;
 }
 
+import { approvalArgumentsOf, type SignInRequestApproval } from "./signInRequest/approval";
 import type { PhoneLink, SignInRequestId } from "./signInRequestLink/parse";
 
-export type { PhoneLink, SignInRequestId };
+export type { PhoneLink, SignInRequestApproval, SignInRequestId };
 
 export const storedToken = (): Promise<string | undefined> => deviceCredentials.readStoredToken();
 
@@ -39,27 +40,28 @@ export async function loadAccount(): Promise<Account | undefined> {
 }
 
 /** Creates an account: a passkey and nothing else. Its handle is derived on the server. */
-export async function createAccount(approving?: SignInRequestId): Promise<void> {
+export async function createAccount(approval?: SignInRequestApproval): Promise<void> {
   const { options } = await server.action(api.auth.registrationOptions, {});
   const response = await deviceCredentials.createPasskey(options);
-  const opened = await server.action(api.auth.register, { challenge: options.challenge, response, ...approvalOf(approving) });
+  const opened = await server.action(api.auth.register, { challenge: options.challenge, response, ...approvalArgumentsOf(approval) });
   await deviceCredentials.storeToken(opened.sessionToken);
 }
 
 /** Signs in with whatever passkey the authenticator offers for jive.sh; no username is asked for. */
-export async function signIn(approving?: SignInRequestId): Promise<void> {
+export async function signIn(approval?: SignInRequestApproval): Promise<void> {
   const { options } = await server.action(api.auth.signInOptions, {});
   const response = await deviceCredentials.usePasskey(options);
-  const opened = await server.action(api.auth.signIn, { challenge: options.challenge, response, ...approvalOf(approving) });
+  const opened = await server.action(api.auth.signIn, { challenge: options.challenge, response, ...approvalArgumentsOf(approval) });
   await deviceCredentials.storeToken(opened.sessionToken);
 }
 
+/**
+ * What the approval page shows of a request: the programs asking, the machine (absent for the Jive app and jive 0.12
+ * or older) and the address it came from; null once it is unknown, expired or claimed.
+ */
 export async function describeSignInRequest(requestId: SignInRequestId) {
   return await server.query(api.signInRequests.describe, { requestId });
 }
-
-const approvalOf = (approving: SignInRequestId | undefined): { readonly signInRequestId?: string } =>
-  approving === undefined ? {} : { signInRequestId: approving };
 
 /**
  * What to show for a failure. The server's refusals carry a message for the person; a cancelled ceremony throws a
@@ -81,7 +83,7 @@ export function messageOf(cause: unknown): string {
  */
 export async function openPhoneLink(): Promise<PhoneLink & { readonly expiresAt: number }> {
   const request = await server.action(api.signInRequests.open, {});
-  await signIn(request.requestId as SignInRequestId);
+  await signIn({ requestId: request.requestId as SignInRequestId });
   return { requestId: request.requestId as SignInRequestId, claimSecret: request.claimSecret, expiresAt: request.expiresAt };
 }
 
