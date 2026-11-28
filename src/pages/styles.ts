@@ -18,6 +18,10 @@ export const styles = StyleSheet.create({
   detailLabel: { fontSize: 14, opacity: 0.6, width: 84 },
   detailValues: { flex: 1, gap: 2 },
   detailValue: { fontSize: 14 },
+  /** Green and bold beside the ✓, so trusted reads at a glance; the symbol and words carry it for anyone who can't see green. */
+  trusted: { color: "#137333", fontWeight: "600" },
+  /** Dark text on a pale amber box, unlike the plain trusted row in shape as well as color. */
+  notTrusted: { alignSelf: "flex-start", backgroundColor: "#fdecc8", borderRadius: 4, color: "#3d2a00", fontWeight: "600", paddingHorizontal: 6 },
   trust: { alignSelf: "stretch", gap: 8, maxWidth: 360 },
   checkboxRow: { alignItems: "center", flexDirection: "row", gap: 8 },
   checkbox: { alignItems: "center", borderColor: "#555", borderRadius: 4, borderWidth: 1, height: 20, justifyContent: "center", width: 20 },

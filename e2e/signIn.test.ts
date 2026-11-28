@@ -135,7 +135,7 @@ const expectMachineClaimsSession = Effect.fn(function* (request: MachineSignInRe
 
 const detailRow = (label: string) => browser.page.getByRole("group", { name: label, exact: true });
 const trustBox = () => browser.page.getByRole("checkbox", { name: "Trust this machine" });
-const machineNameField = () => browser.page.getByLabel("Machine name", { exact: true });
+const machineNameField = () => browser.page.getByLabel("Nickname", { exact: true });
 
 test("a machine's request shows the programs, the machine, its trust and its address; approving it unticked leaves the machine untrusted", Effect.gen(function* () {
   machineKey = yield* createMachineKey();
@@ -144,7 +144,11 @@ test("a machine's request shows the programs, the machine, its trust and its add
 
   expect(yield* inBrowser("read Asked by", () => detailRow("Asked by").textContent())).toBe("Asked bylaunchd › agenticloud-connect › jive login");
   expect(yield* inBrowser("read Machine", () => detailRow("Machine").textContent())).toBe(`Machine${MACHINE_OS_NAME}`);
-  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("TrustUntrusted machine");
+  const keyName = (yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: request.requestId })))?.machine?.keyName;
+  expect(keyName).toMatch(/^[a-z]+-[a-z]+-[a-z]+$/);
+  expect(yield* inBrowser("read Key", () => detailRow("Key").textContent())).toBe(`Key${keyName}`);
+  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("Trust⚠ Not trusted");
+  expect(yield* inBrowser("read Near", () => detailRow("Near").textContent())).toBe("NearToronto, Ontario, CA");
   expect(yield* inBrowser("read IP address", () => detailRow("IP address").textContent())).toBe(`IP address${MACHINE_IP_ADDRESS}`);
   expect(yield* inBrowser("read the trust box", () => trustBox().isChecked())).toBe(false);
   expect(yield* inBrowser("read the machine name", () => machineNameField().inputValue())).toBe(MACHINE_OS_NAME);
@@ -156,7 +160,7 @@ test("a machine's request shows the programs, the machine, its trust and its add
 
   const next = yield* openMachineRequest();
   expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
-    .toEqual({ name: MACHINE_OS_NAME, osName: MACHINE_OS_NAME, trusted: false, keyStorage: "file" });
+    .toMatchObject({ name: MACHINE_OS_NAME, osName: MACHINE_OS_NAME, trusted: false, keyStorage: "file" });
 }));
 
 test("ticking Trust this machine with a new name trusts the machine under that name; its next request shows it trusted, with no box", Effect.gen(function* () {
@@ -172,10 +176,10 @@ test("ticking Trust this machine with a new name trusts the machine under that n
 
   const next = yield* openMachineRequest();
   expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
-    .toEqual({ name: "E2E work laptop", osName: MACHINE_OS_NAME, trusted: true, keyStorage: "file" });
+    .toMatchObject({ name: "E2E work laptop", osName: MACHINE_OS_NAME, trusted: true, keyStorage: "file" });
   yield* openRequestPage(next.requestId);
   expect(yield* inBrowser("read Machine", () => detailRow("Machine").textContent())).toBe("MachineE2E work laptop");
-  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("TrustTrusted machine");
+  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("Trust✓ Trusted machine");
   expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
   expect(yield* inBrowser("count name fields", () => machineNameField().count())).toBe(0);
   yield* screenshot("machine-request-trusted");

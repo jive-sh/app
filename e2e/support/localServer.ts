@@ -63,7 +63,17 @@ export const startLocalServer = Effect.fn(function* (input: { readonly websiteDo
   const convex = (args: ReadonlyArray<string>) => runToCompletion({ command: "bunx", args: ["convex", ...args], cwd: SERVER_DIR });
   yield* convex(["init"]);
   yield* localDeploymentUrls();
+  // Where a request's address is looked up: a fake on this machine answering in ipinfo.is's shape, so no address leaves it.
+  const ipLocation = yield* Effect.acquireRelease(
+    Effect.sync(() => Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ city: "Toronto", region: "Ontario", country: { short_name: "CA", long_name: "Canada" }, latitude: 43.70011, longitude: -79.4163 }),
+    })),
+    (fake) => Effect.sync(() => fake.stop(true)),
+  );
   const environment = {
+    IP_LOCATION_URL: `http://127.0.0.1:${ipLocation.port}`,
     GITHUB_ACTIONS_JWKS: yield* githubActionsJwks(),
     WEBSITE_DOMAIN: input.websiteDomain,
     CONNECTION_KEY: `1:${btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))}`,
