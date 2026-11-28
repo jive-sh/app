@@ -6,6 +6,8 @@ export interface SignInRequestShown {
   readonly machine?: { readonly name: string; readonly trusted: boolean; readonly keyName?: string };
   readonly ipAddress?: string;
   readonly location?: { readonly city?: string; readonly region?: string; readonly countryCode?: string; readonly latitude: number; readonly longitude: number };
+  /** A program's request naming no machine (jive 0.12 or older); `previousSignInAt` is when that machine last signed in. */
+  readonly unidentifiedMachine?: { readonly previousSignInAt?: number };
 }
 
 /** `Toronto, Ontario, CA`, or nothing when the server placed the address no closer than coordinates. */
@@ -44,6 +46,17 @@ export function SignInRequestDetails({ request }: { readonly request: SignInRequ
               ? <Text style={[styles.detailValue, styles.trusted]}>✓ Trusted machine</Text>
               : <Text style={[styles.detailValue, styles.notTrusted]}>⚠ Not trusted</Text>}
           </DetailRow>
+        </>
+      ) : null}
+      {request.unidentifiedMachine !== undefined ? (
+        <>
+          <DetailRow label="Machine">
+            <Text style={[styles.detailValue, styles.notTrusted]}>⚠ Unknown machine</Text>
+            <Text style={styles.detailValue}>An old version of jive that can't say which machine it is. Upgrade jive on that machine (jive upgrade) to see its name and where it is.</Text>
+          </DetailRow>
+          {request.unidentifiedMachine.previousSignInAt !== undefined ? (
+            <DetailRow label="Last signed in"><Text style={styles.detailValue}>{new Date(request.unidentifiedMachine.previousSignInAt).toLocaleString()}</Text></DetailRow>
+          ) : null}
         </>
       ) : null}
       {request.location !== undefined && placeNameOf(request.location) !== undefined ? (

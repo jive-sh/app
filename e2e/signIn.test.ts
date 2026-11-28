@@ -185,6 +185,17 @@ test("ticking Trust this machine with a new name trusts the machine under that n
   yield* screenshot("machine-request-trusted");
 }));
 
+test("a request from jive 0.12 or older, which names no machine, is shown as an unknown machine with no trust box", Effect.gen(function* () {
+  const token = yield* sessionToken();
+  const request = yield* Effect.promise(() => server.action(api.signInRequests.open, { previousSessionToken: token! }));
+  yield* openRequestPage(request.requestId);
+  const machine = yield* inBrowser("read Machine", () => detailRow("Machine").textContent());
+  expect(machine?.startsWith("Machine⚠ Unknown machineAn old version of jive")).toBe(true);
+  expect(yield* inBrowser("read Last signed in", () => detailRow("Last signed in").count())).toBe(1);
+  expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
+  yield* screenshot("old-jive-request");
+}));
+
 test("the pages threw no errors", Effect.gen(function* () {
   expect(browser.pageErrors).toEqual([]);
 }));
