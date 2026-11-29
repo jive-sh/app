@@ -179,3 +179,13 @@ export type ConvexServerChoice =
 export async function createOrganization(input: { readonly name: string; readonly convexServer: ConvexServerChoice }): Promise<void> {
   await server.action(api.organizations.create, { sessionToken: await signedInToken(), name: input.name, convexServer: input.convexServer });
 }
+
+/**
+ * Each managed organization's Convex usage this calendar month (UTC), read by the server from its deployment
+ * (`organizations:usage`). A self-hosted organization is not listed.
+ */
+export async function loadUsage() {
+  return await server.action(api.organizations.usage, { sessionToken: await signedInToken() });
+}
+
+export type OrganizationUsage = Awaited<ReturnType<typeof loadUsage>>[number]["usage"];

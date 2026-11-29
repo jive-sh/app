@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Spinner, YStack } from "tamagui";
 import type { Place } from "../place";
-import { loadOrganizations, messageOf, type Organization } from "../session";
+import { loadOrganizations, loadUsage, messageOf, type Organization, type OrganizationUsage } from "../session";
 import { ActionButton, Card, CardTitle, ErrorText, Heading, Note, Value } from "../theme/components";
+import { usageFigureInWords } from "../usageFigure/format";
 import { NewOrganizationForm } from "./NewOrganizationForm";
 import { DetailRow } from "./SignInRequestDetails";
 
@@ -85,7 +86,10 @@ function OrganizationDropdown(props: { readonly organizations: ReadonlyArray<Org
   );
 }
 
-/** One organization's page: its code repositories, and its Convex server, Managed or Self-hosted in words with its address. */
+/**
+ * One organization's page: its code repositories, its Convex server, Managed or Self-hosted in words with its address,
+ * and for a managed server what it used this month (`ThisMonth`).
+ */
 function OrganizationDetails({ name, organizations }: { readonly name: string; readonly organizations: ReadonlyArray<Organization> }) {
   const organization = organizations.find((listed) => listed.name === name);
   if (organization === undefined) return <Note>No organization named {name} is registered on Jive.</Note>;
@@ -103,6 +107,45 @@ function OrganizationDetails({ name, organizations }: { readonly name: string; r
           <Value>{organization.convexServer.url}</Value>
         </DetailRow>
       ) : null}
+      {organization.convexServer !== undefined && organization.convexServer.hosting === "managed" ? <ThisMonth name={organization.name} /> : null}
     </Card>
+  );
+}
+
+type UsageState =
+  | { readonly status: "loading" }
+  | { readonly status: "shown"; readonly usage: OrganizationUsage | undefined }
+  | { readonly status: "failed"; readonly message: string };
+
+/**
+ * "This month": what a managed organization's Convex deployment used this calendar month (UTC), each metric Convex
+ * reports with its figure, as the server reads it from the deployment (`organizations:usage`). Convex bills Jive's team
+ * as one bill, so this is what this organization costs. Says so when Convex hasn't loaded all earlier usage yet, or why
+ * the deployment didn't answer.
+ */
+function ThisMonth({ name }: { readonly name: string }) {
+  const [state, setState] = useState<UsageState>({ status: "loading" });
+  useEffect(() => {
+    let current = true;
+    void loadUsage().then(
+      (usage) => { if (current) setState({ status: "shown", usage: usage.find((organization) => organization.name === name)?.usage }); },
+      (cause) => { if (current) setState({ status: "failed", message: `Jive could not read this month's usage: ${messageOf(cause)}` }); },
+    );
+    return () => { current = false; };
+  }, [name]);
+  return (
+    <DetailRow label="This month">
+      {state.status === "loading" ? <Spinner color="color" /> : null}
+      {state.status === "failed" ? <ErrorText>{state.message}</ErrorText> : null}
+      {state.status === "shown" && state.usage === undefined ? <Value>Not reported</Value> : null}
+      {state.status === "shown" && state.usage !== undefined && state.usage.status === "unavailable" ? <ErrorText>{state.usage.reason}</ErrorText> : null}
+      {state.status === "shown" && state.usage !== undefined && state.usage.status === "measured" ? (
+        <>
+          {state.usage.metrics.length === 0 ? <Value>No usage yet</Value> : null}
+          {state.usage.metrics.map((metric) => <Value key={metric.metric}>{metric.metric}: {usageFigureInWords(metric)}</Value>)}
+          {state.usage.seedStatus !== "complete" ? <Note>Convex is still loading earlier usage, so these may be low.</Note> : null}
+        </>
+      ) : null}
+    </DetailRow>
   );
 }
