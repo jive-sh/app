@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { messageOf, openPhoneLink, phoneLinkClaimed, type PhoneLink } from "../session";
 import { phoneLinkUrl } from "../signInRequestLink/parse";
 import { QrCode } from "./QrCode";
-import { styles } from "./styles";
+import { useStyles } from "../theme";
 
 type State =
   | { readonly status: "idle"; readonly problem?: string }
@@ -19,6 +19,7 @@ const CLAIM_POLL_MS = 2000;
  * which claims the session, makes a passkey of its own and turns on phone approval (`AddThisPhonePage`).
  */
 export function AddPhonePanel() {
+  const styles = useStyles();
   const [state, setState] = useState<State>({ status: "idle" });
 
   const start = useCallback(async () => {

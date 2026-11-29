@@ -6,7 +6,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { Effect, Exit, Scope } from "effect";
 import { resolve } from "node:path";
 import { inBrowser, openWebsiteInBrowser, type WebsiteInBrowser } from "./support/browser";
-import { startLocalServer } from "./support/localServer";
+import { seedOrganization, startLocalServer } from "./support/localServer";
 import { MACHINE_IP_ADDRESS, claimSignatureOf, createMachineKey, openMachineSignInRequest, type MachineKey, type MachineSignInRequest } from "./support/machine";
 import { serveWebsite } from "./support/website";
 
@@ -194,6 +194,101 @@ test("a request from jive 0.12 or older, which names no machine, is shown as an 
   expect(yield* inBrowser("read Last signed in", () => detailRow("Last signed in").count())).toBe(1);
   expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
   yield* screenshot("old-jive-request");
+}));
+
+const machineCard = (name: string) => browser.page.getByRole("group", { name: `Machine ${name}`, exact: true });
+const cardRow = (name: string, label: string) => machineCard(name).getByRole("group", { name: label, exact: true });
+
+/** Opens the home page and waits for its Machines section to list the machine named `name`. */
+const openHomeWithMachine = Effect.fn(function* (name: string) {
+  yield* inBrowser("open the home page", () => browser.page.goto(`${website.origin}/`));
+  yield* expectHomeSignedIn();
+  yield* inBrowser(`list ${name}`, () => machineCard(name).waitFor());
+});
+
+test("the home page lists the machine with its key name, trust, place and last sign-in; untrust, trust under a nickname and rename change it", Effect.gen(function* () {
+  yield* openHomeWithMachine("E2E work laptop");
+  const token = yield* sessionToken();
+  const [listed] = yield* Effect.promise(() => server.query(api.machines.list, { sessionToken: token! }));
+  expect(yield* inBrowser("read Key", () => cardRow("E2E work laptop", "Key").textContent())).toBe(`Key${listed!.keyName}`);
+  expect(yield* inBrowser("read Trust", () => cardRow("E2E work laptop", "Trust").textContent())).toBe("Trust✓ Trusted");
+  expect(yield* inBrowser("read Near", () => cardRow("E2E work laptop", "Near").textContent())).toBe("NearToronto, Ontario, CA");
+  expect(yield* inBrowser("read Last signed in", () => cardRow("E2E work laptop", "Last signed in").textContent())).toMatch(/^Last signed in\d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}$/);
+  yield* screenshot("home-machine-trusted");
+
+  yield* inBrowser("untrust it", () => browser.page.getByRole("button", { name: "Untrust E2E work laptop" }).click());
+  yield* inBrowser("show it untrusted", () => cardRow("E2E work laptop", "Trust").getByText("⚠ Not trusted").waitFor());
+
+  yield* inBrowser("start trusting it", () => browser.page.getByRole("button", { name: "Trust E2E work laptop" }).click());
+  // The nickname starts as the machine's OS name, which the server recorded at its last approval.
+  expect(yield* inBrowser("read the nickname", () => browser.page.getByLabel("Nickname for E2E work laptop").inputValue())).toBe(MACHINE_OS_NAME);
+  yield* inBrowser("name it", () => browser.page.getByLabel("Nickname for E2E work laptop").fill("E2E desk"));
+  yield* inBrowser("trust it", () => browser.page.getByRole("button", { name: "Trust", exact: true }).click());
+  yield* inBrowser("show it trusted", () => cardRow("E2E desk", "Trust").getByText("✓ Trusted").waitFor());
+
+  yield* inBrowser("start renaming it", () => browser.page.getByRole("button", { name: "Rename E2E desk" }).click());
+  yield* inBrowser("rename it", () => browser.page.getByLabel("Nickname for E2E desk").fill("E2E studio"));
+  yield* inBrowser("save", () => browser.page.getByRole("button", { name: "Save", exact: true }).click());
+  yield* inBrowser("show the new name", () => cardRow("E2E studio", "Trust").getByText("✓ Trusted").waitFor());
+
+  // The next request from the machine shows what the home page set.
+  const next = yield* openMachineRequest();
+  expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
+    .toMatchObject({ name: "E2E studio", trusted: true });
+}));
+
+const ORGANIZATION = { organizationName: "e2e-organization", repository: { repositoryId: "920001", repositoryOwnerId: "920000", owner: "e2e-owner", name: "e2e-repository" } };
+
+test("the home page lists the organizations on Jive with their repositories, and says there is no member list yet", Effect.gen(function* () {
+  yield* seedOrganization(ORGANIZATION);
+  yield* openHomeWithMachine("E2E studio");
+  const card = browser.page.getByRole("group", { name: "Organization e2e-organization", exact: true });
+  yield* inBrowser("list the organization", () => card.waitFor());
+  expect(yield* inBrowser("read Repositories", () => card.getByRole("group", { name: "Repositories", exact: true }).textContent())).toBe("Repositoriese2e-owner/e2e-repository");
+  yield* inBrowser("say there is no member list", () => browser.page.getByText("Jive doesn't record who belongs to an organization yet, so there is no role or member list.", { exact: false }).waitFor());
+}));
+
+const backgroundColour = () => inBrowser("read the page's background", () =>
+  browser.page.evaluate(() => {
+    const versionLine = document.querySelector("[aria-label='Version']");
+    let element: Element | null = versionLine;
+    while (element !== null && getComputedStyle(element).backgroundColor === "rgba(0, 0, 0, 0)") element = element.parentElement;
+    return element === null ? "none" : getComputedStyle(element).backgroundColor;
+  }));
+const appearanceOption = (label: string) => browser.page.getByRole("radio", { name: label, exact: true });
+
+test("Appearance: System follows the browser, Light and Dark override it, and the choice survives a reload", Effect.gen(function* () {
+  yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
+  yield* openHomeWithMachine("E2E studio");
+  expect(yield* inBrowser("read System", () => appearanceOption("System").getAttribute("aria-checked"))).toBe("true");
+  expect(yield* backgroundColour()).toBe("rgb(255, 255, 255)");
+  yield* inBrowser("make the browser dark", () => browser.page.emulateMedia({ colorScheme: "dark" }));
+  yield* inBrowser("follow the browser", () => browser.page.waitForFunction(() => document.body.innerText.length > 0));
+  expect(yield* backgroundColour()).toBe("rgb(18, 18, 18)");
+  yield* screenshot("home-dark");
+
+  yield* inBrowser("choose Light", () => appearanceOption("Light").click());
+  expect(yield* backgroundColour()).toBe("rgb(255, 255, 255)");
+  expect(yield* inBrowser("read the chosen label", () => appearanceOption("Light").textContent())).toBe("✓ Light");
+  yield* screenshot("home-light");
+  yield* inBrowser("reload", () => browser.page.reload());
+  yield* inBrowser("list the machine again", () => machineCard("E2E studio").waitFor());
+  expect(yield* inBrowser("read Light", () => appearanceOption("Light").getAttribute("aria-checked"))).toBe("true");
+  expect(yield* backgroundColour()).toBe("rgb(255, 255, 255)");
+
+  yield* inBrowser("choose Dark", () => appearanceOption("Dark").click());
+  yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
+  expect(yield* backgroundColour()).toBe("rgb(18, 18, 18)");
+  yield* inBrowser("choose System", () => appearanceOption("System").click());
+  expect(yield* backgroundColour()).toBe("rgb(255, 255, 255)");
+}));
+
+test("every page ends with the version line naming this release", Effect.gen(function* () {
+  const { version } = yield* Effect.promise(() => Bun.file(resolve(import.meta.dir, "../package.json")).json() as Promise<{ version: string }>);
+  expect(yield* inBrowser("read the version on the home page", () => browser.page.getByLabel("Version").textContent())).toBe(`Jive ${version} · website`);
+  const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
+  yield* openRequestPage(request.requestId);
+  expect(yield* inBrowser("read the version on the request page", () => browser.page.getByLabel("Version").textContent())).toBe(`Jive ${version} · website`);
 }));
 
 test("the pages threw no errors", Effect.gen(function* () {

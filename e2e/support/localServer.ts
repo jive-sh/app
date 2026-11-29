@@ -101,3 +101,10 @@ export const startLocalServer = Effect.fn(function* (input: { readonly websiteDo
   });
   return yield* localDeploymentUrls();
 });
+
+/**
+ * Registers an organization and one GitHub repository on the local backend the way a deploy's after-deploy step does
+ * (`seed:organizationWithRepository`), for the home page's Organizations section to show.
+ */
+export const seedOrganization = (input: { readonly organizationName: string; readonly repository: { readonly repositoryId: string; readonly repositoryOwnerId: string; readonly owner: string; readonly name: string } }) =>
+  runToCompletion({ command: "bunx", args: ["convex", "run", "seed:organizationWithRepository", JSON.stringify(input)], cwd: SERVER_DIR });

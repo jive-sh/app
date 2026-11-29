@@ -24,6 +24,13 @@ export type { PhoneLink, SignInRequestApproval, SignInRequestId };
 
 export const storedToken = (): Promise<string | undefined> => deviceCredentials.readStoredToken();
 
+/** The stored session token, for a call that needs one; refuses when none is stored. */
+async function signedInToken(): Promise<string> {
+  const token = await storedToken();
+  if (token === undefined) throw new Error("Sign in again: this session has ended.");
+  return token;
+}
+
 /** Revokes the session on the server and forgets it here. */
 export async function signOut(): Promise<void> {
   const token = await storedToken();
@@ -105,8 +112,7 @@ export async function claimPhoneLink(link: PhoneLink): Promise<void> {
 
 /** On the phone, signed in: creates a passkey here for the account, so this phone can approve sign-ins. */
 export async function addPasskeyHere(): Promise<void> {
-  const sessionToken = await storedToken();
-  if (sessionToken === undefined) throw new Error("Sign in again: this session has ended.");
+  const sessionToken = await signedInToken();
   const { options } = await server.action(api.auth.addPasskeyOptions, { sessionToken });
   let response: unknown;
   try {
@@ -124,8 +130,39 @@ export async function addPasskeyHere(): Promise<void> {
  * signs with (`ssh:publicKey`).
  */
 export async function loadSshPublicKey(): Promise<string> {
-  const sessionToken = await storedToken();
-  if (sessionToken === undefined) throw new Error("Sign in again: this session has ended.");
-  const { publicKey } = await server.query(api.ssh.publicKey, { sessionToken });
+  const { publicKey } = await server.query(api.ssh.publicKey, { sessionToken: await signedInToken() });
   return publicKey;
 }
+
+/**
+ * Every machine whose sign-in the account approved, the one that signed in last first (`machines:list`): its
+ * nickname, OS name, key name, trust, rough location and when it last signed in.
+ */
+export async function loadMachines() {
+  return await server.query(api.machines.list, { sessionToken: await signedInToken() });
+}
+
+export type Machine = Awaited<ReturnType<typeof loadMachines>>[number];
+
+/** Trusts the machine under `nickname`; a blank one keeps the machine's OS name. */
+export async function trustMachine(input: { readonly machineId: string; readonly nickname: string }): Promise<void> {
+  await server.mutation(api.machines.trust, { sessionToken: await signedInToken(), ...input });
+}
+
+export async function renameMachine(input: { readonly machineId: string; readonly nickname: string }): Promise<void> {
+  await server.mutation(api.machines.rename, { sessionToken: await signedInToken(), ...input });
+}
+
+export async function untrustMachine(machineId: string): Promise<void> {
+  await server.mutation(api.machines.untrust, { sessionToken: await signedInToken(), machineId });
+}
+
+/**
+ * The organizations registered on Jive and their code repositories (`organizations:list`). Jive records no
+ * membership yet, so none names its members or the account's role.
+ */
+export async function loadOrganizations() {
+  return await server.query(api.organizations.list, { sessionToken: await signedInToken() });
+}
+
+export type Organization = Awaited<ReturnType<typeof loadOrganizations>>[number];

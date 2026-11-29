@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { phoneApproval } from "../phoneApproval";
 import { messageOf, storedToken } from "../session";
-import { styles } from "./styles";
+import { useStyles } from "../theme";
 
 type State =
   | { readonly status: "checking" }
@@ -14,6 +14,7 @@ type State =
  * a notification, and tapping it asks for this phone's passkey. Rendered only where `phoneApproval.supported`.
  */
 export function PhoneApprovalPanel() {
+  const styles = useStyles();
   const [state, setState] = useState<State>({ status: "checking" });
 
   const withToken = useCallback(async <A,>(use: (sessionToken: string) => Promise<A>): Promise<A> => {

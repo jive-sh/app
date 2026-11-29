@@ -3,10 +3,13 @@ import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native
 import { phoneApproval } from "../phoneApproval";
 import { createAccount, loadAccount, messageOf, signIn, signOut, type Account } from "../session";
 import { AddPhonePanel } from "./AddPhonePanel";
+import { AppearancePanel } from "./AppearancePanel";
 import { InstallAppPanel } from "./InstallAppPanel";
+import { MachinesPanel } from "./MachinesPanel";
+import { OrganizationsPanel } from "./OrganizationsPanel";
 import { PhoneApprovalPanel } from "./PhoneApprovalPanel";
 import { SecurityKeyPanel } from "./SecurityKeyPanel";
-import { styles } from "./styles";
+import { useStyles } from "../theme";
 
 type State =
   | { readonly status: "starting" }
@@ -18,9 +21,11 @@ type State =
 /**
  * The page at `/`: create an account or sign in. There is no form: creating an account creates a passkey and
  * nothing else, and the handle shown afterwards is derived on the server, so the person only approves a passkey.
- * Reached at `/login` too, the login page: once signed in, `onSignedIn` takes the person home to `/`.
+ * Reached at `/login` too, the login page: once signed in, `onSignedIn` takes the person home to `/`. Signed in, it
+ * also lists the account's machines and the organizations on Jive; signed in or not, it offers the appearance choice.
  */
 export function AccountPage({ onSignedIn }: { readonly onSignedIn: () => void }) {
+  const styles = useStyles();
   const [state, setState] = useState<State>({ status: "starting" });
 
   const refresh = useCallback(async () => {
@@ -76,6 +81,10 @@ export function AccountPage({ onSignedIn }: { readonly onSignedIn: () => void })
 
       {state.status === "signed-in" ? <SecurityKeyPanel /> : null}
 
+      {state.status === "signed-in" ? <MachinesPanel /> : null}
+
+      {state.status === "signed-in" ? <OrganizationsPanel /> : null}
+
       {state.status === "signed-in" ? (phoneApproval.supported ? <PhoneApprovalPanel /> : <AddPhonePanel />) : null}
 
       {state.status === "anonymous" || state.status === "failed" ? (
@@ -91,6 +100,8 @@ export function AccountPage({ onSignedIn }: { readonly onSignedIn: () => void })
       ) : null}
 
       {state.status === "failed" ? <Text style={styles.error}>{state.message}</Text> : null}
+
+      <AppearancePanel />
 
       {Platform.OS === "web" ? <InstallAppPanel /> : null}
     </View>

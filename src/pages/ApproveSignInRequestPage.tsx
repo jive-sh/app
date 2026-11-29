@@ -4,7 +4,7 @@ import { createAccount, describeSignInRequest, messageOf, signIn, type SignInReq
 import { trustOfferOf } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";
 import { SignInRequestDetails, type SignInRequestShown } from "./SignInRequestDetails";
-import { styles } from "./styles";
+import { useStyles } from "../theme";
 import { TrustThisMachine, type TrustChoice } from "./TrustThisMachine";
 
 type State =
@@ -30,6 +30,7 @@ type State =
  * for, the Sign in button is there as from a link.
  */
 export function ApproveSignInRequestPage({ visit, onApproved }: { readonly visit: ApprovalVisit; readonly onApproved: () => void }) {
+  const styles = useStyles();
   const { requestId, openedFrom } = visit;
   const [state, setState] = useState<State>({ status: "starting" });
   const [trustChoice, setTrustChoice] = useState<TrustChoice>({ trusted: false, machineName: "" });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { phoneApproval } from "../phoneApproval";
 import { addPasskeyHere, claimPhoneLink, loadAccount, messageOf, storedToken, type PhoneLink } from "../session";
-import { styles } from "./styles";
+import { useStyles } from "../theme";
 
 type Step = "claim" | "passkey" | "phoneApproval";
 
@@ -24,6 +24,7 @@ const LABELS: Readonly<Record<Step, string>> = {
  * to allow notifications). A step that fails stops with a button to retry from it.
  */
 export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
+  const styles = useStyles();
   const [state, setState] = useState<State>({ status: "working", step: "claim" });
 
   const runFrom = useCallback(async (first: Step) => {

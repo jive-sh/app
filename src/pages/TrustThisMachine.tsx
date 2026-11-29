@@ -1,5 +1,5 @@
 import { Pressable, Text, TextInput, View } from "react-native";
-import { styles } from "./styles";
+import { useStyles } from "../theme";
 
 export interface TrustChoice {
   readonly trusted: boolean;
@@ -14,6 +14,7 @@ export interface TrustChoice {
  * asked for every time.
  */
 export function TrustThisMachine({ choice, onChange }: { readonly choice: TrustChoice; readonly onChange: (choice: TrustChoice) => void }) {
+  const styles = useStyles();
   return (
     <View style={styles.trust}>
       <Pressable

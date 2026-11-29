@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import { styles } from "./styles";
+import { useStyles } from "../theme";
 
 export interface SignInRequestShown {
   readonly callers: ReadonlyArray<{ readonly programs: ReadonlyArray<string> }>;
@@ -11,7 +11,7 @@ export interface SignInRequestShown {
 }
 
 /** `Toronto, Ontario, CA`, or nothing when the server placed the address no closer than coordinates. */
-const placeNameOf = (location: NonNullable<SignInRequestShown["location"]>): string | undefined => {
+export const placeNameOf = (location: { readonly city?: string; readonly region?: string; readonly countryCode?: string }): string | undefined => {
   const parts = [location.city, location.region, location.countryCode].filter((part): part is string => part !== undefined);
   return parts.length === 0 ? undefined : parts.join(", ");
 };
@@ -27,6 +27,7 @@ const placeNameOf = (location: NonNullable<SignInRequestShown["location"]>): str
  * programs.
  */
 export function SignInRequestDetails({ request }: { readonly request: SignInRequestShown }) {
+  const styles = useStyles();
   const programChains = request.callers.map(({ programs }) => programs.join(" › ")).filter((chain) => chain !== "");
   return (
     <View style={styles.details}>
@@ -69,7 +70,8 @@ export function SignInRequestDetails({ request }: { readonly request: SignInRequ
   );
 }
 
-function DetailRow({ label, children }: { readonly label: string; readonly children: React.ReactNode }) {
+export function DetailRow({ label, children }: { readonly label: string; readonly children: React.ReactNode }) {
+  const styles = useStyles();
   return (
     <View role="group" accessibilityLabel={label} style={styles.detailRow}>
       <Text style={styles.detailLabel}>{label}</Text>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
 import { QrCode } from "./QrCode";
-import { styles } from "./styles";
+import { useStyles } from "../theme";
 
 /**
  * Where the Android app installs from: `/install-links.json`, which every deploy writes into the website from the
@@ -30,6 +30,7 @@ async function androidInstallUrl(): Promise<string | undefined> {
  * gets the same link as a QR code to scan with the phone. Shown only when the deploy wrote an Android link.
  */
 export function InstallAppPanel() {
+  const styles = useStyles();
   const [url, setUrl] = useState<string | undefined>(undefined);
   const device = deviceOf(typeof navigator === "undefined" ? "" : navigator.userAgent);
 

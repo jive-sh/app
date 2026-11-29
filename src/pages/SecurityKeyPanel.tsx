@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { loadSshPublicKey, messageOf } from "../session";
-import { styles } from "./styles";
+import { useStyles } from "../theme";
 
 type State =
   | { readonly status: "loading" }
@@ -14,6 +14,7 @@ type State =
  * text is selectable, since copying there would need a native module the installed app lacks.
  */
 export function SecurityKeyPanel() {
+  const styles = useStyles();
   const [state, setState] = useState<State>({ status: "loading" });
 
   useEffect(() => {
