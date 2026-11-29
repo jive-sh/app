@@ -73,8 +73,15 @@ export function ActionButton(props: {
   readonly emphasis: ActionEmphasis;
   readonly size?: ActionSize;
   readonly label?: string;
-  readonly role?: "button" | "link" | "radio";
+  readonly role?: "button" | "link" | "radio" | "tab";
+  /** A radio's state. */
   readonly checked?: boolean;
+  /** A tab's state. */
+  readonly selected?: boolean;
+  /** A dropdown's trigger: whether its list is open. */
+  readonly expanded?: boolean;
+  /** Takes an equal share of its row's width, as each top tab does. */
+  readonly grow?: boolean;
   readonly onPress: () => void;
   readonly children: ReactNode;
 }) {
@@ -85,6 +92,9 @@ export function ActionButton(props: {
       role={props.role ?? "button"}
       {...(props.label === undefined ? {} : { "aria-label": props.label })}
       {...(props.checked === undefined ? {} : { "aria-checked": props.checked })}
+      {...(props.selected === undefined ? {} : { "aria-selected": props.selected })}
+      {...(props.expanded === undefined ? {} : { "aria-expanded": props.expanded })}
+      {...(props.grow === true ? { flex: 1 } : {})}
       onPress={props.onPress}
       bg={primary ? "primary-background" : "transparent"}
       borderColor={primary ? "primary-background" : "border-color"}

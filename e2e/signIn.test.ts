@@ -6,7 +6,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { Effect, Exit, Scope } from "effect";
 import { resolve } from "node:path";
 import { inBrowser, openWebsiteInBrowser, type WebsiteInBrowser } from "./support/browser";
-import { seedOrganization, startLocalServer } from "./support/localServer";
+import { seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
 import { MACHINE_IP_ADDRESS, claimSignatureOf, createMachineKey, openMachineSignInRequest, type MachineKey, type MachineSignInRequest } from "./support/machine";
 import { serveWebsite } from "./support/website";
 
@@ -239,13 +239,62 @@ test("the home page lists the machine with its key name, trust, place and last s
 
 const ORGANIZATION = { organizationName: "e2e-organization", repository: { repositoryId: "920001", repositoryOwnerId: "920000", owner: "e2e-owner", name: "e2e-repository" } };
 
-test("the home page lists the organizations on Jive with their repositories, and says there is no member list yet", Effect.gen(function* () {
+// Unique per run: the local backend keeps the organizations earlier runs made, and a name can be taken only once.
+const RUN = crypto.randomUUID().slice(0, 8);
+const MANAGED = `e2e-managed-${RUN}`;
+const SELF_HOSTED = `e2e-self-hosted-${RUN}`;
+const CREATED = `e2e-created-${RUN}`;
+
+const tab = (name: string) =>browser.page.getByRole("tab", { name, exact: true });
+const organizationCard = (name: string) => browser.page.getByRole("group", { name: `Organization ${name}`, exact: true });
+const serverRow = (name: string) => organizationCard(name).getByRole("group", { name: "Convex server", exact: true });
+const expectAddress = (path: string) => inBrowser(`be at ${path}`, () => browser.page.waitForURL(`${website.origin}${path}`));
+
+test("the Organizations tab's dropdown lists the organizations on Jive; choosing one opens its page, with its repositories, at its own address", Effect.gen(function* () {
   yield* seedOrganization(ORGANIZATION);
   yield* openHomeWithMachine("E2E studio");
-  const card = browser.page.getByRole("group", { name: "Organization e2e-organization", exact: true });
-  yield* inBrowser("list the organization", () => card.waitFor());
-  expect(yield* inBrowser("read Repositories", () => card.getByRole("group", { name: "Repositories", exact: true }).textContent())).toBe("Repositoriese2e-owner/e2e-repository");
+  expect(yield* inBrowser("read the Accounts tab", () => tab("Accounts").getAttribute("aria-selected"))).toBe("true");
+  yield* inBrowser("open Organizations", () => tab("Organizations").click());
+  yield* expectAddress("/organizations");
+  expect(yield* inBrowser("read the Organizations tab", () => tab("Organizations").getAttribute("aria-selected"))).toBe("true");
   yield* inBrowser("say there is no member list", () => browser.page.getByText("Jive doesn't record who belongs to an organization yet, so there is no role or member list.", { exact: false }).waitFor());
+  yield* inBrowser("choose the organization", () => browser.page.getByRole("button", { name: "e2e-organization", exact: true }).click());
+  yield* expectAddress("/organizations?name=e2e-organization");
+  expect(yield* inBrowser("read Repositories", () => organizationCard("e2e-organization").getByRole("group", { name: "Repositories", exact: true }).textContent())).toBe("Repositoriese2e-owner/e2e-repository");
+  expect(yield* inBrowser("count its server rows", () => serverRow("e2e-organization").count())).toBe(0);
+  yield* inBrowser("go back to Accounts", () => tab("Accounts").click());
+  yield* expectAddress("/");
+  yield* inBrowser("show the account again", () => machineCard("E2E studio").waitFor());
+}));
+
+test("an organization's page says whether its Convex server is managed or self-hosted, and its address; a link opens it", Effect.gen(function* () {
+  yield* seedOrganizationWithServer({ name: MANAGED, convexServer: { hosting: "managed", url: "https://e2e-managed-123.convex.cloud", team: 4242 } });
+  yield* seedOrganizationWithServer({ name: SELF_HOSTED, convexServer: { hosting: "selfHosted", url: "http://127.0.0.1:3299" } });
+  yield* inBrowser("open the managed organization's link", () => browser.page.goto(`${website.origin}/organizations?name=${MANAGED}`));
+  expect(yield* inBrowser("read the managed server", () => serverRow(MANAGED).textContent())).toBe("Convex serverManagedhttps://e2e-managed-123.convex.cloud");
+  yield* screenshot("organization-managed");
+  yield* inBrowser("open the dropdown", () => browser.page.getByRole("button", { name: "Organization", exact: true }).click());
+  yield* inBrowser("choose the self-hosted organization", () => browser.page.getByRole("button", { name: SELF_HOSTED, exact: true }).click());
+  expect(yield* inBrowser("read the self-hosted server", () => serverRow(SELF_HOSTED).textContent())).toBe("Convex serverSelf-hostedhttp://127.0.0.1:3299");
+}));
+
+test("+ New creates a self-hosted organization from its name, server address and admin key, then opens its page", Effect.gen(function* () {
+  yield* inBrowser("open Organizations", () => browser.page.goto(`${website.origin}/organizations`));
+  yield* inBrowser("choose + New", () => browser.page.getByRole("button", { name: "+ New", exact: true }).click());
+  yield* expectAddress("/organizations/new");
+  const form = browser.page.getByRole("group", { name: "New organization", exact: true });
+  yield* inBrowser("name it", () => form.getByLabel("Name", { exact: true }).fill(CREATED));
+  yield* inBrowser("choose Self-hosted", () => form.getByRole("radio", { name: "Self-hosted", exact: true }).click());
+  yield* inBrowser("give its address", () => form.getByLabel("Server address", { exact: true }).fill("http://127.0.0.1:3298"));
+  yield* inBrowser("give its admin key", () => form.getByLabel("Admin key", { exact: true }).fill("e2e-admin-key"));
+  expect(yield* inBrowser("read the admin key field's kind", () => form.getByLabel("Admin key", { exact: true }).getAttribute("type"))).toBe("password");
+  yield* screenshot("new-organization");
+  yield* inBrowser("create it", () => form.getByRole("button", { name: "Create", exact: true }).click());
+  yield* expectAddress(`/organizations?name=${CREATED}`);
+  expect(yield* inBrowser("read its server", () => serverRow(CREATED).textContent())).toBe("Convex serverSelf-hostedhttp://127.0.0.1:3298");
+  const token = yield* sessionToken();
+  const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token! }));
+  expect(listed.find(({ name }) => name === CREATED)?.convexServer).toEqual({ hosting: "selfHosted", url: "http://127.0.0.1:3298" });
 }));
 
 const backgroundColour = () => inBrowser("read the page's background", () =>

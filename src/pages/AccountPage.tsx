@@ -8,7 +8,6 @@ import { AddPhonePanel } from "./AddPhonePanel";
 import { AppearancePanel } from "./AppearancePanel";
 import { InstallAppPanel } from "./InstallAppPanel";
 import { MachinesPanel } from "./MachinesPanel";
-import { OrganizationsPanel } from "./OrganizationsPanel";
 import { PhoneApprovalPanel } from "./PhoneApprovalPanel";
 import { SecurityKeyPanel } from "./SecurityKeyPanel";
 
@@ -20,10 +19,11 @@ type State =
   | { readonly status: "failed"; readonly message: string };
 
 /**
- * The page at `/`: create an account or sign in. There is no form: creating an account creates a passkey and
+ * The Accounts tab, at `/`: create an account or sign in. There is no form: creating an account creates a passkey and
  * nothing else, and the handle shown afterwards is derived on the server, so the person only approves a passkey.
  * Reached at `/login` too, the login page: once signed in, `onSignedIn` takes the person home to `/`. Signed in, it
- * also lists the account's machines and the organizations on Jive; signed in or not, it offers the appearance choice.
+ * also shows the Security key, Phone approval and the account's machines; signed in or not, it offers the appearance
+ * choice.
  */
 export function AccountPage({ onSignedIn }: { readonly onSignedIn: () => void }) {
   const [state, setState] = useState<State>({ status: "starting" });
@@ -78,8 +78,6 @@ export function AccountPage({ onSignedIn }: { readonly onSignedIn: () => void })
       {state.status === "signed-in" ? <SecurityKeyPanel /> : null}
 
       {state.status === "signed-in" ? <MachinesPanel /> : null}
-
-      {state.status === "signed-in" ? <OrganizationsPanel /> : null}
 
       {state.status === "signed-in" ? (phoneApproval.supported ? <PhoneApprovalPanel /> : <AddPhonePanel />) : null}
 

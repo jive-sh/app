@@ -158,11 +158,24 @@ export async function untrustMachine(machineId: string): Promise<void> {
 }
 
 /**
- * The organizations registered on Jive and their code repositories (`organizations:list`). Jive records no
- * membership yet, so none names its members or the account's role.
+ * The organizations registered on Jive, their code repositories and each one's Convex server (`organizations:list`).
+ * Jive records no membership yet, so none names its members or the account's role.
  */
 export async function loadOrganizations() {
   return await server.query(api.organizations.list, { sessionToken: await signedInToken() });
 }
 
 export type Organization = Awaited<ReturnType<typeof loadOrganizations>>[number];
+
+/**
+ * What creating an organization asks for its Convex server: `managed`, a server Jive creates in its own Convex team, or
+ * `selfHosted`, the person's own server at `url`, deployed to with `adminKey`.
+ */
+export type ConvexServerChoice =
+  | { readonly hosting: "managed" }
+  | { readonly hosting: "selfHosted"; readonly url: string; readonly adminKey: string };
+
+/** Creates an organization and its Convex server (`organizations:create`). */
+export async function createOrganization(input: { readonly name: string; readonly convexServer: ConvexServerChoice }): Promise<void> {
+  await server.action(api.organizations.create, { sessionToken: await signedInToken(), name: input.name, convexServer: input.convexServer });
+}
