@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { Spinner } from "tamagui";
 import { loadOrganizations, messageOf, type Organization } from "../session";
-import { useStyles } from "../theme";
+import { Card, CardTitle, ErrorText, Heading, Note, Panel, Value } from "../theme/components";
 import { DetailRow } from "./SignInRequestDetails";
 
 type State =
@@ -15,7 +15,6 @@ type State =
  * member list rather than showing one.
  */
 export function OrganizationsPanel() {
-  const styles = useStyles();
   const [state, setState] = useState<State>({ status: "loading" });
 
   useEffect(() => {
@@ -26,29 +25,29 @@ export function OrganizationsPanel() {
   }, []);
 
   return (
-    <View style={styles.panel}>
-      <Text style={styles.handle}>Organizations</Text>
-      {state.status === "loading" ? <ActivityIndicator /> : null}
-      {state.status === "failed" ? <Text style={styles.error}>{state.message}</Text> : null}
+    <Panel>
+      <Heading>Organizations</Heading>
+      {state.status === "loading" ? <Spinner color="color" /> : null}
+      {state.status === "failed" ? <ErrorText>{state.message}</ErrorText> : null}
       {state.status === "shown" ? (
         <>
-          <Text style={styles.note}>
+          <Note>
             {state.organizations.length === 0
               ? "No organization is registered on Jive yet."
               : "Jive doesn't record who belongs to an organization yet, so there is no role or member list. These are the organizations registered on Jive."}
-          </Text>
+          </Note>
           {state.organizations.map((organization) => (
-            <View key={organization.name} role="group" accessibilityLabel={`Organization ${organization.name}`} style={styles.card}>
-              <Text style={styles.cardTitle}>{organization.name}</Text>
+            <Card key={organization.name} role="group" aria-label={`Organization ${organization.name}`}>
+              <CardTitle>{organization.name}</CardTitle>
               <DetailRow label="Repositories">
                 {organization.codeRepositories.length === 0
-                  ? <Text style={styles.detailValue}>None</Text>
-                  : organization.codeRepositories.map(({ owner, name }) => <Text key={`${owner}/${name}`} style={styles.detailValue}>{owner}/{name}</Text>)}
+                  ? <Value>None</Value>
+                  : organization.codeRepositories.map(({ owner, name }) => <Value key={`${owner}/${name}`}>{owner}/{name}</Value>)}
               </DetailRow>
-            </View>
+            </Card>
           ))}
         </>
       ) : null}
-    </View>
+    </Panel>
   );
 }

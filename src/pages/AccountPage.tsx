@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
+import { Platform } from "react-native";
+import { Spinner } from "tamagui";
 import { phoneApproval } from "../phoneApproval";
 import { createAccount, loadAccount, messageOf, signIn, signOut, type Account } from "../session";
+import { ActionButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle, Title } from "../theme/components";
 import { AddPhonePanel } from "./AddPhonePanel";
 import { AppearancePanel } from "./AppearancePanel";
 import { InstallAppPanel } from "./InstallAppPanel";
@@ -9,7 +11,6 @@ import { MachinesPanel } from "./MachinesPanel";
 import { OrganizationsPanel } from "./OrganizationsPanel";
 import { PhoneApprovalPanel } from "./PhoneApprovalPanel";
 import { SecurityKeyPanel } from "./SecurityKeyPanel";
-import { useStyles } from "../theme";
 
 type State =
   | { readonly status: "starting" }
@@ -25,7 +26,6 @@ type State =
  * also lists the account's machines and the organizations on Jive; signed in or not, it offers the appearance choice.
  */
 export function AccountPage({ onSignedIn }: { readonly onSignedIn: () => void }) {
-  const styles = useStyles();
   const [state, setState] = useState<State>({ status: "starting" });
 
   const refresh = useCallback(async () => {
@@ -56,27 +56,23 @@ export function AccountPage({ onSignedIn }: { readonly onSignedIn: () => void })
   }, [refresh]);
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Jive</Text>
-      <Text style={styles.subtitle}>Connect your integrations and ship.</Text>
+    <PageContent>
+      <Title>Jive</Title>
+      <Subtitle>Connect your integrations and ship.</Subtitle>
 
       {state.status === "starting" || state.status === "working" ? (
-        <View style={styles.panel}>
-          <ActivityIndicator />
-          <Text style={styles.note}>{state.status === "working" ? state.label : "Checking your session"}</Text>
-        </View>
+        <Panel>
+          <Spinner color="color" />
+          <Note>{state.status === "working" ? state.label : "Checking your session"}</Note>
+        </Panel>
       ) : null}
 
       {state.status === "signed-in" ? (
-        <View style={styles.panel}>
-          <Text accessibilityLabel="Signed in as" style={styles.handle}>{state.account.username}</Text>
-          <Text style={styles.note}>
-            {state.account.passkeys.length === 1 ? "1 passkey" : `${state.account.passkeys.length} passkeys`}
-          </Text>
-          <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => void run("Signing out", signOut)}>
-            <Text style={styles.secondaryLabel}>Sign out</Text>
-          </Pressable>
-        </View>
+        <Panel>
+          <Heading aria-label="Signed in as">{state.account.username}</Heading>
+          <Note>{state.account.passkeys.length === 1 ? "1 passkey" : `${state.account.passkeys.length} passkeys`}</Note>
+          <ActionButton emphasis="secondary" onPress={() => void run("Signing out", signOut)}>Sign out</ActionButton>
+        </Panel>
       ) : null}
 
       {state.status === "signed-in" ? <SecurityKeyPanel /> : null}
@@ -88,22 +84,18 @@ export function AccountPage({ onSignedIn }: { readonly onSignedIn: () => void })
       {state.status === "signed-in" ? (phoneApproval.supported ? <PhoneApprovalPanel /> : <AddPhonePanel />) : null}
 
       {state.status === "anonymous" || state.status === "failed" ? (
-        <View style={styles.panel}>
-          <Pressable accessibilityRole="button" style={styles.primary} onPress={() => void run("Creating your passkey", () => createAccount())}>
-            <Text style={styles.primaryLabel}>Create an account</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => void run("Waiting for your passkey", () => signIn())}>
-            <Text style={styles.secondaryLabel}>Sign in</Text>
-          </Pressable>
-          <Text style={styles.note}>No password. Your passkey is the account.</Text>
-        </View>
+        <Panel>
+          <ActionButton emphasis="primary" onPress={() => void run("Creating your passkey", () => createAccount())}>Create an account</ActionButton>
+          <ActionButton emphasis="secondary" onPress={() => void run("Waiting for your passkey", () => signIn())}>Sign in</ActionButton>
+          <Note>No password. Your passkey is the account.</Note>
+        </Panel>
       ) : null}
 
-      {state.status === "failed" ? <Text style={styles.error}>{state.message}</Text> : null}
+      {state.status === "failed" ? <ErrorText>{state.message}</ErrorText> : null}
 
       <AppearancePanel />
 
       {Platform.OS === "web" ? <InstallAppPanel /> : null}
-    </View>
+    </PageContent>
   );
 }

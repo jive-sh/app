@@ -1,6 +1,8 @@
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform } from "react-native";
+import { XStack } from "tamagui";
 import { APPEARANCE_CHOICES, type AppearanceChoice } from "../appearanceChoice";
-import { useTheme } from "../theme";
+import { useAppearance } from "../theme";
+import { ActionButton, Heading, Note, Panel } from "../theme/components";
 
 const LABELS: Readonly<Record<AppearanceChoice, string>> = { system: "System", light: "Light", dark: "Dark" };
 
@@ -9,28 +11,21 @@ const LABELS: Readonly<Record<AppearanceChoice, string>> = { system: "System", l
  * chosen one is filled and marked ✓, so it differs from the others in shape and symbol as well as lightness.
  */
 export function AppearancePanel() {
-  const { choice, choose, styles } = useTheme();
+  const { choice, choose } = useAppearance();
   return (
-    <View style={styles.panel}>
-      <Text style={styles.handle}>Appearance</Text>
-      <View role="radiogroup" accessibilityLabel="Appearance" style={styles.segments}>
+    <Panel>
+      <Heading>Appearance</Heading>
+      <XStack role="radiogroup" aria-label="Appearance" gap="2">
         {APPEARANCE_CHOICES.map((option) => {
           const chosen = option === choice;
           return (
-            <Pressable
-              key={option}
-              role="radio"
-              aria-checked={chosen}
-              accessibilityLabel={LABELS[option]}
-              style={chosen ? styles.smallPrimary : styles.smallSecondary}
-              onPress={() => choose(option)}
-            >
-              <Text style={chosen ? styles.smallPrimaryLabel : styles.smallSecondaryLabel}>{chosen ? `✓ ${LABELS[option]}` : LABELS[option]}</Text>
-            </Pressable>
+            <ActionButton key={option} role="radio" checked={chosen} label={LABELS[option]} emphasis={chosen ? "primary" : "secondary"} size="small" onPress={() => choose(option)}>
+              {chosen ? `✓ ${LABELS[option]}` : LABELS[option]}
+            </ActionButton>
           );
         })}
-      </View>
-      <Text style={styles.note}>System follows {Platform.OS === "web" ? "your browser's" : "your phone's"} light or dark setting. Saved on this device.</Text>
-    </View>
+      </XStack>
+      <Note>System follows {Platform.OS === "web" ? "your browser's" : "your phone's"} light or dark setting. Saved on this device.</Note>
+    </Panel>
   );
 }

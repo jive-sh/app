@@ -1,28 +1,26 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useColorScheme } from "react-native";
+import { TamaguiProvider } from "tamagui";
+import { tamaguiConfig } from "../../tamagui.config";
 import { appearanceChoiceStore, type AppearanceChoice } from "../appearanceChoice";
-import { PALETTES, type Palette, type ThemeName } from "./palettes";
-import { stylesFor, type Styles } from "./styles";
+import type { ThemeName } from "./palettes";
 
-export type { Palette, ThemeName } from "./palettes";
+export type { ThemeName } from "./palettes";
 
-const STYLES: Readonly<Record<ThemeName, Styles>> = { light: stylesFor(PALETTES.light), dark: stylesFor(PALETTES.dark) };
-
-interface Theme {
+interface Appearance {
   readonly choice: AppearanceChoice;
   /** Saves the choice on this device and redraws every page in it. */
   readonly choose: (choice: AppearanceChoice) => void;
-  readonly name: ThemeName;
-  readonly palette: Palette;
-  readonly styles: Styles;
+  /** The Tamagui theme every page is drawn in. */
+  readonly themeName: ThemeName;
 }
 
-const ThemeContext = createContext<Theme | undefined>(undefined);
+const AppearanceContext = createContext<Appearance | undefined>(undefined);
 
 /**
- * The theme every page draws in: the one the person chose (`appearanceChoice`), or with `system` the phone's or
- * browser's own, light when it reports none. The saved choice is read once at start, and the pages draw in the
- * system's theme until it arrives.
+ * Draws every page in Tamagui's light or dark theme (`tamagui.config.ts`): the one the person chose
+ * (`appearanceChoice`), or with `system` the phone's or browser's own, light when it reports none. The saved choice is
+ * read once at start, and the pages draw in the system's theme until it arrives.
  */
 export function ThemeProvider({ children }: { readonly children: ReactNode }) {
   const systemScheme = useColorScheme();
@@ -39,18 +37,20 @@ export function ThemeProvider({ children }: { readonly children: ReactNode }) {
     void appearanceChoiceStore.save(chosen);
   }, []);
 
-  const theme = useMemo<Theme>(() => {
-    const name: ThemeName = choice === "system" ? (systemScheme === "dark" ? "dark" : "light") : choice;
-    return { choice, choose, name, palette: PALETTES[name], styles: STYLES[name] };
+  const appearance = useMemo<Appearance>(() => {
+    const themeName: ThemeName = choice === "system" ? (systemScheme === "dark" ? "dark" : "light") : choice;
+    return { choice, choose, themeName };
   }, [choice, choose, systemScheme]);
 
-  return <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>;
+  return (
+    <AppearanceContext.Provider value={appearance}>
+      <TamaguiProvider config={tamaguiConfig} defaultTheme={appearance.themeName}>{children}</TamaguiProvider>
+    </AppearanceContext.Provider>
+  );
 }
 
-export function useTheme(): Theme {
-  const theme = useContext(ThemeContext);
-  if (theme === undefined) throw new Error("useTheme is used outside ThemeProvider; App renders every page inside one");
-  return theme;
+export function useAppearance(): Appearance {
+  const appearance = useContext(AppearanceContext);
+  if (appearance === undefined) throw new Error("useAppearance is used outside ThemeProvider; App renders every page inside one");
+  return appearance;
 }
-
-export const useStyles = (): Styles => useTheme().styles;

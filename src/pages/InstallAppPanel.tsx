@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Linking, Pressable, Text, View } from "react-native";
+import { Linking } from "react-native";
+import { ActionButton, Heading, Note, Panel } from "../theme/components";
 import { QrCode } from "./QrCode";
-import { useStyles } from "../theme";
 
 /**
  * Where the Android app installs from: `/install-links.json`, which every deploy writes into the website from the
@@ -30,7 +30,6 @@ async function androidInstallUrl(): Promise<string | undefined> {
  * gets the same link as a QR code to scan with the phone. Shown only when the deploy wrote an Android link.
  */
 export function InstallAppPanel() {
-  const styles = useStyles();
   const [url, setUrl] = useState<string | undefined>(undefined);
   const device = deviceOf(typeof navigator === "undefined" ? "" : navigator.userAgent);
 
@@ -40,23 +39,21 @@ export function InstallAppPanel() {
 
   if (url === undefined) return null;
   return (
-    <View style={styles.panel}>
-      <Text style={styles.handle}>The Jive app</Text>
+    <Panel>
+      <Heading>The Jive app</Heading>
       {device === "android" ? (
         <>
-          <Pressable accessibilityRole="link" style={styles.primary} onPress={() => void Linking.openURL(url)}>
-            <Text style={styles.primaryLabel}>Install the Jive app</Text>
-          </Pressable>
-          <Text style={styles.note}>Approve sign-ins from your phone. Android asks to allow installing from your browser the first time.</Text>
+          <ActionButton emphasis="primary" role="link" onPress={() => void Linking.openURL(url)}>Install the Jive app</ActionButton>
+          <Note>Approve sign-ins from your phone. Android asks to allow installing from your browser the first time.</Note>
         </>
       ) : null}
       {device === "computer" ? (
         <>
           <QrCode text={url} label="QR code to install the Jive app on Android" />
-          <Text style={styles.note}>Scan with your Android phone's camera to install the Jive app, which approves sign-ins from your phone.</Text>
+          <Note>Scan with your Android phone's camera to install the Jive app, which approves sign-ins from your phone.</Note>
         </>
       ) : null}
-      {device === "iphone" ? <Text style={styles.note}>The Jive app is on Android for now; the iPhone app comes later.</Text> : null}
-    </View>
+      {device === "iphone" ? <Note>The Jive app is on Android for now; the iPhone app comes later.</Note> : null}
+    </Panel>
   );
 }

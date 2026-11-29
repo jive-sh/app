@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { Spinner } from "tamagui";
 import { loadMachines, messageOf, renameMachine, trustMachine, untrustMachine, type Machine } from "../session";
-import { useStyles } from "../theme";
+import { ActionButton, Actions, Card, CardTitle, ErrorText, Heading, Note, NotTrustedLabel, Panel, TextField, TrustedLabel, Value } from "../theme/components";
 import { DetailRow, placeNameOf } from "./SignInRequestDetails";
 
 /** A nickname being typed for one machine: `trust` trusts it under that name, `rename` only renames it. */
@@ -28,7 +28,6 @@ const whenText = (epochMs: number): string =>
  * Trust is a label on the machine's later sign-in requests; every sign-in still asks for the passkey.
  */
 export function MachinesPanel() {
-  const styles = useStyles();
   const [state, setState] = useState<State>({ status: "loading" });
 
   const refresh = useCallback(async () => {
@@ -54,17 +53,17 @@ export function MachinesPanel() {
   }, [refresh]);
 
   return (
-    <View style={styles.panel}>
-      <Text style={styles.handle}>Machines</Text>
-      {state.status === "loading" ? <ActivityIndicator /> : null}
-      {state.status === "failed" ? <Text style={styles.error}>{state.message}</Text> : null}
+    <Panel>
+      <Heading>Machines</Heading>
+      {state.status === "loading" ? <Spinner color="color" /> : null}
+      {state.status === "failed" ? <ErrorText>{state.message}</ErrorText> : null}
       {state.status === "shown" ? (
         <>
-          <Text style={styles.note}>
+          <Note>
             {state.machines.length === 0
               ? "No machine has signed in to your account yet. A machine shows here once you approve its jive login."
               : "Every machine you approved a sign-in from. Trusting one changes how its next sign-in request is labelled; it still needs your passkey."}
-          </Text>
+          </Note>
           {state.machines.map((machine) => (
             <MachineCard
               key={machine.machineId}
@@ -77,10 +76,10 @@ export function MachinesPanel() {
               onUntrust={() => void change(state.machines, () => untrustMachine(machine.machineId))}
             />
           ))}
-          {state.problem !== undefined ? <Text style={styles.error}>{state.problem}</Text> : null}
+          {state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
         </>
       ) : null}
-    </View>
+    </Panel>
   );
 }
 
@@ -91,67 +90,57 @@ function MachineCard(props: {
   readonly onSave: (editing: Editing) => void;
   readonly onUntrust: () => void;
 }) {
-  const styles = useStyles();
   const { machine, editing } = props;
   const place = machine.location === undefined ? undefined : placeNameOf(machine.location);
   return (
-    <View role="group" accessibilityLabel={`Machine ${machine.name}`} style={styles.card}>
-      <Text style={styles.cardTitle}>{machine.name}</Text>
-      <DetailRow label="Key"><Text style={styles.detailValue}>{machine.keyName}</Text></DetailRow>
+    <Card role="group" aria-label={`Machine ${machine.name}`}>
+      <CardTitle>{machine.name}</CardTitle>
+      <DetailRow label="Key"><Value>{machine.keyName}</Value></DetailRow>
       <DetailRow label="Trust">
-        {machine.trusted
-          ? <Text style={[styles.detailValue, styles.trusted]}>✓ Trusted</Text>
-          : <Text style={[styles.detailValue, styles.notTrusted]}>⚠ Not trusted</Text>}
+        {machine.trusted ? <TrustedLabel>✓ Trusted</TrustedLabel> : <NotTrustedLabel>⚠ Not trusted</NotTrustedLabel>}
       </DetailRow>
-      <DetailRow label="Near"><Text style={styles.detailValue}>{place === undefined ? "Unknown" : place}</Text></DetailRow>
-      <DetailRow label="Last signed in"><Text style={styles.detailValue}>{whenText(machine.lastSignedInAt)}</Text></DetailRow>
+      <DetailRow label="Near"><Value>{place === undefined ? "Unknown" : place}</Value></DetailRow>
+      <DetailRow label="Last signed in"><Value>{whenText(machine.lastSignedInAt)}</Value></DetailRow>
       {editing !== undefined ? (
         <>
-          <TextInput
-            accessibilityLabel={`Nickname for ${machine.name}`}
+          <TextField
+            aria-label={`Nickname for ${machine.name}`}
             placeholder="Nickname"
             value={editing.nickname}
-            onChangeText={(nickname) => props.onEdit({ ...editing, nickname })}
+            onChangeText={(nickname: string) => props.onEdit({ ...editing, nickname })}
             maxLength={80}
-            style={styles.input}
           />
-          <View style={styles.actions}>
-            <Pressable accessibilityRole="button" style={styles.smallPrimary} onPress={() => props.onSave(editing)}>
-              <Text style={styles.smallPrimaryLabel}>{editing.change === "trust" ? "Trust" : "Save"}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" style={styles.smallSecondary} onPress={() => props.onEdit(undefined)}>
-              <Text style={styles.smallSecondaryLabel}>Cancel</Text>
-            </Pressable>
-          </View>
+          <Actions>
+            <ActionButton emphasis="primary" size="small" onPress={() => props.onSave(editing)}>{editing.change === "trust" ? "Trust" : "Save"}</ActionButton>
+            <ActionButton emphasis="secondary" size="small" onPress={() => props.onEdit(undefined)}>Cancel</ActionButton>
+          </Actions>
         </>
       ) : (
-        <View style={styles.actions}>
+        <Actions>
           {machine.trusted ? (
             <>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Rename ${machine.name}`}
-                style={styles.smallSecondary}
+              <ActionButton
+                emphasis="secondary"
+                size="small"
+                label={`Rename ${machine.name}`}
                 onPress={() => props.onEdit({ machineId: machine.machineId, change: "rename", nickname: machine.name })}
               >
-                <Text style={styles.smallSecondaryLabel}>Rename</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Untrust ${machine.name}`} style={styles.smallSecondary} onPress={props.onUntrust}>
-                <Text style={styles.smallSecondaryLabel}>Untrust</Text>
-              </Pressable>
+                Rename
+              </ActionButton>
+              <ActionButton emphasis="secondary" size="small" label={`Untrust ${machine.name}`} onPress={props.onUntrust}>Untrust</ActionButton>
             </>
           ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Trust ${machine.name}`}
-              style={styles.smallPrimary}
+            <ActionButton
+              emphasis="primary"
+              size="small"
+              label={`Trust ${machine.name}`}
               onPress={() => props.onEdit({ machineId: machine.machineId, change: "trust", nickname: machine.osName === undefined ? machine.name : machine.osName })}
             >
-              <Text style={styles.smallPrimaryLabel}>Trust this machine</Text>
-            </Pressable>
+              Trust this machine
+            </ActionButton>
           )}
-        </View>
+        </Actions>
       )}
-    </View>
+    </Card>
   );
 }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
+import { Platform } from "react-native";
+import { Spinner } from "tamagui";
 import { phoneApproval } from "../phoneApproval";
 import { addPasskeyHere, claimPhoneLink, loadAccount, messageOf, storedToken, type PhoneLink } from "../session";
-import { useStyles } from "../theme";
+import { ActionButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle, Title } from "../theme/components";
 
 type Step = "claim" | "passkey" | "phoneApproval";
 
@@ -24,7 +25,6 @@ const LABELS: Readonly<Record<Step, string>> = {
  * to allow notifications). A step that fails stops with a button to retry from it.
  */
 export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
-  const styles = useStyles();
   const [state, setState] = useState<State>({ status: "working", step: "claim" });
 
   const runFrom = useCallback(async (first: Step) => {
@@ -53,37 +53,35 @@ export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
 
   if (Platform.OS === "web") {
     return (
-      <View style={styles.container}>
-        <Text style={styles.title}>Jive</Text>
-        <Text style={styles.note}>Open this link on your phone, in the Jive app.</Text>
-      </View>
+      <PageContent>
+        <Title>Jive</Title>
+        <Note>Open this link on your phone, in the Jive app.</Note>
+      </PageContent>
     );
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Jive</Text>
-      <Text style={styles.subtitle}>Add this phone</Text>
+    <PageContent>
+      <Title>Jive</Title>
+      <Subtitle>Add this phone</Subtitle>
       {state.status === "working" ? (
-        <View style={styles.panel}>
-          <ActivityIndicator />
-          <Text style={styles.note}>{LABELS[state.step]}</Text>
-        </View>
+        <Panel>
+          <Spinner color="color" />
+          <Note>{LABELS[state.step]}</Note>
+        </Panel>
       ) : null}
       {state.status === "stuck" ? (
-        <View style={styles.panel}>
-          <Text style={styles.error}>{state.problem}</Text>
-          <Pressable accessibilityRole="button" style={styles.primary} onPress={() => void runFrom(state.step)}>
-            <Text style={styles.primaryLabel}>Try again</Text>
-          </Pressable>
-        </View>
+        <Panel>
+          <ErrorText>{state.problem}</ErrorText>
+          <ActionButton emphasis="primary" onPress={() => void runFrom(state.step)}>Try again</ActionButton>
+        </Panel>
       ) : null}
       {state.status === "done" ? (
-        <View style={styles.panel}>
-          <Text style={styles.handle}>{state.username}</Text>
-          <Text style={styles.note}>This phone now approves sign-ins. When a program runs jive login, tap the notification here.</Text>
-        </View>
+        <Panel>
+          <Heading>{state.username}</Heading>
+          <Note>This phone now approves sign-ins. When a program runs jive login, tap the notification here.</Note>
+        </Panel>
       ) : null}
-    </View>
+    </PageContent>
   );
 }

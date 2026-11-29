@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { Spinner } from "tamagui";
 import { phoneApproval } from "../phoneApproval";
 import { messageOf, storedToken } from "../session";
-import { useStyles } from "../theme";
+import { ActionButton, ErrorText, Heading, Note, Panel } from "../theme/components";
 
 type State =
   | { readonly status: "checking" }
@@ -14,7 +14,6 @@ type State =
  * a notification, and tapping it asks for this phone's passkey. Rendered only where `phoneApproval.supported`.
  */
 export function PhoneApprovalPanel() {
-  const styles = useStyles();
   const [state, setState] = useState<State>({ status: "checking" });
 
   const withToken = useCallback(async <A,>(use: (sessionToken: string) => Promise<A>): Promise<A> => {
@@ -41,27 +40,21 @@ export function PhoneApprovalPanel() {
   }, [withToken]);
 
   return (
-    <View style={styles.panel}>
-      <Text style={styles.handle}>Phone approval</Text>
-      {state.status === "checking" || state.status === "working" ? <ActivityIndicator /> : (
+    <Panel>
+      <Heading>Phone approval</Heading>
+      {state.status === "checking" || state.status === "working" ? <Spinner color="color" /> : (
         <>
-          <Text style={styles.note}>
+          <Note>
             {state.status === "on"
               ? "On: a program's sign-in comes to this phone. Tap the notification and use your passkey."
               : "Approve program sign-ins (jive login) from this phone with your passkey."}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            style={state.status === "on" ? styles.secondary : styles.primary}
-            onPress={() => void change(state.status === "off")}
-          >
-            <Text style={state.status === "on" ? styles.secondaryLabel : styles.primaryLabel}>
-              {state.status === "on" ? "Turn off" : "Turn on phone approval"}
-            </Text>
-          </Pressable>
-          {state.problem !== undefined ? <Text style={styles.error}>{state.problem}</Text> : null}
+          </Note>
+          <ActionButton emphasis={state.status === "on" ? "secondary" : "primary"} onPress={() => void change(state.status === "off")}>
+            {state.status === "on" ? "Turn off" : "Turn on phone approval"}
+          </ActionButton>
+          {state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
         </>
       )}
-    </View>
+    </Panel>
   );
 }

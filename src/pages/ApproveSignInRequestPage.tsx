@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { Spinner } from "tamagui";
 import { createAccount, describeSignInRequest, messageOf, signIn, type SignInRequestApproval } from "../session";
 import { trustOfferOf } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";
+import { ActionButton, ErrorText, PageContent, Panel, Subtitle, Title } from "../theme/components";
 import { SignInRequestDetails, type SignInRequestShown } from "./SignInRequestDetails";
-import { useStyles } from "../theme";
 import { TrustThisMachine, type TrustChoice } from "./TrustThisMachine";
 
 type State =
@@ -30,7 +30,6 @@ type State =
  * for, the Sign in button is there as from a link.
  */
 export function ApproveSignInRequestPage({ visit, onApproved }: { readonly visit: ApprovalVisit; readonly onApproved: () => void }) {
-  const styles = useStyles();
   const { requestId, openedFrom } = visit;
   const [state, setState] = useState<State>({ status: "starting" });
   const [trustChoice, setTrustChoice] = useState<TrustChoice>({ trusted: false, machineName: "" });
@@ -76,31 +75,27 @@ export function ApproveSignInRequestPage({ visit, onApproved }: { readonly visit
     : { requestId };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Jive</Text>
-      <Text style={styles.subtitle}>A program asks to sign in to your Jive account</Text>
+    <PageContent>
+      <Title>Jive</Title>
+      <Subtitle>A program asks to sign in to your Jive account</Subtitle>
 
-      {state.status === "starting" ? <View style={styles.panel}><ActivityIndicator /></View> : null}
+      {state.status === "starting" ? <Panel><Spinner color="color" /></Panel> : null}
 
       {shownRequest !== undefined ? (
-        <View style={styles.panel}>
+        <Panel>
           <SignInRequestDetails request={shownRequest} />
           {trustOffer !== undefined ? <TrustThisMachine choice={trustChoice} onChange={setTrustChoice} /> : null}
-          {state.status === "working" ? <ActivityIndicator /> : (
+          {state.status === "working" ? <Spinner color="color" /> : (
             <>
-              <Pressable accessibilityRole="button" style={styles.primary} onPress={() => void approve({ request: shownRequest, ceremony: signIn, approval: approvalChosen })}>
-                <Text style={styles.primaryLabel}>Sign in</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => void approve({ request: shownRequest, ceremony: createAccount, approval: approvalChosen })}>
-                <Text style={styles.secondaryLabel}>Create an account</Text>
-              </Pressable>
+              <ActionButton emphasis="primary" onPress={() => void approve({ request: shownRequest, ceremony: signIn, approval: approvalChosen })}>Sign in</ActionButton>
+              <ActionButton emphasis="secondary" onPress={() => void approve({ request: shownRequest, ceremony: createAccount, approval: approvalChosen })}>Create an account</ActionButton>
             </>
           )}
-        </View>
+        </Panel>
       ) : null}
 
-      {state.status === "ready" && state.problem !== undefined ? <Text style={styles.error}>{state.problem}</Text> : null}
-      {state.status === "failed" ? <Text style={styles.error}>{state.message}</Text> : null}
-    </View>
+      {state.status === "ready" && state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
+      {state.status === "failed" ? <ErrorText>{state.message}</ErrorText> : null}
+    </PageContent>
   );
 }

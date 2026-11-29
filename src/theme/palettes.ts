@@ -1,27 +1,28 @@
 /**
- * Every colour the app draws, one palette per theme. Alex is colourblind, so meaning never rests on colour alone (the
- * trust labels carry ✓ or ⚠ and words, the selected appearance carries ✓) and colours drawn side by side differ in
- * lightness: text against the background, the not-trusted box against the page, a filled button against an outlined one.
+ * Every colour the app draws, one palette per theme, keyed by the Tamagui theme value each one becomes
+ * (`tamagui.config.ts`): `background`, `color` and `border-color` are Tamagui's own names, which its components read,
+ * and the rest are this app's. Alex is colourblind, so meaning never rests on colour alone (the trust labels carry ✓ or
+ * ⚠ and words, the selected appearance carries ✓) and colours drawn side by side differ in lightness: text against
+ * the background, the not-trusted box against the page, a filled button against an outlined one.
  */
 export interface Palette {
   readonly background: string;
-  readonly text: string;
-  /** Notes and labels, a step lighter (light theme) or darker (dark theme) than `text`, still readable on the background. */
-  readonly mutedText: string;
+  readonly color: string;
+  /** Notes and labels, a step lighter (light theme) or darker (dark theme) than `color`, still readable on the background. */
+  readonly "muted-color": string;
   /** Outlines of buttons, fields and cards. */
-  readonly border: string;
+  readonly "border-color": string;
+  readonly "placeholder-color": string;
   /** A filled button: the theme's text colour as its background. */
-  readonly primaryBackground: string;
-  readonly primaryText: string;
-  readonly errorText: string;
+  readonly "primary-background": string;
+  readonly "primary-color": string;
+  readonly "error-color": string;
   /** "✓ Trusted", bold beside its symbol. */
-  readonly trustedText: string;
+  readonly "trusted-color": string;
   /** "⚠ Not trusted", on a box far from the background in lightness. */
-  readonly notTrustedBackground: string;
-  readonly notTrustedText: string;
-  readonly disabledText: string;
-  /** The status bar's icons: dark on the light theme, light on the dark theme. */
-  readonly statusBarStyle: "dark-content" | "light-content";
+  readonly "not-trusted-background": string;
+  readonly "not-trusted-color": string;
+  readonly "disabled-color": string;
 }
 
 export type ThemeName = "light" | "dark";
@@ -29,30 +30,30 @@ export type ThemeName = "light" | "dark";
 export const PALETTES: Readonly<Record<ThemeName, Palette>> = {
   light: {
     background: "#ffffff",
-    text: "#111111",
-    mutedText: "#4d4d4d",
-    border: "#767676",
-    primaryBackground: "#111111",
-    primaryText: "#ffffff",
-    errorText: "#a40e0e",
-    trustedText: "#12632b",
-    notTrustedBackground: "#f6d27a",
-    notTrustedText: "#2e1f00",
-    disabledText: "#8a8a8a",
-    statusBarStyle: "dark-content",
+    color: "#111111",
+    "muted-color": "#4d4d4d",
+    "border-color": "#767676",
+    "placeholder-color": "#6b6b6b",
+    "primary-background": "#111111",
+    "primary-color": "#ffffff",
+    "error-color": "#a40e0e",
+    "trusted-color": "#12632b",
+    "not-trusted-background": "#f6d27a",
+    "not-trusted-color": "#2e1f00",
+    "disabled-color": "#8a8a8a",
   },
   dark: {
     background: "#121212",
-    text: "#f1f1f1",
-    mutedText: "#b3b3b3",
-    border: "#8c8c8c",
-    primaryBackground: "#f1f1f1",
-    primaryText: "#121212",
-    errorText: "#ff9b8f",
-    trustedText: "#7fd69a",
-    notTrustedBackground: "#6b4f00",
-    notTrustedText: "#ffe7a8",
-    disabledText: "#7a7a7a",
-    statusBarStyle: "light-content",
+    color: "#f1f1f1",
+    "muted-color": "#b3b3b3",
+    "border-color": "#8c8c8c",
+    "placeholder-color": "#9a9a9a",
+    "primary-background": "#f1f1f1",
+    "primary-color": "#121212",
+    "error-color": "#ff9b8f",
+    "trusted-color": "#7fd69a",
+    "not-trusted-background": "#6b4f00",
+    "not-trusted-color": "#ffe7a8",
+    "disabled-color": "#7a7a7a",
   },
 };

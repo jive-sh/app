@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
+import { Platform } from "react-native";
+import { Spinner } from "tamagui";
 import { loadSshPublicKey, messageOf } from "../session";
-import { useStyles } from "../theme";
+import { ActionButton, ErrorText, Heading, Note, Panel, PublicKeyText } from "../theme/components";
 
 type State =
   | { readonly status: "loading" }
@@ -14,7 +15,6 @@ type State =
  * text is selectable, since copying there would need a native module the installed app lacks.
  */
 export function SecurityKeyPanel() {
-  const styles = useStyles();
   const [state, setState] = useState<State>({ status: "loading" });
 
   useEffect(() => {
@@ -34,21 +34,19 @@ export function SecurityKeyPanel() {
   }, []);
 
   return (
-    <View style={styles.panel}>
-      <Text style={styles.handle}>Security key</Text>
-      {state.status === "loading" ? <ActivityIndicator /> : null}
+    <Panel>
+      <Heading>Security key</Heading>
+      {state.status === "loading" ? <Spinner color="color" /> : null}
       {state.status === "shown" ? (
         <>
-          <Text style={styles.note}>Your SSH public key. Jive signs your commits and pushes with it.</Text>
-          <Text accessibilityLabel="SSH public key" selectable style={styles.publicKey}>{state.publicKey}</Text>
+          <Note>Your SSH public key. Jive signs your commits and pushes with it.</Note>
+          <PublicKeyText aria-label="SSH public key" select="text">{state.publicKey}</PublicKeyText>
           {Platform.OS === "web" ? (
-            <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => void copy(state.publicKey)}>
-              <Text style={styles.secondaryLabel}>{state.copied ? "Copied" : "Copy"}</Text>
-            </Pressable>
+            <ActionButton emphasis="secondary" onPress={() => void copy(state.publicKey)}>{state.copied ? "Copied" : "Copy"}</ActionButton>
           ) : null}
         </>
       ) : null}
-      {state.status === "failed" ? <Text style={styles.error}>{state.message}</Text> : null}
-    </View>
+      {state.status === "failed" ? <ErrorText>{state.message}</ErrorText> : null}
+    </Panel>
   );
 }

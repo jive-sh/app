@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { Spinner } from "tamagui";
 import { messageOf, openPhoneLink, phoneLinkClaimed, type PhoneLink } from "../session";
 import { phoneLinkUrl } from "../signInRequestLink/parse";
+import { ActionButton, ErrorText, Note, Panel } from "../theme/components";
 import { QrCode } from "./QrCode";
-import { useStyles } from "../theme";
 
 type State =
   | { readonly status: "idle"; readonly problem?: string }
@@ -19,7 +19,6 @@ const CLAIM_POLL_MS = 2000;
  * which claims the session, makes a passkey of its own and turns on phone approval (`AddThisPhonePage`).
  */
 export function AddPhonePanel() {
-  const styles = useStyles();
   const [state, setState] = useState<State>({ status: "idle" });
 
   const start = useCallback(async () => {
@@ -45,24 +44,22 @@ export function AddPhonePanel() {
   }, [state]);
 
   return (
-    <View style={styles.panel}>
+    <Panel>
       {state.status === "idle" ? (
         <>
-          <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => void start()}>
-            <Text style={styles.secondaryLabel}>Add a phone</Text>
-          </Pressable>
-          <Text style={styles.note}>Approve sign-ins from your phone with the Jive app.</Text>
-          {state.problem !== undefined ? <Text style={styles.error}>{state.problem}</Text> : null}
+          <ActionButton emphasis="secondary" onPress={() => void start()}>Add a phone</ActionButton>
+          <Note>Approve sign-ins from your phone with the Jive app.</Note>
+          {state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
         </>
       ) : null}
-      {state.status === "working" ? <ActivityIndicator /> : null}
+      {state.status === "working" ? <Spinner color="color" /> : null}
       {state.status === "showing" ? (
         <>
           <QrCode text={phoneLinkUrl(window.location.origin, state.link)} label="QR code that signs in the Jive app on your phone" />
-          <Text style={styles.note}>Scan this with your phone's camera. The Jive app opens and signs in. It works once, for ten minutes.</Text>
+          <Note>Scan this with your phone's camera. The Jive app opens and signs in. It works once, for ten minutes.</Note>
         </>
       ) : null}
-      {state.status === "added" ? <Text style={styles.note}>Your phone is signed in. Finish on the phone.</Text> : null}
-    </View>
+      {state.status === "added" ? <Note>Your phone is signed in. Finish on the phone.</Note> : null}
+    </Panel>
   );
 }

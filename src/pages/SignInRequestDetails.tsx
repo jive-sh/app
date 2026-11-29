@@ -1,5 +1,6 @@
-import { Text, View } from "react-native";
-import { useStyles } from "../theme";
+import type { ReactNode } from "react";
+import { Text, XStack, YStack } from "tamagui";
+import { NotTrustedLabel, TrustedLabel, Value } from "../theme/components";
 
 export interface SignInRequestShown {
   readonly callers: ReadonlyArray<{ readonly programs: ReadonlyArray<string> }>;
@@ -27,55 +28,52 @@ export const placeNameOf = (location: { readonly city?: string; readonly region?
  * programs.
  */
 export function SignInRequestDetails({ request }: { readonly request: SignInRequestShown }) {
-  const styles = useStyles();
   const programChains = request.callers.map(({ programs }) => programs.join(" › ")).filter((chain) => chain !== "");
   return (
-    <View style={styles.details}>
+    <YStack self="stretch" gap="2" maxW={360}>
       {programChains.length > 0 ? (
         <DetailRow label="Asked by">
-          {programChains.map((chain, index) => <Text key={index} style={styles.detailValue}>{chain}</Text>)}
+          {programChains.map((chain, index) => <Value key={index}>{chain}</Value>)}
         </DetailRow>
       ) : null}
       {request.machine !== undefined ? (
         <>
-          <DetailRow label="Machine"><Text style={styles.detailValue}>{request.machine.name}</Text></DetailRow>
+          <DetailRow label="Machine"><Value>{request.machine.name}</Value></DetailRow>
           {request.machine.keyName !== undefined ? (
-            <DetailRow label="Key"><Text style={styles.detailValue}>{request.machine.keyName}</Text></DetailRow>
+            <DetailRow label="Key"><Value>{request.machine.keyName}</Value></DetailRow>
           ) : null}
           <DetailRow label="Trust">
-            {request.machine.trusted
-              ? <Text style={[styles.detailValue, styles.trusted]}>✓ Trusted machine</Text>
-              : <Text style={[styles.detailValue, styles.notTrusted]}>⚠ Not trusted</Text>}
+            {request.machine.trusted ? <TrustedLabel>✓ Trusted machine</TrustedLabel> : <NotTrustedLabel>⚠ Not trusted</NotTrustedLabel>}
           </DetailRow>
         </>
       ) : null}
       {request.unidentifiedMachine !== undefined ? (
         <>
           <DetailRow label="Machine">
-            <Text style={[styles.detailValue, styles.notTrusted]}>⚠ Unknown machine</Text>
-            <Text style={styles.detailValue}>An old version of jive that can't say which machine it is. Upgrade jive on that machine (jive upgrade) to see its name and where it is.</Text>
+            <NotTrustedLabel>⚠ Unknown machine</NotTrustedLabel>
+            <Value>An old version of jive that can't say which machine it is. Upgrade jive on that machine (jive upgrade) to see its name and where it is.</Value>
           </DetailRow>
           {request.unidentifiedMachine.previousSignInAt !== undefined ? (
-            <DetailRow label="Last signed in"><Text style={styles.detailValue}>{new Date(request.unidentifiedMachine.previousSignInAt).toLocaleString()}</Text></DetailRow>
+            <DetailRow label="Last signed in"><Value>{new Date(request.unidentifiedMachine.previousSignInAt).toLocaleString()}</Value></DetailRow>
           ) : null}
         </>
       ) : null}
       {request.location !== undefined && placeNameOf(request.location) !== undefined ? (
-        <DetailRow label="Near"><Text style={styles.detailValue}>{placeNameOf(request.location)}</Text></DetailRow>
+        <DetailRow label="Near"><Value>{placeNameOf(request.location)}</Value></DetailRow>
       ) : null}
       {request.ipAddress !== undefined ? (
-        <DetailRow label="IP address"><Text style={styles.detailValue}>{request.ipAddress}</Text></DetailRow>
+        <DetailRow label="IP address"><Value>{request.ipAddress}</Value></DetailRow>
       ) : null}
-    </View>
+    </YStack>
   );
 }
 
-export function DetailRow({ label, children }: { readonly label: string; readonly children: React.ReactNode }) {
-  const styles = useStyles();
+/** One labelled row: its label in a fixed-width column, its values stacked beside it. */
+export function DetailRow({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
-    <View role="group" accessibilityLabel={label} style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <View style={styles.detailValues}>{children}</View>
-    </View>
+    <XStack role="group" aria-label={label} gap="3">
+      <Text color="muted-color" fontSize={14} w={104}>{label}</Text>
+      <YStack flex={1} gap="0-5">{children}</YStack>
+    </XStack>
   );
 }
