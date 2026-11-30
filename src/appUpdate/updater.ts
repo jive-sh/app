@@ -11,7 +11,16 @@ export type UpdateStatus =
   | { readonly kind: "upToDate" }
   /** Downloaded, and a restart into it was already made once: the next launch decides. */
   | { readonly kind: "triedBefore" }
-  | { readonly kind: "failed"; readonly why: string };
+  | { readonly kind: "failed"; readonly step: UpdateStep; readonly noConnection: boolean };
+
+/** What was being done when it failed. */
+export type UpdateStep = "check" | "download" | "restart";
+
+const FAILED: Readonly<Record<UpdateStep, string>> = {
+  check: "couldn't check for a new version",
+  download: "couldn't download the new version",
+  restart: "couldn't restart into the new version",
+};
 
 export function updateStatusText(status: UpdateStatus): string | undefined {
   switch (status.kind) {
@@ -22,7 +31,7 @@ export function updateStatusText(status: UpdateStatus): string | undefined {
     case "restarting": return "restarting into the new version";
     case "upToDate": return "up to date";
     case "triedBefore": return "a newer version did not start, so this one stays";
-    case "failed": return `could not check for a new version: ${status.why}`;
+    case "failed": return status.noConnection ? `${FAILED[status.step]}: no connection` : FAILED[status.step];
   }
 }
 
@@ -38,15 +47,14 @@ export interface UpdateSource {
 }
 
 const KEPT = 20;
-const LONGEST_WHY = 140;
 
-/** What went wrong, without what expo-updates and Expo's modules wrap around it: the call's name and each step it was part of. */
-export function whyOf(cause: unknown): string {
-  const said = (cause instanceof Error ? cause.message : String(cause)).replace(/\s+/g, " ").trim();
-  const innermost = said.split("Caused by: ").at(-1)!;
-  const why = innermost.replace(/^(?:Failed to (?:check for|download remote|download new) update: )+/, "");
-  return why.length <= LONGEST_WHY ? why : `${why.slice(0, LONGEST_WHY - 1)}…`;
-}
+/**
+ * Whether a failure says the device has no connection, as Android and iOS word it. A timeout or a server's own refusal
+ * doesn't say that, so it isn't called one. The whole error stays in expo-updates' own log.
+ */
+export const saysNoConnection = (cause: unknown): boolean =>
+  /unable to resolve host|no address associated with hostname|network is unreachable|ENETUNREACH|software caused connection abort|internet connection appears to be offline/i
+    .test(cause instanceof Error ? cause.message : String(cause));
 
 export interface Updater {
   /** Checks, downloads what is newer, and restarts into it once nothing holds it. One at a time: a call made meanwhile joins the running one. */
@@ -99,7 +107,7 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
       restarting = false;
       writtenDown = undefined;
       ready = undefined;
-      onStatus({ kind: "failed", why: whyOf(cause) });
+      onStatus({ kind: "failed", step: "restart", noConnection: saysNoConnection(cause) });
     } finally {
       deciding = false;
     }
@@ -107,6 +115,7 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
 
   const checkOnce = async (): Promise<void> => {
     if (restarting) return;
+    let step: UpdateStep = "check";
     try {
       onStatus({ kind: "checking" });
       const found = await source.check();
@@ -116,17 +125,18 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
         return;
       }
       if (found.updateId !== ready) {
+        step = "download";
         onStatus({ kind: "downloading" });
         const { downloaded } = await source.fetch();
         if (!downloaded) {
-          onStatus({ kind: "failed", why: "the new version was found but not downloaded" });
+          onStatus({ kind: "failed", step, noConnection: false });
           return;
         }
         ready = found.updateId;
       }
       await restartWhenFree();
     } catch (cause) {
-      onStatus({ kind: "failed", why: whyOf(cause) });
+      onStatus({ kind: "failed", step, noConnection: saysNoConnection(cause) });
     }
   };
 

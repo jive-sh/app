@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHolds, holds as appHolds, withoutRestart } from "./holds";
-import { createUpdater, updateStatusText, whyOf, type UpdateStatus, type UpdateSource } from "./updater";
+import { createUpdater, saysNoConnection, updateStatusText, type UpdateStatus, type UpdateSource } from "./updater";
 
 /** A phone whose server offers `offered`, and what a restart does to it. Restarting makes a new updater, as a real one does. */
 function phone(start: { readonly offered: string | undefined; readonly restarted?: ReadonlyArray<string> }) {
@@ -158,36 +158,43 @@ describe("it never loops", () => {
 
 describe("a failed check or download changes nothing but the line", () => {
   test.each([
-    { name: "offline", set: { checkFails: "Unable to resolve host \"u.expo.dev\"" }, why: "Unable to resolve host \"u.expo.dev\"" },
-    { name: "a download that breaks off", set: { fetchFails: "unexpected end of stream" }, why: "unexpected end of stream" },
-    { name: "a download with nothing in it", set: { downloads_ok: false }, why: "the new version was found but not downloaded" },
-  ])("$name", async ({ set, why }) => {
+    { name: "offline", set: { checkFails: "Unable to resolve host \"u.expo.dev\"" }, failed: { step: "check", noConnection: true }, line: "couldn't check for a new version: no connection" },
+    { name: "a check the server refuses", set: { checkFails: "HTTP response error 503" }, failed: { step: "check", noConnection: false }, line: "couldn't check for a new version" },
+    { name: "a download that breaks off", set: { fetchFails: "unexpected end of stream" }, failed: { step: "download", noConnection: false }, line: "couldn't download the new version" },
+    { name: "a download that loses the network", set: { fetchFails: "Network is unreachable" }, failed: { step: "download", noConnection: true }, line: "couldn't download the new version: no connection" },
+    { name: "a download with nothing in it", set: { downloads_ok: false }, failed: { step: "download", noConnection: false }, line: "couldn't download the new version" },
+  ])("$name", async ({ set, failed, line }) => {
     const { world, boot } = phone({ offered: "new" });
     Object.assign(world, set);
     await boot().run();
-    expect({ last: world.statuses.at(-1), reloads: world.reloads, restarted: world.restarted }).toEqual({ last: { kind: "failed", why }, reloads: [], restarted: [] });
+    expect({ last: world.statuses.at(-1), reloads: world.reloads, restarted: world.restarted }).toEqual({ last: { kind: "failed", ...failed } as UpdateStatus, reloads: [], restarted: [] });
+    expect(updateStatusText(world.statuses.at(-1)!)).toBe(line);
     Object.assign(world, { checkFails: undefined, fetchFails: undefined, downloads_ok: true });
     await boot().run();
     expect(world.reloads).toEqual(["new"]);
   });
 });
 
-describe("why a check failed", () => {
+describe("whether a failure says there is no connection", () => {
   test.each([
-    { name: "offline, as the phone says it", said: "Call to function 'ExpoUpdates.checkForUpdateAsync' has been rejected.\n→ Caused by: Failed to check for update: Failed to download remote update: Unable to resolve host \"u.expo.dev\": No address associated with hostname: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)", why: "Unable to resolve host \"u.expo.dev\": No address associated with hostname: android_getaddrinfo failed: EAI_NODATA (No address associated wit…" },
-    { name: "a short reason with nothing around it", said: "timeout", why: "timeout" },
-    { name: "a wrapped short reason", said: "Call to function 'ExpoUpdates.fetchUpdateAsync' has been rejected. → Caused by: Failed to download new update: timeout", why: "timeout" },
-  ])("$name", ({ said, why }) => {
-    expect(whyOf(new Error(said))).toBe(why);
-    expect(whyOf(said).length).toBeLessThanOrEqual(140);
+    { name: "airplane mode, as Android says it", said: "Call to function 'ExpoUpdates.checkForUpdateAsync' has been rejected.\n→ Caused by: Failed to check for update: Failed to download remote update: Unable to resolve host \"u.expo.dev\": No address associated with hostname: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)", noConnection: true },
+    { name: "a network that goes nowhere", said: "Failed to connect: connect failed: ENETUNREACH (Network is unreachable)", noConnection: true },
+    { name: "a network that went away", said: "Software caused connection abort", noConnection: true },
+    { name: "an iPhone offline", said: "The Internet connection appears to be offline.", noConnection: true },
+    { name: "a timeout", said: "timeout", noConnection: false },
+    { name: "a refusal by the update server", said: "Failed to check for update: HTTP response error 503", noConnection: false },
+    { name: "a server that is down", said: "Failed to connect to u.expo.dev/203.0.113.9:443: ECONNREFUSED (Connection refused)", noConnection: false },
+  ])("$name: $noConnection", ({ said, noConnection }) => {
+    expect(saysNoConnection(new Error(said))).toBe(noConnection);
+    expect(saysNoConnection(said)).toBe(noConnection);
   });
 });
 
 test("the line says each state in words", () => {
   expect([
-    { kind: "notChecked" }, { kind: "checking" }, { kind: "downloading" }, { kind: "waiting" }, { kind: "restarting" }, { kind: "upToDate" }, { kind: "triedBefore" }, { kind: "failed", why: "no network" },
+    { kind: "notChecked" }, { kind: "checking" }, { kind: "downloading" }, { kind: "waiting" }, { kind: "restarting" }, { kind: "upToDate" }, { kind: "triedBefore" }, { kind: "failed", step: "restart", noConnection: false },
   ].map((status) => updateStatusText(status as UpdateStatus))).toEqual([
     undefined, "checking for a new version", "downloading a new version", "a new version is ready, restarting into it when you leave this page", "restarting into the new version", "up to date",
-    "a newer version did not start, so this one stays", "could not check for a new version: no network",
+    "a newer version did not start, so this one stays", "couldn't restart into the new version",
   ]);
 });
