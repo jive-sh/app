@@ -43,7 +43,7 @@ test("every page can be read and pressed in full, and the check fails on a page 
             yield* inBrowser("picture", () => page.screenshot({ path: resolve(SCRATCH, "layout", `${file}.png`) }));
           }),
         });
-        yield* inBrowser("a short window", () => page.setViewportSize({ width: 412, height: 480 }));
+        yield* inBrowser("a short window", () => page.setViewportSize({ width: 412, height: 320 }));
         // The dropped list is drawn again for the new window's height; measured before that, the page has the old one's.
         yield* Effect.sleep("500 millis");
         const tall = yield* inBrowser("measure the page's height", () => page.evaluate(() => {
@@ -63,6 +63,7 @@ test("every page can be read and pressed in full, and the check fails on a page 
       }),
     });
     writeFileSync(resolve(SCRATCH, "layout.json"), JSON.stringify(positions, null, 1));
+    yield* Effect.logInfo(`problems found on each tall page once squeezed: ${JSON.stringify([...caughtWhenSqueezed])}`);
     expect(browser.pageErrors).toEqual([]);
   });
   // A covered control can also stop the walk, so what was measured by then is reported first.
