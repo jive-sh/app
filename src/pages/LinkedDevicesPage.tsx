@@ -2,45 +2,46 @@ import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
-import { loadMachines, messageOf, renameMachine, trustMachine, untrustMachine, type Account, type Machine } from "../session";
+import { loadDevices, messageOf, renameDevice, trustDevice, untrustDevice, type Account, type Device } from "../session";
 import { thisDeviceName } from "../thisDevice";
-import { ErrorText, NotTrustedLabel, TextField, TrustedLabel } from "../theme/components";
-import { Dim, PageColumn, Row, RowAction, RowActions, RowName, RowTop, Tag } from "../theme/rows";
-import { Spinner } from "../theme/tamagui";
+import { ErrorText, NotTrustedLabel, Text, TextField, TrustedLabel } from "../theme/components";
+import { Dim, PageColumn, Row, RowAction, RowActions, RowName, RowTop, Setting, Tag } from "../theme/rows";
+import { Spinner, YStack } from "../theme/tamagui";
 import { AddPhonePanel } from "./AddPhonePanel";
 import { AppearanceSetting } from "./AppearanceSetting";
+import { DeviceHistory } from "./DeviceHistory";
+import { activeText, deviceDetail, deviceNameOf } from "./deviceTexts";
 import { InstallAppPanel } from "./InstallAppPanel";
 import { RemoteApprovalSetting } from "./RemoteApprovalSetting";
-import { signedInText } from "./signedInText";
 
-/** A name being typed for one machine: `trust` trusts it under that name, `rename` only renames it. */
+/** A name being typed for one device: `trust` trusts it under that name, `rename` only renames it. */
 interface Editing {
-  readonly machineId: string;
+  readonly deviceId: string;
   readonly change: "trust" | "rename";
-  readonly nickname: string;
+  readonly name: string;
 }
 
 type State =
   | { readonly status: "loading" }
-  | { readonly status: "shown"; readonly machines: ReadonlyArray<Machine>; readonly editing?: Editing; readonly problem?: string }
+  | { readonly status: "shown"; readonly devices: ReadonlyArray<Device>; readonly at: number; readonly editing?: Editing; readonly problem?: string }
   | { readonly status: "failed"; readonly message: string };
 
 /**
- * Account, Linked Devices: a row for each device. This one is first, with who is signed in, its own settings and Sign
- * out; then every machine whose sign-in request the account approved (`machines:list`), the one that signed in last
- * first, each with its name, ✓ Trusted or ⚠ Not trusted in words, its key name (three words from its public key, which a
- * copied name can't fake), roughly where its last sign-in came from and when that was. Trust is a label on the machine's
- * later sign-in requests; every sign-in still asks for the passkey. On the website, Add a phone and the app's install
- * link end the page.
+ * Account, Linked Devices: a row for each device signed in to the account (`linkedDevices:list`), this one first with who
+ * is signed in, its own settings and Sign out. A row has the device's name, whether it is in use (● or ○ and words), for a
+ * computer ✓ Trusted or ⚠ Not trusted, its key name (three words from its public key, which a copied name can't fake),
+ * and Rename, History and Trust. Trust is a label on a computer's later sign-in requests; every sign-in still asks for the
+ * passkey. On the website, Add a phone and the app's install link end the page.
  */
 export function LinkedDevicesPage({ account, onSignOut }: { readonly account: Account; readonly onSignOut: () => void }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  const [openHistory, setOpenHistory] = useState<string | undefined>(undefined);
   const [changing, setChanging] = useState(false);
   useHoldRestart(changing || (state.status === "shown" && state.editing !== undefined));
 
   const refresh = useCallback(async () => {
     try {
-      setState({ status: "shown", machines: await loadMachines() });
+      setState({ status: "shown", devices: await loadDevices(), at: Date.now() });
     } catch (cause) {
       setState({ status: "failed", message: `Jive could not read your devices: ${messageOf(cause)}` });
     }
@@ -50,46 +51,43 @@ export function LinkedDevicesPage({ account, onSignOut }: { readonly account: Ac
     void refresh();
   }, [refresh]);
 
-  const change = useCallback(async (machines: ReadonlyArray<Machine>, action: () => Promise<void>) => {
+  const change = useCallback(async (shown: Extract<State, { status: "shown" }>, action: () => Promise<void>) => {
     setChanging(true);
     try {
       await action();
       await refresh();
     } catch (cause) {
-      setState({ status: "shown", machines, problem: messageOf(cause) });
+      setState({ ...shown, problem: messageOf(cause) });
     } finally {
       setChanging(false);
     }
   }, [refresh]);
 
+  const here = state.status === "shown" ? state.devices.find(({ thisDevice }) => thisDevice) : undefined;
+  const rowOf = (shown: Extract<State, { status: "shown" }>, device: Device) => (
+    <DeviceRow
+      key={device.deviceId}
+      device={device}
+      now={shown.at}
+      account={account}
+      onSignOut={onSignOut}
+      editing={shown.editing?.deviceId === device.deviceId ? shown.editing : undefined}
+      historyOpen={openHistory === device.deviceId}
+      onHistory={() => setOpenHistory(openHistory === device.deviceId ? undefined : device.deviceId)}
+      onEdit={(editing) => setState({ status: "shown", devices: shown.devices, at: shown.at, ...(editing === undefined ? {} : { editing }) })}
+      onSave={(editing) => void change({ status: "shown", devices: shown.devices, at: shown.at }, () => editing.change === "trust"
+        ? trustDevice({ deviceId: editing.deviceId, nickname: editing.name })
+        : renameDevice({ deviceId: editing.deviceId, name: editing.name }))}
+      onUntrust={() => void change({ status: "shown", devices: shown.devices, at: shown.at }, () => untrustDevice(device.deviceId))}
+    />
+  );
+
   return (
     <PageColumn>
-      <Row role="group" aria-label="This device">
-        <RowTop>
-          <RowName>{thisDeviceName}</RowName>
-          <Tag>This device</Tag>
-        </RowTop>
-        <Dim aria-label="Signed in as">Signed in as {account.username}</Dim>
-        {phoneApproval.supported ? <RemoteApprovalSetting /> : null}
-        <AppearanceSetting />
-        <RowActions>
-          <RowAction onPress={onSignOut}>Sign out</RowAction>
-        </RowActions>
-      </Row>
+      {state.status === "shown" && here !== undefined ? rowOf(state, here) : <ThisDeviceAlone account={account} onSignOut={onSignOut} />}
       {state.status === "loading" ? <Row items="center"><Spinner color="color" /></Row> : null}
       {state.status === "failed" ? <Row><ErrorText mt="0">{state.message}</ErrorText></Row> : null}
-      {state.status === "shown" ? state.machines.map((machine) => (
-        <MachineRow
-          key={machine.machineId}
-          machine={machine}
-          editing={state.editing?.machineId === machine.machineId ? state.editing : undefined}
-          onEdit={(editing) => setState({ status: "shown", machines: state.machines, ...(editing === undefined ? {} : { editing }) })}
-          onSave={(editing) => void change(state.machines, () => editing.change === "trust"
-            ? trustMachine({ machineId: editing.machineId, nickname: editing.nickname })
-            : renameMachine({ machineId: editing.machineId, nickname: editing.nickname }))}
-          onUntrust={() => void change(state.machines, () => untrustMachine(machine.machineId))}
-        />
-      )) : null}
+      {state.status === "shown" ? state.devices.filter(({ thisDevice }) => !thisDevice).map((device) => rowOf(state, device)) : null}
       {state.status === "shown" && state.problem !== undefined ? <Row><ErrorText mt="0">{state.problem}</ErrorText></Row> : null}
       {phoneApproval.supported ? null : <AddPhonePanel />}
       {Platform.OS === "web" ? <InstallAppPanel /> : null}
@@ -97,31 +95,64 @@ export function LinkedDevicesPage({ account, onSignOut }: { readonly account: Ac
   );
 }
 
-function MachineRow(props: {
-  readonly machine: Machine;
+/** What belongs to this device itself: who is signed in on it and its own settings. */
+function ThisDeviceSettings({ account }: { readonly account: Account }) {
+  return (
+    <>
+      <Dim aria-label="Signed in as">Signed in as {account.username}</Dim>
+      {phoneApproval.supported ? <RemoteApprovalSetting /> : null}
+      <AppearanceSetting />
+    </>
+  );
+}
+
+/** This device's row while the server's list isn't there, or doesn't hold it yet: its settings and Sign out never wait for it. */
+function ThisDeviceAlone({ account, onSignOut }: { readonly account: Account; readonly onSignOut: () => void }) {
+  return (
+    <Row role="group" aria-label="This device">
+      <RowTop>
+        <RowName>{thisDeviceName}</RowName>
+        <Tag>This device</Tag>
+      </RowTop>
+      <ThisDeviceSettings account={account} />
+      <RowActions>
+        <RowAction onPress={onSignOut}>Sign out</RowAction>
+      </RowActions>
+    </Row>
+  );
+}
+
+function DeviceRow(props: {
+  readonly device: Device;
+  readonly now: number;
+  readonly account: Account;
   readonly editing: Editing | undefined;
+  readonly historyOpen: boolean;
+  readonly onSignOut: () => void;
+  readonly onHistory: () => void;
   readonly onEdit: (editing: Editing | undefined) => void;
   readonly onSave: (editing: Editing) => void;
   readonly onUntrust: () => void;
 }) {
-  const { machine, editing } = props;
+  const { device, editing } = props;
+  const name = deviceNameOf(device);
+  const active = activeText({ activeNow: device.activeNow, lastActiveAt: device.lastActiveAt, now: props.now });
+  const detail = deviceDetail(device);
+  const edit = (change: Editing["change"]) => props.onEdit({ deviceId: device.deviceId, change, name: device.name ?? "" });
   return (
-    <Row role="group" aria-label={`Machine ${machine.name}`}>
+    <Row role="group" aria-label={device.thisDevice ? "This device" : `Device ${name}`}>
       <RowTop>
-        <RowName>{machine.name}</RowName>
-        {machine.trusted ? <TrustedLabel>✓ Trusted</TrustedLabel> : <NotTrustedLabel self="center">⚠ Not trusted</NotTrustedLabel>}
+        <RowName>{name}</RowName>
+        {device.thisDevice ? <Tag>This device</Tag> : null}
+        {device.trusted === undefined ? null : device.trusted ? <TrustedLabel>✓ Trusted</TrustedLabel> : <NotTrustedLabel self="center">⚠ Not trusted</NotTrustedLabel>}
+        <YStack grow={1} />
+        {active === undefined ? null : <Text fontSize={13} color={device.activeNow ? "color" : "muted-color"} fontWeight={device.activeNow ? "700" : "400"}>{active}</Text>}
       </RowTop>
-      <Dim>key {machine.keyName}</Dim>
-      <Dim>{signedInText(machine)}</Dim>
+      {detail === undefined ? null : <Dim>{detail}</Dim>}
+      {device.thisDevice ? <ThisDeviceSettings account={props.account} /> : <OtherRemoteApproval remoteApproval={device.remoteApproval} />}
       {editing !== undefined ? (
         <>
-          <TextField
-            aria-label={`Nickname for ${machine.name}`}
-            placeholder="Nickname"
-            value={editing.nickname}
-            onChangeText={(nickname: string) => props.onEdit({ ...editing, nickname })}
-            maxLength={80}
-          />
+          <TextField aria-label={`Name for ${name}`} placeholder={name} value={editing.name} onChangeText={(typed: string) => props.onEdit({ ...editing, name: typed })} maxLength={80} />
           <RowActions>
             <RowAction onPress={() => props.onSave(editing)}>{editing.change === "trust" ? "Trust" : "Save"}</RowAction>
             <RowAction onPress={() => props.onEdit(undefined)}>Cancel</RowAction>
@@ -129,22 +160,25 @@ function MachineRow(props: {
         </>
       ) : (
         <RowActions>
-          {machine.trusted ? null : (
-            <RowAction
-              label={`Trust ${machine.name}`}
-              onPress={() => props.onEdit({ machineId: machine.machineId, change: "trust", nickname: machine.osName === undefined ? machine.name : machine.osName })}
-            >
-              Trust
-            </RowAction>
-          )}
-          {machine.trusted ? (
-            <>
-              <RowAction label={`Rename ${machine.name}`} onPress={() => props.onEdit({ machineId: machine.machineId, change: "rename", nickname: machine.name })}>Rename</RowAction>
-              <RowAction label={`Untrust ${machine.name}`} onPress={props.onUntrust}>Untrust</RowAction>
-            </>
-          ) : null}
+          {device.trusted === false ? <RowAction label={`Trust ${name}`} onPress={() => edit("trust")}>Trust</RowAction> : null}
+          <RowAction label={`Rename ${name}`} onPress={() => edit("rename")}>Rename</RowAction>
+          <RowAction label={`${props.historyOpen ? "Hide history" : "History"} of ${name}`} onPress={props.onHistory}>{props.historyOpen ? "Hide history" : "History"}</RowAction>
+          {device.trusted === true ? <RowAction label={`Untrust ${name}`} onPress={props.onUntrust}>Untrust</RowAction> : null}
+          {device.thisDevice ? <RowAction onPress={props.onSignOut}>Sign out</RowAction> : null}
         </RowActions>
       )}
+      {props.historyOpen ? <DeviceHistory deviceId={device.deviceId} /> : null}
     </Row>
+  );
+}
+
+/** Another device's Remote approval, in words; a device that can't receive requests has none. */
+function OtherRemoteApproval({ remoteApproval }: { readonly remoteApproval: Device["remoteApproval"] }) {
+  if (remoteApproval === undefined) return null;
+  return (
+    <>
+      <Setting name="Remote approval"><Text fontSize={14}>{remoteApproval === "on" ? "On" : "Off"}</Text></Setting>
+      {remoteApproval === "off" ? <Dim>Turn it on from that device.</Dim> : null}
+    </>
   );
 }

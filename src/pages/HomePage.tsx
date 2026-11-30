@@ -3,6 +3,7 @@ import { useHoldRestart } from "../appUpdate";
 import { isAccountPlace, usePlace } from "../place";
 import { loadAccount, messageOf, signOut, type Account } from "../session";
 import { ErrorText, PageContent } from "../theme/components";
+import { PageColumn } from "../theme/rows";
 import { TabStrip } from "../theme/TabStrip";
 import { Spinner, YStack } from "../theme/tamagui";
 import { KeychainPage } from "./KeychainPage";
@@ -15,7 +16,8 @@ type State =
   | { readonly status: "starting" }
   | { readonly status: "signingOut" }
   | { readonly status: "signedOut" }
-  | { readonly status: "signedIn"; readonly account: Account }
+  /** `problem` is why the last sign-out failed: the session is still there. */
+  | { readonly status: "signedIn"; readonly account: Account; readonly problem?: string }
   | { readonly status: "failed"; readonly message: string };
 
 /**
@@ -45,14 +47,15 @@ export function HomePage({ onSignedIn }: { readonly onSignedIn: () => void }) {
     if (state.status === "signedIn") onSignedIn();
   }, [state.status, onSignedIn]);
 
-  const leave = useCallback(async () => {
+  const leave = useCallback(async (account: Account) => {
     setState({ status: "signingOut" });
     try {
       await signOut();
-      await refresh();
     } catch (cause) {
-      setState({ status: "failed", message: messageOf(cause) });
+      setState({ status: "signedIn", account, problem: `Jive could not sign out: ${messageOf(cause)}` });
+      return;
     }
+    await refresh();
   }, [refresh]);
 
   const signedIn = state.status === "signedIn";
@@ -84,8 +87,9 @@ export function HomePage({ onSignedIn }: { readonly onSignedIn: () => void }) {
       {state.status === "starting" || state.status === "signingOut" ? <PageContent><Spinner color="color" /></PageContent> : null}
       {state.status === "signedOut" ? <SignInPage onSignedIn={refresh} /> : null}
       {state.status === "failed" ? <><PageContent><ErrorText>{state.message}</ErrorText></PageContent><SignInPage onSignedIn={refresh} /></> : null}
+      {state.status === "signedIn" && state.problem !== undefined ? <PageColumn><ErrorText text="left" px="4">{state.problem}</ErrorText></PageColumn> : null}
       {state.status === "signedIn" ? (
-        place.page === "linkedDevices" ? <LinkedDevicesPage account={state.account} onSignOut={() => void leave()} />
+        place.page === "linkedDevices" ? <LinkedDevicesPage account={state.account} onSignOut={() => void leave(state.account)} />
           : place.page === "keychain" ? <KeychainPage />
             : <OrganizationsPage place={place} organizations={organizations} />
       ) : null}

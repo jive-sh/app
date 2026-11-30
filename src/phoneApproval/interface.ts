@@ -9,4 +9,6 @@ export interface PhoneApproval {
   /** Asks for permission to notify, then registers this phone's Expo push token with the account. */
   turnOn(sessionToken: string): Promise<void>;
   turnOff(sessionToken: string): Promise<void>;
+  /** This phone's Expo push token when it may already notify; undefined otherwise. Never asks for permission. */
+  pushTokenIfAllowed(): Promise<string | undefined>;
 }

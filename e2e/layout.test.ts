@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { BunServices } from "@effect/platform-bun";
-import { convexUrl } from "@jive-sh/server-client";
+import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { ConvexHttpClient } from "convex/browser";
 import { Effect, Result } from "effect";
@@ -27,7 +27,7 @@ test("every page can be read and pressed in full, and the check fails on a page 
   const program = Effect.gen(function* () {
     const website = yield* serveWebsite();
     const local = yield* startLocalServer({ websiteDomain: website.domain });
-    const browser = yield* openWebsiteInBrowser({ origin: website.origin, productionServerUrl: convexUrl, localServerUrl: local.url });
+    const browser = yield* openWebsiteInBrowser({ origin: website.origin, productionServerUrl: convexUrl, localServerUrl: local.url, productionSiteUrl: convexSiteUrl, localSiteUrl: local.siteUrl });
     const { page } = browser;
     yield* walkPages({
       page, origin: website.origin, server: new ConvexHttpClient(local.url), siteUrl: local.siteUrl, tabs: true,

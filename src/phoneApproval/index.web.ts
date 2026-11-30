@@ -7,4 +7,5 @@ export const phoneApproval: PhoneApproval = {
   isOn: async () => false,
   turnOn: unsupported,
   turnOff: unsupported,
+  pushTokenIfAllowed: async () => undefined,
 };

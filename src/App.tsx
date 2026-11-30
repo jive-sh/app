@@ -1,3 +1,4 @@
+import { useDeviceCheckIn } from "./deviceCheckIn/checkIns";
 import { AddThisPhonePage } from "./pages/AddThisPhonePage";
 import { ApproveSignInRequestPage } from "./pages/ApproveSignInRequestPage";
 import { HomePage } from "./pages/HomePage";
@@ -13,6 +14,7 @@ import { ThemeProvider } from "./theme";
  * bottom (`Screen`).
  */
 export default function App() {
+  useDeviceCheckIn();
   return (
     <ThemeProvider>
       <Screen>

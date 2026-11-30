@@ -1,52 +1,107 @@
 import { useCallback, useEffect, useState } from "react";
+import { useHoldRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
-import { loadSshPublicKey, messageOf } from "../session";
-import { ErrorText, PublicKeyText } from "../theme/components";
-import { Dim, PageColumn, Row, RowAction, RowActions, RowLabel } from "../theme/rows";
-import { Spinner } from "../theme/tamagui";
+import { addPasskey, loadKeychain, messageOf, renamePasskey, type Passkey } from "../session";
+import { ActionButton, ErrorText, PublicKeyText, TextField } from "../theme/components";
+import { Dim, PageColumn, Row, RowAction, RowActions, RowLabel, RowName } from "../theme/rows";
+import { Spinner, YStack } from "../theme/tamagui";
+import { passkeyText } from "./deviceTexts";
 
-type State =
-  | { readonly status: "loading" }
-  | { readonly status: "shown"; readonly publicKey: string; readonly copied: boolean }
-  | { readonly status: "failed"; readonly message: string };
+type Shown = {
+  readonly status: "shown";
+  readonly publicKey: string;
+  readonly passkeys: ReadonlyArray<Passkey>;
+  readonly at: number;
+  readonly copied?: boolean;
+  readonly editing?: { readonly passkeyId: string; readonly name: string };
+  readonly problem?: string;
+};
+type State = { readonly status: "loading" } | Shown | { readonly status: "failed"; readonly message: string };
 
 /**
- * Account, Keychain: the account's SSH public key, which the server holds and signs commits and pushes with, shown in
- * full as one OpenSSH line so the person can add it to GitHub, with Copy.
+ * Account, Keychain (`keychain:list`): the account's SSH public key, which the server holds and signs commits and pushes
+ * with, shown in full as one OpenSSH line so the person can add it to GitHub, with Copy; and the account's passkeys, each
+ * with its name, when it was added and last used, Rename, and Add a passkey, which asks for one the account already has.
  */
 export function KeychainPage() {
   const [state, setState] = useState<State>({ status: "loading" });
+  const [working, setWorking] = useState(false);
+  useHoldRestart(working || (state.status === "shown" && state.editing !== undefined));
 
-  useEffect(() => {
-    loadSshPublicKey().then(
-      (publicKey) => setState({ status: "shown", publicKey, copied: false }),
-      (cause: unknown) => setState({ status: "failed", message: `Jive could not read your SSH key: ${messageOf(cause)}` }),
-    );
-  }, []);
-
-  const copy = useCallback(async (publicKey: string) => {
+  const refresh = useCallback(async () => {
     try {
-      await clipboard.write(publicKey);
-      setState({ status: "shown", publicKey, copied: true });
+      const { sshPublicKey, passkeys } = await loadKeychain();
+      setState({ status: "shown", publicKey: sshPublicKey, passkeys, at: Date.now() });
     } catch (cause) {
-      setState({ status: "failed", message: `Copying failed: ${messageOf(cause)}` });
+      setState({ status: "failed", message: `Jive could not read your keychain: ${messageOf(cause)}` });
     }
   }, []);
 
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const change = useCallback(async (shown: Shown, action: () => Promise<void>) => {
+    const { problem: _, ...before } = shown;
+    setState(before);
+    setWorking(true);
+    try {
+      await action();
+      await refresh();
+    } catch (cause) {
+      setState({ ...before, problem: messageOf(cause) });
+    } finally {
+      setWorking(false);
+    }
+  }, [refresh]);
+
+  const copy = useCallback(async (shown: Shown) => {
+    try {
+      await clipboard.write(shown.publicKey);
+      setState({ ...shown, copied: true });
+    } catch (cause) {
+      setState({ ...shown, problem: `Copying failed: ${messageOf(cause)}` });
+    }
+  }, []);
+
+  if (state.status === "loading") return <PageColumn><Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row></PageColumn>;
+  if (state.status === "failed") return <PageColumn><Row><ErrorText mt="0">{state.message}</ErrorText></Row></PageColumn>;
+  const { editing, ...rest } = state;
   return (
     <PageColumn>
       <RowLabel>SSH key</RowLabel>
       <Row role="group" aria-label="SSH key">
         <Dim>Jive signs your commits and pushes with it.</Dim>
-        {state.status === "loading" ? <Spinner color="color" /> : null}
-        {state.status === "shown" ? (
-          <>
-            <PublicKeyText aria-label="SSH public key" select="text" maxW="100%">{state.publicKey}</PublicKeyText>
-            <RowActions><RowAction onPress={() => void copy(state.publicKey)}>{state.copied ? "Copied" : "Copy"}</RowAction></RowActions>
-          </>
-        ) : null}
-        {state.status === "failed" ? <ErrorText mt="0">{state.message}</ErrorText> : null}
+        <PublicKeyText aria-label="SSH public key" select="text" maxW="100%">{state.publicKey}</PublicKeyText>
+        <RowActions><RowAction onPress={() => void copy(state)}>{state.copied === true ? "Copied" : "Copy"}</RowAction></RowActions>
       </Row>
+      <RowLabel>Passkeys</RowLabel>
+      {state.passkeys.map((passkey) => {
+        const name = passkey.name ?? "Passkey";
+        const typing = editing?.passkeyId === passkey.passkeyId ? editing : undefined;
+        return (
+          <Row key={passkey.passkeyId} role="group" aria-label={`Passkey ${name}`}>
+            <RowName>{name}</RowName>
+            <Dim>{passkeyText({ passkey, now: state.at })}</Dim>
+            {typing === undefined ? (
+              <RowActions><RowAction label={`Rename ${name}`} onPress={() => setState({ ...rest, editing: { passkeyId: passkey.passkeyId, name: passkey.name ?? "" } })}>Rename</RowAction></RowActions>
+            ) : (
+              <>
+                <TextField aria-label={`Name for ${name}`} placeholder="Passkey" value={typing.name} onChangeText={(typed: string) => setState({ ...rest, editing: { ...typing, name: typed } })} maxLength={80} />
+                <RowActions>
+                  <RowAction onPress={() => void change(rest, () => renamePasskey(typing))}>Save</RowAction>
+                  <RowAction onPress={() => setState(rest)}>Cancel</RowAction>
+                </RowActions>
+              </>
+            )}
+          </Row>
+        );
+      })}
+      <YStack mx="4" my="4" items="stretch" gap="3">
+        {working ? <Spinner color="color" /> : <ActionButton emphasis="primary" onPress={() => void change(state, addPasskey)}>Add a passkey</ActionButton>}
+        {state.problem !== undefined ? <ErrorText mt="0" text="left">{state.problem}</ErrorText> : null}
+        <Dim>Adding one asks for a passkey you already have.</Dim>
+      </YStack>
     </PageColumn>
   );
 }

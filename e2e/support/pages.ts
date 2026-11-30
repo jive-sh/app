@@ -95,19 +95,25 @@ export const walkPages = Effect.fn(function* <R>(input: {
 
   yield* become(signedIn);
   yield* goto("/");
-  yield* inBrowser("list the machine", () => page.getByRole("group", { name: "Machine Layout MacBook Pro", exact: true }).waitFor());
+  yield* inBrowser("list the machine", () => page.getByRole("group", { name: "Device Layout MacBook Pro", exact: true }).waitFor());
   yield* settle;
   const account = ["Account", "Organizations", "Linked Devices", "Keychain", "This device", "Signed in as", "Sign out", "Layout MacBook Pro", "✓ Trusted", "Add a phone", "System", "Light", "Dark", "Version"];
   yield* each({ name: "account, signed in", required: account });
   yield* inBrowser("rename the machine", () => button("Rename Layout MacBook Pro").click());
-  yield* each({ name: "account, renaming a machine", required: [...account, "Nickname for Layout MacBook Pro", "Save", "Cancel"] });
+  yield* each({ name: "account, renaming a machine", required: [...account, "Name for Layout MacBook Pro", "Save", "Cancel"] });
   yield* inBrowser("stop renaming", () => button("Cancel").click());
+  yield* inBrowser("open its history", () => button("History of Layout MacBook Pro").click());
+  yield* inBrowser("show its history", () => page.getByText(/^✓ Approved/).first().waitFor());
+  yield* each({ name: "account, a history open", required: [...account, "Hide history of Layout MacBook Pro"] });
+  yield* inBrowser("hide it", () => button("Hide history of Layout MacBook Pro").click());
   yield* inBrowser("add a phone", () => button("Add a phone").click());
   yield* inBrowser("show the phone's code", () => page.getByLabel("QR code that signs in the Jive app on your phone").waitFor());
   yield* each({ name: "account, Add a phone's code", required: ["Signed in as", "Sign out", "QR code that signs in the Jive app on your phone", "Version"] });
   yield* goto("/keychain");
   yield* inBrowser("show the key", () => page.getByLabel("SSH public key").waitFor());
-  yield* each({ name: "keychain", required: ["Account", "Linked Devices", "Keychain", "SSH key", "SSH public key", "Copy", "Version"] });
+  yield* each({ name: "keychain", required: ["Account", "Linked Devices", "Keychain", "SSH key", "SSH public key", "Copy", "Passkeys", "Add a passkey", "Version"] });
+  yield* inBrowser("start renaming a passkey", () => button("Rename Passkey").click());
+  yield* each({ name: "keychain, renaming a passkey", required: ["Name for Passkey", "Save", "Cancel", "Add a passkey", "Version"] });
   if (!input.tabs) return;
 
   const run = crypto.randomUUID().slice(0, 8);

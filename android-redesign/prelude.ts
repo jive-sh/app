@@ -8,6 +8,23 @@ const answers: Record<string, unknown> = {
     { machineId: "n", name: "A laptop with a long name from its OS", osName: "x", keyName: "charm-cedar-slice", trusted: false, lastSignedInAt: now - 86400000 },
   ],
   "approvalDevices:list": [],
+  "linkedDevices:list": { activeWithinMs: 300000, devices: [
+    { deviceId: "p", name: "Alex's phone", osName: "Pixel 10 Pro", kind: "phone", thisDevice: true, signedIn: true, activeNow: true, lastActiveAt: now, remoteApproval: "off" },
+    { deviceId: "m", name: "agenticloud", osName: "agenticloud", keyName: "bygone-resolute-puma", kind: "computer", trusted: true, thisDevice: false, signedIn: true, activeNow: true, lastActiveAt: now },
+    { deviceId: "n", name: "A laptop with a long name from its OS", osName: "x", keyName: "charm-cedar-slice", kind: "computer", trusted: false, thisDevice: false, signedIn: false, activeNow: false, lastActiveAt: now - 2 * 86400000 },
+    { deviceId: "b", name: "Chrome on macOS", osName: "Chrome on macOS", kind: "browser", thisDevice: false, signedIn: true, activeNow: false, lastActiveAt: now - 5 * 86400000 },
+    { deviceId: "t", name: "Tablet", osName: "Pixel Tablet", kind: "phone", thisDevice: false, signedIn: true, activeNow: false, lastActiveAt: now - 3600000, remoteApproval: "off" },
+    { deviceId: "u", kind: "unknown", thisDevice: false, signedIn: true, activeNow: false },
+  ] },
+  "linkedDevices:history": [
+    { at: now - 86400000, event: "request", outcome: "approved", approvedBy: { deviceId: "p", name: "Alex's phone" }, programs: [["jive login"]], location: { city: "Toronto", countryCode: "CA", latitude: 43.7, longitude: -79.4 } },
+    { at: now - 90000000, event: "request", outcome: "refused", approvedBy: { deviceId: "p", name: "Alex's phone" }, programs: [["skill-sync", "jive login"]], location: { latitude: 43.7, longitude: -79.4 } },
+    { at: now - 190000000, event: "request", outcome: "expired", programs: [["jive login"]] },
+  ],
+  "keychain:list": { sshPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAndroidSimpleTestKeyAndroidSimpleTest android-simple@jive.sh", passkeys: [
+    { passkeyId: "a", name: "Google Password Manager", addedAt: now - 40 * 86400000, lastUsedAt: now, usedByThisDevice: true },
+    { passkeyId: "c", addedAt: now - 24 * 86400000, usedByThisDevice: false },
+  ] },
   "organizations:list": [
     { name: "open-empires", codeRepositories: [{ owner: "open-empires", name: "open-empires-organization" }], convexServer: { hosting: "managed", url: "https://colorful-crane-140.convex.cloud" } },
     { name: "a-self-hosted-one", codeRepositories: [], convexServer: { hosting: "selfHosted", url: "https://convex.example.com" } },

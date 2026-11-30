@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { BunServices } from "@effect/platform-bun";
-import { api, convexUrl } from "@jive-sh/server-client";
+import { api, convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { afterAll, beforeAll, expect, test as buntest } from "bun:test";
 import { ConvexHttpClient } from "convex/browser";
 import { Effect, Exit, Scope } from "effect";
@@ -44,7 +44,7 @@ beforeAll(async () => {
     const local = yield* startLocalServer({ websiteDomain: website.domain });
     server = new ConvexHttpClient(local.url);
     siteUrl = local.siteUrl;
-    browser = yield* openWebsiteInBrowser({ origin: website.origin, productionServerUrl: convexUrl, localServerUrl: local.url });
+    browser = yield* openWebsiteInBrowser({ origin: website.origin, productionServerUrl: convexUrl, localServerUrl: local.url, productionSiteUrl: convexSiteUrl, localSiteUrl: local.siteUrl });
   }));
 }, SETUP_TIMEOUT);
 
@@ -232,7 +232,7 @@ test("a request from jive 0.12 or older, which names no machine, is shown as an 
   yield* screenshot("old-jive-request");
 }));
 
-const machineCard = (name: string) => browser.page.getByRole("group", { name: `Machine ${name}`, exact: true });
+const machineCard = (name: string) => browser.page.getByRole("group", { name: `Device ${name}`, exact: true });
 
 /** Opens the home page and waits for its Machines section to list the machine named `name`. */
 const openHomeWithMachine = Effect.fn(function* (name: string) {
@@ -244,10 +244,18 @@ const openHomeWithMachine = Effect.fn(function* (name: string) {
 test("the home page lists the machine with its key name, trust, place and last sign-in; untrust, trust under a nickname and rename change it", Effect.gen(function* () {
   yield* openHomeWithMachine("E2E work laptop");
   const token = yield* sessionToken();
-  const [listed] = yield* Effect.promise(() => server.query(api.machines.list, { sessionToken: token! }));
+  const { devices } = yield* Effect.promise(() => server.query(api.linkedDevices.list, { sessionToken: token! }));
+  const listed = devices.find(({ name }) => name === "E2E work laptop");
   yield* inBrowser("read Trust", () => machineCard("E2E work laptop").getByText("✓ Trusted", { exact: true }).waitFor());
-  yield* inBrowser("read its key", () => machineCard("E2E work laptop").getByText(`key ${listed!.keyName}`, { exact: true }).waitFor());
-  yield* inBrowser("read when and where it signed in", () => machineCard("E2E work laptop").getByText(/^Signed in \d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2} · near Toronto, Ontario, CA$/).waitFor());
+  yield* inBrowser("read its key", () => machineCard("E2E work laptop").getByText(new RegExp(`(?:^| )key ${listed!.keyName}$`)).waitFor());
+  yield* inBrowser("read whether it is in use", () => machineCard("E2E work laptop").getByText(/^(● Active now|○ (just now|\d+ minutes? ago))$/).waitFor());
+  yield* inBrowser("open its history", () => browser.page.getByRole("button", { name: "History of E2E work laptop" }).click());
+  const history = machineCard("E2E work laptop").getByRole("list", { name: "Login history" });
+  yield* inBrowser("read an approval", () => history.getByText(/^✓ Approved/).first().waitFor());
+  yield* inBrowser("read when, what asked and where from", () => history.getByText(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M · .*jive login.* · reported near Toronto, Ontario, CA$/).first().waitFor());
+  yield* screenshot("home-machine-history");
+  yield* inBrowser("hide its history", () => browser.page.getByRole("button", { name: "Hide history of E2E work laptop" }).click());
+  expect(yield* inBrowser("count histories", () => history.count())).toBe(0);
   yield* expectNothingOverlaps("the signed-in account page");
   yield* screenshot("home-machine-trusted");
 
@@ -255,14 +263,14 @@ test("the home page lists the machine with its key name, trust, place and last s
   yield* inBrowser("show it untrusted", () => machineCard("E2E work laptop").getByText("⚠ Not trusted").waitFor());
 
   yield* inBrowser("start trusting it", () => browser.page.getByRole("button", { name: "Trust E2E work laptop" }).click());
-  // The nickname starts as the machine's OS name, which the server recorded at its last approval.
-  expect(yield* inBrowser("read the nickname", () => browser.page.getByLabel("Nickname for E2E work laptop").inputValue())).toBe(MACHINE_OS_NAME);
-  yield* inBrowser("name it", () => browser.page.getByLabel("Nickname for E2E work laptop").fill("E2E desk"));
+  // The field starts as the name the account knows the machine by, which untrusting it kept.
+  expect(yield* inBrowser("read the nickname", () => browser.page.getByLabel("Name for E2E work laptop").inputValue())).toBe("E2E work laptop");
+  yield* inBrowser("name it", () => browser.page.getByLabel("Name for E2E work laptop").fill("E2E desk"));
   yield* inBrowser("trust it", () => browser.page.getByRole("button", { name: "Trust", exact: true }).click());
   yield* inBrowser("show it trusted", () => machineCard("E2E desk").getByText("✓ Trusted").waitFor());
 
   yield* inBrowser("start renaming it", () => browser.page.getByRole("button", { name: "Rename E2E desk" }).click());
-  yield* inBrowser("rename it", () => browser.page.getByLabel("Nickname for E2E desk").fill("E2E studio"));
+  yield* inBrowser("rename it", () => browser.page.getByLabel("Name for E2E desk").fill("E2E studio"));
   yield* inBrowser("save", () => browser.page.getByRole("button", { name: "Save", exact: true }).click());
   yield* inBrowser("show the new name", () => machineCard("E2E studio").getByText("✓ Trusted").waitFor());
 
@@ -270,6 +278,56 @@ test("the home page lists the machine with its key name, trust, place and last s
   const next = yield* openMachineRequest();
   expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
     .toMatchObject({ name: "E2E studio", trusted: true });
+}));
+
+test("this browser checks in, names itself, and can be renamed; its secret stays through signing out and in", Effect.gen(function* () {
+  yield* openHomeWithMachine("E2E studio");
+  const here = browser.page.getByRole("group", { name: "This device", exact: true });
+  yield* inBrowser("read its own name", () => here.getByText("Chrome on Linux", { exact: true }).waitFor());
+  yield* inBrowser("read that it is in use", () => here.getByText("● Active now", { exact: true }).waitFor());
+  const secret = () => inBrowser("read the device secret", () => browser.page.evaluate(() => localStorage.getItem("jive.device.secret")));
+  const before = yield* secret();
+  expect(before).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  yield* inBrowser("start renaming it", () => here.getByRole("button", { name: "Rename Chrome on Linux" }).click());
+  yield* inBrowser("rename it", () => here.getByLabel("Name for Chrome on Linux").fill("E2E browser"));
+  yield* inBrowser("save", () => here.getByRole("button", { name: "Save", exact: true }).click());
+  yield* inBrowser("show its new name", () => here.getByText("E2E browser", { exact: true }).waitFor());
+  yield* inBrowser("sign out", () => here.getByRole("button", { name: "Sign out", exact: true }).click());
+  yield* inBrowser("offer Sign in", () => browser.page.getByRole("button", { name: "Sign in", exact: true }).waitFor());
+  expect(yield* inBrowser("count the tabs signed out", () => browser.page.getByRole("tab").count())).toBe(0);
+  yield* inBrowser("sign in again", () => browser.page.getByRole("button", { name: "Sign in", exact: true }).click());
+  yield* expectHomeSignedIn();
+  yield* inBrowser("be the same device", () => here.getByText("E2E browser", { exact: true }).waitFor());
+  expect(yield* secret()).toBe(before);
+  const { devices } = yield* Effect.promise(async () => server.query(api.linkedDevices.list, { sessionToken: (await browser.page.evaluate((key) => sessionStorage.getItem(key), SESSION_TOKEN_KEY))! }));
+  expect(devices.filter(({ name }) => name === "E2E browser").length).toBe(1);
+  expect(devices[0]).toMatchObject({ name: "E2E browser", kind: "browser", thisDevice: true, signedIn: true });
+}));
+
+test("a sign-out the server doesn't hear of keeps the session, says so, and works when tried again", Effect.gen(function* () {
+  const here = browser.page.getByRole("group", { name: "This device", exact: true });
+  const before = yield* sessionToken();
+  yield* inBrowser("cut the server off", () => browser.page.route("**/api/mutation", (route) => route.abort()));
+  yield* inBrowser("try to sign out", () => here.getByRole("button", { name: "Sign out", exact: true }).click());
+  yield* inBrowser("say it failed", () => browser.page.getByText(/^Jive could not sign out: /).waitFor());
+  yield* inBrowser("stay signed in", () => here.getByLabel("Signed in as").waitFor());
+  expect(yield* sessionToken()).toBe(before);
+  yield* inBrowser("bring the server back", () => browser.page.unroute("**/api/mutation"));
+  yield* openHomeWithMachine("E2E studio");
+}));
+
+test("Keychain lists the account's passkeys, renames one, and says why this device can't hold a second", Effect.gen(function* () {
+  yield* openKeychain();
+  const passkey = (name: string) => browser.page.getByRole("group", { name: `Passkey ${name}`, exact: true });
+  yield* inBrowser("read when it was added and used", () => passkey("Passkey").getByText(/^Added [A-Z][a-z]{2} \d{1,2} · last used today, on this device$/).waitFor());
+  yield* inBrowser("start renaming it", () => browser.page.getByRole("button", { name: "Rename Passkey" }).click());
+  yield* inBrowser("rename it", () => browser.page.getByLabel("Name for Passkey").fill("E2E authenticator"));
+  yield* inBrowser("save", () => browser.page.getByRole("button", { name: "Save", exact: true }).click());
+  yield* inBrowser("show its new name", () => passkey("E2E authenticator").waitFor());
+  yield* screenshot("keychain");
+  yield* inBrowser("add a passkey", () => browser.page.getByRole("button", { name: "Add a passkey" }).click());
+  yield* inBrowser("say this device has one", () => browser.page.getByText("This device already holds a passkey of this account.", { exact: true }).waitFor());
+  expect(yield* inBrowser("count the passkeys", () => browser.page.getByRole("group", { name: /^Passkey / }).count())).toBe(1);
 }));
 
 const ORGANIZATION = { organizationName: "e2e-organization", repository: { repositoryId: "920001", repositoryOwnerId: "920000", owner: "e2e-owner", name: "e2e-repository" } };

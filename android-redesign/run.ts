@@ -59,7 +59,7 @@ const install = (apk: string) => { const r = adb("install", "-r", apk); check(`$
 
 note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop ro.build.version.sdk")} ${shell("wm size")}`);
 /** Whether a real HTTP request from the device is answered. */
-const probe = () => { const said = shell("(printf 'HEAD / HTTP/1.0\\r\\nHost: u.expo.dev\\r\\n\\r\\n'; sleep 4) | toybox nc -w 8 u.expo.dev 80 2>&1 | head -1").trim(); return { answered: /^HTTP\/1/.test(said), said: said.slice(0, 90) }; };
+const probe = () => { const said = shell("(printf 'HEAD / HTTP/1.0\\r\\nHost: www.google.com\\r\\n\\r\\n'; sleep 4) | toybox nc -w 8 www.google.com 80 2>&1 | head -1").trim(); return { answered: /^HTTP\/1/.test(said), said: said.slice(0, 90) }; };
 /** Cuts every way out at the test image's firewall and proves it, after proving the probe can see a way out. */
 async function cutNetwork() {
   const root = adb("root"); adb("wait-for-device"); await pause(5); note("adb root: " + (root.text + root.err).trim() + ", now " + shell("whoami"));
@@ -98,15 +98,16 @@ check("signed in: Linked Devices draws", (await waitFor(is("Sign out"), 90)) !==
 for (const theme of ["light", "dark"] as const) {
   await dark(theme === "dark");
   await open(await word("Account"), `${theme}: Account`); await open(await word("Linked Devices"), `${theme}: Linked Devices`);
-  await page(`${theme}-1-linked-devices`, ["Account", "Organizations", "Linked Devices", "Keychain", "This device", "Signed in as android-simple", "Remote approval", "Appearance", "Sign out", "agenticloud", "✓ Trusted"]);
+  await page(`${theme}-1-linked-devices`, ["Account", "Organizations", "Linked Devices", "Keychain", "This device", "Signed in as android-simple", "Alex's phone", "● Active now", "Remote approval", "Appearance", "Sign out", "Rename", "History", "agenticloud", "✓ Trusted", "key bygone-resolute-puma"]);
   const tabs = ["Account", "Organizations", "Linked Devices", "Keychain"]; const now = await screen(); const at = tabs.map((t) => now.find(is(t))!);
   check(`${theme}: the strips go edge to edge`, at[0]!.x1 <= 2 && at[1]!.x2 >= 1078 && at[2]!.x1 <= 2 && at[3]!.x2 >= 1078 && at[0]!.x2 >= at[1]!.x1 - 2 && at[2]!.y1 >= at[0]!.y2 - 2 && at[2]!.y1 - at[0]!.y2 <= 4, JSON.stringify(at.map((n) => [n?.x1, n?.y1, n?.x2, n?.y2])));
-  await swipe(); await page(`${theme}-1-linked-devices-scrolled`, ["Account", "Linked Devices", "A laptop with a long name from its OS", "⚠ Not trusted", "Trust"]);
-  const lines = (await screen()).flatMap((n) => n.words).filter((w) => w.startsWith("Signed in ") && !w.startsWith("Signed in as")); note(`${theme}: ${lines.join(" | ")}`);
-  check(`${theme}: no place on the machine that reported none`, lines.some((l) => !l.includes("near")) && lines.filter((l) => l.includes("near")).length <= 1);
-  await open((await screen()).find(is("Trust A laptop with a long name from its OS")) ?? (await screen()).find(is("Trust")), `${theme}: Trust opens its field`);
-  shell("input keyevent KEYCODE_ESCAPE"); await page(`${theme}-2-trusting`, ["Account"]); await open(await find(is("Cancel")), `${theme}: Cancel`);
-  await open(await word("Keychain"), `${theme}: Keychain`); await page(`${theme}-3-keychain`, ["SSH key", "Jive signs your commits and pushes with it.", "Copy"]);
+  await open((await screen()).find(is("History of agenticloud")) ?? (await screen()).filter(is("History"))[1], `${theme}: History opens in the row`); await waitFor(has("Approved on"), 20);
+  await page(`${theme}-1-history`, ["✓ Approved on Alex's phone", "✕ Refused on Alex's phone", "Hide history"]);
+  await open((await screen()).find(is("Hide history of agenticloud")) ?? (await screen()).find(is("Hide history")), `${theme}: Hide history`);
+  await swipe(); await page(`${theme}-1-linked-devices-scrolled`, ["Account", "Linked Devices", "Tablet", "Turn it on from that device.", "A device"]); for (let i = 0; i < 3; i++) { shell("input swipe 540 700 540 1700 250"); await pause(1); }
+  await open((await find(is("Trust A laptop with a long name from its OS"))) ?? (await find(is("Trust"))), `${theme}: Trust opens its field`);
+  shell("input keyevent KEYCODE_ESCAPE"); await page(`${theme}-2-trusting`, ["Account"]); await open(await find(is("Cancel")), `${theme}: Cancel`); for (let i = 0; i < 3; i++) { shell("input swipe 540 700 540 1700 250"); await pause(1); }
+  await open(await word("Keychain"), `${theme}: Keychain`); await page(`${theme}-3-keychain`, ["SSH key", "Jive signs your commits and pushes with it.", "Copy", "Passkeys", "Google Password Manager", "Add a passkey", "Adding one asks for a passkey you already have."], ["Remove"]);
   await open(await word("Copy"), `${theme}: Copy`); check(`${theme}: it says Copied`, (await word("Copied")) !== undefined); await pause(6); shot(`${theme}-3-keychain-copied`); const key = (await screen()).flatMap((n) => n.words).find((w) => w.startsWith("ssh-ed25519 ")) ?? "no key";
   await open(await word("Organizations"), `${theme}: Organizations`); await waitFor(has("convex.cloud"), 40);
   await page(`${theme}-4-organization`, ["open-empires", "Hosting", "Managed", "Convex server", "This month", "Repositories"]);
