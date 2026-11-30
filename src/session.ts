@@ -1,16 +1,15 @@
-import { api, convexUrl } from "@jive-sh/server-client";
-import { ConvexHttpClient } from "convex/browser";
+import { api } from "@jive-sh/server-client";
 import { ConvexError } from "convex/values";
 import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
+import { phoneApproval } from "./phoneApproval";
+import { server } from "./server";
+import { signOutSteps } from "./signOutSteps";
 
 /**
- * The page's side of signing in, against @jive-sh/server (its address comes from the published client, so it has
- * one source, the server's own deploy). Where the session token is kept and how a passkey is asked for differ by
+ * The page's side of signing in, against @jive-sh/server (`server.ts`). Where the session token is kept and how a passkey is asked for differ by
  * platform (`device/`); the calls are the same on the website and in the app.
  */
-
-export const server = new ConvexHttpClient(convexUrl);
 
 export interface Account {
   readonly username: string;
@@ -32,11 +31,15 @@ async function signedInToken(): Promise<string> {
   return token;
 }
 
-/** Revokes the session on the server and forgets it here. */
+/** Signs out here (`signOutSteps`). */
 export async function signOut(): Promise<void> {
   const token = await storedToken();
-  await deviceCredentials.forgetToken();
-  if (token !== undefined) await server.mutation(api.sessions.signOut, { sessionToken: token });
+  if (token === undefined) return;
+  await signOutSteps({
+    turnOffApproval: phoneApproval.supported ? () => phoneApproval.turnOff(token) : undefined,
+    endSession: async () => { await server.mutation(api.sessions.signOut, { sessionToken: token }); },
+    forget: () => deviceCredentials.forgetToken(),
+  });
 }
 
 /** The signed-in account, or undefined when the stored session is gone (expired, revoked, or never stored). */

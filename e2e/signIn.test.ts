@@ -259,6 +259,23 @@ test("the home page lists the machine with its key name, trust, place and last s
     .toMatchObject({ name: "E2E studio", trusted: true });
 }));
 
+test("a sign-out the server doesn't hear of keeps the session, says so, and works when tried again", Effect.gen(function* () {
+  yield* openHomeWithMachine("E2E studio");
+  const before = yield* sessionToken();
+  yield* inBrowser("cut the server off", () => browser.page.route("**/api/mutation", (route) => route.abort()));
+  yield* inBrowser("try to sign out", () => browser.page.getByRole("button", { name: "Sign out", exact: true }).click());
+  yield* inBrowser("say it failed", () => browser.page.getByText(/^Jive could not sign out: /).waitFor());
+  yield* inBrowser("stay signed in", () => browser.page.getByLabel("Signed in as").waitFor());
+  expect(yield* sessionToken()).toBe(before);
+  yield* inBrowser("bring the server back", () => browser.page.unroute("**/api/mutation"));
+  yield* inBrowser("sign out", () => browser.page.getByRole("button", { name: "Sign out", exact: true }).click());
+  yield* inBrowser("offer Sign in", () => browser.page.getByRole("button", { name: "Sign in", exact: true }).waitFor());
+  expect(yield* sessionToken()).toBe(null);
+  expect(yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: before! }))).toBe(null);
+  yield* inBrowser("sign in again", () => browser.page.getByRole("button", { name: "Sign in", exact: true }).click());
+  yield* openHomeWithMachine("E2E studio");
+}));
+
 const ORGANIZATION = { organizationName: "e2e-organization", repository: { repositoryId: "920001", repositoryOwnerId: "920000", owner: "e2e-owner", name: "e2e-repository" } };
 
 // Unique per run: the local backend keeps the organizations earlier runs made, and a name can be taken only once.

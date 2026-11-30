@@ -16,7 +16,8 @@ type State =
   | { readonly status: "starting" }
   | { readonly status: "anonymous" }
   | { readonly status: "working"; readonly label: string }
-  | { readonly status: "signed-in"; readonly account: Account }
+  /** `problem` is why the last sign-out failed: the session is still there. */
+  | { readonly status: "signed-in"; readonly account: Account; readonly problem?: string }
   | { readonly status: "failed"; readonly message: string };
 
 /**
@@ -57,6 +58,17 @@ export function AccountPage({ onSignedIn }: { readonly onSignedIn: () => void })
     }
   }, [refresh]);
 
+  const leave = useCallback(async (account: Account) => {
+    setState({ status: "working", label: "Signing out" });
+    try {
+      await signOut();
+    } catch (cause) {
+      setState({ status: "signed-in", account, problem: `Jive could not sign out: ${messageOf(cause)}` });
+      return;
+    }
+    await refresh();
+  }, [refresh]);
+
   return (
     <PageContent>
       <Title>Jive</Title>
@@ -73,7 +85,8 @@ export function AccountPage({ onSignedIn }: { readonly onSignedIn: () => void })
         <Panel>
           <Heading aria-label="Signed in as">{state.account.username}</Heading>
           <Note>{state.account.passkeys.length === 1 ? "1 passkey" : `${state.account.passkeys.length} passkeys`}</Note>
-          <ActionButton emphasis="secondary" onPress={() => void run("Signing out", signOut)}>Sign out</ActionButton>
+          <ActionButton emphasis="secondary" onPress={() => void leave(state.account)}>Sign out</ActionButton>
+          {state.problem !== undefined ? <ErrorText mt="0">{state.problem}</ErrorText> : null}
         </Panel>
       ) : null}
 

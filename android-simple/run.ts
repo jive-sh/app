@@ -214,6 +214,10 @@ if (mode === "nokill") {
   await clear("b-approval"); const approval = await screen(); shot("b-approval");
   for (const text of ["Layout MacBook Pro", "⚠ Not trusted", "Toronto, Ontario, CA", "203.0.113.7"]) check(`b: the approval page shows ${text}`, approval.some(is(text)));
   noCrash("b-approval");
+  // Sign out, with no network: the push token can't be read, and that must not keep the person signed in.
+  stop(); launch(); const out = await waitFor(is("Sign out"), 60); adb("logcat", "-c"); await tap(out);
+  let calls: ReadonlyArray<string> = []; for (let i = 0; i < 10 && !calls.includes("sessions:signOut"); i++) { await pause(3); calls = [...adb("logcat", "-d", "-v", "brief").text.matchAll(/prelude call (\S+?)['"]?\s/g)].map((m) => m[1]!); }
+  check("b: Sign out ends the session though the push token can't be read", calls.includes("sessions:signOut"), calls.join(" ")); noCrash("b-sign-out");
   for (const copy of [{ apk: "copy-z.apk", fixed: true }, { apk: "copy-y.apk", fixed: false }]) {
     install(copy.apk); stop(); launch(); const t = await tabsTop(); shot(copy.fixed ? "z-no-insets" : "y-no-insets-control");
     check(copy.fixed ? "z: with no insets from the window, nothing is under the status bar" : "y: the control, the same without the fix, is drawn under the status bar", t.found && (copy.fixed ? t.top >= t.bar : t.top >= 0 && t.top < t.bar), JSON.stringify(t));

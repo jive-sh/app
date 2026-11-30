@@ -78,6 +78,10 @@ refuses the passkey, the page shows its sentence and still turns on phone approv
 for ten minutes, like any sign-in request. A phone that already holds the account's passkey skips the passkey
 step (the options exclude it).
 
+**Signing out** (`src/signOutSteps.ts`) turns phone approval off on this phone, then ends the session on the server,
+then forgets it here. An approval that can't be turned off, or takes more than five seconds, doesn't keep the person
+signed in; a session the server didn't end is kept, and the page says so.
+
 Push on Android needs Firebase Cloud Messaging: the Firebase project `jive-sh` (owned by alex.l.leung@gmail.com)
 holds Android app `sh.jive.app`, whose client config is `google-services.json` (not a secret, committed so EAS Build
 receives it), and EAS holds the FCM v1 key of the `expo-push@jive-sh.iam.gserviceaccount.com` service account,

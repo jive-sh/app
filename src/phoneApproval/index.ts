@@ -3,7 +3,7 @@ import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
-import { server } from "../session";
+import { server } from "../server";
 import type { PhoneApproval } from "./interface";
 
 /** The channel `@jive-sh/server` pushes sign-in requests on; Android drops a push naming a channel that does not exist. */
