@@ -59,7 +59,7 @@ const install = (apk: string) => { const r = adb("install", "-r", apk); check(`$
 
 note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop ro.build.version.sdk")} ${shell("wm size")}`);
 /** Whether a real HTTP request from the device is answered. */
-const probe = () => { const said = shell("(printf 'HEAD / HTTP/1.0\\r\\nHost: u.expo.dev\\r\\n\\r\\n'; sleep 4) | toybox nc -w 8 u.expo.dev 80 2>&1 | head -1").trim(); return { answered: /^HTTP\/1/.test(said), said: said.slice(0, 90) }; };
+const probe = () => { const said = shell("(printf 'HEAD / HTTP/1.0\\r\\nHost: www.google.com\\r\\n\\r\\n'; sleep 4) | toybox nc -w 8 www.google.com 80 2>&1 | head -1").trim(); return { answered: /^HTTP\/1/.test(said), said: said.slice(0, 90) }; };
 /** Cuts every way out at the test image's firewall and proves it, after proving the probe can see a way out. */
 async function cutNetwork() {
   const root = adb("root"); adb("wait-for-device"); await pause(5); note("adb root: " + (root.text + root.err).trim() + ", now " + shell("whoami"));
