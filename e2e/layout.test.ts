@@ -45,7 +45,7 @@ test("every page can be read and pressed in full, and the check fails on a page 
         });
         yield* inBrowser("a short window", () => page.setViewportSize({ width: 412, height: 480 }));
         const tall = yield* inBrowser("measure the page's height", () => page.evaluate(() => {
-          const scroller = [...document.querySelectorAll("div")].find((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowY));
+          const scroller = [...document.querySelectorAll("div")].filter((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowY)).at(-1);
           return scroller !== undefined && scroller.scrollHeight > scroller.clientHeight + 60;
         }));
         if (!tall) return;

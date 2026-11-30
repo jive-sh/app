@@ -83,13 +83,17 @@ const expectNothingOverlaps = Effect.fn(function* (where: string) {
     const overlaps = yield* inBrowser("measure the page", () => browser.page.evaluate(() => {
       const shown = [...document.querySelectorAll("button, input, img, span, h1, p")].filter((element) => element.getBoundingClientRect().height > 0 && (element.children.length === 0 || element.tagName === "BUTTON"));
       const bars = [...document.querySelectorAll("[role=tab], [aria-label='Version']")];
-      const scroller = [...document.querySelectorAll("div")].find((element) => getComputedStyle(element).overflowY === "auto" || getComputedStyle(element).overflowY === "scroll");
-      const top = scroller === undefined ? 0 : scroller.getBoundingClientRect().top - scroller.scrollTop;
+      const scrollers = [...document.querySelectorAll("div")].filter((element) => getComputedStyle(element).overflowY === "auto" || getComputedStyle(element).overflowY === "scroll");
+      const scrollerOf = (element: Element) => scrollers.filter((scroller) => scroller.contains(element)).at(-1);
+      /** Where what scrolls with an element starts: the top of its scroller, or of the window for the tabs, which don't scroll. */
+      const topOf = (element: Element) => { const scroller = scrollerOf(element); return scroller === undefined ? 0 : scroller.getBoundingClientRect().top - scroller.scrollTop; };
       const name = (element: Element) => (element.getAttribute("aria-label") ?? element.textContent ?? element.tagName).slice(0, 40);
       return shown.flatMap((element) => {
         const box = element.getBoundingClientRect();
-        const over = bars.filter((bar) => !bar.contains(element) && !element.contains(bar)).filter((bar) => { const b = bar.getBoundingClientRect(); return box.top < b.bottom - 1 && box.bottom > b.top + 1 && box.left < b.right - 1 && box.right > b.left + 1; });
-        return [...over.map((bar) => `${name(element)} over ${name(bar)}`), ...(box.top < top - 1 ? [`${name(element)} above the page`] : [])];
+        const clip = scrollerOf(element)?.getBoundingClientRect();
+        const bottom = clip === undefined ? box.bottom : Math.min(box.bottom, clip.bottom);
+        const over = bars.filter((bar) => !bar.contains(element) && !element.contains(bar)).filter((bar) => { const b = bar.getBoundingClientRect(); return box.top < b.bottom - 1 && bottom > b.top + 1 && box.left < b.right - 1 && box.right > b.left + 1; });
+        return [...over.map((bar) => `${name(element)} over ${name(bar)}`), ...(box.top < topOf(element) - 1 ? [`${name(element)} above the page`] : [])];
       });
     }));
     expect({ where, viewport, overlaps }).toEqual({ where, viewport, overlaps: [] });
