@@ -11,7 +11,7 @@ const embedded = new Set((m.assets || []).map((a) => a.packagerHash)), exported 
 console.log("NOTE  embedded assets", JSON.stringify([...embedded]), "exported assets", JSON.stringify(exported));
 const missing = exported.filter((h) => !embedded.has(h));
 console.log(missing.length === 0 ? "PASS  every asset the export names is already in the APK" : "NOTE  assets only in the export: " + JSON.stringify(missing));
-m.id = require("crypto").randomUUID(); m.commitTime = Date.now(); fs.writeFileSync(f, JSON.stringify(m));
+m.id = require("crypto").randomUUID(); m.commitTime = Number(process.env.COMMIT_TIME || Date.now()); fs.writeFileSync(f, JSON.stringify(m));
 ' "$W/assets/app.manifest" "$1"
 (cd "$W" && zip -q -d app.apk 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.MF' assets/index.android.bundle assets/app.manifest && zip -q -0 -X app.apk assets/index.android.bundle assets/app.manifest)
 "$BT/zipalign" -P 16 -f 4 "$W/app.apk" "$W/aligned.apk"

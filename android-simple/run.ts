@@ -67,7 +67,42 @@ async function tabsCheck(where: string) {
   const line = await versionLine(); shot(`${where}-version-line`); note(`${where}: ${line}`);
   return line;
 }
-if (mode === "keyboard") {
+if (mode === "update") {
+  const net = async (on: boolean) => { shell(`cmd connectivity airplane-mode ${on ? "disable" : "enable"}`); shell(`svc wifi ${on ? "enable" : "disable"}`); shell(`svc data ${on ? "enable" : "disable"}`); for (let i = 0; i < 40; i++) { const up = /1 received| 0% packet loss/.test(shell("ping -c 1 -W 2 10.0.2.2")) && /\d+ms|1 received/.test(shell("ping -c 1 -W 2 u.expo.dev")) || shell("dumpsys connectivity | grep -c 'VALIDATED'") !== "0"; if (up === on) break; await pause(2); } await pause(on ? 4 : 2); };
+  const dismiss = async () => { const w = (await screen()).find(is("Wait")); if (w !== undefined) { note("a System UI dialog was in the way"); await tap(w); } };
+  const line = async () => (await screen()).flatMap((n) => n.words).find((w) => w.includes("· runtime ")) ?? "";
+  const until = async (m: (l: string) => boolean, seconds: number) => { const end = Date.now() + seconds * 1000; let last = ""; const seen: Array<string> = []; for (;;) { const l = await line(); if (l !== "" && l !== last) { last = l; seen.push(l.replace(/update [0-9a-f-]{36}, published [^·]*/, (u) => u.slice(0, 15) + "… ")); } if (m(l) || Date.now() > end) return { line: l, seen }; await pause(1); } };
+  const pid = () => shell(`pidof ${PACKAGE}`);
+  const offered = process.env["OFFERED_UPDATE"]!; note(`production offers ${offered}`);
+  const front = () => shell(`am start -n ${PACKAGE}/.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER`);
+  const home = async () => { shell("input keyevent KEYCODE_HOME"); await pause(3); };
+  const restarts = () => { const l = adb("logcat", "-d", "-v", "threadtime").text; return l.split("\n").filter((x) => /dev\.expo\.updates/.test(x) && /state change: Restart/.test(x)).length; };
+  // Offline first: nothing to find, and the app works.
+  await net(false); adb("logcat", "-c"); install("old-a.apk"); launch(); await waitFor(is("Create an account"), 90); await dismiss();
+  const off = await until((l) => l.includes("could not check"), 60); shot("u-offline"); check("offline: the line says the check failed and why", off.line.includes("Jive 0.14.2") && /could not check for a new version: .+/.test(off.line), off.line); note(`offline said: ${off.seen.join(" → ")}`);
+  check("offline: the app works", await tap((await screen()).find(is("Organizations"))) && (await waitFor(has("Sign in again"), 20)) !== undefined && await tap((await screen()).find(is("Accounts")))); await clear("u-offline"); noCrash("u-offline");
+  // Back online, only by going home and coming back.
+  const offlinePid = pid(); await home(); await net(true); front();
+  const came = await until((l) => l.includes(offered), 90); shot("u-foreground"); check("home and back: it checks, downloads and runs the newest, with no kill", came.line.includes(offered) && pid() === offlinePid, `pid ${offlinePid} → ${pid()}; ${came.seen.join(" → ")}`);
+  check("home and back: exactly one restart", restarts() === 1, String(restarts())); noCrash("u-foreground");
+  // Cold start, all in one launch, with pictures taken throughout.
+  stop(); shell(`pm clear ${PACKAGE}`); adb("logcat", "-c"); const started = Date.now(); launch(); const coldPid = pid();
+  let frames = 0, plain = 0, done = 0; for (let i = 0; i < 70; i++) { const raw = Buffer.from(adb("exec-out", "screencap").bytes); if (raw.length > 1000) { frames++; const w = raw.readUInt32LE(0), h = raw.readUInt32LE(4), s = raw.length - w * h * 4; const colours = new Set<number>(); for (let p = s + w * 4 * 200; p < s + w * 4 * (h - 200); p += 4 * 53) colours.add(raw.readUInt32LE(p)); if (colours.size <= 1) { plain++; note(`one plain colour at ${Date.now() - started} ms`); } if (i % 6 === 0) writeFileSync(`out/u-cold-${String(i).padStart(2, "0")}.png`, adb("exec-out", "screencap", "-p").bytes); } if (i > 4 && i % 4 === 0 && (await line()).includes(offered)) { done = Date.now() - started; break; } }
+  await dismiss(); const cold = await until((l) => l.includes(offered), 60); if (done === 0) done = Date.now() - started; shot("u-cold-end");
+  check("cold start: that same launch ends on the newest version", cold.line.includes(offered) && pid() === coldPid, `${done} ms on this emulator, pid ${coldPid} → ${pid()}; ${cold.line}`);
+  note(`cold start: ${frames} pictures, ${plain} of one plain colour`); check("cold start: exactly one restart", restarts() === 1, String(restarts())); noCrash("u-cold");
+  stop(); launch(); await waitFor(is("Create an account"), 60); await pause(20); check("the launch after that restarts nothing", restarts() === 0 && (await line()).includes(offered), `${restarts()} ; ${await line()}`);
+  // A form with text holds it; emptying the form lets it go.
+  stop(); shell(`pm uninstall ${PACKAGE}`); await net(false); install("old-b.apk"); launch(); await waitFor(is("Sign out"), 90); await dismiss(); adb("logcat", "-c");
+  await tap((await screen()).find(is("Organizations"))); await tap(await waitFor(is("+ New"), 40)); const name = await waitFor((n) => n.words.some((w) => w === "Name") && n.y2 - n.y1 > 60, 30); await tap(name); shell("input text held"); await pause(2); shell("input keyevent 111"); await pause(2);
+  const formPid = pid(); await net(true); await home(); front(); const held = await until((l) => l.includes("a new version is ready"), 90); shot("u-form-held"); check("a form with text: it downloads, says it is waiting, and doesn't restart", held.line.includes("Jive 0.14.2") && held.line.includes("a new version is ready"), held.seen.join(" → "));
+  for (let i = 0; i < 3; i++) { await home(); front(); await pause(12); } const still = (await screen()).some((n) => n.words.includes("held")); check("a form with text: still there after three returns and 36 more seconds, no restart", still && restarts() === 0 && pid() === formPid, `${still} ${restarts()}`); await clear("u-form-held");
+  await tap((await screen()).find(is("held"))); for (let i = 0; i < 6; i++) shell("input keyevent 67"); const freed = await until((l) => l.includes(offered), 60); shot("u-form-freed"); check("emptying the form lets it restart", freed.line.includes(offered) && restarts() === 1, `${restarts()} ; ${freed.line}`); noCrash("u-form");
+  // A sign-in request on the screen holds it.
+  stop(); shell(`pm uninstall ${PACKAGE}`); await net(false); install("old-b.apk"); adb("logcat", "-c"); shell(`am start -W -n ${PACKAGE}/.MainActivity -a android.intent.action.VIEW -d https://jive.sh/login?request=test-request`); await waitFor(is("Sign in"), 90); await dismiss();
+  const requestPid = pid(); await net(true); await home(); front(); const asked = await until((l) => l.includes("a new version is ready"), 90); shot("u-request-held"); check("a sign-in request: it downloads, says it is waiting, and doesn't restart", asked.line.includes("a new version is ready"), asked.seen.join(" → "));
+  for (let i = 0; i < 3; i++) { await home(); front(); await pause(12); } const there = await screen("u-request-held"); check("a sign-in request: still there, whole, after three returns and 36 more seconds, no restart", ["Layout MacBook Pro", "⚠ Not trusted", "203.0.113.7", "Sign in"].every((t) => there.some(is(t))) && restarts() === 0 && pid() === requestPid, String(restarts())); await clear("u-request-held"); noCrash("u-request");
+} else if (mode === "keyboard") {
   shell("settings put secure show_ime_with_hard_keyboard 1"); shell("cmd connectivity airplane-mode enable"); shell("svc wifi disable"); shell("svc data disable"); await pause(4);
   const dismiss = async () => { const wait = (await screen()).find(is("Wait")); if (wait !== undefined) { note("a System UI dialog was in the way"); await tap(wait); } };
   // Where the keyboard starts: the highest key-row node it draws.

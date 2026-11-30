@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix: { api: [35], mode: [keyboard, candidate] }
+      matrix: { api: [34, 35], mode: [update, candidate] }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -39,13 +39,20 @@ jobs:
         run: |
           npx expo export --platform android --output-dir dist/a
           sed -i '1i import "./android-simple/prelude";' index.ts
+          sed -i 's/(await SecureStore.getItemAsync(TOKEN_KEY)) ?? undefined/"android-simple"/' src/device/index.ts && grep -c android-simple src/device/index.ts
           npx expo export --platform android --output-dir dist/b
           curl -sSfL -o old.apk https://expo.dev/artifacts/eas/h86g6holSV-zjQh213AtHfXi8LMP3qB44xlHMIL-roc.apk
           bash android-simple/repack.sh dist/a copy-a.apk
           bash android-simple/repack.sh dist/b copy-b.apk
+          # Dated after the APK's own code and before 0.14.1's update (01:00:20 UTC), so production has a newer version to offer.
+          COMMIT_TIME=1795997000000 bash android-simple/repack.sh dist/a old-a.apk
+          COMMIT_TIME=1795997000000 bash android-simple/repack.sh dist/b old-b.apk
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: |
+          curl -s -H "expo-protocol-version: 1" -H "expo-runtime-version: 0.5.0" -H "expo-platform: android" -H "expo-channel-name: production" -H "accept: multipart/mixed" https://u.expo.dev/e882dece-57c7-4915-aade-baafb77f0a0c > manifest.txt
+          echo "OFFERED_UPDATE=$(grep -a -oE '"id":"[0-9a-f-]{36}"' manifest.txt | head -1 | cut -d'"' -f4)" >> "$GITHUB_ENV"
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}

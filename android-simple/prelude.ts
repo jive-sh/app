@@ -1,7 +1,4 @@
 // Copy B only: API calls are answered here, in memory, and the app starts signed in. Nothing reaches a network.
-import * as SecureStore from "expo-secure-store";
-void SecureStore.setItemAsync("jive.session.token", "android-simple");
-SecureStore.setItem("jive.session.token", "android-simple");
 const now = Date.now();
 const answers: Record<string, unknown> = {
   "accounts:me": { username: "android-simple", createdAt: now, passkeys: [{ credentialId: "c", createdAt: now }] },

@@ -35,6 +35,7 @@ and `index.ts` for the app, which Metro picks by platform:
 | `src/signInRequestLink` | The page's URL | App Links and the last notification tap |
 | `src/appearanceChoice` | The theme choice in `localStorage` | The theme choice in the platform keystore (`expo-secure-store`, which the installed APK already carries, so the choice ships over the air) |
 | `src/place` | The page's address (`/`, `/organizations`, `/organizations?name=<name>`, `/organizations/new`), pushed when a tab or organization is chosen | Kept in memory, starting at Accounts |
+| `src/appUpdate` | Nothing to do: the website runs what it was served | On launch and each return to the front: checks, downloads and restarts into a newer version by itself, once per update, never while a sign-in request, a passkey prompt or a form with text is open (`useHoldRestart`, `withoutRestart`); the version line says which of these it is doing |
 | `src/runningVersion` | This package's version | This package's version, the runtime version, and the running update's id and publish time (`expo-updates`) |
 
 ## End-to-end test

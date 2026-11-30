@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { Spinner } from "../theme/tamagui";
+import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
 import { addPasskeyHere, claimPhoneLink, loadAccount, messageOf, storedToken, type PhoneLink } from "../session";
 import { ActionButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle, Title } from "../theme/components";
@@ -26,6 +27,7 @@ const LABELS: Readonly<Record<Step, string>> = {
  */
 export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
   const [state, setState] = useState<State>({ status: "working", step: "claim" });
+  useHoldRestart(state.status !== "done");
 
   const runFrom = useCallback(async (first: Step) => {
     const steps: ReadonlyArray<Step> = ["claim", "passkey", "phoneApproval"];

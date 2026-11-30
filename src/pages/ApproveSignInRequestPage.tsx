@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
+import { useHoldRestart } from "../appUpdate";
 import { createAccount, describeSignInRequest, messageOf, signIn, type SignInRequestApproval } from "../session";
 import { trustOfferOf } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";
@@ -33,6 +34,7 @@ export function ApproveSignInRequestPage({ visit, onApproved }: { readonly visit
   const { requestId, openedFrom } = visit;
   const [state, setState] = useState<State>({ status: "starting" });
   const [trustChoice, setTrustChoice] = useState<TrustChoice>({ trusted: false, machineName: "" });
+  useHoldRestart(state.status !== "failed");
 
   useEffect(() => {
     describeSignInRequest(requestId).then(
