@@ -187,6 +187,8 @@ if (mode === "nokill") {
   install("copy-a.apk"); launch();
   const line = await tabsCheck("a");
   check("a: it runs the candidate's JavaScript on runtime 0.5.0", line.includes("Jive " + process.env["CANDIDATE"]) && line.includes("runtime 0.5.0"), line);
+  stop(); launch(); let offline = ""; for (let i = 0; i < 15 && !offline.includes("couldn't"); i++) { await pause(3); offline = (await screen()).flatMap((n) => n.words).find((w) => w.includes("· runtime ")) ?? ""; } note(`a offline: ${offline}`);
+  check("a: offline, the line says no connection and nothing raw", /· couldn't check for a new version: no connection$/.test(offline), offline); shot("a-offline");
   noCrash("a"); stop(); launch(); await waitFor(is("Create an account"), 60); noCrash("a-relaunched");
   install("copy-b.apk"); stop(); launch();
   check("b: the signed-in account page draws", (await waitFor(is("Sign out"), 90)) !== undefined); await clear("b-account"); shot("b-account"); await swipe(); await clear("b-account-scrolled"); shot("b-account-scrolled"); for (let i = 0; i < 3; i++) { shell("input swipe 540 700 540 1700 300"); await pause(1); }
