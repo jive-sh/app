@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Jive",
+    "slug": "jive-sh",
+    "version": "0.5.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/e882dece-57c7-4915-aade-baafb77f0a0c"
+    },
+    "web": {
+      "output": "single"
+    },
+    "android": {
+      "package": "sh.jive.app",
+      "googleServicesFile": "./google-services.json"
+    },
+    "owner": "jive-sh",
+    "extra": {
+      "eas": {
+        "projectId": "e882dece-57c7-4915-aade-baafb77f0a0c"
+      }
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-notifications"
+    ]
+  }
+}
