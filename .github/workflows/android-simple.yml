@@ -44,6 +44,13 @@ jobs:
           curl -sSfL -o old.apk https://expo.dev/artifacts/eas/h86g6holSV-zjQh213AtHfXi8LMP3qB44xlHMIL-roc.apk
           bash android-simple/repack.sh dist/a copy-a.apk
           bash android-simple/repack.sh dist/b copy-b.apk
+          # The window reports no insets: z is this code, y is this code without its fix, which must fail.
+          git checkout -q -- src/device/index.ts index.ts && sed -i '1i import "./android-simple/noInsets";' index.ts
+          npx expo export --platform android --output-dir dist/z
+          sed -i 's/typeof heights.fromWindow === "number" \&\& heights.fromWindow > 0/typeof heights.fromWindow === "number"/' src/insets/topInset.ts
+          npx expo export --platform android --output-dir dist/y
+          bash android-simple/repack.sh dist/z copy-z.apk
+          bash android-simple/repack.sh dist/y copy-y.apk
           # Dated after the APK's own code and before 0.14.1's update (01:00:20 UTC), so production has a newer version to offer.
           COMMIT_TIME=1795997000000 bash android-simple/repack.sh dist/a old-a.apk
           COMMIT_TIME=1795997000000 bash android-simple/repack.sh dist/b old-b.apk
@@ -62,7 +69,7 @@ jobs:
           ram-size: 3072M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bun android-simple/run.ts ${{ matrix.mode }}
+          script: CANDIDATE=$(node -p "require('./package.json').version") bun android-simple/run.ts ${{ matrix.mode }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "android-${{ matrix.api }}-${{ matrix.mode }}", path: out, retention-days: 14 }
