@@ -23,9 +23,7 @@ test.each([
 
 describe("what a device is called", () => {
   test.each([
-    { device: { kind: "computer", name: "agenticloud" }, text: "agenticloud" },
-    { device: { kind: "phone" }, text: "A phone" }, { device: { kind: "browser" }, text: "A browser" },
-    { device: { kind: "computer" }, text: "A computer" }, { device: { kind: "unknown" }, text: "A device" },
+    { device: { name: "agenticloud" }, text: "agenticloud" }, { device: {}, text: "unknown" },
   ] as const)("$text", ({ device, text }) => {
     expect(deviceNameOf(device)).toBe(text);
   });
@@ -44,7 +42,7 @@ describe("a line of a device's history", () => {
   const entry = { at, event: "request", outcome: "approved" } as const;
   test.each<{ readonly name: string; readonly entry: HistoryEntry; readonly what: string; readonly detail: string }>([
     { name: "approved elsewhere", entry: { ...entry, approvedBy: { deviceId: "d", name: "Alex's phone" }, programs: [["jive login"]], location: { city: "Toronto", countryCode: "CA", latitude: 1, longitude: 2 } }, what: "✓ Approved on Alex's phone", detail: "Nov 28, 3:14 PM · jive login · reported near Toronto, CA" },
-    { name: "approved, by an unnamed device", entry: { ...entry, approvedBy: { deviceId: "d" } }, what: "✓ Approved on another device", detail: "Nov 28, 3:14 PM" },
+    { name: "approved, by an unnamed device", entry: { ...entry, approvedBy: { deviceId: "d" } }, what: "✓ Approved on unknown", detail: "Nov 28, 3:14 PM" },
     { name: "approved, by no one known", entry, what: "✓ Approved", detail: "Nov 28, 3:14 PM" },
     { name: "refused", entry: { ...entry, outcome: "refused", approvedBy: { deviceId: "d", name: "Alex's phone" }, programs: [["skill-sync", "jive login"]] }, what: "✕ Refused on Alex's phone", detail: "Nov 28, 3:14 PM · skill-sync › jive login" },
     { name: "expired", entry: { ...entry, outcome: "expired" }, what: "– Expired, no answer", detail: "Nov 28, 3:14 PM" },

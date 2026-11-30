@@ -4,7 +4,7 @@ import { useHoldRestart } from "../appUpdate";
 import { createAccount, describeSignInRequest, messageOf, signIn, type SignInRequestApproval } from "../session";
 import { trustOfferOf } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";
-import { ActionButton, ErrorText, PageContent, Panel, Subtitle } from "../theme/components";
+import { ActionButton, ErrorText, Heading, PageContent, Panel } from "../theme/components";
 import { Page } from "./Screen";
 import { SignInRequestDetails, type SignInRequestShown } from "./SignInRequestDetails";
 import { TrustThisMachine, type TrustChoice } from "./TrustThisMachine";
@@ -79,7 +79,7 @@ export function ApproveSignInRequestPage({ visit, onApproved }: { readonly visit
 
   return (
     <Page><PageContent>
-      <Subtitle>A program asks to sign in to your Jive account</Subtitle>
+      <Heading>Approve Sign-In?</Heading>
 
       {state.status === "starting" ? <Panel><Spinner color="color" /></Panel> : null}
 

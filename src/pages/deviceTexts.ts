@@ -22,10 +22,8 @@ export function activeText({ activeNow, lastActiveAt, now }: { readonly activeNo
   return lastActiveAt === undefined ? undefined : `○ ${agoText({ at: lastActiveAt, now })}`;
 }
 
-const KINDS = { phone: "A phone", browser: "A browser", computer: "A computer", unknown: "A device" } as const;
-
-/** What a device is called: the name it was given or reports, or what kind it is while it has reported nothing. */
-export const deviceNameOf = (device: { readonly name?: string; readonly kind: keyof typeof KINDS }): string => device.name ?? KINDS[device.kind];
+/** What a device is called: the name it was given or reports, "unknown" while it has reported nothing. */
+export const deviceNameOf = (device: { readonly name?: string }): string => device.name ?? "unknown";
 
 /** What a device says of itself under its name: its own name for itself when it was given another, and a computer's key. */
 export function deviceDetail(device: { readonly name?: string; readonly osName?: string; readonly keyName?: string }): string | undefined {
@@ -41,7 +39,7 @@ const momentText = (at: number): string => new Date(at).toLocaleString("en-US", 
 
 /** One line of a device's history: what happened, marked by a sign and in words, and under it when, what asked and where from. */
 export function historyTexts(entry: HistoryEntry): { readonly what: string; readonly detail: string } {
-  const by = entry.approvedBy === undefined ? "" : ` on ${entry.approvedBy.name ?? "another device"}`;
+  const by = entry.approvedBy === undefined ? "" : ` on ${entry.approvedBy.name ?? "unknown"}`;
   const what = entry.outcome === "signedIn" ? (entry.event === "phoneLink" ? "✓ Signed in with a phone link" : "✓ Signed in")
     : entry.outcome === "approved" ? `✓ Approved${by}`
       : entry.outcome === "refused" ? `✕ Refused${by}`

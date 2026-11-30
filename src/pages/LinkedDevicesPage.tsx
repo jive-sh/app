@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
-import { loadDevices, messageOf, renameDevice, trustDevice, untrustDevice, type Account, type Device } from "../session";
+import { loadDevices, messageOf, renameDevice, trustDevice, untrustDevice, type Device } from "../session";
 import { thisDeviceName } from "../thisDevice";
 import { ErrorText, NotTrustedLabel, Text, TextField, TrustedLabel } from "../theme/components";
 import { Dim, PageColumn, Row, RowAction, RowActions, RowName, RowTop, Setting, Tag } from "../theme/rows";
@@ -26,13 +26,13 @@ type State =
   | { readonly status: "failed"; readonly message: string };
 
 /**
- * Account, Linked Devices: a row for each device signed in to the account (`linkedDevices:list`), this one first with who
- * is signed in, its own settings and Sign out. A row has the device's name, whether it is in use (● or ○ and words), for a
+ * Account, Linked Devices: a row for each device signed in to the account (`linkedDevices:list`), this one first with its
+ * Remote approval and Sign out. A row has the device's name, whether it is in use (● or ○ and words), for a
  * computer ✓ Trusted or ⚠ Not trusted, its key name (three words from its public key, which a copied name can't fake),
  * and Rename, History and Trust. Trust is a label on a computer's later sign-in requests; every sign-in still asks for the
  * passkey. On the website, Add a phone and the app's install link end the page.
  */
-export function LinkedDevicesPage({ account, onSignOut }: { readonly account: Account; readonly onSignOut: () => void }) {
+export function LinkedDevicesPage({ onSignOut }: { readonly onSignOut: () => void }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [openHistory, setOpenHistory] = useState<string | undefined>(undefined);
   const [changing, setChanging] = useState(false);
@@ -68,7 +68,6 @@ export function LinkedDevicesPage({ account, onSignOut }: { readonly account: Ac
       key={device.deviceId}
       device={device}
       now={shown.at}
-      account={account}
       onSignOut={onSignOut}
       editing={shown.editing?.deviceId === device.deviceId ? shown.editing : undefined}
       historyOpen={openHistory === device.deviceId}
@@ -83,7 +82,7 @@ export function LinkedDevicesPage({ account, onSignOut }: { readonly account: Ac
 
   return (
     <PageColumn>
-      {state.status === "shown" && here !== undefined ? rowOf(state, here) : <ThisDeviceAlone account={account} onSignOut={onSignOut} />}
+      {state.status === "shown" && here !== undefined ? rowOf(state, here) : <ThisDeviceAlone onSignOut={onSignOut} />}
       {state.status === "loading" ? <Row items="center"><Spinner color="color" /></Row> : null}
       {state.status === "failed" ? <Row><ErrorText mt="0">{state.message}</ErrorText></Row> : null}
       {state.status === "shown" ? state.devices.filter(({ thisDevice }) => !thisDevice).map((device) => rowOf(state, device)) : null}
@@ -95,27 +94,21 @@ export function LinkedDevicesPage({ account, onSignOut }: { readonly account: Ac
 }
 
 /**
- * What belongs to this device itself: who is signed in on it and Remote approval. `registered` is whether the server
- * sends it requests; Remote approval isn't drawn until that is known.
+ * This device's Remote approval. `registered` is whether the server sends it requests; it isn't drawn until that is known.
  */
-function ThisDeviceSettings({ account, registered }: { readonly account: Account; readonly registered: boolean | undefined }) {
-  return (
-    <>
-      <Dim aria-label="Signed in as">Signed in as {account.username}</Dim>
-      {phoneApproval.supported && registered !== undefined ? <RemoteApprovalSetting registered={registered} /> : null}
-    </>
-  );
+function ThisDeviceSettings({ registered }: { readonly registered: boolean | undefined }) {
+  return phoneApproval.supported && registered !== undefined ? <RemoteApprovalSetting registered={registered} /> : null;
 }
 
 /** This device's row while the server's list isn't there, or doesn't hold it yet: its settings and Sign out never wait for it. */
-function ThisDeviceAlone({ account, onSignOut }: { readonly account: Account; readonly onSignOut: () => void }) {
+function ThisDeviceAlone({ onSignOut }: { readonly onSignOut: () => void }) {
   return (
     <Row role="group" aria-label="This device">
       <RowTop>
         <RowName>{thisDeviceName}</RowName>
         <Tag>This device</Tag>
       </RowTop>
-      <ThisDeviceSettings account={account} registered={undefined} />
+      <ThisDeviceSettings registered={undefined} />
       <RowActions>
         <RowAction onPress={onSignOut}>Sign out</RowAction>
       </RowActions>
@@ -126,7 +119,6 @@ function ThisDeviceAlone({ account, onSignOut }: { readonly account: Account; re
 function DeviceRow(props: {
   readonly device: Device;
   readonly now: number;
-  readonly account: Account;
   readonly editing: Editing | undefined;
   readonly historyOpen: boolean;
   readonly onSignOut: () => void;
@@ -150,7 +142,7 @@ function DeviceRow(props: {
         {active === undefined ? null : <Text fontSize={13} color={device.activeNow ? "color" : "muted-color"} fontWeight={device.activeNow ? "700" : "400"}>{active}</Text>}
       </RowTop>
       {detail === undefined ? null : <Dim>{detail}</Dim>}
-      {device.thisDevice ? <ThisDeviceSettings account={props.account} registered={device.remoteApproval === "on"} /> : <OtherRemoteApproval remoteApproval={device.remoteApproval} />}
+      {device.thisDevice ? <ThisDeviceSettings registered={device.remoteApproval === "on"} /> : <OtherRemoteApproval remoteApproval={device.remoteApproval} />}
       {editing !== undefined ? (
         <>
           <TextField aria-label={`Name for ${name}`} placeholder={name} value={editing.name} onChangeText={(typed: string) => props.onEdit({ ...editing, name: typed })} maxLength={80} />

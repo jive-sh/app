@@ -116,16 +116,16 @@ for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640
     const at = `${s.name}-${theme}`; await dark(theme === "dark");
     await style("Flat", at); await page(`${at}-B-4-preferences`, ["Tab style", "✓ Flat", "Boxed", "Appearance", "✓ System", "Light", "Dark"]);
     await open(await word("Linked Devices"), `${at}: Linked Devices`); await word("This device"); await top();
-    await page(`${at}-B-1-linked-devices`, ["Linked Devices", "Keychain", "Preferences", "This device", "Alex's phone", "● Active now", "Signed in as android-simple", "Remote approval", "Rename", "History", "Sign out"], ["Appearance"]);
+    await page(`${at}-B-1-linked-devices`, ["Linked Devices", "Keychain", "Preferences", "This device", "Alex's phone", "● Active now", "Remote approval", "Rename", "History", "Sign out"], ["Appearance", "Signed in as android-simple"]);
     await strips(`${at}-B`, ACCOUNT, 0);
     await open(await findDown(is("History of agenticloud")) ?? await findDown((n) => n.words.includes("History")), `${at}: History opens in the row`); await waitFor(has("Approved on"), 20);
     for (let i = 0; i < 4 && (await screen()).find(has("Expired")) === undefined; i++) await down();
     await page(`${at}-B-2-history`, ["✓ Approved on Alex's phone", "✕ Refused on Alex's phone"]); check(`${at}: an unnamed place isn't shown`, (await screen()).flatMap((n) => n.words).filter((w) => w.includes("reported near")).every((w) => w.endsWith("reported near Toronto, CA")));
     await open(await findDown(is("Hide history of agenticloud")) ?? await (async () => { await top(); return findDown((n) => n.words.includes("Hide history")); })(), `${at}: Hide history`);
-    for (let i = 0; i < 5; i++) await down(); await page(`${at}-B-1-linked-devices-end`, ["Linked Devices", "Turn it on from that device.", "A device"]); await top();
+    for (let i = 0; i < 5; i++) await down(); await page(`${at}-B-1-linked-devices-end`, ["Linked Devices", "Turn it on from that device.", "unknown"]); await top();
     await open(await findDown(is("Trust A laptop with a long name from its OS")) ?? await findDown(is("Trust")), `${at}: Trust opens its field`); await pause(2); shell("input keyevent KEYCODE_ESCAPE"); await page(`${at}-B-2-trusting`, ["Account"]);
     await open(await findDown(is("Cancel")), `${at}: Cancel`); await top();
-    await open(await word("Keychain"), `${at}: Keychain`); await word("SSH key"); await page(`${at}-B-3-keychain`, ["SSH key", "Jive signs your commits and pushes with it.", "Copy", "Passkeys", "Google Password Manager"]);
+    await open(await word("Keychain"), `${at}: Keychain`); await word("SSH key"); await page(`${at}-B-3-keychain`, ["SSH key", "Copy", "Passkeys", "Google Password Manager"]);
     const key = (await screen()).flatMap((n) => n.words).find((w) => w.startsWith("ssh-ed25519 ")) ?? "no key"; await open(await word("Copy"), `${at}: Copy`); check(`${at}: it says Copied`, (await word("Copied")) !== undefined);
     check(`${at}: Add a passkey is reachable`, (await findDown(is("Add a passkey"))) !== undefined); await down(); shot(`${at}-B-3-keychain-end`); await top();
     await open(await word("Organizations"), `${at}: Organizations`); await waitFor(has("convex.cloud"), 40); await page(`${at}-B-5-organization`, ["open-empires", "Hosting", "Managed", "Convex server", "This month", "Repositories"]);
@@ -145,7 +145,7 @@ for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640
   await style("Flat", s.name);
   for (const theme of ["light", "dark"] as const) {
     stop(); await dark(theme === "dark"); shell(`am start -W -n ${PACKAGE}/.MainActivity -a android.intent.action.VIEW -d https://jive.sh/login?request=test-request`);
-    check(`${s.name}-${theme}: the approval page draws`, (await waitFor(is("Sign in"), 60)) !== undefined); await page(`${s.name}-${theme}-B-8-approval`, ["Layout MacBook Pro", "⚠ Not trusted", "203.0.113.7", "Sign in"]);
+    check(`${s.name}-${theme}: the approval page draws`, (await waitFor(is("Sign in"), 60)) !== undefined); await page(`${s.name}-${theme}-B-8-approval`, ["Approve Sign-In?", "jive version", "Device", "Layout MacBook Pro", "Trust", "⚠ Not trusted", "Location", "Toronto, Ontario, CA", "IP address", "203.0.113.7", "Time", "unknown", "Asked by", "Sign in"], ["A program asks to sign in to your Jive account"]);
   }
   await dark(false); install("copy-z.apk"); stop(); launch(); await word("This device"); await page(`${s.name}-light-B-9-no-insets`, ["Account", "Linked Devices"]); noCrash(`${s.name}-no-insets`);
 }

@@ -10,7 +10,7 @@ const SESSION_TOKEN_KEY = "jive.session.token";
 const PROGRAMS = ["launchd", "agenticloud-connect", "jive login"];
 
 /** What a person decides from on the approval page, and the buttons they decide with. */
-const APPROVAL = ["launchd › agenticloud-connect › jive login", "Layout MacBook Pro", "Toronto, Ontario, CA", "203.0.113.7", "Sign in", "Create an account"];
+const APPROVAL = ["Approve Sign-In?", "launchd › agenticloud-connect › jive login", "Toronto, Ontario, CA", "203.0.113.7", "Sign in", "Create an account"];
 
 /** One page as a person would reach it, with the texts and controls that must be on it. */
 export interface OpenPage {
@@ -52,12 +52,12 @@ export const walkPages = Effect.fn(function* <R>(input: {
     }
   }
   yield* goto("/add-phone?request=a&claim=b");
-  yield* shows("Open this link on your phone");
+  yield* shows("Open on your phone");
   yield* each({ name: "add-phone link, signed out", required: ["Version"] });
 
   yield* goto("/login");
   yield* inBrowser("create an account", () => button("Create an account").click());
-  yield* shows("Signed in as");
+  yield* inBrowser("show this device", () => page.getByRole("group", { name: "This device", exact: true }).waitFor());
   const session = (yield* token())!;
   const key = yield* createMachineKey();
   const machineRequest = () => openMachineSignInRequest({ siteUrl: input.siteUrl, key, osName: "Layout MacBook Pro", previousSessionToken: session, programs: PROGRAMS });
@@ -75,7 +75,7 @@ export const walkPages = Effect.fn(function* <R>(input: {
     yield* each({ name: `approval, trust form ticked, ${who}`, required: [...APPROVAL, "⚠ Not trusted", "Trust this machine", "Nickname"] });
     const old = yield* Effect.promise(() => server.action(api.signInRequests.open, { previousSessionToken: session }));
     yield* openRequest(old.requestId);
-    yield* each({ name: `approval, unknown machine, ${who}`, required: ["⚠ Unknown machine", "Sign in", "Create an account"] });
+    yield* each({ name: `approval, unknown machine, ${who}`, required: ["⚠ unknown", "0.12 or older", "Sign in", "Create an account"] });
     const plain = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
     yield* openRequest(plain.requestId);
     yield* each({ name: `approval, no machine, ${who}`, required: ["Sign in", "Create an account"] });
@@ -84,20 +84,20 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* openRequest(untrusted.requestId);
   yield* inBrowser("trust the machine", () => page.getByRole("checkbox", { name: "Trust this machine" }).click());
   yield* inBrowser("approve", () => button("Sign in").click());
-  yield* shows("Signed in as");
+  yield* inBrowser("show this device", () => page.getByRole("group", { name: "This device", exact: true }).waitFor());
   const signedIn = (yield* token())!;
   const trusted = yield* machineRequest();
   for (const who of ["signed out", "signed in"] as const) {
     yield* become(who === "signed in" ? signedIn : null);
     yield* openRequest(trusted.requestId);
-    yield* each({ name: `approval, machine trusted, ${who}`, required: [...APPROVAL, "✓ Trusted machine"] });
+    yield* each({ name: `approval, machine trusted, ${who}`, required: [...APPROVAL, "✓ Trusted"] });
   }
 
   yield* become(signedIn);
   yield* goto("/");
   yield* inBrowser("list the machine", () => page.getByRole("group", { name: "Device Layout MacBook Pro", exact: true }).waitFor());
   yield* settle;
-  const account = ["Account", "Organizations", "Linked Devices", "Keychain", "Preferences", "This device", "Signed in as", "Sign out", "Layout MacBook Pro", "✓ Trusted", "Add a phone", "Version"];
+  const account = ["Account", "Organizations", "Linked Devices", "Keychain", "Preferences", "This device", "Sign out", "Layout MacBook Pro", "✓ Trusted", "Add a phone", "Version"];
   yield* each({ name: "account, signed in", required: account });
   yield* inBrowser("rename the machine", () => button("Rename Layout MacBook Pro").click());
   yield* each({ name: "account, renaming a machine", required: [...account, "Name for Layout MacBook Pro", "Save", "Cancel"] });
@@ -108,7 +108,7 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* inBrowser("hide it", () => button("Hide history of Layout MacBook Pro").click());
   yield* inBrowser("add a phone", () => button("Add a phone").click());
   yield* inBrowser("show the phone's code", () => page.getByLabel("QR code that signs in the Jive app on your phone").waitFor());
-  yield* each({ name: "account, Add a phone's code", required: ["Signed in as", "Sign out", "QR code that signs in the Jive app on your phone", "Version"] });
+  yield* each({ name: "account, Add a phone's code", required: ["This device", "Sign out", "QR code that signs in the Jive app on your phone", "Version"] });
   yield* goto("/keychain");
   yield* inBrowser("show the key", () => page.getByLabel("SSH public key").waitFor());
   yield* each({ name: "keychain", required: ["Account", "Linked Devices", "Keychain", "SSH key", "SSH public key", "Copy", "Passkeys", "Add a passkey", "Version"] });

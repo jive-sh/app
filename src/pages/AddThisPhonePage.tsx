@@ -18,7 +18,7 @@ type State =
 const LABELS: Readonly<Record<Step, string>> = {
   claim: "Signing in",
   passkey: "Creating a passkey on this phone",
-  phoneApproval: "Turning on phone approval",
+  phoneApproval: "Turning on remote approval",
 };
 
 /**
@@ -63,7 +63,7 @@ export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
   if (Platform.OS === "web") {
     return (
       <Page><PageContent>
-        <Note>Open this link on your phone, in the Jive app.</Note>
+        <Note>Open on your phone</Note>
       </PageContent></Page>
     );
   }
@@ -86,7 +86,7 @@ export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
       {state.status === "done" ? (
         <Panel>
           <Heading>{state.username}</Heading>
-          <Note>This phone now approves sign-ins. When a program runs jive login, tap the notification here.</Note>
+          <Note>✓ Remote approval on</Note>
           {state.passkeyRefused !== undefined ? <ErrorText>{state.passkeyRefused}</ErrorText> : null}
         </Panel>
       ) : null}

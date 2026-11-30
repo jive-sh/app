@@ -27,7 +27,7 @@ export function DeviceHistory({ deviceId }: { readonly deviceId: string }) {
     <YStack role="list" aria-label="Login history" borderLeftWidth={2} borderColor="line-color" pl="3" gap="2">
       {state.status === "loading" ? <Spinner color="color" self="flex-start" /> : null}
       {state.status === "failed" ? <ErrorText mt="0" text="left">{state.message}</ErrorText> : null}
-      {state.status === "shown" && state.entries.length === 0 ? <Dim>Nothing yet.</Dim> : null}
+      {state.status === "shown" && state.entries.length === 0 ? <Dim>None</Dim> : null}
       {state.status === "shown" ? state.entries.map((entry, index) => {
         const { what, detail } = historyTexts(entry);
         return (

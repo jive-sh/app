@@ -71,7 +71,6 @@ export function KeychainPage() {
     <PageColumn>
       <RowLabel>SSH key</RowLabel>
       <Row role="group" aria-label="SSH key">
-        <Dim>Jive signs your commits and pushes with it.</Dim>
         <PublicKeyText aria-label="SSH public key" select="text" maxW="100%">{state.publicKey}</PublicKeyText>
         <RowActions><RowAction onPress={() => void copy(state)}>{state.copied === true ? "Copied" : "Copy"}</RowAction></RowActions>
       </Row>
@@ -100,7 +99,6 @@ export function KeychainPage() {
       <YStack mx="4" my="4" items="stretch" gap="3">
         {working ? <Spinner color="color" /> : <ActionButton emphasis="primary" onPress={() => void change(state, addPasskey)}>Add a passkey</ActionButton>}
         {state.problem !== undefined ? <ErrorText mt="0" text="left">{state.problem}</ErrorText> : null}
-        <Dim>Adding one asks for a passkey you already have.</Dim>
       </YStack>
     </PageColumn>
   );

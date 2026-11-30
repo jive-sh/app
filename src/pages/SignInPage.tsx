@@ -40,7 +40,6 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
         <Panel>
           <ActionButton emphasis="primary" onPress={() => void run("Creating your passkey", () => createAccount())}>Create an account</ActionButton>
           <ActionButton emphasis="secondary" onPress={() => void run("Waiting for your passkey", () => signIn())}>Sign in</ActionButton>
-          <Note>No password. Your passkey is the account.</Note>
           {state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
         </Panel>
       )}

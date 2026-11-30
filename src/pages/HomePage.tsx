@@ -92,7 +92,7 @@ export function HomePage({ onSignedIn }: { readonly onSignedIn: () => void }) {
       {state.status === "failed" ? <><PageContent><ErrorText>{state.message}</ErrorText></PageContent><SignInPage onSignedIn={refresh} /></> : null}
       {state.status === "signedIn" && state.problem !== undefined ? <PageColumn><ErrorText text="left" px="4">{state.problem}</ErrorText></PageColumn> : null}
       {state.status === "signedIn" ? (
-        place.page === "linkedDevices" ? <LinkedDevicesPage account={state.account} onSignOut={() => void leave(state.account)} />
+        place.page === "linkedDevices" ? <LinkedDevicesPage onSignOut={() => void leave(state.account)} />
           : place.page === "keychain" ? <KeychainPage />
             : place.page === "preferences" ? <PreferencesPage />
               : <OrganizationsPage place={place} organizations={organizations} />

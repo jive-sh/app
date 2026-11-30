@@ -114,7 +114,7 @@ export function OrganizationsPage({ place: opened, organizations }: { readonly p
  */
 function OrganizationDetails({ name, organizations }: { readonly name: string; readonly organizations: ReadonlyArray<Organization> }) {
   const organization = organizations.find((listed) => listed.name === name);
-  if (organization === undefined) return <Row><Dim>No organization named {name} is registered on Jive.</Dim></Row>;
+  if (organization === undefined) return <Row><Dim>{name}: not found</Dim></Row>;
   const server = organization.convexServer;
   return (
     <YStack role="group" aria-label={`Organization ${organization.name}`}>
@@ -165,7 +165,7 @@ function ThisMonth({ name }: { readonly name: string }) {
         <>
           {state.usage.metrics.length === 0 ? <Value fontSize={15}>No usage yet</Value> : null}
           {state.usage.metrics.map((metric) => <Value key={metric.metric} fontSize={15}>{metric.metric}: {usageFigureInWords(metric)}</Value>)}
-          {state.usage.seedStatus !== "complete" ? <Dim>Convex is still loading earlier usage, so these may be low.</Dim> : null}
+          {state.usage.seedStatus !== "complete" ? <Dim>Still loading</Dim> : null}
         </>
       ) : null}
     </Fact>

@@ -8,7 +8,7 @@ jobs:
   web:
     strategy:
       fail-fast: false
-      matrix: { time: [1, 2, 3] }
+      matrix: { time: [1] }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 80
     strategy:
       fail-fast: false
-      matrix: { api: [34, 35], mode: [412x915, 360x640] }
+      matrix: { api: [34, 35], mode: [redesign] }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }

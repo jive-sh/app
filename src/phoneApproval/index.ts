@@ -18,7 +18,7 @@ async function ensureChannel(): Promise<void> {
   if (Platform.OS !== "android") return;
   await Notifications.setNotificationChannelAsync(SIGN_IN_REQUEST_CHANNEL, {
     name: "Sign-in requests",
-    description: "A program asks to sign in to your Jive account",
+    description: "Sign-in requests",
     importance: Notifications.AndroidImportance.MAX,
   });
 }

@@ -59,7 +59,7 @@ const sessionToken = () => inBrowser("read the session token", () =>
 /** The home page, signed in: at `/`, on Linked Devices, with the account's handle in this device's row. */
 const expectHomeSignedIn = Effect.fn(function* () {
   yield* inBrowser("land on the home page", () => browser.page.waitForURL(`${website.origin}/`));
-  yield* inBrowser("show who is signed in", () => browser.page.getByRole("group", { name: "This device", exact: true }).getByLabel("Signed in as").waitFor());
+  yield* inBrowser("show who is signed in", () => browser.page.getByRole("group", { name: "This device", exact: true }).waitFor());
   expect(yield* inBrowser("read the Linked Devices tab", () => browser.page.getByRole("tab", { name: "Linked Devices", exact: true }).getAttribute("aria-selected"))).toBe("true");
 });
 
@@ -115,7 +115,6 @@ test("creating an account on the login page lands on the home page, which shows 
   const token = yield* sessionToken();
   expect(token).toStartWith("jive_");
   const account = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: token! }));
-  yield* inBrowser("show the handle", () => browser.page.getByLabel("Signed in as").filter({ hasText: account!.username }).waitFor());
 
   const fromServer = yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: token! }));
   publicKey = fromServer.publicKey;
@@ -135,7 +134,7 @@ test("approving a program's sign-in request on the login page ends on the home p
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
   yield* openRequestPage(request.requestId);
   // A request opened without a machine (the Jive app, jive 0.12 or older) names none, so there is nothing to trust.
-  expect(yield* inBrowser("count machine rows", () => detailRow("Machine").count())).toBe(0);
+  for (const label of ["jive version", "Device", "Trust", "Time", "Asked by"]) expect(yield* inBrowser(`read ${label}`, () => detailRow(label).textContent())).toBe(`${label}unknown`);
   expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
   yield* inBrowser("sign in", () => browser.page.getByRole("button", { name: "Sign in" }).click());
   yield* expectHomeSignedIn();
@@ -178,12 +177,13 @@ test("a machine's request shows the programs, the machine, its trust and its add
   yield* openRequestPage(request.requestId);
 
   expect(yield* inBrowser("read Asked by", () => detailRow("Asked by").textContent())).toBe("Asked bylaunchd › agenticloud-connect › jive login");
-  expect(yield* inBrowser("read Machine", () => detailRow("Machine").textContent())).toBe(`Machine${MACHINE_OS_NAME}`);
   const keyName = (yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: request.requestId })))?.machine?.keyName;
   expect(keyName).toMatch(/^[a-z]+-[a-z]+-[a-z]+$/);
-  expect(yield* inBrowser("read Key", () => detailRow("Key").textContent())).toBe(`Key${keyName}`);
+  expect(yield* inBrowser("read Device", () => detailRow("Device").textContent())).toBe(`Device${MACHINE_OS_NAME} · key ${keyName}`);
+  expect(yield* inBrowser("read jive version", () => detailRow("jive version").textContent())).toBe("jive versionunknown");
+  expect(yield* inBrowser("read the title", () => browser.page.getByText("Approve Sign-In?", { exact: true }).count())).toBe(1);
   expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("Trust⚠ Not trusted");
-  expect(yield* inBrowser("read Near", () => detailRow("Near").textContent())).toBe("NearToronto, Ontario, CA");
+  expect(yield* inBrowser("read Location", () => detailRow("Location").textContent())).toBe("LocationToronto, Ontario, CA");
   expect(yield* inBrowser("read IP address", () => detailRow("IP address").textContent())).toBe(`IP address${MACHINE_IP_ADDRESS}`);
   expect(yield* inBrowser("read the trust box", () => trustBox().isChecked())).toBe(false);
   expect(yield* inBrowser("read the machine name", () => machineNameField().inputValue())).toBe(MACHINE_OS_NAME);
@@ -214,8 +214,8 @@ test("ticking Trust this machine with a new name trusts the machine under that n
   expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
     .toMatchObject({ name: "E2E work laptop", osName: MACHINE_OS_NAME, trusted: true, keyStorage: "file" });
   yield* openRequestPage(next.requestId);
-  expect(yield* inBrowser("read Machine", () => detailRow("Machine").textContent())).toBe("MachineE2E work laptop");
-  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("Trust✓ Trusted machine");
+  expect(yield* inBrowser("read Device", () => detailRow("Device").textContent())).toMatch(/^DeviceE2E work laptop · key [a-z]+-[a-z]+-[a-z]+$/);
+  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("Trust✓ Trusted");
   expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
   expect(yield* inBrowser("count name fields", () => machineNameField().count())).toBe(0);
   yield* screenshot("machine-request-trusted");
@@ -225,9 +225,9 @@ test("a request from jive 0.12 or older, which names no machine, is shown as an 
   const token = yield* sessionToken();
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, { previousSessionToken: token! }));
   yield* openRequestPage(request.requestId);
-  const machine = yield* inBrowser("read Machine", () => detailRow("Machine").textContent());
-  expect(machine?.startsWith("Machine⚠ Unknown machineAn old version of jive")).toBe(true);
-  expect(yield* inBrowser("read Last signed in", () => detailRow("Last signed in").count())).toBe(1);
+  expect(yield* inBrowser("read Device", () => detailRow("Device").textContent())).toBe("Device⚠ unknown");
+  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("Trust⚠ Not trusted");
+  expect(yield* inBrowser("read jive version", () => detailRow("jive version").textContent())).toBe("jive version0.12 or older");
   expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
   yield* screenshot("old-jive-request");
 }));
@@ -310,7 +310,7 @@ test("a sign-out the server doesn't hear of keeps the session, says so, and work
   yield* inBrowser("cut the server off", () => browser.page.route("**/api/mutation", (route) => route.abort()));
   yield* inBrowser("try to sign out", () => here.getByRole("button", { name: "Sign out", exact: true }).click());
   yield* inBrowser("say it failed", () => browser.page.getByText(/^Jive could not sign out: /).waitFor());
-  yield* inBrowser("stay signed in", () => here.getByLabel("Signed in as").waitFor());
+  yield* inBrowser("stay signed in", () => here.waitFor());
   expect(yield* sessionToken()).toBe(before);
   yield* inBrowser("bring the server back", () => browser.page.unroute("**/api/mutation"));
   yield* openHomeWithMachine("E2E studio");
@@ -526,7 +526,7 @@ test("Add a phone's code lets the phone that scans it sign in and add a passkey;
   if (phone.status !== "approved") return;
   const allowed = yield* Effect.promise(() => server.action(api.auth.addPasskeyOptions, { sessionToken: phone.sessionToken }));
   expect(typeof allowed.options.challenge).toBe("string");
-  yield* inBrowser("the page sees the phone has it", () => browser.page.getByText("Your phone is signed in. Finish on the phone.").waitFor());
+  yield* inBrowser("the page sees the phone has it", () => browser.page.getByText("✓ Phone signed in").waitFor());
 
   const token = yield* sessionToken();
   const refused = yield* Effect.promise(() => server.action(api.auth.addPasskeyOptions, { sessionToken: token! }).then(() => "allowed", (cause: unknown) => String((cause as { data?: unknown }).data)));
