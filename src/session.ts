@@ -3,7 +3,9 @@ import { ConvexError } from "convex/values";
 import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
 import { checkIns } from "./deviceCheckIn/checkIns";
+import { phoneApproval } from "./phoneApproval";
 import { server } from "./server";
+import { signOutSteps } from "./signOutSteps";
 
 /**
  * The page's side of signing in, against @jive-sh/server (`server.ts`). Where the session token is kept and how a passkey is asked for differ by
@@ -32,14 +34,15 @@ async function signedInToken(): Promise<string> {
   return token;
 }
 
-/**
- * Revokes the session on the server, then forgets it here: in that order, so a sign-out the server never heard of can be
- * tried again instead of leaving a live session nothing here can end.
- */
+/** Signs out here (`signOutSteps`). */
 export async function signOut(): Promise<void> {
   const token = await storedToken();
-  if (token !== undefined) await server.mutation(api.sessions.signOut, { sessionToken: token });
-  await deviceCredentials.forgetToken();
+  if (token === undefined) return;
+  await signOutSteps({
+    turnOffApproval: phoneApproval.supported ? () => phoneApproval.turnOff(token) : undefined,
+    endSession: async () => { await server.mutation(api.sessions.signOut, { sessionToken: token }); },
+    forget: () => deviceCredentials.forgetToken(),
+  });
 }
 
 /** Keeps a session just opened here, and tells the server which device it is on. */

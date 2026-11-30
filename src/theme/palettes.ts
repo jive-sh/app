@@ -16,6 +16,8 @@ export interface Palette {
   readonly "strip-background": string;
   /** The bar under a tab that isn't selected. */
   readonly "strip-line": string;
+  /** A boxed tab that isn't selected. */
+  readonly "tab-background": string;
   /** Between two rows. */
   readonly "line-color": string;
   readonly "placeholder-color": string;
@@ -41,6 +43,7 @@ export const PALETTES: Readonly<Record<ThemeName, Palette>> = {
     "border-color": "#767676",
     "strip-background": "#ececec",
     "strip-line": "#d0d0d0",
+    "tab-background": "#d6d6d6",
     "line-color": "#d0d0d0",
     "placeholder-color": "#6b6b6b",
     "primary-background": "#111111",
@@ -58,6 +61,7 @@ export const PALETTES: Readonly<Record<ThemeName, Palette>> = {
     "border-color": "#8c8c8c",
     "strip-background": "#232323",
     "strip-line": "#363636",
+    "tab-background": "#363636",
     "line-color": "#363636",
     "placeholder-color": "#9a9a9a",
     "primary-background": "#f1f1f1",

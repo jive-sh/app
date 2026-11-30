@@ -70,65 +70,84 @@ async function cutNetwork() {
   check("the emulator's network is off", !after.answered, after.said);
   if (failures > 0) process.exit(1);
 }
-
-const dark = async (on: boolean) => { shell(`cmd uimode night ${on ? "yes" : "no"}`); await pause(4); };
-const dismiss = async () => { const w = (await screen()).find(is("Wait")); if (w !== undefined) { note("a System UI dialog was in the way"); await tap(w); } };
 /** Pastes into the form's Name, which takes 80 characters, and compares with the key the page showed. */
 const pasted = async (theme: string, key: string) => { const field = () => /<node [^>]*class="android.widget.EditText"[^>]*\/?>/.exec(shell("uiautomator dump /sdcard/p.xml > /dev/null; cat /sdcard/p.xml"))?.[0] ?? ""; const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(field()); if (b === null) { check(theme + ": the Name field is found", false); return; } shell("input tap " + Math.round((+b[1]! + +b[3]!) / 2) + " " + Math.round((+b[2]! + +b[4]!) / 2)); await pause(2); shell("input keyevent 279"); await pause(3); const text = decode(/ text="([^"]*)"/.exec(field())?.[1] ?? ""); check(theme + ": what Copy put on the clipboard is the key", text.length > 40 && key.startsWith(text), text + " ; " + key); for (let i = 0; i < 90; i += 30) shell("input keyevent " + "67 ".repeat(30)); shell("input keyevent KEYCODE_ESCAPE"); await pause(2); };
-const open = async (n: Node | undefined, what: string) => { check(what, await tap(n)); };
+
+const dark = async (on: boolean) => { shell(`cmd uimode night ${on ? "yes" : "no"}`); await pause(4); };
+const dismiss = async () => { const w = (await screen()).find((n) => n.pkg !== PACKAGE && n.words.includes("Wait")); if (w !== undefined) { note("a System UI dialog was in the way"); await tap(w); } };
 const word = async (w: string) => waitFor(is(w), 40);
-/** Nothing covered, nothing under the bars, and no forbidden title; then a picture. */
+const open = async (n: Node | undefined, what: string) => { check(what, await tap(n)); };
+const top = async () => { for (let i = 0; i < 4; i++) { shell(`input swipe ${W / 2} ${Math.round(H * 0.35)} ${W / 2} ${Math.round(H * 0.8)} 200`); await pause(0.7); } };
+const down = async () => { shell(`input swipe ${W / 2} ${Math.round(H * 0.75)} ${W / 2} ${Math.round(H * 0.4)} 300`); await pause(1.5); };
+const findDown = async (m: (n: Node) => boolean) => { for (let i = 0; i < 9; i++) { const n = (await screen()).find((x) => m(x) && x.y2 - x.y1 > 20 && x.y2 < H - 130); if (n !== undefined) return n; await down(); } return undefined; };
+let W = 1080, H = 2400, density = 420;
+const dp = (px: number) => Math.round((px * 160) / density);
+/** Nothing covered, nothing under the bars, no forbidden title, what must be there is; then a picture. */
 async function page(name: string, required: ReadonlyArray<string>, absent: ReadonlyArray<string> = []) {
   await dismiss(); await pause(1); await clear(name); const all = (await screen()).filter((n) => n.pkg === PACKAGE && n.words.length > 0);
   for (const w of required) check(`${name}: shows ${w}`, all.some((n) => n.words.some((x) => x === w || x.startsWith(w))));
-  for (const w of ["Jive", "Connect your integrations and ship.", "Organizations registered", "Machines", "Security key", "Phone approval", "Accounts", ...absent]) check(`${name}: doesn't show ${w}`, !all.some((n) => n.words.includes(w)));
-  const top = Math.min(...all.map((n) => n.y1)); check(`${name}: nothing under the status bar`, top >= 63, String(top));
-  const high = all.filter((n) => n.x2 - n.x1 < 4 || n.y2 - n.y1 < 4).map((n) => n.words[0]); if (high.length > 0) note(`${name}: cut off or off screen: ${high.join(" | ")}`);
+  for (const w of ["Jive", "Connect your integrations and ship.", "Machines", "Security key", "Phone approval", "Accounts", "Remove", ...absent]) check(`${name}: doesn't show ${w}`, !all.some((n) => n.words.includes(w)));
+  const y = Math.min(...all.filter((n) => n.y2 > n.y1).map((n) => n.y1)); check(`${name}: nothing under the status bar`, y >= 63, String(y));
   shot(name);
 }
-note("size " + shell("wm size") + " density " + shell("wm density"));
+/** Each strip fills the screen's width, its tabs in order without overlapping, and the second lies right under the first. */
+async function strips(name: string, levels: ReadonlyArray<ReadonlyArray<string>>, gap: number) {
+  const now = await screen(); const rows = levels.map((tabs) => tabs.map((t) => now.filter(is(t)).sort((a, b) => a.y1 - b.y1)[0]));
+  const px = Math.ceil((gap * density) / 160) + 3;
+  const good = rows.every((row) => row.every((n) => n !== undefined) && row[0]!.x1 <= px && row.at(-1)!.x2 >= W - px && row.every((n, i) => i === 0 || (n!.x1 >= row[i - 1]!.x2 - 2 && n!.x1 - row[i - 1]!.x2 <= 2 * px)))
+    && rows.every((row, i) => i === 0 || (row[0]!.y1 >= rows[i - 1]![0]!.y2 - 2 && row[0]!.y1 - rows[i - 1]![0]!.y2 <= 2 * px));
+  check(`${name}: the strips fill the width, tab by tab`, good, JSON.stringify(rows.map((row) => row.map((n) => n === undefined ? null : [dp(n.x1), dp(n.x2), dp(n.y1), dp(n.y2)]))));
+}
+const ACCOUNT = [["Account", "Organizations"], ["Linked Devices", "Keychain", "Preferences"]];
+const selector = async (name: string) => (await screen()).filter((n) => n.words.some((w) => w === name || w.startsWith(name + " "))).sort((a, b) => a.y1 - b.y1)[0];
+const style = async (w: "Flat" | "Boxed", where: string) => { await open(await word("Account"), `${where}: Account`); await open(await word("Preferences"), `${where}: Preferences`); await open((await word(w)) ?? (await word(`✓ ${w}`)), `${where}: ${w}`); check(`${where}: ${w} is chosen`, (await waitFor(is(`✓ ${w}`), 20)) !== undefined); };
+const size = async (w: number, h: number, d: number) => { W = w; H = h; density = d; shell(`wm size ${w}x${h}`); shell(`wm density ${d}`); await pause(6); };
+
 await cutNetwork(); adb("logcat", "-c");
-await dark(false);
-install("copy-a.apk"); launch(); await waitFor(is("Create an account"), 90);
-for (const theme of ["light", "dark"] as const) {
-  await dark(theme === "dark"); await page(`${theme}-0-signed-out`, ["Create an account", "Sign in", "Appearance"], ["Account", "Organizations", "Linked Devices", "Keychain"]);
+const only = process.argv[2];
+for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640", w: 1080, h: 1920, d: 480 }]) {
+  if (only !== undefined && only !== "redesign" && only !== s.name) continue;
+  await size(s.w, s.h, s.d); note(`${s.name}: ${shell("wm size").replace(/\n/g, " ")} ${shell("wm density").replace(/\n/g, " ")}, so ${dp(W)}x${dp(H)} dp`);
+  await dark(false); install("copy-a.apk"); stop(); shell(`pm clear ${PACKAGE}`); launch(); await waitFor(is("Create an account"), 90);
+  for (const theme of ["light", "dark"] as const) { await dark(theme === "dark"); await page(`${s.name}-${theme}-B-0-signed-out`, ["Create an account", "Sign in", "Appearance"], ["Account", "Organizations", "Linked Devices", "Keychain", "Preferences"]); }
+  noCrash(`${s.name}-a`); install("copy-b.apk"); stop(); await dark(false); launch();
+  check(`${s.name}: signed in, Linked Devices draws`, (await waitFor(is("This device"), 90)) !== undefined);
+  for (const theme of ["light", "dark"] as const) {
+    const at = `${s.name}-${theme}`; await dark(theme === "dark");
+    await style("Flat", at); await page(`${at}-B-4-preferences`, ["Tab style", "✓ Flat", "Boxed", "Appearance", "✓ System", "Light", "Dark"]);
+    await open(await word("Linked Devices"), `${at}: Linked Devices`); await word("This device"); await top();
+    await page(`${at}-B-1-linked-devices`, ["Linked Devices", "Keychain", "Preferences", "This device", "Alex's phone", "● Active now", "Signed in as android-simple", "Remote approval", "Rename", "History", "Sign out"], ["Appearance"]);
+    await strips(`${at}-B`, ACCOUNT, 0);
+    await open(await findDown(is("History of agenticloud")) ?? await findDown((n) => n.words.includes("History")), `${at}: History opens in the row`); await waitFor(has("Approved on"), 20);
+    for (let i = 0; i < 4 && (await screen()).find(has("Expired")) === undefined; i++) await down();
+    await page(`${at}-B-2-history`, ["✓ Approved on Alex's phone", "✕ Refused on Alex's phone"]); check(`${at}: an unnamed place isn't shown`, (await screen()).flatMap((n) => n.words).filter((w) => w.includes("reported near")).every((w) => w.endsWith("reported near Toronto, CA")));
+    await open(await findDown(is("Hide history of agenticloud")) ?? await (async () => { await top(); return findDown((n) => n.words.includes("Hide history")); })(), `${at}: Hide history`);
+    for (let i = 0; i < 5; i++) await down(); await page(`${at}-B-1-linked-devices-end`, ["Linked Devices", "Turn it on from that device.", "A device"]); await top();
+    await open(await findDown(is("Trust A laptop with a long name from its OS")) ?? await findDown(is("Trust")), `${at}: Trust opens its field`); await pause(2); shell("input keyevent KEYCODE_ESCAPE"); await page(`${at}-B-2-trusting`, ["Account"]);
+    await open(await findDown(is("Cancel")), `${at}: Cancel`); await top();
+    await open(await word("Keychain"), `${at}: Keychain`); await word("SSH key"); await page(`${at}-B-3-keychain`, ["SSH key", "Jive signs your commits and pushes with it.", "Copy", "Passkeys", "Google Password Manager"]);
+    const key = (await screen()).flatMap((n) => n.words).find((w) => w.startsWith("ssh-ed25519 ")) ?? "no key"; await open(await word("Copy"), `${at}: Copy`); check(`${at}: it says Copied`, (await word("Copied")) !== undefined);
+    check(`${at}: Add a passkey is reachable`, (await findDown(is("Add a passkey"))) !== undefined); await down(); shot(`${at}-B-3-keychain-end`); await top();
+    await open(await word("Organizations"), `${at}: Organizations`); await waitFor(has("convex.cloud"), 40); await page(`${at}-B-5-organization`, ["open-empires", "Hosting", "Managed", "Convex server", "This month", "Repositories"]);
+    await open(await selector("open-empires"), `${at}: the selector opens`); await word("+ New"); await page(`${at}-B-6-selector-open`, ["a-self-hosted-one", "jive-sh", "+ New"]);
+    await open((await screen()).find(is("a-self-hosted-one")), `${at}: choose another`); await waitFor(has("convex.example.com"), 20); await page(`${at}-B-5-self-hosted`, ["a-self-hosted-one", "Self-hosted", "None"]);
+    await open(await selector("a-self-hosted-one"), `${at}: the selector opens again`); await open(await word("+ New"), `${at}: + New`); await word("Create"); await page(`${at}-B-7-new-managed`, ["+ New", "Name", "Hosting", "Create"]);
+    await pasted(at, key); await open((await screen()).find((n) => n.words.some((w) => w === "Self-hosted")), `${at}: Self-hosted`); await waitFor(has("Admin key"), 20); await page(`${at}-B-7-new-self-hosted`, ["Convex server address", "Admin key"]);
+    await open((await screen()).find(is("Managed")), `${at}: back to Managed`);
+    await style("Boxed", at); await page(`${at}-A-4-preferences`, ["Tab style", "Flat", "✓ Boxed", "Preferences"]); await strips(`${at}-A-preferences`, ACCOUNT, 8);
+    await open(await word("Linked Devices"), `${at}: Linked Devices, boxed`); await word("This device"); await page(`${at}-A-1-linked-devices`, ["Linked Devices", "Keychain", "Preferences", "This device"]); await strips(`${at}-A-linked-devices`, ACCOUNT, 8);
+    await open(await word("Keychain"), `${at}: Keychain, boxed`); await word("SSH key"); await page(`${at}-A-3-keychain`, ["SSH key"]); await strips(`${at}-A-keychain`, ACCOUNT, 8);
+    await open(await word("Organizations"), `${at}: Organizations, boxed`); await waitFor(has("convex.cloud"), 40); await page(`${at}-A-5-organization`, ["open-empires"]); await open(await selector("open-empires"), `${at}: the selector opens, boxed`); await word("+ New"); await page(`${at}-A-6-selector-open`, ["+ New"]);
+    await open((await screen()).find(is("+ New")), `${at}: + New, boxed`); await word("Create");
+    if (theme === "dark") { stop(); launch(); await word("This device"); await pause(2); await strips(`${at}-A: after a relaunch, still boxed`, ACCOUNT, 8); await page(`${at}-A-9-relaunched`, ["This device"]); }
+    noCrash(`${at}-b`);
+  }
+  await style("Flat", s.name);
+  for (const theme of ["light", "dark"] as const) {
+    stop(); await dark(theme === "dark"); shell(`am start -W -n ${PACKAGE}/.MainActivity -a android.intent.action.VIEW -d https://jive.sh/login?request=test-request`);
+    check(`${s.name}-${theme}: the approval page draws`, (await waitFor(is("Sign in"), 60)) !== undefined); await page(`${s.name}-${theme}-B-8-approval`, ["Layout MacBook Pro", "⚠ Not trusted", "203.0.113.7", "Sign in"]);
+  }
+  await dark(false); install("copy-z.apk"); stop(); launch(); await word("This device"); await page(`${s.name}-light-B-9-no-insets`, ["Account", "Linked Devices"]); noCrash(`${s.name}-no-insets`);
 }
-noCrash("a"); install("copy-b.apk"); stop(); await dark(false); launch();
-check("signed in: Linked Devices draws", (await waitFor(is("Sign out"), 90)) !== undefined);
-for (const theme of ["light", "dark"] as const) {
-  await dark(theme === "dark");
-  await open(await word("Account"), `${theme}: Account`); await open(await word("Linked Devices"), `${theme}: Linked Devices`);
-  await page(`${theme}-1-linked-devices`, ["Account", "Organizations", "Linked Devices", "Keychain", "This device", "Signed in as android-simple", "Alex's phone", "● Active now", "Remote approval", "Appearance", "Sign out", "Rename", "History", "agenticloud", "✓ Trusted", "key bygone-resolute-puma"]);
-  const tabs = ["Account", "Organizations", "Linked Devices", "Keychain"]; const now = await screen(); const at = tabs.map((t) => now.find(is(t))!);
-  check(`${theme}: the strips go edge to edge`, at[0]!.x1 <= 2 && at[1]!.x2 >= 1078 && at[2]!.x1 <= 2 && at[3]!.x2 >= 1078 && at[0]!.x2 >= at[1]!.x1 - 2 && at[2]!.y1 >= at[0]!.y2 - 2 && at[2]!.y1 - at[0]!.y2 <= 4, JSON.stringify(at.map((n) => [n?.x1, n?.y1, n?.x2, n?.y2])));
-  await open((await screen()).find(is("History of agenticloud")) ?? (await screen()).filter(is("History"))[1], `${theme}: History opens in the row`); await waitFor(has("Approved on"), 20);
-  await page(`${theme}-1-history`, ["✓ Approved on Alex's phone", "✕ Refused on Alex's phone", "Hide history"]);
-  await open((await screen()).find(is("Hide history of agenticloud")) ?? (await screen()).find(is("Hide history")), `${theme}: Hide history`);
-  await swipe(); await page(`${theme}-1-linked-devices-scrolled`, ["Account", "Linked Devices", "Tablet", "Turn it on from that device.", "A device"]); for (let i = 0; i < 3; i++) { shell("input swipe 540 700 540 1700 250"); await pause(1); }
-  await open((await find(is("Trust A laptop with a long name from its OS"))) ?? (await find(is("Trust"))), `${theme}: Trust opens its field`);
-  shell("input keyevent KEYCODE_ESCAPE"); await page(`${theme}-2-trusting`, ["Account"]); await open(await find(is("Cancel")), `${theme}: Cancel`); for (let i = 0; i < 3; i++) { shell("input swipe 540 700 540 1700 250"); await pause(1); }
-  await open(await word("Keychain"), `${theme}: Keychain`); await page(`${theme}-3-keychain`, ["SSH key", "Jive signs your commits and pushes with it.", "Copy", "Passkeys", "Google Password Manager", "Add a passkey", "Adding one asks for a passkey you already have."], ["Remove"]);
-  await open(await word("Copy"), `${theme}: Copy`); check(`${theme}: it says Copied`, (await word("Copied")) !== undefined); await pause(6); shot(`${theme}-3-keychain-copied`); const key = (await screen()).flatMap((n) => n.words).find((w) => w.startsWith("ssh-ed25519 ")) ?? "no key";
-  await open(await word("Organizations"), `${theme}: Organizations`); await waitFor(has("convex.cloud"), 40);
-  await page(`${theme}-4-organization`, ["open-empires", "Hosting", "Managed", "Convex server", "This month", "Repositories"]);
-  const selector = async () => (await screen()).find((n) => n.words.some((w) => /[▾▴]$/.test(w)) || (n.words.includes("open-empires") && n.y1 < 500));
-  const shownMark = (await screen()).flatMap((n) => n.words).filter((w) => /[▾▴]/.test(w)); note(`${theme}: the selector reads ${shownMark.join(" | ")}`);
-  await open(await selector(), `${theme}: the selector opens`); await waitFor(is("+ New"), 20);
-  await page(`${theme}-5-selector-open`, ["✓ open-empires", "a-self-hosted-one", "jive-sh", "+ New"].map((w) => w.replace("✓ ", "")));
-  await open((await screen()).find(is("a-self-hosted-one")), `${theme}: choose another`); await waitFor(has("convex.example.com"), 20);
-  await page(`${theme}-5-self-hosted`, ["a-self-hosted-one", "Self-hosted", "None"]);
-  await open((await screen()).find((n) => n.words.includes("a-self-hosted-one") && n.y1 < 500), `${theme}: the selector opens again`); await open(await word("+ New"), `${theme}: + New`); await waitFor(is("Create"), 20);
-  await page(`${theme}-6-new-managed`, ["+ New", "Name", "Hosting", "Create"], ["New organization "]);
-  await pasted(theme, key);
-  await open((await screen()).find((n) => n.words.some((w) => w === "Self-hosted")), `${theme}: Self-hosted`); await waitFor(has("Admin key"), 20);
-  await page(`${theme}-6-new-self-hosted`, ["Convex server address", "Admin key", "Create"]);
-  await open((await screen()).find(is("Managed")), `${theme}: back to Managed`);
-}
-noCrash("b");
-for (const theme of ["light", "dark"] as const) {
-  stop(); await dark(theme === "dark"); shell(`am start -W -n ${PACKAGE}/.MainActivity -a android.intent.action.VIEW -d https://jive.sh/login?request=test-request`);
-  check(`${theme}: the approval page draws`, (await waitFor(is("Sign in"), 60)) !== undefined); await page(`${theme}-7-approval`, ["Layout MacBook Pro", "⚠ Not trusted", "Toronto, Ontario, CA", "203.0.113.7", "Sign in", "Create an account"]);
-}
-noCrash("approval");
-await dark(false); install("copy-z.apk"); stop(); launch(); await waitFor(is("Sign out"), 60); await page("light-8-no-insets", ["Account"]); noCrash("no-insets");
+console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

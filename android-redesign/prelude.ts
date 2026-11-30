@@ -31,9 +31,12 @@ const answers: Record<string, unknown> = {
     { name: "jive-sh", codeRepositories: [{ owner: "jive-sh", name: "server" }], convexServer: { hosting: "managed", url: "https://fiery-rat-314.convex.cloud" } },
   ],
   "organizations:usage": [],
+  "sessions:signOut": null,
+  "approvalDevices:disable": null,
   "signInRequests:describe": { status: "pending", expiresAt: now + 600000, callers: [{ programs: ["launchd", "agenticloud-connect", "jive login"] }], machine: { name: "Layout MacBook Pro", osName: "Layout MacBook Pro", keyName: "charm-cedar-slice", keyStorage: "file", trusted: false }, ipAddress: "203.0.113.7", location: { city: "Toronto", region: "Ontario", countryCode: "CA", latitude: 43.7, longitude: -79.4 } },
 };
 globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
   const path = String((JSON.parse(String(init?.body ?? "{}")) as { path?: string }).path ?? "").replace(".js", "");
+  console.log(`prelude call ${path}`);
   return new Response(JSON.stringify(path in answers ? { status: "success", value: answers[path], logLines: [] } : { status: "error", errorMessage: `android-simple has no answer for ${path}`, logLines: [] }), { status: 200, headers: { "content-type": "application/json" } });
 }) as typeof fetch;

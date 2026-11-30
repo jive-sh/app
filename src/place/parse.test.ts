@@ -5,6 +5,7 @@ describe("the place an address names", () => {
   test.each<{ readonly name: string; readonly place: Place; readonly path: string }>([
     { name: "Linked Devices", place: { page: "linkedDevices" }, path: "/" },
     { name: "Keychain", place: { page: "keychain" }, path: "/keychain" },
+    { name: "Preferences", place: { page: "preferences" }, path: "/preferences" },
     { name: "Organizations", place: { page: "organizations" }, path: "/organizations" },
     { name: "one organization", place: { page: "organization", name: "open-empires" }, path: "/organizations?name=open-empires" },
     { name: "an organization named new", place: { page: "organization", name: "new" }, path: "/organizations?name=new" },

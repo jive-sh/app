@@ -414,6 +414,52 @@ test("+ New shows the server's refusal to another account, and creates a self-ho
   expect(listed.find(({ name }) => name === CREATED)?.convexServer).toEqual({ hosting: "selfHosted", url: "http://127.0.0.1:3298" });
 }));
 
+/** Every tab's name is drawn whole on a 360-wide phone, whichever tab is open (the open one is bold, so wider). */
+const expectTabsFit = Effect.fn(function* (where: string) {
+  yield* inBrowser("make the window a small phone's", () => browser.page.setViewportSize({ width: 360, height: 640 }));
+  for (const name of ["Linked Devices", "Keychain", "Preferences"]) {
+    yield* inBrowser(`open ${name}`, () => tab(name).click());
+    const cut = yield* inBrowser("measure the tabs", () => browser.page.evaluate(() => [...document.querySelectorAll("[role=tab]")].flatMap((element) => {
+      const text = element.querySelector("span");
+      return text === null || text.scrollWidth > text.clientWidth ? [`${element.getAttribute("aria-label")}: ${text?.scrollWidth} in ${text?.clientWidth}`] : [];
+    })));
+    expect({ where, open: name, cut }).toEqual({ where, open: name, cut: [] });
+  }
+});
+
+test("Preferences: Tab style is Flat until Boxed is chosen, changes every strip at once, and survives a reload", Effect.gen(function* () {
+  yield* inBrowser("open Preferences", () => browser.page.goto(`${website.origin}/preferences`));
+  const radio = (name: string) => browser.page.getByRole("radio", { name, exact: true });
+  const looks = () => inBrowser("read how the tabs look", () => browser.page.evaluate(() => [...document.querySelectorAll("[role=tab]")].map((element) => {
+    const style = getComputedStyle(element);
+    const text = getComputedStyle(element.querySelector("span") ?? element);
+    return { name: element.getAttribute("aria-label"), selected: element.getAttribute("aria-selected") === "true", bar: style.borderBottomWidth, round: style.borderTopLeftRadius, background: style.backgroundColor, weight: text.fontWeight };
+  })));
+  yield* inBrowser("show the choice", () => radio("Flat").waitFor());
+  expect(yield* inBrowser("read Flat", () => radio("Flat").getAttribute("aria-checked"))).toBe("true");
+  const flat = yield* looks();
+  expect(flat.map(({ name }) => name)).toEqual(["Account", "Organizations", "Linked Devices", "Keychain", "Preferences"]);
+  expect(flat.every(({ bar, round }) => bar === "3px" && round === "0px")).toBe(true);
+  expect(flat.map(({ selected, weight }) => ({ selected, weight }))).toEqual(flat.map(({ selected }) => ({ selected, weight: selected ? "700" : "400" })));
+  yield* screenshot("preferences-flat");
+  yield* expectTabsFit("flat");
+  yield* inBrowser("choose Boxed", () => radio("Boxed").click());
+  yield* inBrowser("show it chosen", () => browser.page.getByRole("radio", { name: "Boxed", checked: true }).waitFor());
+  const boxed = yield* looks();
+  expect(boxed.every(({ bar, round }) => bar === "0px" && round === "4px")).toBe(true);
+  expect(new Set(boxed.filter(({ selected }) => selected).map(({ background }) => background)).size).toBe(1);
+  expect(boxed.filter(({ selected }) => selected)[0]!.background).not.toBe(boxed.filter(({ selected }) => !selected)[0]!.background);
+  yield* expectNothingOverlaps("Preferences, boxed");
+  yield* screenshot("preferences-boxed");
+  yield* expectTabsFit("boxed");
+  yield* inBrowser("reload", () => browser.page.reload());
+  yield* inBrowser("show it still chosen", () => browser.page.getByRole("radio", { name: "Boxed", checked: true }).waitFor());
+  expect((yield* looks()).every(({ round }) => round === "4px")).toBe(true);
+  yield* inBrowser("choose Flat", () => radio("Flat").click());
+  yield* inBrowser("show Flat chosen", () => browser.page.getByRole("radio", { name: "Flat", checked: true }).waitFor());
+  expect((yield* looks()).every(({ bar }) => bar === "3px")).toBe(true);
+}));
+
 const backgroundColour = () => inBrowser("read the page's background", () =>
   browser.page.evaluate(() => {
     const versionLine = document.querySelector("[aria-label='Version']");
@@ -437,6 +483,8 @@ const appearanceOption = (label: string) => browser.page.getByRole("radio", { na
 test("Appearance: System follows the browser, Light and Dark override it, and the choice survives a reload", Effect.gen(function* () {
   yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
   yield* openHomeWithMachine("E2E studio");
+  yield* inBrowser("open Preferences", () => tab("Preferences").click());
+  yield* expectAddress("/preferences");
   expect(yield* inBrowser("read System", () => appearanceOption("System").getAttribute("aria-checked"))).toBe("true");
   yield* expectBackground("rgb(255, 255, 255)");
   yield* inBrowser("make the browser dark", () => browser.page.emulateMedia({ colorScheme: "dark" }));
@@ -448,7 +496,7 @@ test("Appearance: System follows the browser, Light and Dark override it, and th
   expect(yield* inBrowser("read the chosen label", () => appearanceOption("Light").textContent())).toBe("✓ Light");
   yield* screenshot("home-light");
   yield* inBrowser("reload", () => browser.page.reload());
-  yield* inBrowser("list the machine again", () => machineCard("E2E studio").waitFor());
+  yield* inBrowser("show the choice again", () => appearanceOption("✓ Light").or(appearanceOption("Light")).waitFor());
   expect(yield* inBrowser("read Light", () => appearanceOption("Light").getAttribute("aria-checked"))).toBe("true");
   yield* expectBackground("rgb(255, 255, 255)");
 

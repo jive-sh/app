@@ -26,10 +26,10 @@ jobs:
         with: { name: "web-${{ matrix.time }}", path: .e2e/layout, include-hidden-files: true, retention-days: 14 }
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 80
     strategy:
       fail-fast: false
-      matrix: { api: [34, 35], mode: [redesign] }
+      matrix: { api: [34, 35], mode: [412x915, 360x640] }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }

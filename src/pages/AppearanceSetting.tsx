@@ -1,4 +1,4 @@
-import { APPEARANCE_CHOICES, type AppearanceChoice } from "../appearanceChoice";
+import { APPEARANCE_CHOICES, type AppearanceChoice } from "../preferences";
 import { useAppearance } from "../theme";
 import { Segmented, Setting } from "../theme/rows";
 

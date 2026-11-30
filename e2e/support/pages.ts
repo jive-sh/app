@@ -97,7 +97,7 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* goto("/");
   yield* inBrowser("list the machine", () => page.getByRole("group", { name: "Device Layout MacBook Pro", exact: true }).waitFor());
   yield* settle;
-  const account = ["Account", "Organizations", "Linked Devices", "Keychain", "This device", "Signed in as", "Sign out", "Layout MacBook Pro", "✓ Trusted", "Add a phone", "System", "Light", "Dark", "Version"];
+  const account = ["Account", "Organizations", "Linked Devices", "Keychain", "Preferences", "This device", "Signed in as", "Sign out", "Layout MacBook Pro", "✓ Trusted", "Add a phone", "Version"];
   yield* each({ name: "account, signed in", required: account });
   yield* inBrowser("rename the machine", () => button("Rename Layout MacBook Pro").click());
   yield* each({ name: "account, renaming a machine", required: [...account, "Name for Layout MacBook Pro", "Save", "Cancel"] });
@@ -114,6 +114,22 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* each({ name: "keychain", required: ["Account", "Linked Devices", "Keychain", "SSH key", "SSH public key", "Copy", "Passkeys", "Add a passkey", "Version"] });
   yield* inBrowser("start renaming a passkey", () => button("Rename Passkey").click());
   yield* each({ name: "keychain, renaming a passkey", required: ["Name for Passkey", "Save", "Cancel", "Add a passkey", "Version"] });
+  yield* goto("/preferences");
+  const preferences = ["Account", "Organizations", "Linked Devices", "Keychain", "Preferences", "Tab style", "Flat", "Boxed", "Appearance", "System", "Light", "Dark", "Version"];
+  yield* inBrowser("show the preferences", () => page.getByRole("radio", { name: "Boxed", exact: true }).waitFor());
+  yield* each({ name: "preferences", required: preferences });
+  yield* inBrowser("choose Boxed", () => page.getByRole("radio", { name: "Boxed", exact: true }).click());
+  yield* each({ name: "preferences, boxed", required: preferences });
+  yield* goto("/keychain");
+  yield* inBrowser("show the key", () => page.getByLabel("SSH public key").waitFor());
+  yield* each({ name: "keychain, boxed", required: ["Account", "Linked Devices", "Keychain", "Preferences", "SSH public key", "Version"] });
+  if (input.tabs) {
+    yield* goto("/organizations");
+    yield* inBrowser("show an organization", () => page.getByRole("tablist", { name: "Organization", exact: true }).waitFor());
+    yield* each({ name: "organization, boxed", required: ["Account", "Organizations", "Version"] });
+  }
+  yield* goto("/preferences");
+  yield* inBrowser("choose Flat", () => page.getByRole("radio", { name: "Flat", exact: true }).click());
   if (!input.tabs) return;
 
   const run = crypto.randomUUID().slice(0, 8);

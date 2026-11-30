@@ -9,6 +9,7 @@ import { Spinner, YStack } from "../theme/tamagui";
 import { KeychainPage } from "./KeychainPage";
 import { LinkedDevicesPage } from "./LinkedDevicesPage";
 import { OrganizationsPage, OrganizationsStrip, useOrganizations } from "./OrganizationsPage";
+import { PreferencesPage } from "./PreferencesPage";
 import { Page } from "./Screen";
 import { SignInPage } from "./SignInPage";
 
@@ -21,8 +22,8 @@ type State =
   | { readonly status: "failed"; readonly message: string };
 
 /**
- * The home screen, under two levels of tabs like ozy-app's navbar: Account and Organizations, then Linked Devices and
- * Keychain, or the organization selector. Nothing below them repeats the name of the open tab. Signed out there are
+ * The home screen, under two levels of tabs like ozy-app's navbar: Account and Organizations, then Linked Devices,
+ * Keychain and Preferences, or the organization selector. Nothing below them repeats the name of the open tab. Signed out there are
  * no tabs, only the sign-in page (`SignInPage`). On the website the open page is the address (`place`).
  */
 export function HomePage({ onSignedIn }: { readonly onSignedIn: () => void }) {
@@ -64,6 +65,7 @@ export function HomePage({ onSignedIn }: { readonly onSignedIn: () => void }) {
     <YStack>
       <TabStrip
         label="Sections"
+        first
         tabs={[
           { key: "account", label: "Account", selected: isAccountPlace(place), onPress: () => go({ page: "linkedDevices" }) },
           { key: "organizations", label: "Organizations", selected: !isAccountPlace(place), onPress: () => go({ page: "organizations" }) },
@@ -75,6 +77,7 @@ export function HomePage({ onSignedIn }: { readonly onSignedIn: () => void }) {
           tabs={[
             { key: "linkedDevices", label: "Linked Devices", selected: place.page === "linkedDevices", onPress: () => go({ page: "linkedDevices" }) },
             { key: "keychain", label: "Keychain", selected: place.page === "keychain", onPress: () => go({ page: "keychain" }) },
+            { key: "preferences", label: "Preferences", selected: place.page === "preferences", onPress: () => go({ page: "preferences" }) },
           ]}
         />
       ) : null}
@@ -91,7 +94,8 @@ export function HomePage({ onSignedIn }: { readonly onSignedIn: () => void }) {
       {state.status === "signedIn" ? (
         place.page === "linkedDevices" ? <LinkedDevicesPage account={state.account} onSignOut={() => void leave(state.account)} />
           : place.page === "keychain" ? <KeychainPage />
-            : <OrganizationsPage place={place} organizations={organizations} />
+            : place.page === "preferences" ? <PreferencesPage />
+              : <OrganizationsPage place={place} organizations={organizations} />
       ) : null}
     </Page>
   );

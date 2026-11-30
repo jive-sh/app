@@ -9,9 +9,10 @@ through its published client, `@jive-sh/server-client`, whose `convexUrl` is the
 
 | Path | What it does |
 | --- | --- |
-| The home page | Signed out, only the sign-in page: Create an account (a passkey and nothing else) or Sign in with a `jive.sh` passkey, and Appearance. Signed in, two levels of tabs across the whole width, like ozy-app's navbar: **Account** and **Organizations**, then **Linked Devices** and **Keychain**, or the organization selector. No page repeats the name of its tab. The open tab is bold with a bar under it (`src/theme/TabStrip.tsx`, the only place a tab's look is written). On the website the open page is the address (`src/place`), so a link opens it and Back returns to the last one; in the app it starts at Linked Devices. |
-| `/`, Account › Linked Devices | A row for each device. This one is first, tagged **This device**: who is signed in, **Remote approval** in the app (on, this phone receives the account's program sign-in requests as notifications), **Appearance** (System, Light or Dark, saved on this device, the chosen one filled and marked ✓; System follows the browser's or phone's setting) and Sign out. Then every machine whose sign-in request the account approved (`machines:list`), the one that signed in last first: its name, ✓ Trusted, or ⚠ Not trusted on a highlighted box, its key name (three words from its public key), when it last signed in and, only when the server reported one, roughly where (`src/pages/signedInText.ts`). An untrusted machine offers Trust, with a nickname field starting at its OS name (`machines:trust`); a trusted one offers Rename and Untrust. On the website the page ends with **Add a phone** and the app's install link. |
-| `/keychain`, Account › Keychain | The account's SSH public key from `ssh:publicKey`, in full as one OpenSSH line, with Copy. |
+| The home page | Signed out, only the sign-in page: Create an account (a passkey and nothing else) or Sign in with a `jive.sh` passkey, and Appearance. Signed in, two levels of tabs across the whole width, like ozy-app's navbar: **Account** and **Organizations**, then **Linked Devices**, **Keychain** and **Preferences**, or the organization selector. No page repeats the name of its tab. A tab's look is written in one place (`src/theme/TabStrip.tsx`) and chosen in Preferences. On the website the open page is the address (`src/place`), so a link opens it and Back returns to the last one; in the app it starts at Linked Devices. |
+| `/`, Account › Linked Devices | A row for each device (`linkedDevices:list`): its name, **● Active now** or **○ 2 days ago**, for a computer ✓ Trusted or ⚠ Not trusted on a highlighted box and its key name (three words from its public key), and Rename, **History** and Trust or Untrust. This device is first, tagged **This device**, with who is signed in, **Remote approval** in the app (on, this phone receives the account's program sign-in requests as notifications) and Sign out. Another device that can receive requests says whether it does. History opens in the row (`linkedDevices:history`): each sign-in and request of the last 90 days with how it ended, on which device, when, what asked and, only when the server reported a place with a name, roughly where it said it was. On the website the page ends with **Add a phone** and the app's install link. |
+| `/keychain`, Account › Keychain | From `keychain:list`: the account's SSH public key, in full as one OpenSSH line, with Copy; and its passkeys, each with its name, when it was added and last used, and Rename. **Add a passkey** asks for one the account already has, then makes a new one on this device. |
+| `/preferences`, Account › Preferences | **Tab style**, Flat (the default: the open tab is bold with a bar under it) or Boxed (ozy-app's: each tab a box, the open one filled and bold), and **Appearance**, System, Light or Dark; System follows the browser's or phone's setting. Both are saved on this device (`src/savedChoice`) and apply at once. |
 | `/login` | The login page: the same screen as `/`; once signed in, the address becomes `/`. |
 | `/login?request=<id>` | A program on this person's machine (a CLI or the Jive daemon) is waiting to be signed in: Sign in or Create an account with that request, which approves it; no code to compare. The page then goes home to `/`, signed in. The program claims its own session from the server. Above the buttons it shows what `signInRequests:describe` returns: **Asked by**, each program that asked as its chain from the oldest ancestor to the direct caller (`launchd › agenticloud-connect › jive login`); **Machine**, the nickname the account gave the machine, or its operating system's name; **Key**, three words from the machine key's public half, so a machine that copies a nickname still shows another key name; **Trust**, a green ✓ Trusted machine, or ⚠ Not trusted on a highlighted row (they differ in symbol, words and shape, not color alone), since trust is there to make a fake machine stand out; **Near**, the city, region and country the server looked the address up as; and **IP address**. For a machine the account doesn't trust yet it also shows **Trust this machine**, unticked, with a Nickname field starting at the machine's name; ticked, the approving `auth:signIn` or `auth:register` sends that name as `trustedMachineName`, and later requests from that machine show it by that name, trusted. Trust changes only that label: every sign-in still asks for the passkey. Requests from the Jive app name no machine, so they show no machine rows and no box. A request from jive 0.12 or older, which also names no machine, shows **Machine** as ⚠ Unknown machine on the highlighted row, saying an old version of jive can't say which machine it is and to run `jive upgrade` there, and **Last signed in**, when that machine last signed in. In the app, the same screen opens from a `https://jive.sh/login?request=<id>` link (App Links) or a sign-in notification; from a notification it asks for the passkey at once, leaving the machine's trust as it was, and cancelling that prompt leaves the screen with Trust this machine. |
 | `/organizations`, Organizations | One tab naming the chosen organization, with ▾. Pressing it drops the list of every organization registered on Jive (`organizations:list`), the chosen one marked ✓ and **+ New** last, and dims the page under it. With nothing chosen it shows the first organization, or the new-organization form when there is none. |
@@ -33,8 +34,9 @@ and `index.ts` for the app, which Metro picks by platform:
 | `src/signInRequestLink` | The page's URL | App Links and the last notification tap |
 | `src/thisDevice` | "This browser" | The phone's model (`expo-device`) |
 | `src/clipboard` | The browser's clipboard | React Native's own clipboard, whose native half the installed APK carries |
-| `src/appearanceChoice` | The theme choice in `localStorage` | The theme choice in the platform keystore (`expo-secure-store`, which the installed APK already carries, so the choice ships over the air) |
-| `src/place` | The page's address (`/`, `/keychain`, `/organizations`, `/organizations?name=<name>`, `/organizations/new`), pushed when a tab or organization is chosen | Kept in memory, starting at Linked Devices |
+| `src/savedChoice` | The preferences in `localStorage` | The preferences in the platform keystore (`expo-secure-store`, which the installed APK already carries, so they ship over the air) |
+| `src/deviceCheckIn` | A browser: its name and system, and a secret of its own in `localStorage` | A phone: its model, a secret of its own in the platform keystore, and its push token when it may already notify |
+| `src/place` | The page's address (`/`, `/keychain`, `/preferences`, `/organizations`, `/organizations?name=<name>`, `/organizations/new`), pushed when a tab or organization is chosen | Kept in memory, starting at Linked Devices |
 | `src/appUpdate` | Nothing to do: the website runs what it was served | On launch and each return to the front: checks, downloads and restarts into a newer version by itself, once per update, never while a sign-in request, a passkey prompt or a form with text is open (`useHoldRestart`, `withoutRestart`); the version line says which of these it is doing |
 | `src/runningVersion` | This package's version | This package's version, the runtime version, and the running update's id and publish time (`expo-updates`) |
 
@@ -46,17 +48,34 @@ anonymous local Convex backend. The server is cloned into the gitignored `.e2e/`
 `@jive-sh/server-client` was generated from (its `deployment.sourceCommitSha`), and the page's calls to the client's
 `convexUrl` are answered by the local backend, so the bundle runs unchanged. It creates an account on `/login`, lands on
 Linked Devices, shows the key `ssh:publicKey` returns on Keychain, copies it, and approves a program's sign-in request that ends on `/`.
+Its check-in is answered by the local backend too, so nothing reaches production.
 Then it opens requests the way `jive-daemon` does, signed with a test machine key at the backend's
 `POST /sign-in-requests`, and checks the page shows the programs, the machine, its key name, ⚠ Not trusted, the place (from a fake location service the local server is pointed at) and the address;
 approving unticked leaves the machine untrusted, and ticking Trust this machine with a new name makes the next request
-show that name, ✓ Trusted machine and no box. Linked Devices then lists that machine with its key name, trust, place and
-last sign-in, and Untrust, Trust (its nickname field starting at the OS name) and Rename change it and its next request;
+show that name, ✓ Trusted machine and no box. Linked Devices then lists that machine with its key name, trust and
+history, and Untrust, Trust and Rename change it and its next request; this browser's row has the name it checked in with,
+keeps its new one through signing out and in, and a sign-out the server doesn't hear of keeps the session; Keychain
+renames a passkey and says why this device can't hold a second; Preferences changes how every tab looks, at once and
+after a reload, with every name drawn whole at 360 pixels;
 the selector under Organizations drops a list with an organization seeded on the local backend, and choosing it opens its page, with
 its repository, at its own address; a link to a managed and to a self-hosted organization opens its page naming its
 server's kind and address; + New creates a self-hosted organization and opens its page; Appearance's System follows the browser's
 emulated light or dark setting, Light and Dark override it and the choice survives a reload; and every page ends with
 the version line. It saves what the page looked like at each of those steps to
 `.e2e/screenshots/`. On a laptop run it with `HOME` set to a scratch folder (`.e2e-home` is gitignored).
+
+## Devices
+
+Each phone and browser says which device its session is on (`src/deviceCheckIn`): `POST /device-check-in` on the server's
+site with the session token, the device's kind and name, and a secret only that device holds: 32 random bytes made once
+per install or browser profile, kept through signing out and sent nowhere else. It is sent after a sign-in, at launch and
+on coming to the front, at most once a minute, and a check-in that fails changes nothing on the page. A phone adds its
+push token only when it may already notify; it never asks for that. The device list, history and Remote approval all read
+what the server made of these.
+
+**Signing out** (`src/signOutSteps.ts`) turns Remote approval off on this phone, then ends the session on the server, then
+forgets it here. An approval that can't be turned off, or takes more than five seconds, doesn't keep the person signed in;
+a session the server didn't end is kept, and the page says so.
 
 ## Phone approval
 

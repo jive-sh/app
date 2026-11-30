@@ -4,8 +4,8 @@
  */
 export interface PhoneApproval {
   readonly supported: boolean;
-  /** Whether this phone is one of the account's approval devices. */
-  isOn(sessionToken: string): Promise<boolean>;
+  /** Whether this phone may show a request it receives. */
+  mayNotify(): Promise<boolean>;
   /** Asks for permission to notify, then registers this phone's Expo push token with the account. */
   turnOn(sessionToken: string): Promise<void>;
   turnOff(sessionToken: string): Promise<void>;

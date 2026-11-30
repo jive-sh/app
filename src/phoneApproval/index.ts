@@ -35,11 +35,8 @@ async function expoPushToken(): Promise<string> {
 
 export const phoneApproval: PhoneApproval = {
   supported: true,
-  async isOn(sessionToken) {
-    const permission = await Notifications.getPermissionsAsync();
-    if (!permission.granted) return false;
-    const [token, devices] = await Promise.all([expoPushToken(), server.query(api.approvalDevices.list, { sessionToken })]);
-    return devices?.some((device) => device.expoPushToken === token) ?? false;
+  async mayNotify() {
+    return (await Notifications.getPermissionsAsync()).granted;
   },
   async turnOn(sessionToken) {
     await ensureChannel();

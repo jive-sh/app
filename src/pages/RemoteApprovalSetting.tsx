@@ -7,7 +7,6 @@ import { Setting, Switch } from "../theme/rows";
 import { Spinner } from "../theme/tamagui";
 
 type State =
-  | { readonly status: "checking" }
   | { readonly status: "working" }
   | { readonly status: "known"; readonly on: boolean; readonly problem?: string };
 
@@ -18,19 +17,22 @@ async function withToken<A>(use: (sessionToken: string) => Promise<A>): Promise<
 }
 
 /**
- * "Remote approval" of this device: on, every program's sign-in request for the account arrives here as a notification,
- * and tapping it asks for this device's passkey. Drawn only where `phoneApproval.supported`.
+ * "Remote approval" of this phone: on, every program's sign-in request for the account arrives here as a notification,
+ * and tapping it asks for this phone's passkey. `registered` is what the server's device list says; a phone the person
+ * stopped allowing to notify is off whatever the list says. Drawn only where `phoneApproval.supported`.
  */
-export function RemoteApprovalSetting() {
-  const [state, setState] = useState<State>({ status: "checking" });
+export function RemoteApprovalSetting({ registered }: { readonly registered: boolean }) {
+  const [state, setState] = useState<State>({ status: "working" });
   useHoldRestart(state.status === "working");
 
   useEffect(() => {
-    withToken(phoneApproval.isOn).then(
-      (on) => setState({ status: "known", on }),
-      (cause: unknown) => setState({ status: "known", on: false, problem: messageOf(cause) }),
+    let current = true;
+    phoneApproval.mayNotify().then(
+      (may) => { if (current) setState({ status: "known", on: registered && may }); },
+      (cause: unknown) => { if (current) setState({ status: "known", on: false, problem: messageOf(cause) }); },
     );
-  }, []);
+    return () => { current = false; };
+  }, [registered]);
 
   const change = useCallback(async (on: boolean) => {
     setState({ status: "working" });

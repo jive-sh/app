@@ -8,7 +8,6 @@ import { ErrorText, NotTrustedLabel, Text, TextField, TrustedLabel } from "../th
 import { Dim, PageColumn, Row, RowAction, RowActions, RowName, RowTop, Setting, Tag } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
 import { AddPhonePanel } from "./AddPhonePanel";
-import { AppearanceSetting } from "./AppearanceSetting";
 import { DeviceHistory } from "./DeviceHistory";
 import { activeText, deviceDetail, deviceNameOf } from "./deviceTexts";
 import { InstallAppPanel } from "./InstallAppPanel";
@@ -95,13 +94,15 @@ export function LinkedDevicesPage({ account, onSignOut }: { readonly account: Ac
   );
 }
 
-/** What belongs to this device itself: who is signed in on it and its own settings. */
-function ThisDeviceSettings({ account }: { readonly account: Account }) {
+/**
+ * What belongs to this device itself: who is signed in on it and Remote approval. `registered` is whether the server
+ * sends it requests; Remote approval isn't drawn until that is known.
+ */
+function ThisDeviceSettings({ account, registered }: { readonly account: Account; readonly registered: boolean | undefined }) {
   return (
     <>
       <Dim aria-label="Signed in as">Signed in as {account.username}</Dim>
-      {phoneApproval.supported ? <RemoteApprovalSetting /> : null}
-      <AppearanceSetting />
+      {phoneApproval.supported && registered !== undefined ? <RemoteApprovalSetting registered={registered} /> : null}
     </>
   );
 }
@@ -114,7 +115,7 @@ function ThisDeviceAlone({ account, onSignOut }: { readonly account: Account; re
         <RowName>{thisDeviceName}</RowName>
         <Tag>This device</Tag>
       </RowTop>
-      <ThisDeviceSettings account={account} />
+      <ThisDeviceSettings account={account} registered={undefined} />
       <RowActions>
         <RowAction onPress={onSignOut}>Sign out</RowAction>
       </RowActions>
@@ -149,7 +150,7 @@ function DeviceRow(props: {
         {active === undefined ? null : <Text fontSize={13} color={device.activeNow ? "color" : "muted-color"} fontWeight={device.activeNow ? "700" : "400"}>{active}</Text>}
       </RowTop>
       {detail === undefined ? null : <Dim>{detail}</Dim>}
-      {device.thisDevice ? <ThisDeviceSettings account={props.account} /> : <OtherRemoteApproval remoteApproval={device.remoteApproval} />}
+      {device.thisDevice ? <ThisDeviceSettings account={props.account} registered={device.remoteApproval === "on"} /> : <OtherRemoteApproval remoteApproval={device.remoteApproval} />}
       {editing !== undefined ? (
         <>
           <TextField aria-label={`Name for ${name}`} placeholder={name} value={editing.name} onChangeText={(typed: string) => props.onEdit({ ...editing, name: typed })} maxLength={80} />
