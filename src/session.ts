@@ -1,6 +1,7 @@
 import { api, convexUrl } from "@jive-sh/server-client";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexError } from "convex/values";
+import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
 
 /**
@@ -49,7 +50,7 @@ export async function loadAccount(): Promise<Account | undefined> {
 /** Creates an account: a passkey and nothing else. Its handle is derived on the server. */
 export async function createAccount(approval?: SignInRequestApproval): Promise<void> {
   const { options } = await server.action(api.auth.registrationOptions, {});
-  const response = await deviceCredentials.createPasskey(options);
+  const response = await withoutRestart(() => deviceCredentials.createPasskey(options));
   const opened = await server.action(api.auth.register, { challenge: options.challenge, response, ...approvalArgumentsOf(approval) });
   await deviceCredentials.storeToken(opened.sessionToken);
 }
@@ -57,7 +58,7 @@ export async function createAccount(approval?: SignInRequestApproval): Promise<v
 /** Signs in with whatever passkey the authenticator offers for jive.sh; no username is asked for. */
 export async function signIn(approval?: SignInRequestApproval): Promise<void> {
   const { options } = await server.action(api.auth.signInOptions, {});
-  const response = await deviceCredentials.usePasskey(options);
+  const response = await withoutRestart(() => deviceCredentials.usePasskey(options));
   const opened = await server.action(api.auth.signIn, { challenge: options.challenge, response, ...approvalArgumentsOf(approval) });
   await deviceCredentials.storeToken(opened.sessionToken);
 }
@@ -116,7 +117,7 @@ export async function addPasskeyHere(): Promise<void> {
   const { options } = await server.action(api.auth.addPasskeyOptions, { sessionToken });
   let response: unknown;
   try {
-    response = await deviceCredentials.createPasskey(options);
+    response = await withoutRestart(() => deviceCredentials.createPasskey(options));
   } catch (cause) {
     // The account's passkey is already on this phone (synced), so the options excluded it: nothing to add.
     if (cause instanceof Error && cause.name === "InvalidStateError") return;

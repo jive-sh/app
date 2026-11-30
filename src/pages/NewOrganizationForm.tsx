@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
+import { useHoldRestart } from "../appUpdate";
 import { createOrganization, messageOf } from "../session";
 import { ActionButton, Card, CardTitle, ErrorText, Note, TextField } from "../theme/components";
 
@@ -18,6 +19,7 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
   const [url, setUrl] = useState("");
   const [adminKey, setAdminKey] = useState("");
   const [state, setState] = useState<{ readonly status: "editing"; readonly problem?: string } | { readonly status: "creating" }>({ status: "editing" });
+  useHoldRestart(state.status === "creating" || [name, url, adminKey].some((text) => text !== ""));
 
   const create = async () => {
     setState({ status: "creating" });

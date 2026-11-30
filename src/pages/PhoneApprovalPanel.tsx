@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
+import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
 import { messageOf, storedToken } from "../session";
 import { ActionButton, ErrorText, Heading, Note, Panel } from "../theme/components";
@@ -15,6 +16,7 @@ type State =
  */
 export function PhoneApprovalPanel() {
   const [state, setState] = useState<State>({ status: "checking" });
+  useHoldRestart(state.status === "working");
 
   const withToken = useCallback(async <A,>(use: (sessionToken: string) => Promise<A>): Promise<A> => {
     const token = await storedToken();

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
+import { useHoldRestart } from "../appUpdate";
 import { loadMachines, messageOf, renameMachine, trustMachine, untrustMachine, type Machine } from "../session";
 import { ActionButton, Actions, Card, CardTitle, ErrorText, Heading, Note, NotTrustedLabel, Panel, TextField, TrustedLabel, Value } from "../theme/components";
 import { DetailRow, placeNameOf } from "./SignInRequestDetails";
@@ -29,6 +30,8 @@ const whenText = (epochMs: number): string =>
  */
 export function MachinesPanel() {
   const [state, setState] = useState<State>({ status: "loading" });
+  const [changing, setChanging] = useState(false);
+  useHoldRestart(changing || (state.status === "shown" && state.editing !== undefined));
 
   const refresh = useCallback(async () => {
     try {
@@ -44,11 +47,14 @@ export function MachinesPanel() {
 
   const change = useCallback(async (machines: ReadonlyArray<Machine>, action: () => Promise<void>) => {
     setState({ status: "loading" });
+    setChanging(true);
     try {
       await action();
       await refresh();
     } catch (cause) {
       setState({ status: "shown", machines, problem: messageOf(cause) });
+    } finally {
+      setChanging(false);
     }
   }, [refresh]);
 

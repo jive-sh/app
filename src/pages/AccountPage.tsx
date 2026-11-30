@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { Spinner } from "../theme/tamagui";
+import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
 import { createAccount, loadAccount, messageOf, signIn, signOut, type Account } from "../session";
 import { ActionButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle, Title } from "../theme/components";
@@ -27,6 +28,7 @@ type State =
  */
 export function AccountPage({ onSignedIn }: { readonly onSignedIn: () => void }) {
   const [state, setState] = useState<State>({ status: "starting" });
+  useHoldRestart(state.status === "working");
 
   const refresh = useCallback(async () => {
     try {
