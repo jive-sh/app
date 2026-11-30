@@ -1,0 +1,379 @@
+/// <reference types="bun" />
+import { BunServices } from "@effect/platform-bun";
+import { api, convexUrl } from "@jive-sh/server-client";
+import { afterAll, beforeAll, expect, test as buntest } from "bun:test";
+import { ConvexHttpClient } from "convex/browser";
+import { Effect, Exit, Scope } from "effect";
+import { resolve } from "node:path";
+import { inBrowser, openWebsiteInBrowser, type WebsiteInBrowser } from "./support/browser";
+import { seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
+import { MACHINE_IP_ADDRESS, claimSignatureOf, createMachineKey, openMachineSignInRequest, type MachineKey, type MachineSignInRequest } from "./support/machine";
+import { serveWebsite } from "./support/website";
+
+/**
+ * jive.sh end to end, before any deploy: the exported website in a real browser with a software passkey, against
+ * `@jive-sh/server` on a local backend. Creating an account on the login page lands on the home page, which shows
+ * the key `ssh:publicKey` returns; a program's sign-in request approved on the login page also ends on the home page,
+ * and the program's claim gets a session for the same account. A request from a machine, opened as `jive-daemon` opens
+ * it, shows the programs, the machine, its trust and its address, and approving it with and without "Trust this
+ * machine" sets the trust the next request shows.
+ */
+
+const SETUP_TIMEOUT = 10 * 60 * 1000;
+const STEP_TIMEOUT = 60 * 1000;
+const SESSION_TOKEN_KEY = "jive.session.token";
+const SCREENSHOTS_DIR = resolve(import.meta.dir, "../.e2e/screenshots");
+
+let scope: Scope.Closeable;
+let website: { readonly origin: string; readonly domain: string };
+let browser: WebsiteInBrowser;
+let server: ConvexHttpClient;
+let siteUrl: string;
+
+const run = <A>(effect: Effect.Effect<A, unknown, BunServices.BunServices | Scope.Scope>) =>
+  Effect.runPromise(Effect.provide(Scope.provide(effect, scope), BunServices.layer));
+
+function test(name: string, body: Effect.Effect<void, unknown, BunServices.BunServices | Scope.Scope>) {
+  buntest(name, async () => { await run(body); }, STEP_TIMEOUT);
+}
+
+beforeAll(async () => {
+  scope = await Effect.runPromise(Scope.make());
+  await run(Effect.gen(function* () {
+    website = yield* serveWebsite();
+    const local = yield* startLocalServer({ websiteDomain: website.domain });
+    server = new ConvexHttpClient(local.url);
+    siteUrl = local.siteUrl;
+    browser = yield* openWebsiteInBrowser({ origin: website.origin, productionServerUrl: convexUrl, localServerUrl: local.url });
+  }));
+}, SETUP_TIMEOUT);
+
+afterAll(async () => {
+  if (scope !== undefined) await Effect.runPromise(Scope.close(scope, Exit.void));
+});
+
+const shownPublicKey = () => inBrowser("read the shown key", () => browser.page.getByLabel("SSH public key").textContent());
+const sessionToken = () => inBrowser("read the session token", () =>
+  browser.page.evaluate((key) => sessionStorage.getItem(key), SESSION_TOKEN_KEY));
+
+/** The home page, signed in: at `/`, with the account's handle and the Security key section showing a key. */
+const expectHomeSignedIn = Effect.fn(function* () {
+  yield* inBrowser("land on the home page", () => browser.page.waitForURL(`${website.origin}/`));
+  yield* inBrowser("show the Security key section", () => browser.page.getByText("Security key", { exact: true }).waitFor());
+  yield* inBrowser("show the key", () => browser.page.getByLabel("SSH public key").waitFor());
+});
+
+/** A request's login page, once it shows the request (its Sign in button). */
+const openRequestPage = Effect.fn(function* (requestId: string) {
+  yield* inBrowser("open the request's login page", () => browser.page.goto(`${website.origin}/login?request=${encodeURIComponent(requestId)}`));
+  yield* inBrowser("show the request", () => browser.page.getByRole("button", { name: "Sign in" }).waitFor());
+});
+
+/** Nothing is drawn over the tabs or the version line, and nothing above the top of the page, where no scrolling reaches; on a small phone's screen too. */
+const expectNothingOverlaps = Effect.fn(function* (where: string) {
+  for (const viewport of [{ width: 360, height: 560 }, { width: 1280, height: 720 }]) {
+    yield* inBrowser("resize", () => browser.page.setViewportSize(viewport));
+    const overlaps = yield* inBrowser("measure the page", () => browser.page.evaluate(() => {
+      const shown = [...document.querySelectorAll("button, input, img, span, h1, p")].filter((element) => element.getBoundingClientRect().height > 0 && (element.children.length === 0 || element.tagName === "BUTTON"));
+      const bars = [...document.querySelectorAll("[role=tab], [aria-label='Version']")];
+      const scroller = [...document.querySelectorAll("div")].find((element) => getComputedStyle(element).overflowY === "auto" || getComputedStyle(element).overflowY === "scroll");
+      const top = scroller === undefined ? 0 : scroller.getBoundingClientRect().top - scroller.scrollTop;
+      const name = (element: Element) => (element.getAttribute("aria-label") ?? element.textContent ?? element.tagName).slice(0, 40);
+      return shown.flatMap((element) => {
+        const box = element.getBoundingClientRect();
+        const over = bars.filter((bar) => !bar.contains(element) && !element.contains(bar)).filter((bar) => { const b = bar.getBoundingClientRect(); return box.top < b.bottom - 1 && box.bottom > b.top + 1 && box.left < b.right - 1 && box.right > b.left + 1; });
+        return [...over.map((bar) => `${name(element)} over ${name(bar)}`), ...(box.top < top - 1 ? [`${name(element)} above the page`] : [])];
+      });
+    }));
+    expect({ where, viewport, overlaps }).toEqual({ where, viewport, overlaps: [] });
+  }
+});
+
+/** Saves the page as it looks now to `.e2e/screenshots/<name>.png`, the evidence of what a person sees. */
+const screenshot = (name: string) => inBrowser(`screenshot ${name}`, () => browser.page.screenshot({ path: resolve(SCREENSHOTS_DIR, `${name}.png`), fullPage: true }));
+
+let publicKey: string;
+
+test("creating an account on the login page lands on the home page, which shows the account's SSH key", Effect.gen(function* () {
+  yield* inBrowser("open the login page", () => browser.page.goto(`${website.origin}/login`));
+  yield* inBrowser("create an account", () => browser.page.getByRole("button", { name: "Create an account" }).click());
+  yield* expectHomeSignedIn();
+
+  const token = yield* sessionToken();
+  expect(token).toStartWith("jive_");
+  const account = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: token! }));
+  yield* inBrowser("show the handle", () => browser.page.getByLabel("Signed in as").filter({ hasText: account!.username }).waitFor());
+
+  const fromServer = yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: token! }));
+  publicKey = fromServer.publicKey;
+  expect(publicKey).toMatch(/^ssh-ed25519 [A-Za-z0-9+/]+=* \S+@jive\.sh$/);
+  expect(yield* shownPublicKey()).toBe(publicKey);
+}));
+
+test("Copy puts the whole key line on the clipboard", Effect.gen(function* () {
+  yield* inBrowser("copy the key", () => browser.page.getByRole("button", { name: "Copy" }).click());
+  yield* inBrowser("confirm the copy", () => browser.page.getByRole("button", { name: "Copied" }).waitFor());
+  const copied = yield* inBrowser("read the clipboard", () => browser.page.evaluate(() => navigator.clipboard.readText()));
+  expect(copied).toBe(publicKey);
+}));
+
+test("approving a program's sign-in request on the login page ends on the home page, and the program gets the account's session", Effect.gen(function* () {
+  const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
+  yield* openRequestPage(request.requestId);
+  // A request opened without a machine (the Jive app, jive 0.12 or older) names none, so there is nothing to trust.
+  expect(yield* inBrowser("count machine rows", () => detailRow("Machine").count())).toBe(0);
+  expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
+  yield* inBrowser("sign in", () => browser.page.getByRole("button", { name: "Sign in" }).click());
+  yield* expectHomeSignedIn();
+  expect(yield* shownPublicKey()).toBe(publicKey);
+
+  const claimed = yield* Effect.promise(() => server.action(api.signInRequests.claim, { requestId: request.requestId, claimSecret: request.claimSecret }));
+  expect(claimed.status).toBe("approved");
+  if (claimed.status !== "approved") return;
+  const programKey = yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: claimed.sessionToken }));
+  expect(programKey.publicKey).toBe(publicKey);
+}));
+
+const MACHINE_OS_NAME = "E2E MacBook Pro";
+const PROGRAMS = ["launchd", "agenticloud-connect", "jive login"];
+let machineKey: MachineKey;
+
+/** Opens a request from the test's machine for the browser's account, as `jive-daemon` would for `PROGRAMS`. */
+const openMachineRequest = Effect.fn(function* () {
+  const token = yield* sessionToken();
+  return yield* openMachineSignInRequest({ siteUrl, key: machineKey, osName: MACHINE_OS_NAME, previousSessionToken: token!, programs: PROGRAMS });
+});
+
+/** The program's claim, signed with the machine's key, gets a session for the browser's account. */
+const expectMachineClaimsSession = Effect.fn(function* (request: MachineSignInRequest) {
+  const signature = yield* claimSignatureOf({ key: machineKey, requestId: request.requestId });
+  const claimed = yield* Effect.promise(() => server.action(api.signInRequests.claim, { requestId: request.requestId, claimSecret: request.claimSecret, signature }));
+  expect(claimed.status).toBe("approved");
+  if (claimed.status !== "approved") return;
+  expect((yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: claimed.sessionToken }))).publicKey).toBe(publicKey);
+});
+
+const detailRow = (label: string) => browser.page.getByRole("group", { name: label, exact: true });
+const trustBox = () => browser.page.getByRole("checkbox", { name: "Trust this machine" });
+const machineNameField = () => browser.page.getByLabel("Nickname", { exact: true });
+
+test("a machine's request shows the programs, the machine, its trust and its address; approving it unticked leaves the machine untrusted", Effect.gen(function* () {
+  machineKey = yield* createMachineKey();
+  const request = yield* openMachineRequest();
+  yield* openRequestPage(request.requestId);
+
+  expect(yield* inBrowser("read Asked by", () => detailRow("Asked by").textContent())).toBe("Asked bylaunchd › agenticloud-connect › jive login");
+  expect(yield* inBrowser("read Machine", () => detailRow("Machine").textContent())).toBe(`Machine${MACHINE_OS_NAME}`);
+  const keyName = (yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: request.requestId })))?.machine?.keyName;
+  expect(keyName).toMatch(/^[a-z]+-[a-z]+-[a-z]+$/);
+  expect(yield* inBrowser("read Key", () => detailRow("Key").textContent())).toBe(`Key${keyName}`);
+  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("Trust⚠ Not trusted");
+  expect(yield* inBrowser("read Near", () => detailRow("Near").textContent())).toBe("NearToronto, Ontario, CA");
+  expect(yield* inBrowser("read IP address", () => detailRow("IP address").textContent())).toBe(`IP address${MACHINE_IP_ADDRESS}`);
+  expect(yield* inBrowser("read the trust box", () => trustBox().isChecked())).toBe(false);
+  expect(yield* inBrowser("read the machine name", () => machineNameField().inputValue())).toBe(MACHINE_OS_NAME);
+  yield* expectNothingOverlaps("a machine's request");
+  yield* screenshot("machine-request-untrusted");
+
+  yield* inBrowser("sign in", () => browser.page.getByRole("button", { name: "Sign in" }).click());
+  yield* expectHomeSignedIn();
+  yield* expectMachineClaimsSession(request);
+
+  const next = yield* openMachineRequest();
+  expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
+    .toMatchObject({ name: MACHINE_OS_NAME, osName: MACHINE_OS_NAME, trusted: false, keyStorage: "file" });
+}));
+
+test("ticking Trust this machine with a new name trusts the machine under that name; its next request shows it trusted, with no box", Effect.gen(function* () {
+  const request = yield* openMachineRequest();
+  yield* openRequestPage(request.requestId);
+  yield* inBrowser("tick Trust this machine", () => trustBox().click());
+  expect(yield* inBrowser("read the trust box", () => trustBox().isChecked())).toBe(true);
+  yield* inBrowser("name the machine", () => machineNameField().fill("E2E work laptop"));
+  yield* screenshot("machine-request-trust-ticked");
+  yield* inBrowser("sign in", () => browser.page.getByRole("button", { name: "Sign in" }).click());
+  yield* expectHomeSignedIn();
+  yield* expectMachineClaimsSession(request);
+
+  const next = yield* openMachineRequest();
+  expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
+    .toMatchObject({ name: "E2E work laptop", osName: MACHINE_OS_NAME, trusted: true, keyStorage: "file" });
+  yield* openRequestPage(next.requestId);
+  expect(yield* inBrowser("read Machine", () => detailRow("Machine").textContent())).toBe("MachineE2E work laptop");
+  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("Trust✓ Trusted machine");
+  expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
+  expect(yield* inBrowser("count name fields", () => machineNameField().count())).toBe(0);
+  yield* screenshot("machine-request-trusted");
+}));
+
+test("a request from jive 0.12 or older, which names no machine, is shown as an unknown machine with no trust box", Effect.gen(function* () {
+  const token = yield* sessionToken();
+  const request = yield* Effect.promise(() => server.action(api.signInRequests.open, { previousSessionToken: token! }));
+  yield* openRequestPage(request.requestId);
+  const machine = yield* inBrowser("read Machine", () => detailRow("Machine").textContent());
+  expect(machine?.startsWith("Machine⚠ Unknown machineAn old version of jive")).toBe(true);
+  expect(yield* inBrowser("read Last signed in", () => detailRow("Last signed in").count())).toBe(1);
+  expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
+  yield* screenshot("old-jive-request");
+}));
+
+const machineCard = (name: string) => browser.page.getByRole("group", { name: `Machine ${name}`, exact: true });
+const cardRow = (name: string, label: string) => machineCard(name).getByRole("group", { name: label, exact: true });
+
+/** Opens the home page and waits for its Machines section to list the machine named `name`. */
+const openHomeWithMachine = Effect.fn(function* (name: string) {
+  yield* inBrowser("open the home page", () => browser.page.goto(`${website.origin}/`));
+  yield* expectHomeSignedIn();
+  yield* inBrowser(`list ${name}`, () => machineCard(name).waitFor());
+});
+
+test("the home page lists the machine with its key name, trust, place and last sign-in; untrust, trust under a nickname and rename change it", Effect.gen(function* () {
+  yield* openHomeWithMachine("E2E work laptop");
+  const token = yield* sessionToken();
+  const [listed] = yield* Effect.promise(() => server.query(api.machines.list, { sessionToken: token! }));
+  expect(yield* inBrowser("read Key", () => cardRow("E2E work laptop", "Key").textContent())).toBe(`Key${listed!.keyName}`);
+  expect(yield* inBrowser("read Trust", () => cardRow("E2E work laptop", "Trust").textContent())).toBe("Trust✓ Trusted");
+  expect(yield* inBrowser("read Near", () => cardRow("E2E work laptop", "Near").textContent())).toBe("NearToronto, Ontario, CA");
+  expect(yield* inBrowser("read Last signed in", () => cardRow("E2E work laptop", "Last signed in").textContent())).toMatch(/^Last signed in\d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}$/);
+  yield* expectNothingOverlaps("the signed-in account page");
+  yield* screenshot("home-machine-trusted");
+
+  yield* inBrowser("untrust it", () => browser.page.getByRole("button", { name: "Untrust E2E work laptop" }).click());
+  yield* inBrowser("show it untrusted", () => cardRow("E2E work laptop", "Trust").getByText("⚠ Not trusted").waitFor());
+
+  yield* inBrowser("start trusting it", () => browser.page.getByRole("button", { name: "Trust E2E work laptop" }).click());
+  // The nickname starts as the machine's OS name, which the server recorded at its last approval.
+  expect(yield* inBrowser("read the nickname", () => browser.page.getByLabel("Nickname for E2E work laptop").inputValue())).toBe(MACHINE_OS_NAME);
+  yield* inBrowser("name it", () => browser.page.getByLabel("Nickname for E2E work laptop").fill("E2E desk"));
+  yield* inBrowser("trust it", () => browser.page.getByRole("button", { name: "Trust", exact: true }).click());
+  yield* inBrowser("show it trusted", () => cardRow("E2E desk", "Trust").getByText("✓ Trusted").waitFor());
+
+  yield* inBrowser("start renaming it", () => browser.page.getByRole("button", { name: "Rename E2E desk" }).click());
+  yield* inBrowser("rename it", () => browser.page.getByLabel("Nickname for E2E desk").fill("E2E studio"));
+  yield* inBrowser("save", () => browser.page.getByRole("button", { name: "Save", exact: true }).click());
+  yield* inBrowser("show the new name", () => cardRow("E2E studio", "Trust").getByText("✓ Trusted").waitFor());
+
+  // The next request from the machine shows what the home page set.
+  const next = yield* openMachineRequest();
+  expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
+    .toMatchObject({ name: "E2E studio", trusted: true });
+}));
+
+const ORGANIZATION = { organizationName: "e2e-organization", repository: { repositoryId: "920001", repositoryOwnerId: "920000", owner: "e2e-owner", name: "e2e-repository" } };
+
+// Unique per run: the local backend keeps the organizations earlier runs made, and a name can be taken only once.
+const RUN = crypto.randomUUID().slice(0, 8);
+const MANAGED = `e2e-managed-${RUN}`;
+const SELF_HOSTED = `e2e-self-hosted-${RUN}`;
+const CREATED = `e2e-created-${RUN}`;
+
+const tab = (name: string) =>browser.page.getByRole("tab", { name, exact: true });
+const organizationCard = (name: string) => browser.page.getByRole("group", { name: `Organization ${name}`, exact: true });
+const serverRow = (name: string) => organizationCard(name).getByRole("group", { name: "Convex server", exact: true });
+const expectAddress = (path: string) => inBrowser(`be at ${path}`, () => browser.page.waitForURL(`${website.origin}${path}`));
+
+test("the Organizations tab's dropdown lists the organizations on Jive; choosing one opens its page, with its repositories, at its own address", Effect.gen(function* () {
+  yield* seedOrganization(ORGANIZATION);
+  yield* openHomeWithMachine("E2E studio");
+  expect(yield* inBrowser("read the Accounts tab", () => tab("Accounts").getAttribute("aria-selected"))).toBe("true");
+  yield* inBrowser("open Organizations", () => tab("Organizations").click());
+  yield* expectAddress("/organizations");
+  expect(yield* inBrowser("read the Organizations tab", () => tab("Organizations").getAttribute("aria-selected"))).toBe("true");
+  yield* inBrowser("say there is no member list", () => browser.page.getByText("Jive doesn't record who belongs to an organization yet, so there is no role or member list.", { exact: false }).waitFor());
+  yield* inBrowser("choose the organization", () => browser.page.getByRole("button", { name: "e2e-organization", exact: true }).click());
+  yield* expectAddress("/organizations?name=e2e-organization");
+  expect(yield* inBrowser("read Repositories", () => organizationCard("e2e-organization").getByRole("group", { name: "Repositories", exact: true }).textContent())).toBe("Repositoriese2e-owner/e2e-repository");
+  expect(yield* inBrowser("count its server rows", () => serverRow("e2e-organization").count())).toBe(0);
+  yield* inBrowser("go back to Accounts", () => tab("Accounts").click());
+  yield* expectAddress("/");
+  yield* inBrowser("show the account again", () => machineCard("E2E studio").waitFor());
+}));
+
+test("an organization's page says whether its Convex server is managed or self-hosted, and its address; a link opens it", Effect.gen(function* () {
+  yield* seedOrganizationWithServer({ name: MANAGED, convexServer: { hosting: "managed", url: "https://e2e-managed-123.convex.cloud", team: 4242 } });
+  yield* seedOrganizationWithServer({ name: SELF_HOSTED, convexServer: { hosting: "selfHosted", url: "http://127.0.0.1:3299" } });
+  yield* inBrowser("open the managed organization's link", () => browser.page.goto(`${website.origin}/organizations?name=${MANAGED}`));
+  expect(yield* inBrowser("read the managed server", () => serverRow(MANAGED).textContent())).toBe("Convex serverManagedhttps://e2e-managed-123.convex.cloud");
+  yield* screenshot("organization-managed");
+  yield* inBrowser("open the dropdown", () => browser.page.getByRole("button", { name: "Organization", exact: true }).click());
+  yield* expectNothingOverlaps("an organization's page with the dropdown open");
+  yield* inBrowser("choose the self-hosted organization", () => browser.page.getByRole("button", { name: SELF_HOSTED, exact: true }).click());
+  expect(yield* inBrowser("read the self-hosted server", () => serverRow(SELF_HOSTED).textContent())).toBe("Convex serverSelf-hostedhttp://127.0.0.1:3299");
+}));
+
+test("+ New creates a self-hosted organization from its name, server address and admin key, then opens its page", Effect.gen(function* () {
+  yield* inBrowser("open Organizations", () => browser.page.goto(`${website.origin}/organizations`));
+  yield* inBrowser("choose + New", () => browser.page.getByRole("button", { name: "+ New", exact: true }).click());
+  yield* expectAddress("/organizations/new");
+  const form = browser.page.getByRole("group", { name: "New organization", exact: true });
+  yield* inBrowser("name it", () => form.getByLabel("Name", { exact: true }).fill(CREATED));
+  yield* inBrowser("choose Self-hosted", () => form.getByRole("radio", { name: "Self-hosted", exact: true }).click());
+  yield* inBrowser("give its address", () => form.getByLabel("Server address", { exact: true }).fill("http://127.0.0.1:3298"));
+  yield* inBrowser("give its admin key", () => form.getByLabel("Admin key", { exact: true }).fill("e2e-admin-key"));
+  expect(yield* inBrowser("read the admin key field's kind", () => form.getByLabel("Admin key", { exact: true }).getAttribute("type"))).toBe("password");
+  yield* expectNothingOverlaps("the new-organization form");
+  yield* screenshot("new-organization");
+  yield* inBrowser("create it", () => form.getByRole("button", { name: "Create", exact: true }).click());
+  yield* expectAddress(`/organizations?name=${CREATED}`);
+  expect(yield* inBrowser("read its server", () => serverRow(CREATED).textContent())).toBe("Convex serverSelf-hostedhttp://127.0.0.1:3298");
+  const token = yield* sessionToken();
+  const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token! }));
+  expect(listed.find(({ name }) => name === CREATED)?.convexServer).toEqual({ hosting: "selfHosted", url: "http://127.0.0.1:3298" });
+}));
+
+const backgroundColour = () => inBrowser("read the page's background", () =>
+  browser.page.evaluate(() => {
+    const versionLine = document.querySelector("[aria-label='Version']");
+    let element: Element | null = versionLine;
+    while (element !== null && getComputedStyle(element).backgroundColor === "rgba(0, 0, 0, 0)") element = element.parentElement;
+    return element === null ? "none" : getComputedStyle(element).backgroundColor;
+  }));
+/** Waits for the page to be drawn on `expected`, which it redraws to after the browser's setting or the choice changes, and checks it stays there. */
+const expectBackground = Effect.fn(function* (expected: string) {
+  let shown = yield* backgroundColour();
+  for (let attempt = 0; attempt < 100 && shown !== expected; attempt++) {
+    yield* Effect.sleep("50 millis");
+    shown = yield* backgroundColour();
+  }
+  expect(shown).toBe(expected);
+  yield* Effect.sleep("200 millis");
+  expect(yield* backgroundColour()).toBe(expected);
+});
+const appearanceOption = (label: string) => browser.page.getByRole("radio", { name: label, exact: true });
+
+test("Appearance: System follows the browser, Light and Dark override it, and the choice survives a reload", Effect.gen(function* () {
+  yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
+  yield* openHomeWithMachine("E2E studio");
+  expect(yield* inBrowser("read System", () => appearanceOption("System").getAttribute("aria-checked"))).toBe("true");
+  yield* expectBackground("rgb(255, 255, 255)");
+  yield* inBrowser("make the browser dark", () => browser.page.emulateMedia({ colorScheme: "dark" }));
+  yield* expectBackground("rgb(18, 18, 18)");
+  yield* screenshot("home-dark");
+
+  yield* inBrowser("choose Light", () => appearanceOption("Light").click());
+  yield* expectBackground("rgb(255, 255, 255)");
+  expect(yield* inBrowser("read the chosen label", () => appearanceOption("Light").textContent())).toBe("✓ Light");
+  yield* screenshot("home-light");
+  yield* inBrowser("reload", () => browser.page.reload());
+  yield* inBrowser("list the machine again", () => machineCard("E2E studio").waitFor());
+  expect(yield* inBrowser("read Light", () => appearanceOption("Light").getAttribute("aria-checked"))).toBe("true");
+  yield* expectBackground("rgb(255, 255, 255)");
+
+  yield* inBrowser("choose Dark", () => appearanceOption("Dark").click());
+  yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
+  yield* expectBackground("rgb(18, 18, 18)");
+  yield* inBrowser("choose System", () => appearanceOption("System").click());
+  yield* expectBackground("rgb(255, 255, 255)");
+}));
+
+test("every page ends with the version line naming this release", Effect.gen(function* () {
+  const { version } = yield* Effect.promise(() => Bun.file(resolve(import.meta.dir, "../package.json")).json() as Promise<{ version: string }>);
+  expect(yield* inBrowser("read the version on the home page", () => browser.page.getByLabel("Version").textContent())).toBe(`Jive ${version} · website`);
+  const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
+  yield* openRequestPage(request.requestId);
+  expect(yield* inBrowser("read the version on the request page", () => browser.page.getByLabel("Version").textContent())).toBe(`Jive ${version} · website`);
+}));
+
+test("the pages threw no errors", Effect.gen(function* () {
+  expect(browser.pageErrors).toEqual([]);
+}));

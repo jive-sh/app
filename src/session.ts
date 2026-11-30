@@ -1,0 +1,191 @@
+import { api, convexUrl } from "@jive-sh/server-client";
+import { ConvexHttpClient } from "convex/browser";
+import { ConvexError } from "convex/values";
+import { deviceCredentials } from "./device";
+
+/**
+ * The page's side of signing in, against @jive-sh/server (its address comes from the published client, so it has
+ * one source, the server's own deploy). Where the session token is kept and how a passkey is asked for differ by
+ * platform (`device/`); the calls are the same on the website and in the app.
+ */
+
+export const server = new ConvexHttpClient(convexUrl);
+
+export interface Account {
+  readonly username: string;
+  readonly createdAt: number;
+  readonly passkeys: ReadonlyArray<{ readonly credentialId: string; readonly createdAt: number }>;
+}
+
+import { approvalArgumentsOf, type SignInRequestApproval } from "./signInRequest/approval";
+import type { PhoneLink, SignInRequestId } from "./signInRequestLink/parse";
+
+export type { PhoneLink, SignInRequestApproval, SignInRequestId };
+
+export const storedToken = (): Promise<string | undefined> => deviceCredentials.readStoredToken();
+
+/** The stored session token, for a call that needs one; refuses when none is stored. */
+async function signedInToken(): Promise<string> {
+  const token = await storedToken();
+  if (token === undefined) throw new Error("Sign in again: this session has ended.");
+  return token;
+}
+
+/** Revokes the session on the server and forgets it here. */
+export async function signOut(): Promise<void> {
+  const token = await storedToken();
+  await deviceCredentials.forgetToken();
+  if (token !== undefined) await server.mutation(api.sessions.signOut, { sessionToken: token });
+}
+
+/** The signed-in account, or undefined when the stored session is gone (expired, revoked, or never stored). */
+export async function loadAccount(): Promise<Account | undefined> {
+  const token = await storedToken();
+  if (token === undefined) return undefined;
+  const account = await server.query(api.accounts.me, { sessionToken: token });
+  return account ?? undefined;
+}
+
+/** Creates an account: a passkey and nothing else. Its handle is derived on the server. */
+export async function createAccount(approval?: SignInRequestApproval): Promise<void> {
+  const { options } = await server.action(api.auth.registrationOptions, {});
+  const response = await deviceCredentials.createPasskey(options);
+  const opened = await server.action(api.auth.register, { challenge: options.challenge, response, ...approvalArgumentsOf(approval) });
+  await deviceCredentials.storeToken(opened.sessionToken);
+}
+
+/** Signs in with whatever passkey the authenticator offers for jive.sh; no username is asked for. */
+export async function signIn(approval?: SignInRequestApproval): Promise<void> {
+  const { options } = await server.action(api.auth.signInOptions, {});
+  const response = await deviceCredentials.usePasskey(options);
+  const opened = await server.action(api.auth.signIn, { challenge: options.challenge, response, ...approvalArgumentsOf(approval) });
+  await deviceCredentials.storeToken(opened.sessionToken);
+}
+
+/**
+ * What the approval page shows of a request: the programs asking, the machine (absent for the Jive app and jive 0.12
+ * or older) and the address it came from; null once it is unknown, expired or claimed.
+ */
+export async function describeSignInRequest(requestId: SignInRequestId) {
+  return await server.query(api.signInRequests.describe, { requestId });
+}
+
+/**
+ * What to show for a failure. The server's refusals carry a message for the person; a cancelled ceremony throws a
+ * DOMException whose default text ("The operation either timed out or was not allowed") reads as a fault, though
+ * it is usually the person closing the prompt.
+ */
+export function messageOf(cause: unknown): string {
+  if (cause instanceof ConvexError) return String(cause.data);
+  if (cause instanceof Error && (cause.name === "NotAllowedError" || cause.name === "AbortError")) {
+    return "That was cancelled. Try again when you are ready.";
+  }
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+/**
+ * "Add a phone", on the computer: opens a sign-in request and approves it with this computer's passkey at once,
+ * returning what the QR code carries, so the phone claims that session without a passkey of its own yet. The
+ * request is the same single-use, ten-minute kind a program opens (`signInRequests`).
+ */
+export async function openPhoneLink(): Promise<PhoneLink & { readonly expiresAt: number }> {
+  const request = await server.action(api.signInRequests.open, {});
+  await signIn({ requestId: request.requestId as SignInRequestId });
+  return { requestId: request.requestId as SignInRequestId, claimSecret: request.claimSecret, expiresAt: request.expiresAt };
+}
+
+/** Whether the phone has claimed the link yet: the request reads as gone once claimed (or expired). */
+export async function phoneLinkClaimed(link: PhoneLink): Promise<boolean> {
+  return await server.query(api.signInRequests.describe, { requestId: link.requestId }) === null;
+}
+
+/** On the phone: claims the session the computer approved and keeps it here. */
+export async function claimPhoneLink(link: PhoneLink): Promise<void> {
+  const claimed = await server.action(api.signInRequests.claim, { requestId: link.requestId, claimSecret: link.claimSecret });
+  if (claimed.status !== "approved") {
+    throw new Error(claimed.status === "pending"
+      ? "The computer has not approved this code yet. Try again in a moment."
+      : "This code has expired or was already used. Show a new one on your computer.");
+  }
+  await deviceCredentials.storeToken(claimed.sessionToken);
+}
+
+/** On the phone, signed in: creates a passkey here for the account, so this phone can approve sign-ins. */
+export async function addPasskeyHere(): Promise<void> {
+  const sessionToken = await signedInToken();
+  const { options } = await server.action(api.auth.addPasskeyOptions, { sessionToken });
+  let response: unknown;
+  try {
+    response = await deviceCredentials.createPasskey(options);
+  } catch (cause) {
+    // The account's passkey is already on this phone (synced), so the options excluded it: nothing to add.
+    if (cause instanceof Error && cause.name === "InvalidStateError") return;
+    throw cause;
+  }
+  await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response });
+}
+
+/**
+ * The account's SSH public key, one OpenSSH line (`ssh-ed25519 … <handle>@jive.sh`), which the server holds and
+ * signs with (`ssh:publicKey`).
+ */
+export async function loadSshPublicKey(): Promise<string> {
+  const { publicKey } = await server.query(api.ssh.publicKey, { sessionToken: await signedInToken() });
+  return publicKey;
+}
+
+/**
+ * Every machine whose sign-in the account approved, the one that signed in last first (`machines:list`): its
+ * nickname, OS name, key name, trust, rough location and when it last signed in.
+ */
+export async function loadMachines() {
+  return await server.query(api.machines.list, { sessionToken: await signedInToken() });
+}
+
+export type Machine = Awaited<ReturnType<typeof loadMachines>>[number];
+
+/** Trusts the machine under `nickname`; a blank one keeps the machine's OS name. */
+export async function trustMachine(input: { readonly machineId: string; readonly nickname: string }): Promise<void> {
+  await server.mutation(api.machines.trust, { sessionToken: await signedInToken(), ...input });
+}
+
+export async function renameMachine(input: { readonly machineId: string; readonly nickname: string }): Promise<void> {
+  await server.mutation(api.machines.rename, { sessionToken: await signedInToken(), ...input });
+}
+
+export async function untrustMachine(machineId: string): Promise<void> {
+  await server.mutation(api.machines.untrust, { sessionToken: await signedInToken(), machineId });
+}
+
+/**
+ * The organizations registered on Jive, their code repositories and each one's Convex server (`organizations:list`).
+ * Jive records no membership yet, so none names its members or the account's role.
+ */
+export async function loadOrganizations() {
+  return await server.query(api.organizations.list, { sessionToken: await signedInToken() });
+}
+
+export type Organization = Awaited<ReturnType<typeof loadOrganizations>>[number];
+
+/**
+ * What creating an organization asks for its Convex server: `managed`, a server Jive creates in its own Convex team, or
+ * `selfHosted`, the person's own server at `url`, deployed to with `adminKey`.
+ */
+export type ConvexServerChoice =
+  | { readonly hosting: "managed" }
+  | { readonly hosting: "selfHosted"; readonly url: string; readonly adminKey: string };
+
+/** Creates an organization and its Convex server (`organizations:create`). */
+export async function createOrganization(input: { readonly name: string; readonly convexServer: ConvexServerChoice }): Promise<void> {
+  await server.action(api.organizations.create, { sessionToken: await signedInToken(), name: input.name, convexServer: input.convexServer });
+}
+
+/**
+ * Each managed organization's Convex usage this calendar month (UTC), read by the server from its deployment
+ * (`organizations:usage`). A self-hosted organization is not listed.
+ */
+export async function loadUsage() {
+  return await server.action(api.organizations.usage, { sessionToken: await signedInToken() });
+}
+
+export type OrganizationUsage = Awaited<ReturnType<typeof loadUsage>>[number]["usage"];
