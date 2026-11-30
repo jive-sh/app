@@ -174,7 +174,7 @@ describe("a failed check or download changes nothing but the line", () => {
 
 describe("why a check failed", () => {
   test.each([
-    { name: "offline, as the phone says it", said: "Call to function 'ExpoUpdates.checkForUpdateAsync' has been rejected.\n→ Caused by: Failed to check for update: Failed to download remote update: Unable to resolve host \"u.expo.dev\": No address associated with hostname: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)", why: "Unable to resolve host \"u.expo.dev\": No address associated with hostname: android_getaddrinfo failed: EAI_NODATA (No address associated wi…" },
+    { name: "offline, as the phone says it", said: "Call to function 'ExpoUpdates.checkForUpdateAsync' has been rejected.\n→ Caused by: Failed to check for update: Failed to download remote update: Unable to resolve host \"u.expo.dev\": No address associated with hostname: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)", why: "Unable to resolve host \"u.expo.dev\": No address associated with hostname: android_getaddrinfo failed: EAI_NODATA (No address associated wit…" },
     { name: "a short reason with nothing around it", said: "timeout", why: "timeout" },
     { name: "a wrapped short reason", said: "Call to function 'ExpoUpdates.fetchUpdateAsync' has been rejected. → Caused by: Failed to download new update: timeout", why: "timeout" },
   ])("$name", ({ said, why }) => {

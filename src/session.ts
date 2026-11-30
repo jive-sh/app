@@ -85,14 +85,16 @@ export function messageOf(cause: unknown): string {
 }
 
 /**
- * "Add a phone", on the computer: opens a sign-in request and approves it with this computer's passkey at once,
- * returning what the QR code carries, so the phone claims that session without a passkey of its own yet. The
- * request is the same single-use, ten-minute kind a program opens (`signInRequests`).
+ * "Add a phone", on the computer: asks for one of the account's passkeys and opens a link for the phone with it
+ * (`keychain:openPhoneLink`), returning what the QR code carries. The phone claims a session with it, once, within ten
+ * minutes, and may then create a passkey of its own.
  */
 export async function openPhoneLink(): Promise<PhoneLink & { readonly expiresAt: number }> {
-  const request = await server.action(api.signInRequests.open, {});
-  await signIn({ requestId: request.requestId as SignInRequestId });
-  return { requestId: request.requestId as SignInRequestId, claimSecret: request.claimSecret, expiresAt: request.expiresAt };
+  const sessionToken = await signedInToken();
+  const { options } = await server.action(api.keychain.phoneLinkChallenge, { sessionToken });
+  const response = await withoutRestart(() => deviceCredentials.usePasskey(options));
+  const link = await server.action(api.keychain.openPhoneLink, { sessionToken, challenge: options.challenge, response });
+  return { requestId: link.requestId as SignInRequestId, claimSecret: link.claimSecret, expiresAt: link.expiresAt };
 }
 
 /** Whether the phone has claimed the link yet: the request reads as gone once claimed (or expired). */
@@ -111,19 +113,29 @@ export async function claimPhoneLink(link: PhoneLink): Promise<void> {
   await deviceCredentials.storeToken(claimed.sessionToken);
 }
 
+/** What became of creating a passkey here: `refused` is the server's own sentence, to show as it is. */
+export type PasskeyAdded = { readonly kind: "added" } | { readonly kind: "refused"; readonly sentence: string };
+
 /** On the phone, signed in: creates a passkey here for the account, so this phone can approve sign-ins. */
-export async function addPasskeyHere(): Promise<void> {
+export async function addPasskeyHere(): Promise<PasskeyAdded> {
   const sessionToken = await signedInToken();
-  const { options } = await server.action(api.auth.addPasskeyOptions, { sessionToken });
+  let options;
+  try {
+    ({ options } = await server.action(api.auth.addPasskeyOptions, { sessionToken }));
+  } catch (cause) {
+    if (cause instanceof ConvexError) return { kind: "refused", sentence: String(cause.data) };
+    throw cause;
+  }
   let response: unknown;
   try {
     response = await withoutRestart(() => deviceCredentials.createPasskey(options));
   } catch (cause) {
     // The account's passkey is already on this phone (synced), so the options excluded it: nothing to add.
-    if (cause instanceof Error && cause.name === "InvalidStateError") return;
+    if (cause instanceof Error && cause.name === "InvalidStateError") return { kind: "added" };
     throw cause;
   }
   await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response });
+  return { kind: "added" };
 }
 
 /**

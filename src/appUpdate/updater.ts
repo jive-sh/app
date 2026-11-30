@@ -43,7 +43,7 @@ const LONGEST_WHY = 140;
 /** What went wrong, without what expo-updates and Expo's modules wrap around it: the call's name and each step it was part of. */
 export function whyOf(cause: unknown): string {
   const said = (cause instanceof Error ? cause.message : String(cause)).replace(/\s+/g, " ").trim();
-  const innermost = said.slice(said.lastIndexOf("Caused by: ") + (said.includes("Caused by: ") ? "Caused by: ".length : 0));
+  const innermost = said.split("Caused by: ").at(-1)!;
   const why = innermost.replace(/^(?:Failed to (?:check for|download remote|download new) update: )+/, "");
   return why.length <= LONGEST_WHY ? why : `${why.slice(0, LONGEST_WHY - 1)}…`;
 }

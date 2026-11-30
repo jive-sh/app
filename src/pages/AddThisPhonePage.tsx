@@ -11,7 +11,8 @@ type Step = "claim" | "passkey" | "phoneApproval";
 type State =
   | { readonly status: "working"; readonly step: Step }
   | { readonly status: "stuck"; readonly step: Step; readonly problem: string }
-  | { readonly status: "done"; readonly username: string };
+  /** `passkeyRefused` is why this phone got no passkey of its own, in the server's words. */
+  | { readonly status: "done"; readonly username: string; readonly passkeyRefused?: string };
 
 const LABELS: Readonly<Record<Step, string>> = {
   claim: "Signing in",
@@ -23,19 +24,24 @@ const LABELS: Readonly<Record<Step, string>> = {
  * `/add-phone?request=<id>&claim=<secret>`, opened in the app by scanning the QR code a signed-in computer shows. The
  * steps run on their own, since scanning was the person's yes: claim the session the computer approved, create a
  * passkey here for the account (the platform asks for the screen lock), and turn on phone approval (Android asks
- * to allow notifications). A step that fails stops with a button to retry from it.
+ * to allow notifications). A step that fails stops with a button to retry from it. When the server refuses the passkey,
+ * its sentence is shown and phone approval is still turned on.
  */
 export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
   const [state, setState] = useState<State>({ status: "working", step: "claim" });
   useHoldRestart(state.status !== "done");
 
   const runFrom = useCallback(async (first: Step) => {
+    let passkeyRefused: string | undefined;
     const steps: ReadonlyArray<Step> = ["claim", "passkey", "phoneApproval"];
     for (const step of steps.slice(steps.indexOf(first))) {
       setState({ status: "working", step });
       try {
         if (step === "claim") await claimPhoneLink(link);
-        if (step === "passkey") await addPasskeyHere();
+        if (step === "passkey") {
+          const passkey = await addPasskeyHere();
+          if (passkey.kind === "refused") passkeyRefused = passkey.sentence;
+        }
         if (step === "phoneApproval") {
           const token = await storedToken();
           if (token === undefined) throw new Error("Sign in again: this session has ended.");
@@ -46,7 +52,7 @@ export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
         return;
       }
     }
-    setState({ status: "done", username: (await loadAccount())?.username ?? "your account" });
+    setState({ status: "done", username: (await loadAccount())?.username ?? "your account", ...(passkeyRefused === undefined ? {} : { passkeyRefused }) });
   }, [link]);
 
   useEffect(() => {
@@ -82,6 +88,7 @@ export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
         <Panel>
           <Heading>{state.username}</Heading>
           <Note>This phone now approves sign-ins. When a program runs jive login, tap the notification here.</Note>
+          {state.passkeyRefused !== undefined ? <ErrorText>{state.passkeyRefused}</ErrorText> : null}
         </Panel>
       ) : null}
     </PageContent>

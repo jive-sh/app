@@ -374,6 +374,24 @@ test("every page ends with the version line naming this release", Effect.gen(fun
   expect(yield* inBrowser("read the version on the request page", () => browser.page.getByLabel("Version").textContent())).toBe(`Jive ${version} · website`);
 }));
 
+test("Add a phone's code lets the phone that scans it sign in and add a passkey; a session from a plain sign-in request may not", Effect.gen(function* () {
+  yield* openHomeWithMachine("E2E studio");
+  const opened = browser.page.waitForResponse(async (response) => response.url().endsWith("/api/action") && (response.request().postData() ?? "").includes("keychain:openPhoneLink"));
+  yield* inBrowser("add a phone", () => browser.page.getByRole("button", { name: "Add a phone" }).click());
+  yield* inBrowser("show the code", () => browser.page.getByLabel("QR code that signs in the Jive app on your phone").waitFor());
+  const { value: link } = yield* inBrowser("read what the code carries", async () => await (await opened).json() as { value: { requestId: string; claimSecret: string; expiresAt: number } });
+  const phone = yield* Effect.promise(() => server.action(api.signInRequests.claim, { requestId: link.requestId, claimSecret: link.claimSecret }));
+  expect(phone.status).toBe("approved");
+  if (phone.status !== "approved") return;
+  const allowed = yield* Effect.promise(() => server.action(api.auth.addPasskeyOptions, { sessionToken: phone.sessionToken }));
+  expect(typeof allowed.options.challenge).toBe("string");
+  yield* inBrowser("the page sees the phone has it", () => browser.page.getByText("Your phone is signed in. Finish on the phone.").waitFor());
+
+  const token = yield* sessionToken();
+  const refused = yield* Effect.promise(() => server.action(api.auth.addPasskeyOptions, { sessionToken: token! }).then(() => "allowed", (cause: unknown) => String((cause as { data?: unknown }).data)));
+  expect(refused).toBe("Adding a passkey takes one this account already has. On a computer that has one, show a new code with Add a phone, and scan it.");
+}));
+
 test("the pages threw no errors", Effect.gen(function* () {
   expect(browser.pageErrors).toEqual([]);
 }));
