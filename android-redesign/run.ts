@@ -58,17 +58,17 @@ const versionLine = async () => (await find(has("· runtime ")))?.words.find((w)
 const install = (apk: string) => { const r = adb("install", "-r", apk); check(`${apk} installs`, (r.text + r.err).includes("Success"), (r.text + r.err).trim()); };
 
 note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop ro.build.version.sdk")} ${shell("wm size")}`);
-/** What a real HTTPS request from the device gets: an HTTP status, or 000 when there is no way out. */
-const probe = () => shell("curl -s -o /dev/null -m 8 -w %{http_code} https://u.expo.dev/; echo").split("\n")[0]!.trim();
+/** Whether a real HTTP request from the device is answered. */
+const probe = () => { const said = shell("(printf 'HEAD / HTTP/1.0\\r\\nHost: u.expo.dev\\r\\n\\r\\n'; sleep 4) | toybox nc -w 8 u.expo.dev 80 2>&1 | head -1").trim(); return { answered: /^HTTP\/1/.test(said), said: said.slice(0, 90) }; };
 /** Cuts every way out at the test image's firewall and proves it, after proving the probe can see a way out. */
 async function cutNetwork() {
-  note("adb root: " + adb("root").text.trim()); adb("wait-for-device"); await pause(5);
-  let before = ""; for (let i = 0; i < 20 && !/^[1-5][0-9][0-9]$/.test(before); i++) { before = probe(); if (!/^[1-5][0-9][0-9]$/.test(before)) await pause(3); }
-  check("before cutting it, the emulator's network answers", /^[1-5][0-9][0-9]$/.test(before), before);
+  const root = adb("root"); adb("wait-for-device"); await pause(5); note("adb root: " + (root.text + root.err).trim() + ", now " + shell("whoami"));
+  let before = probe(); for (let i = 0; i < 20 && !before.answered; i++) { await pause(3); before = probe(); }
+  check("before cutting it, the emulator's network answers", before.answered, before.said);
   for (const tables of ["iptables", "ip6tables"]) { const said = shell(tables + " -w 10 -I OUTPUT ! -o lo -j REJECT"); if (said !== "") note(tables + ": " + said); }
-  let off = ""; for (let i = 0; i < 5 && off !== "000"; i++) { off = probe(); if (off !== "000") await pause(3); }
-  check("the emulator's network is off", off === "000", off);
-  if (off !== "000" || failures > 0) process.exit(1);
+  let after = probe(); for (let i = 0; i < 5 && after.answered; i++) { await pause(3); after = probe(); }
+  check("the emulator's network is off", !after.answered, after.said);
+  if (failures > 0) process.exit(1);
 }
 
 const dark = async (on: boolean) => { shell(`cmd uimode night ${on ? "yes" : "no"}`); await pause(4); };
