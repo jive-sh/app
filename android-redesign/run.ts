@@ -33,7 +33,7 @@ async function screen(name?: string): Promise<ReadonlyArray<Node>> {
 }
 const is = (w: string) => (n: Node) => n.words.includes(w);
 const has = (w: string) => (n: Node) => n.words.some((x) => x.includes(w));
-async function waitFor(m: (n: Node) => boolean, seconds: number) { const end = Date.now() + seconds * 1000; for (;;) { const n = (await screen()).find(m); if (n !== undefined || Date.now() > end) return n; await pause(2); } }
+async function waitFor(m: (n: Node) => boolean, seconds: number) { const end = Date.now() + seconds * 1000; for (;;) { const all = await screen(); const n = all.find(m); if (n !== undefined || Date.now() > end) return n; const wait = all.find((x) => x.pkg !== PACKAGE && x.words.includes("Wait")); if (wait !== undefined) { note("a System UI dialog was in the way"); shell(`input tap ${Math.round((wait.x1 + wait.x2) / 2)} ${Math.round((wait.y1 + wait.y2) / 2)}`); } await pause(2); } }
 const tap = async (n: Node | undefined) => { if (n === undefined) return false; shell(`input tap ${Math.round((n.x1 + n.x2) / 2)} ${Math.round((n.y1 + n.y2) / 2)}`); await pause(3); return true; };
 const shot = (name: string) => writeFileSync(`out/${name}.png`, adb("exec-out", "screencap", "-p").bytes);
 const launch = () => shell(`am start -W -n ${PACKAGE}/.MainActivity`);
