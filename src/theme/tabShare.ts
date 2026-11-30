@@ -4,5 +4,5 @@
  * nothing is measured again when a name changes.
  */
 export function tabShare({ label, tabs, style }: { readonly label: string; readonly tabs: number; readonly style: "flat" | "boxed" }): number {
-  return tabs === 1 || (style === "flat" && tabs === 2) ? 1 : label.length + 10;
+  return tabs === 1 || (style === "flat" && tabs === 2) ? 1 : label.length + (tabs > 2 ? 4 : 24);
 }

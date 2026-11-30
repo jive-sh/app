@@ -44,7 +44,7 @@ export function TabStrip({ label, tabs, first }: {
           items="center"
           justify="center"
           {...(boxed
-            ? { minH: 36, mx: 4, px: 6, rounded: 4, bg: tab.selected ? "primary-background" : "tab-background" }
+            ? { minH: 36, mx: 4, px: 4, rounded: 4, bg: tab.selected ? "primary-background" : "tab-background" }
             : { minH: 44, px: 6, borderBottomWidth: 3, borderColor: tab.selected ? "primary-background" : "strip-line" })}
         >
           <Text
