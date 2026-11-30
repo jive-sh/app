@@ -1,16 +1,18 @@
-import { api, convexUrl } from "@jive-sh/server-client";
-import { ConvexHttpClient } from "convex/browser";
+import { api } from "@jive-sh/server-client";
 import { ConvexError } from "convex/values";
 import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
+import { checkIns } from "./deviceCheckIn/checkIns";
+import { phoneApproval } from "./phoneApproval";
+import { server } from "./server";
+import { signOutSteps } from "./signOutSteps";
 
 /**
- * The page's side of signing in, against @jive-sh/server (its address comes from the published client, so it has
- * one source, the server's own deploy). Where the session token is kept and how a passkey is asked for differ by
+ * The page's side of signing in, against @jive-sh/server (`server.ts`). Where the session token is kept and how a passkey is asked for differ by
  * platform (`device/`); the calls are the same on the website and in the app.
  */
 
-export const server = new ConvexHttpClient(convexUrl);
+export { server };
 
 export interface Account {
   readonly username: string;
@@ -32,11 +34,21 @@ async function signedInToken(): Promise<string> {
   return token;
 }
 
-/** Revokes the session on the server and forgets it here. */
+/** Signs out here (`signOutSteps`). */
 export async function signOut(): Promise<void> {
   const token = await storedToken();
-  await deviceCredentials.forgetToken();
-  if (token !== undefined) await server.mutation(api.sessions.signOut, { sessionToken: token });
+  if (token === undefined) return;
+  await signOutSteps({
+    turnOffApproval: phoneApproval.supported ? () => phoneApproval.turnOff(token) : undefined,
+    endSession: async () => { await server.mutation(api.sessions.signOut, { sessionToken: token }); },
+    forget: () => deviceCredentials.forgetToken(),
+  });
+}
+
+/** Keeps a session just opened here, and tells the server which device it is on. */
+async function keepSession(sessionToken: string): Promise<void> {
+  await deviceCredentials.storeToken(sessionToken);
+  void checkIns.signedIn();
 }
 
 /** The signed-in account, or undefined when the stored session is gone (expired, revoked, or never stored). */
@@ -52,7 +64,7 @@ export async function createAccount(approval?: SignInRequestApproval): Promise<v
   const { options } = await server.action(api.auth.registrationOptions, {});
   const response = await withoutRestart(() => deviceCredentials.createPasskey(options));
   const opened = await server.action(api.auth.register, { challenge: options.challenge, response, ...approvalArgumentsOf(approval) });
-  await deviceCredentials.storeToken(opened.sessionToken);
+  await keepSession(opened.sessionToken);
 }
 
 /** Signs in with whatever passkey the authenticator offers for jive.sh; no username is asked for. */
@@ -60,7 +72,7 @@ export async function signIn(approval?: SignInRequestApproval): Promise<void> {
   const { options } = await server.action(api.auth.signInOptions, {});
   const response = await withoutRestart(() => deviceCredentials.usePasskey(options));
   const opened = await server.action(api.auth.signIn, { challenge: options.challenge, response, ...approvalArgumentsOf(approval) });
-  await deviceCredentials.storeToken(opened.sessionToken);
+  await keepSession(opened.sessionToken);
 }
 
 /**
@@ -110,7 +122,7 @@ export async function claimPhoneLink(link: PhoneLink): Promise<void> {
       ? "The computer has not approved this code yet. Try again in a moment."
       : "This code has expired or was already used. Show a new one on your computer.");
   }
-  await deviceCredentials.storeToken(claimed.sessionToken);
+  await keepSession(claimed.sessionToken);
 }
 
 /** What became of creating a passkey here: `refused` is the server's own sentence, to show as it is. */
@@ -138,36 +150,64 @@ export async function addPasskeyHere(): Promise<PasskeyAdded> {
   return { kind: "added" };
 }
 
-/**
- * The account's SSH public key, one OpenSSH line (`ssh-ed25519 … <handle>@jive.sh`), which the server holds and
- * signs with (`ssh:publicKey`).
- */
-export async function loadSshPublicKey(): Promise<string> {
-  const { publicKey } = await server.query(api.ssh.publicKey, { sessionToken: await signedInToken() });
-  return publicKey;
+/** The account's devices, this one first, then the last active (`linkedDevices:list`). */
+export async function loadDevices() {
+  await checkIns.settled();
+  return (await server.query(api.linkedDevices.list, { sessionToken: await signedInToken() })).devices;
+}
+
+export type Device = Awaited<ReturnType<typeof loadDevices>>[number];
+
+/** A device's sign-ins and requests, the newest first (`linkedDevices:history`, kept 90 days). */
+export async function loadHistory(deviceId: string) {
+  return await server.query(api.linkedDevices.history, { sessionToken: await signedInToken(), deviceId });
+}
+
+export type HistoryEntry = Awaited<ReturnType<typeof loadHistory>>[number];
+
+/** Gives the device a name; a blank one goes back to the name it reports. */
+export async function renameDevice(input: { readonly deviceId: string; readonly name: string }): Promise<void> {
+  await server.mutation(api.linkedDevices.rename, { sessionToken: await signedInToken(), ...input });
+}
+
+/** Trusts the computer under `nickname`: a label on its later sign-in requests, which still ask for the passkey. */
+export async function trustDevice(input: { readonly deviceId: string; readonly nickname: string }): Promise<void> {
+  await server.mutation(api.linkedDevices.trust, { sessionToken: await signedInToken(), ...input });
+}
+
+export async function untrustDevice(deviceId: string): Promise<void> {
+  await server.mutation(api.linkedDevices.untrust, { sessionToken: await signedInToken(), deviceId });
 }
 
 /**
- * Every machine whose sign-in the account approved, the one that signed in last first (`machines:list`): its
- * nickname, OS name, key name, trust, rough location and when it last signed in.
+ * The account's SSH public key, one OpenSSH line (`ssh-ed25519 … <handle>@jive.sh`), which the server holds and signs
+ * with, and its passkeys, the oldest first (`keychain:list`).
  */
-export async function loadMachines() {
-  return await server.query(api.machines.list, { sessionToken: await signedInToken() });
+export async function loadKeychain() {
+  return await server.query(api.keychain.list, { sessionToken: await signedInToken() });
 }
 
-export type Machine = Awaited<ReturnType<typeof loadMachines>>[number];
+export type Passkey = Awaited<ReturnType<typeof loadKeychain>>["passkeys"][number];
 
-/** Trusts the machine under `nickname`; a blank one keeps the machine's OS name. */
-export async function trustMachine(input: { readonly machineId: string; readonly nickname: string }): Promise<void> {
-  await server.mutation(api.machines.trust, { sessionToken: await signedInToken(), ...input });
+/** Names a passkey; a blank name leaves it without one. */
+export async function renamePasskey(input: { readonly passkeyId: string; readonly name: string }): Promise<void> {
+  await server.mutation(api.keychain.renamePasskey, { sessionToken: await signedInToken(), ...input });
 }
 
-export async function renameMachine(input: { readonly machineId: string; readonly nickname: string }): Promise<void> {
-  await server.mutation(api.machines.rename, { sessionToken: await signedInToken(), ...input });
-}
-
-export async function untrustMachine(machineId: string): Promise<void> {
-  await server.mutation(api.machines.untrust, { sessionToken: await signedInToken(), machineId });
+/** Adds a passkey to the account: one it already has says yes, then this device makes the new one. */
+export async function addPasskey(): Promise<void> {
+  const sessionToken = await signedInToken();
+  const asked = await server.action(api.keychain.addPasskeyChallenge, { sessionToken });
+  const yes = await withoutRestart(() => deviceCredentials.usePasskey(asked.options));
+  const { options } = await server.action(api.keychain.authorizeAddPasskey, { sessionToken, challenge: asked.options.challenge, response: yes });
+  let response: unknown;
+  try {
+    response = await withoutRestart(() => deviceCredentials.createPasskey(options));
+  } catch (cause) {
+    if (cause instanceof Error && cause.name === "InvalidStateError") throw new Error("This device already holds a passkey of this account.");
+    throw cause;
+  }
+  await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response });
 }
 
 /**

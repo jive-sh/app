@@ -3,7 +3,7 @@ import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
-import { server } from "../session";
+import { server } from "../server";
 import type { PhoneApproval } from "./interface";
 
 /** The channel `@jive-sh/server` pushes sign-in requests on; Android drops a push naming a channel that does not exist. */
@@ -18,7 +18,7 @@ async function ensureChannel(): Promise<void> {
   if (Platform.OS !== "android") return;
   await Notifications.setNotificationChannelAsync(SIGN_IN_REQUEST_CHANNEL, {
     name: "Sign-in requests",
-    description: "A program asks to sign in to your Jive account",
+    description: "Sign-in requests",
     importance: Notifications.AndroidImportance.MAX,
   });
 }
@@ -35,11 +35,8 @@ async function expoPushToken(): Promise<string> {
 
 export const phoneApproval: PhoneApproval = {
   supported: true,
-  async isOn(sessionToken) {
-    const permission = await Notifications.getPermissionsAsync();
-    if (!permission.granted) return false;
-    const [token, devices] = await Promise.all([expoPushToken(), server.query(api.approvalDevices.list, { sessionToken })]);
-    return devices?.some((device) => device.expoPushToken === token) ?? false;
+  async mayNotify() {
+    return (await Notifications.getPermissionsAsync()).granted;
   },
   async turnOn(sessionToken) {
     await ensureChannel();
@@ -47,6 +44,9 @@ export const phoneApproval: PhoneApproval = {
     if (!permission.granted) throw new Error("Jive needs permission to notify you, to show sign-in requests. Allow it in Settings.");
     const label = Device.modelName ?? "Phone";
     await server.mutation(api.approvalDevices.enable, { sessionToken, expoPushToken: await expoPushToken(), label });
+  },
+  async pushTokenIfAllowed() {
+    return (await Notifications.getPermissionsAsync()).granted ? await expoPushToken() : undefined;
   },
   async turnOff(sessionToken) {
     await server.mutation(api.approvalDevices.disable, { sessionToken, expoPushToken: await expoPushToken() });

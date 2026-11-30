@@ -45,6 +45,13 @@ export const measureLayout = (page: Page) => inBrowser("measure the layout", ():
   };
   const scrollers = [...document.querySelectorAll("div")].filter((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowY));
   for (const scroller of scrollers) scroller.scrollTop = 0;
+  const scrollerOf = (element: Element) => scrollers.filter((scroller) => scroller.contains(element)).at(-1);
+  /** The part of an element its own scroller lets through: entries scrolled out of a list are not drawn over what is below it. */
+  const visiblePart = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    const clip = scrollerOf(element)?.getBoundingClientRect();
+    return clip === undefined ? box : { left: Math.max(box.left, clip.left), right: Math.min(box.right, clip.right), top: Math.max(box.top, clip.top), bottom: Math.min(box.bottom, clip.bottom) };
+  };
   const drawn = shown.map((element) => {
     const box = element.getBoundingClientRect();
     return { name: name(element), x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) };
@@ -53,8 +60,9 @@ export const measureLayout = (page: Page) => inBrowser("measure the layout", ():
   for (const [index, element] of shown.entries()) {
     for (const other of shown.slice(index + 1)) {
       if (element.contains(other) || other.contains(element)) continue;
-      const a = element.getBoundingClientRect();
-      const b = other.getBoundingClientRect();
+      const apart = scrollerOf(element) !== scrollerOf(other);
+      const a = apart ? visiblePart(element) : element.getBoundingClientRect();
+      const b = apart ? visiblePart(other) : other.getBoundingClientRect();
       const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
       const down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       if (across > 1 && down > 1) problems.push(`"${name(element)}" and "${name(other)}" are drawn over each other`);
@@ -88,7 +96,7 @@ export const measureLayout = (page: Page) => inBrowser("measure the layout", ():
 export const shrinkPageToWindow = (page: Page) => inBrowser("shrink the page to the window", () => page.evaluate(() => {
   for (const element of document.querySelectorAll<HTMLElement>("div")) {
     const style = getComputedStyle(element);
-    if (style.flexGrow === "1" && style.flexShrink === "0" && style.display === "flex" && element.querySelector("button, img") !== null) {
+    if (style.flexGrow === "1" && style.flexShrink === "0" && style.display === "flex" && element.querySelector("button, img, input, [role=button], [role=group]") !== null) {
       element.style.flex = "1 1 0%";
       element.style.minHeight = "0";
     }

@@ -21,6 +21,8 @@ export const openWebsiteInBrowser = Effect.fn(function* (input: {
   readonly origin: string;
   readonly productionServerUrl: string;
   readonly localServerUrl: string;
+  readonly productionSiteUrl: string;
+  readonly localSiteUrl: string;
 }) {
   const browser = yield* Effect.acquireRelease(
     inBrowser("launch Chromium", () => chromium.launch({ headless: true })),
@@ -32,10 +34,11 @@ export const openWebsiteInBrowser = Effect.fn(function* (input: {
   const pageErrors: Array<string> = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
 
-  yield* inBrowser("route the production server to the local one", () => page.route(`${input.productionServerUrl}/**`, async (route) => {
-    const url = route.request().url().replace(input.productionServerUrl, input.localServerUrl);
-    await route.fulfill({ response: await route.fetch({ url }) });
-  }));
+  for (const { from, to } of [{ from: input.productionServerUrl, to: input.localServerUrl }, { from: input.productionSiteUrl, to: input.localSiteUrl }]) {
+    yield* inBrowser(`route ${from} to the local server`, () => page.route(`${from}/**`, async (route) => {
+      await route.fulfill({ response: await route.fetch({ url: route.request().url().replace(from, to) }) });
+    }));
+  }
 
   const devtools = yield* inBrowser("open DevTools", () => context.newCDPSession(page));
   yield* inBrowser("add a virtual authenticator", async () => {

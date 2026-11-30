@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { BunServices } from "@effect/platform-bun";
-import { convexUrl } from "@jive-sh/server-client";
+import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { ConvexHttpClient } from "convex/browser";
 import { Effect, Result } from "effect";
@@ -27,7 +27,7 @@ test("every page can be read and pressed in full, and the check fails on a page 
   const program = Effect.gen(function* () {
     const website = yield* serveWebsite();
     const local = yield* startLocalServer({ websiteDomain: website.domain });
-    const browser = yield* openWebsiteInBrowser({ origin: website.origin, productionServerUrl: convexUrl, localServerUrl: local.url });
+    const browser = yield* openWebsiteInBrowser({ origin: website.origin, productionServerUrl: convexUrl, localServerUrl: local.url, productionSiteUrl: convexSiteUrl, localSiteUrl: local.siteUrl });
     const { page } = browser;
     yield* walkPages({
       page, origin: website.origin, server: new ConvexHttpClient(local.url), siteUrl: local.siteUrl, tabs: true,
@@ -43,9 +43,11 @@ test("every page can be read and pressed in full, and the check fails on a page 
             yield* inBrowser("picture", () => page.screenshot({ path: resolve(SCRATCH, "layout", `${file}.png`) }));
           }),
         });
-        yield* inBrowser("a short window", () => page.setViewportSize({ width: 412, height: 480 }));
+        yield* inBrowser("a short window", () => page.setViewportSize({ width: 412, height: 320 }));
+        // The dropped list is drawn again for the new window's height; measured before that, the page has the old one's.
+        yield* Effect.sleep("500 millis");
         const tall = yield* inBrowser("measure the page's height", () => page.evaluate(() => {
-          const scroller = [...document.querySelectorAll("div")].find((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowY));
+          const scroller = [...document.querySelectorAll("div")].filter((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowY)).at(-1);
           return scroller !== undefined && scroller.scrollHeight > scroller.clientHeight + 60;
         }));
         if (!tall) return;
@@ -61,6 +63,7 @@ test("every page can be read and pressed in full, and the check fails on a page 
       }),
     });
     writeFileSync(resolve(SCRATCH, "layout.json"), JSON.stringify(positions, null, 1));
+    yield* Effect.logInfo(`problems found on each tall page once squeezed: ${JSON.stringify([...caughtWhenSqueezed])}`);
     expect(browser.pageErrors).toEqual([]);
   });
   // A covered control can also stop the walk, so what was measured by then is reported first.

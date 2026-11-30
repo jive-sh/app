@@ -1,12 +1,16 @@
 import { useState } from "react";
-import { Spinner, XStack, YStack } from "../theme/tamagui";
+import { Spinner, YStack } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
 import { createOrganization, messageOf } from "../session";
-import { ActionButton, Card, CardTitle, ErrorText, Note, TextField } from "../theme/components";
+import { ActionButton, ErrorText, TextField } from "../theme/components";
+import { Field, Segmented } from "../theme/rows";
 
 type Hosting = "managed" | "selfHosted";
 
-const HOSTING_LABELS: Readonly<Record<Hosting, string>> = { managed: "Managed", selfHosted: "Self-hosted" };
+const HOSTINGS: ReadonlyArray<{ readonly option: Hosting; readonly label: string }> = [
+  { option: "managed", label: "Managed" },
+  { option: "selfHosted", label: "Self-hosted" },
+];
 
 /**
  * "+ New": creates an organization (Alex, 2026-11-29: "jive gives that option when i create a new org"). The person
@@ -33,27 +37,19 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
   };
 
   return (
-    <Card role="group" aria-label="New organization">
-      <CardTitle>New organization</CardTitle>
-      <TextField aria-label="Name" placeholder="Name" value={name} onChangeText={setName} maxLength={80} />
-      <YStack gap="2">
-        <Note text="left">Convex server</Note>
-        <XStack role="radiogroup" aria-label="Convex server" gap="2">
-          {(["managed", "selfHosted"] as const).map((option) => (
-            <ActionButton key={option} role="radio" checked={option === hosting} label={HOSTING_LABELS[option]} emphasis={option === hosting ? "primary" : "secondary"} size="small" onPress={() => setHosting(option)}>
-              {option === hosting ? `✓ ${HOSTING_LABELS[option]}` : HOSTING_LABELS[option]}
-            </ActionButton>
-          ))}
-        </XStack>
-      </YStack>
+    <YStack role="group" aria-label="New organization">
+      <Field name="Name"><TextField aria-label="Name" value={name} onChangeText={setName} autoCapitalize="none" maxLength={80} /></Field>
+      <Field name="Hosting"><Segmented name="Hosting" options={HOSTINGS} chosen={hosting} onChoose={setHosting} /></Field>
       {hosting === "selfHosted" ? (
         <>
-          <TextField aria-label="Server address" placeholder="https://convex.example.com" value={url} onChangeText={setUrl} autoCapitalize="none" />
-          <TextField aria-label="Admin key" placeholder="Admin key" value={adminKey} onChangeText={setAdminKey} type="password" secureTextEntry autoCapitalize="none" />
+          <Field name="Convex server address"><TextField aria-label="Convex server address" placeholder="https://" value={url} onChangeText={setUrl} autoCapitalize="none" /></Field>
+          <Field name="Admin key"><TextField aria-label="Admin key" value={adminKey} onChangeText={setAdminKey} type="password" secureTextEntry autoCapitalize="none" /></Field>
         </>
       ) : null}
-      {state.status === "creating" ? <Spinner color="color" /> : <ActionButton emphasis="primary" onPress={() => void create()}>Create</ActionButton>}
-      {state.status === "editing" && state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
-    </Card>
+      <YStack mx="4" my="4" items="stretch">
+        {state.status === "creating" ? <Spinner color="color" /> : <ActionButton emphasis="primary" onPress={() => void create()}>Create</ActionButton>}
+        {state.status === "editing" && state.problem !== undefined ? <ErrorText text="left">{state.problem}</ErrorText> : null}
+      </YStack>
+    </YStack>
   );
 }

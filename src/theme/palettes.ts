@@ -12,6 +12,14 @@ export interface Palette {
   readonly "muted-color": string;
   /** Outlines of buttons, fields and cards. */
   readonly "border-color": string;
+  /** The strips the tabs fill, a step from the background in lightness. */
+  readonly "strip-background": string;
+  /** The bar under a tab that isn't selected. */
+  readonly "strip-line": string;
+  /** A boxed tab that isn't selected. */
+  readonly "tab-background": string;
+  /** Between two rows. */
+  readonly "line-color": string;
   readonly "placeholder-color": string;
   /** A filled button: the theme's text colour as its background. */
   readonly "primary-background": string;
@@ -33,6 +41,10 @@ export const PALETTES: Readonly<Record<ThemeName, Palette>> = {
     color: "#111111",
     "muted-color": "#4d4d4d",
     "border-color": "#767676",
+    "strip-background": "#ececec",
+    "strip-line": "#d0d0d0",
+    "tab-background": "#d6d6d6",
+    "line-color": "#d0d0d0",
     "placeholder-color": "#6b6b6b",
     "primary-background": "#111111",
     "primary-color": "#ffffff",
@@ -47,6 +59,10 @@ export const PALETTES: Readonly<Record<ThemeName, Palette>> = {
     color: "#f1f1f1",
     "muted-color": "#b3b3b3",
     "border-color": "#8c8c8c",
+    "strip-background": "#232323",
+    "strip-line": "#363636",
+    "tab-background": "#363636",
+    "line-color": "#363636",
     "placeholder-color": "#9a9a9a",
     "primary-background": "#f1f1f1",
     "primary-color": "#121212",

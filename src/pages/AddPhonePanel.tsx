@@ -48,7 +48,6 @@ export function AddPhonePanel() {
       {state.status === "idle" ? (
         <>
           <ActionButton emphasis="secondary" onPress={() => void start()}>Add a phone</ActionButton>
-          <Note>Approve sign-ins from your phone with the Jive app.</Note>
           {state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
         </>
       ) : null}
@@ -56,10 +55,10 @@ export function AddPhonePanel() {
       {state.status === "showing" ? (
         <>
           <QrCode text={phoneLinkUrl(window.location.origin, state.link)} label="QR code that signs in the Jive app on your phone" />
-          <Note>Scan this with your phone's camera. The Jive app opens and signs in. It works once, for ten minutes.</Note>
+          <Note>Expires {new Date(state.expiresAt).toLocaleString("en-US", { hour: "numeric", minute: "2-digit" })}</Note>
         </>
       ) : null}
-      {state.status === "added" ? <Note>Your phone is signed in. Finish on the phone.</Note> : null}
+      {state.status === "added" ? <Note>✓ Phone signed in</Note> : null}
     </Panel>
   );
 }

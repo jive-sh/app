@@ -44,16 +44,14 @@ export function InstallAppPanel() {
       {device === "android" ? (
         <>
           <ActionButton emphasis="primary" role="link" onPress={() => void Linking.openURL(url)}>Install the Jive app</ActionButton>
-          <Note>Approve sign-ins from your phone. Android asks to allow installing from your browser the first time.</Note>
         </>
       ) : null}
       {device === "computer" ? (
         <>
           <QrCode text={url} label="QR code to install the Jive app on Android" />
-          <Note>Scan with your Android phone's camera to install the Jive app, which approves sign-ins from your phone.</Note>
         </>
       ) : null}
-      {device === "iphone" ? <Note>The Jive app is on Android for now; the iPhone app comes later.</Note> : null}
+      {device === "iphone" ? <Note>Android only</Note> : null}
     </Panel>
   );
 }

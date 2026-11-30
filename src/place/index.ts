@@ -2,10 +2,10 @@ import { useState } from "react";
 import type { CurrentPlace, Place } from "./interface";
 
 export * from "./interface";
-export { tabOf } from "./parse";
+export { isAccountPlace } from "./parse";
 
-/** In the app the place is kept in memory, starting at Accounts each time the app opens. */
+/** In the app the place is kept in memory, starting at Linked Devices each time the app opens. */
 export function usePlace(): CurrentPlace {
-  const [place, go] = useState<Place>({ page: "accounts" });
+  const [place, go] = useState<Place>({ page: "linkedDevices" });
   return { place, go };
 }

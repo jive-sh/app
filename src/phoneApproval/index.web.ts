@@ -4,7 +4,8 @@ const unsupported = () => Promise.reject(new Error("Phone approval is turned on 
 
 export const phoneApproval: PhoneApproval = {
   supported: false,
-  isOn: async () => false,
+  mayNotify: async () => false,
   turnOn: unsupported,
   turnOff: unsupported,
+  pushTokenIfAllowed: async () => undefined,
 };

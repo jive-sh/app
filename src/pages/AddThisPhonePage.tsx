@@ -4,7 +4,8 @@ import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
 import { addPasskeyHere, claimPhoneLink, loadAccount, messageOf, storedToken, type PhoneLink } from "../session";
-import { ActionButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle, Title } from "../theme/components";
+import { ActionButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle } from "../theme/components";
+import { Page } from "./Screen";
 
 type Step = "claim" | "passkey" | "phoneApproval";
 
@@ -17,7 +18,7 @@ type State =
 const LABELS: Readonly<Record<Step, string>> = {
   claim: "Signing in",
   passkey: "Creating a passkey on this phone",
-  phoneApproval: "Turning on phone approval",
+  phoneApproval: "Turning on remote approval",
 };
 
 /**
@@ -61,16 +62,14 @@ export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
 
   if (Platform.OS === "web") {
     return (
-      <PageContent>
-        <Title>Jive</Title>
-        <Note>Open this link on your phone, in the Jive app.</Note>
-      </PageContent>
+      <Page><PageContent>
+        <Note>Open on your phone</Note>
+      </PageContent></Page>
     );
   }
 
   return (
-    <PageContent>
-      <Title>Jive</Title>
+    <Page><PageContent>
       <Subtitle>Add this phone</Subtitle>
       {state.status === "working" ? (
         <Panel>
@@ -87,10 +86,10 @@ export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
       {state.status === "done" ? (
         <Panel>
           <Heading>{state.username}</Heading>
-          <Note>This phone now approves sign-ins. When a program runs jive login, tap the notification here.</Note>
+          <Note>✓ Remote approval on</Note>
           {state.passkeyRefused !== undefined ? <ErrorText>{state.passkeyRefused}</ErrorText> : null}
         </Panel>
       ) : null}
-    </PageContent>
+    </PageContent></Page>
   );
 }

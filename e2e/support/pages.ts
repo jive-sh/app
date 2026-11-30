@@ -10,7 +10,7 @@ const SESSION_TOKEN_KEY = "jive.session.token";
 const PROGRAMS = ["launchd", "agenticloud-connect", "jive login"];
 
 /** What a person decides from on the approval page, and the buttons they decide with. */
-const APPROVAL = ["launchd › agenticloud-connect › jive login", "Layout MacBook Pro", "Toronto, Ontario, CA", "203.0.113.7", "Sign in", "Create an account"];
+const APPROVAL = ["Approve Sign-In?", "launchd › agenticloud-connect › jive login", "Toronto, Ontario, CA", "203.0.113.7", "Sign in", "Create an account"];
 
 /** One page as a person would reach it, with the texts and controls that must be on it. */
 export interface OpenPage {
@@ -47,17 +47,17 @@ export const walkPages = Effect.fn(function* <R>(input: {
   if (input.tabs) {
     for (const path of ["/organizations", "/organizations?name=jive-sh", "/organizations/new"]) {
       yield* goto(path);
-      yield* shows("Sign in again");
-      yield* each({ name: `${path}, signed out`, required: ["Accounts", "Organizations", "Version"] });
+      yield* shows("Create an account");
+      yield* each({ name: `${path}, signed out`, required: ["Create an account", "Sign in", "Version"] });
     }
   }
   yield* goto("/add-phone?request=a&claim=b");
-  yield* shows("Open this link on your phone");
+  yield* shows("Open on your phone");
   yield* each({ name: "add-phone link, signed out", required: ["Version"] });
 
   yield* goto("/login");
   yield* inBrowser("create an account", () => button("Create an account").click());
-  yield* shows("Security key");
+  yield* inBrowser("show this device", () => page.getByRole("group", { name: "This device", exact: true }).waitFor());
   const session = (yield* token())!;
   const key = yield* createMachineKey();
   const machineRequest = () => openMachineSignInRequest({ siteUrl: input.siteUrl, key, osName: "Layout MacBook Pro", previousSessionToken: session, programs: PROGRAMS });
@@ -75,7 +75,7 @@ export const walkPages = Effect.fn(function* <R>(input: {
     yield* each({ name: `approval, trust form ticked, ${who}`, required: [...APPROVAL, "⚠ Not trusted", "Trust this machine", "Nickname"] });
     const old = yield* Effect.promise(() => server.action(api.signInRequests.open, { previousSessionToken: session }));
     yield* openRequest(old.requestId);
-    yield* each({ name: `approval, unknown machine, ${who}`, required: ["⚠ Unknown machine", "Sign in", "Create an account"] });
+    yield* each({ name: `approval, unknown machine, ${who}`, required: ["⚠ unknown", "0.12 or older", "Sign in", "Create an account"] });
     const plain = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
     yield* openRequest(plain.requestId);
     yield* each({ name: `approval, no machine, ${who}`, required: ["Sign in", "Create an account"] });
@@ -84,27 +84,52 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* openRequest(untrusted.requestId);
   yield* inBrowser("trust the machine", () => page.getByRole("checkbox", { name: "Trust this machine" }).click());
   yield* inBrowser("approve", () => button("Sign in").click());
-  yield* shows("Security key");
+  yield* inBrowser("show this device", () => page.getByRole("group", { name: "This device", exact: true }).waitFor());
   const signedIn = (yield* token())!;
   const trusted = yield* machineRequest();
   for (const who of ["signed out", "signed in"] as const) {
     yield* become(who === "signed in" ? signedIn : null);
     yield* openRequest(trusted.requestId);
-    yield* each({ name: `approval, machine trusted, ${who}`, required: [...APPROVAL, "✓ Trusted machine"] });
+    yield* each({ name: `approval, machine trusted, ${who}`, required: [...APPROVAL, "✓ Trusted"] });
   }
 
   yield* become(signedIn);
   yield* goto("/");
-  yield* shows("Last signed in");
+  yield* inBrowser("list the machine", () => page.getByRole("group", { name: "Device Layout MacBook Pro", exact: true }).waitFor());
   yield* settle;
-  const account = ["Signed in as", "Sign out", "SSH public key", "Copy", "✓ Trusted", "Add a phone", "System", "Light", "Dark", "Version"];
+  const account = ["Account", "Organizations", "Linked Devices", "Keychain", "Preferences", "This device", "Sign out", "Layout MacBook Pro", "✓ Trusted", "Add a phone", "Version"];
   yield* each({ name: "account, signed in", required: account });
   yield* inBrowser("rename the machine", () => button("Rename Layout MacBook Pro").click());
-  yield* each({ name: "account, renaming a machine", required: [...account, "Nickname for Layout MacBook Pro", "Save", "Cancel"] });
+  yield* each({ name: "account, renaming a machine", required: [...account, "Name for Layout MacBook Pro", "Save", "Cancel"] });
   yield* inBrowser("stop renaming", () => button("Cancel").click());
+  yield* inBrowser("open its history", () => button("History of Layout MacBook Pro").click());
+  yield* inBrowser("show its history", () => page.getByText(/^✓ Approved/).first().waitFor());
+  yield* each({ name: "account, a history open", required: [...account, "Hide history of Layout MacBook Pro"] });
+  yield* inBrowser("hide it", () => button("Hide history of Layout MacBook Pro").click());
   yield* inBrowser("add a phone", () => button("Add a phone").click());
   yield* inBrowser("show the phone's code", () => page.getByLabel("QR code that signs in the Jive app on your phone").waitFor());
-  yield* each({ name: "account, Add a phone's code", required: ["Signed in as", "Sign out", "QR code that signs in the Jive app on your phone", "Version"] });
+  yield* each({ name: "account, Add a phone's code", required: ["This device", "Sign out", "QR code that signs in the Jive app on your phone", "Version"] });
+  yield* goto("/keychain");
+  yield* inBrowser("show the key", () => page.getByLabel("SSH public key").waitFor());
+  yield* each({ name: "keychain", required: ["Account", "Linked Devices", "Keychain", "SSH key", "SSH public key", "Copy", "Passkeys", "Add a passkey", "Version"] });
+  yield* inBrowser("start renaming a passkey", () => button("Rename Passkey").click());
+  yield* each({ name: "keychain, renaming a passkey", required: ["Name for Passkey", "Save", "Cancel", "Add a passkey", "Version"] });
+  yield* goto("/preferences");
+  const preferences = ["Account", "Organizations", "Linked Devices", "Keychain", "Preferences", "Tab style", "Flat", "Boxed", "Appearance", "System", "Light", "Dark", "Version"];
+  yield* inBrowser("show the preferences", () => page.getByRole("radio", { name: "Boxed", exact: true }).waitFor());
+  yield* each({ name: "preferences", required: preferences });
+  yield* inBrowser("choose Boxed", () => page.getByRole("radio", { name: "Boxed", exact: true }).click());
+  yield* each({ name: "preferences, boxed", required: preferences });
+  yield* goto("/keychain");
+  yield* inBrowser("show the key", () => page.getByLabel("SSH public key").waitFor());
+  yield* each({ name: "keychain, boxed", required: ["Account", "Linked Devices", "Keychain", "Preferences", "SSH public key", "Version"] });
+  if (input.tabs) {
+    yield* goto("/organizations");
+    yield* inBrowser("show an organization", () => page.getByRole("tablist", { name: "Organization", exact: true }).waitFor());
+    yield* each({ name: "organization, boxed", required: ["Account", "Organizations", "Version"] });
+  }
+  yield* goto("/preferences");
+  yield* inBrowser("choose Flat", () => page.getByRole("radio", { name: "Flat", exact: true }).click());
   if (!input.tabs) return;
 
   const run = crypto.randomUUID().slice(0, 8);
@@ -113,8 +138,9 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* seedOrganizationWithServer({ name: names.managed, convexServer: { hosting: "managed", url: "https://l-managed-123.convex.cloud", team: 4242 } });
   yield* seedOrganizationWithServer({ name: names.hosted, convexServer: { hosting: "selfHosted", url: "http://127.0.0.1:3299" } });
   yield* goto("/organizations");
+  yield* inBrowser("drop the list", () => page.getByRole("tablist", { name: "Organization", exact: true }).getByRole("tab").click());
   yield* inBrowser("list the organizations", () => button(names.plain).waitFor());
-  yield* each({ name: "organizations, dropdown open", required: [names.plain, names.managed, names.hosted, "+ New", "Version"] });
+  yield* each({ name: "organizations, list dropped", required: [names.plain, names.managed, names.hosted, "+ New", "Version"] });
   for (const { name, required } of [
     { name: names.plain, required: ["e2e-owner/e2e-repository"] },
     { name: names.managed, required: ["Managed", "https://l-managed-123.convex.cloud"] },
@@ -124,12 +150,12 @@ export const walkPages = Effect.fn(function* <R>(input: {
     yield* inBrowser("show the organization", () => page.getByRole("group", { name: `Organization ${name}`, exact: true }).waitFor());
     yield* settle;
     yield* each({ name: `organization ${name.slice(0, -9)}`, required });
-    yield* inBrowser("open the dropdown", () => button("Organization").click());
+    yield* inBrowser("open the dropdown", () => page.getByRole("tab", { name, exact: true }).click());
     yield* each({ name: `organization ${name.slice(0, -9)}, dropdown open`, required: [...required, "+ New"] });
   }
   yield* goto("/organizations/new");
   yield* inBrowser("show the form", () => button("Create").waitFor());
   yield* each({ name: "new organization, managed", required: ["Name", "Managed", "Self-hosted", "Create", "Version"] });
   yield* inBrowser("choose Self-hosted", () => page.getByRole("radio", { name: "Self-hosted", exact: true }).click());
-  yield* each({ name: "new organization, self-hosted", required: ["Name", "Server address", "Admin key", "Create", "Version"] });
+  yield* each({ name: "new organization, self-hosted", required: ["Name", "Convex server address", "Admin key", "Create", "Version"] });
 });
