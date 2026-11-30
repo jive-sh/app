@@ -60,6 +60,10 @@ jobs:
       - run: |
           curl -s -H "expo-protocol-version: 1" -H "expo-runtime-version: 0.5.0" -H "expo-platform: android" -H "expo-channel-name: production" -H "accept: multipart/mixed" https://u.expo.dev/e882dece-57c7-4915-aade-baafb77f0a0c > manifest.txt
           echo "OFFERED_UPDATE=$(grep -a -oE '"id":"[0-9a-f-]{36}"' manifest.txt | head -1 | cut -d'"' -f4)" >> "$GITHUB_ENV"
+      - name: Room for the emulator
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / && test "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -ge 12
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -67,7 +71,6 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
-          disk-size: 4096M
           cores: 4
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
