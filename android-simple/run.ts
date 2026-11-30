@@ -67,7 +67,25 @@ async function tabsCheck(where: string) {
   const line = await versionLine(); shot(`${where}-version-line`); note(`${where}: ${line}`);
   return line;
 }
-if (mode === "after") {
+if (mode === "keyboard") {
+  shell("settings put secure show_ime_with_hard_keyboard 1"); shell("cmd connectivity airplane-mode enable"); shell("svc wifi disable"); shell("svc data disable"); await pause(4);
+  const dismiss = async () => { const wait = (await screen()).find(is("Wait")); if (wait !== undefined) { note("a System UI dialog was in the way"); await tap(wait); } };
+  // Where the keyboard starts: the highest key-row node it draws.
+  const imeTop = () => { const d = shell("dumpsys window windows"); const block = d.split(/(?=Window #\d+ )/).find((b) => /Window #\d+ Window\{[^}]*InputMethod\}/.test(b)) ?? ""; const shown = /isOnScreen=true|mHasSurface=true/.test(block) && /isVisible=true/.test(block); const g = /mGivenContentInsets=\[\d+,(\d+)\]/.exec(block), f = / frame=\[(-?\d+),(-?\d+)\]/.exec(block) ?? /frame=\[(-?\d+),(-?\d+)\]/.exec(block); const top = f === null ? undefined : Number(f[2]) + Number(g?.[1] ?? 0); return { shown, top, raw: block.split("\n").filter((l) => /Insets|frame=|isVisible|isOnScreen/.test(l)).map((l) => l.trim()).join(" ; ").slice(0, 300) }; };
+  install("copy-b.apk");
+  for (const size of ["1080x2400", "1080x1920", "1080x1600"]) {
+    shell(`wm size ${size}`); await pause(5); stop(); launch(); await dismiss(); await waitFor(is("Sign out"), 90); await dismiss();
+    await tap((await screen()).find(is("Organizations"))); await tap(await waitFor(is("+ New"), 40)); await waitFor(is("New organization"), 30); await tap((await screen()).find(has("Self-hosted"))); await pause(2);
+    const key = (await screen()).find((n) => n.words.some((w) => w.startsWith("Admin key"))); await tap(key); await pause(3); shell("input text k"); await pause(2);
+    const ime = imeTop(); const now = await screen(`kb-${size}`); shot(`kb-${size}`); const focused = /<node [^>]*class="android.widget.EditText"[^>]*focused="true"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(shell("uiautomator dump /sdcard/k.xml > /dev/null; cat /sdcard/k.xml"));
+    note(`${size}: keyboard ${JSON.stringify(ime)}; focused field ${focused?.[2]}..${focused?.[4]}; Create ${JSON.stringify(now.find(is("Create"))?.y2)}`);
+    check(`${size}: the keyboard is open`, ime.shown && ime.top !== undefined, ime.raw);
+    check(`${size}: Admin key, being typed into, is above it`, focused !== null && ime.top !== undefined && +focused[4]! <= ime.top);
+    shell(`input swipe 540 ${Math.round(Number(size.split("x")[1]) * 0.42)} 540 ${Math.round(Number(size.split("x")[1]) * 0.12)} 400`); await pause(2); const create = (await screen()).find(is("Create")); shot(`kb-${size}-swiped`);
+    check(`${size}: Create can be scrolled above the keyboard`, create !== undefined && ime.top !== undefined && create.y2 <= ime.top, JSON.stringify(create));
+    shell("input keyevent 111"); await pause(1);
+  }
+} else if (mode === "after") {
   const colour = () => { const raw = Buffer.from(adb("exec-out", "screencap").bytes); const w = raw.readUInt32LE(0), h = raw.readUInt32LE(4), s = raw.length - w * h * 4; const n = new Map<string, number>(); for (let p = s; p + 3 < raw.length; p += 388) { const c = `${raw[p]},${raw[p + 1]},${raw[p + 2]}`; n.set(c, (n.get(c) ?? 0) + 1); } return [...n].sort((x, y) => y[1] - x[1])[0]![0]; };
   shell("cmd connectivity airplane-mode enable"); shell("svc wifi disable"); shell("svc data disable"); shell("cmd uimode night no"); shell("settings put secure show_ime_with_hard_keyboard 1"); await pause(4); adb("logcat", "-c");
   install("copy-10.apk"); launch(); await waitFor(has("Appearance"), 90);
