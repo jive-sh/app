@@ -45,13 +45,13 @@ export function TabStrip({ label, tabs, first }: {
           justify="center"
           {...(boxed
             ? { minH: 36, mx: 4, px: 6, rounded: 4, bg: tab.selected ? "primary-background" : "tab-background" }
-            : { minH: 44, px: "2", borderBottomWidth: 3, borderColor: tab.selected ? "primary-background" : "strip-line" })}
+            : { minH: 44, px: 6, borderBottomWidth: 3, borderColor: tab.selected ? "primary-background" : "strip-line" })}
         >
           <Text
             flex={1}
             text="center"
             numberOfLines={1}
-            fontSize={boxed ? 14 : 16}
+            fontSize={14}
             fontWeight={tab.selected ? "700" : "400"}
             color={boxed ? (tab.selected ? "primary-color" : "color") : (tab.selected ? "color" : "muted-color")}
           >
