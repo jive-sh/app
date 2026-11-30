@@ -104,11 +104,33 @@ export const startLocalServer = Effect.fn(function* (input: { readonly websiteDo
 
 /**
  * Registers an organization and one GitHub repository on the local backend the way a deploy's after-deploy step does
- * (`seed:organizationWithRepository`), for the home page's Organizations section to show.
+ * (`seed:organizationWithRepository`), for the Organizations tab to show.
  */
-/** An organization with its Convex server, as `organizations:create` records one, without calling Convex. */
-export const seedOrganizationWithServer = (input: { readonly name: string; readonly convexServer: { readonly hosting: "managed"; readonly url: string; readonly team: number } | { readonly hosting: "selfHosted"; readonly url: string } }) =>
-  runToCompletion({ command: "bunx", args: ["convex", "run", "organizations:insert", JSON.stringify(input)], cwd: SERVER_DIR });
-
-export const seedOrganization = (input:{ readonly organizationName: string; readonly repository: { readonly repositoryId: string; readonly repositoryOwnerId: string; readonly owner: string; readonly name: string } }) =>
+export const seedOrganization = (input: { readonly organizationName: string; readonly repository: { readonly repositoryId: string; readonly repositoryOwnerId: string; readonly owner: string; readonly name: string } }) =>
   runToCompletion({ command: "bunx", args: ["convex", "run", "seed:organizationWithRepository", JSON.stringify(input)], cwd: SERVER_DIR });
+
+interface AccountRow {
+  readonly _id: string;
+  readonly username: string;
+}
+
+/** Every row of the local backend's `accounts` table, oldest first. */
+const accountRows = Effect.fn(function* () {
+  const printed = yield* runToCompletion({ command: "bunx", args: ["convex", "data", "accounts", "--format", "jsonArray", "--order", "asc", "--limit", "1000"], cwd: SERVER_DIR });
+  return JSON.parse(printed.slice(printed.indexOf("["), printed.lastIndexOf("]") + 1)) as ReadonlyArray<AccountRow>;
+});
+
+/** An organization with its Convex server, as `organizations:create` records one, without calling Convex. */
+export const seedOrganizationWithServer = Effect.fn(function* (input: { readonly name: string; readonly convexServer: { readonly hosting: "managed"; readonly url: string; readonly team: number } | { readonly hosting: "selfHosted"; readonly url: string } }) {
+  const [creator] = yield* accountRows();
+  if (creator === undefined) return yield* Effect.fail("no account exists on the local backend to have created an organization");
+  yield* runToCompletion({ command: "bunx", args: ["convex", "run", "organizations:insert", JSON.stringify({ ...input, createdByAccountId: creator._id })], cwd: SERVER_DIR });
+});
+
+/** Gives an account on the local backend another username: handles are derived at sign-up, so none can be asked for. */
+export const renameAccount = Effect.fn(function* (input: { readonly from: string; readonly to: string }) {
+  const rows = yield* accountRows();
+  const file = resolve(SCRATCH_DIR, "accounts.jsonl");
+  yield* Effect.promise(() => Bun.write(file, rows.map((row) => JSON.stringify(row.username === input.from ? { ...row, username: input.to } : row)).join("\n")));
+  yield* runToCompletion({ command: "bunx", args: ["convex", "import", "--table", "accounts", "--replace", "--yes", "--format", "jsonLines", file], cwd: SERVER_DIR });
+});

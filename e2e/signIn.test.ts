@@ -6,7 +6,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { Effect, Exit, Scope } from "effect";
 import { resolve } from "node:path";
 import { inBrowser, openWebsiteInBrowser, type WebsiteInBrowser } from "./support/browser";
-import { seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
+import { renameAccount, seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
 import { MACHINE_IP_ADDRESS, claimSignatureOf, createMachineKey, openMachineSignInRequest, type MachineKey, type MachineSignInRequest } from "./support/machine";
 import { serveWebsite } from "./support/website";
 
@@ -301,7 +301,10 @@ test("an organization's page says whether its Convex server is managed or self-h
   expect(yield* inBrowser("read the self-hosted server", () => serverRow(SELF_HOSTED).textContent())).toBe("Convex serverSelf-hostedhttp://127.0.0.1:3299");
 }));
 
-test("+ New creates a self-hosted organization from its name, server address and admin key, then opens its page", Effect.gen(function* () {
+/** The one account the server lets create an organization (`model/organizationOwner.ts`). */
+const OWNER_USERNAME = "fir-brick-lens";
+
+test("+ New shows the server's refusal to another account, and creates a self-hosted organization for the owner, then opens its page", Effect.gen(function* () {
   yield* inBrowser("open Organizations", () => browser.page.goto(`${website.origin}/organizations`));
   yield* inBrowser("choose + New", () => browser.page.getByRole("button", { name: "+ New", exact: true }).click());
   yield* expectAddress("/organizations/new");
@@ -313,10 +316,15 @@ test("+ New creates a self-hosted organization from its name, server address and
   expect(yield* inBrowser("read the admin key field's kind", () => form.getByLabel("Admin key", { exact: true }).getAttribute("type"))).toBe("password");
   yield* expectNothingOverlaps("the new-organization form");
   yield* screenshot("new-organization");
+  yield* inBrowser("try to create it", () => form.getByRole("button", { name: "Create", exact: true }).click());
+  yield* inBrowser("show the refusal", () => form.getByText("This account may not create an organization.", { exact: false }).waitFor());
+  expect(yield* inBrowser("read the name still typed", () => form.getByLabel("Name", { exact: true }).inputValue())).toBe(CREATED);
+  const token = yield* sessionToken();
+  const account = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: token! }));
+  yield* renameAccount({ from: account!.username, to: OWNER_USERNAME });
   yield* inBrowser("create it", () => form.getByRole("button", { name: "Create", exact: true }).click());
   yield* expectAddress(`/organizations?name=${CREATED}`);
   expect(yield* inBrowser("read its server", () => serverRow(CREATED).textContent())).toBe("Convex serverSelf-hostedhttp://127.0.0.1:3298");
-  const token = yield* sessionToken();
   const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token! }));
   expect(listed.find(({ name }) => name === CREATED)?.convexServer).toEqual({ hosting: "selfHosted", url: "http://127.0.0.1:3298" });
 }));
