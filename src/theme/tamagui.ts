@@ -3,7 +3,7 @@
  * `tamagui` itself: that entry loads every component, and its Sheet loads `react-native-safe-area-context`, a native
  * module the installed app (runtime 0.5.0) doesn't carry. An update that loaded it would not reach that app.
  */
-export { Text as CoreText, TamaguiProvider, createTamagui, styled } from "@tamagui/core";
+export { Text as CoreText, FontLanguage, TamaguiProvider, Theme, createTamagui, styled } from "@tamagui/core";
 export { Image } from "@tamagui/image";
 export { ScrollView } from "@tamagui/scroll-view";
 export { Spinner } from "@tamagui/spinner";

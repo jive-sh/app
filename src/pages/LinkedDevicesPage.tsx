@@ -12,6 +12,7 @@ import { DeviceHistory } from "./DeviceHistory";
 import { activeText, deviceDetail, deviceNameOf } from "./deviceTexts";
 import { InstallAppPanel } from "./InstallAppPanel";
 import { RemoteApprovalSetting } from "./RemoteApprovalSetting";
+import { WEIGHT_STRONG, WEIGHT_TEXT } from "../theme/shape";
 
 /** A name being typed for one device: `trust` trusts it under that name, `rename` only renames it. */
 interface Editing {
@@ -139,7 +140,7 @@ function DeviceRow(props: {
         {device.thisDevice ? <Tag>This device</Tag> : null}
         {device.trusted === undefined ? null : device.trusted ? <TrustedLabel>✓ Trusted</TrustedLabel> : <NotTrustedLabel self="center">⚠ Not trusted</NotTrustedLabel>}
         <YStack grow={1} />
-        {active === undefined ? null : <Text fontSize={13} color={device.activeNow ? "color" : "muted-color"} fontWeight={device.activeNow ? "700" : "400"}>{active}</Text>}
+        {active === undefined ? null : <Text fontSize={13} color={device.activeNow ? "color" : "muted-color"} fontWeight={device.activeNow ? WEIGHT_STRONG : WEIGHT_TEXT}>{active}</Text>}
       </RowTop>
       {detail === undefined ? null : <Dim>{detail}</Dim>}
       {device.thisDevice ? <ThisDeviceSettings registered={device.remoteApproval === "on"} /> : <OtherRemoteApproval remoteApproval={device.remoteApproval} />}

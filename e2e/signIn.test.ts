@@ -6,7 +6,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { Effect, Exit, Scope } from "effect";
 import { resolve } from "node:path";
 import { inBrowser, openWebsiteInBrowser, type WebsiteInBrowser } from "./support/browser";
-import { renameAccount, seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
+import { FAKE_TEAM, fakeProjects, renameAccount, seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
 import { MACHINE_IP_ADDRESS, claimSignatureOf, createMachineKey, openMachineSignInRequest, type MachineKey, type MachineSignInRequest } from "./support/machine";
 import { serveWebsite } from "./support/website";
 
@@ -33,8 +33,8 @@ let siteUrl: string;
 const run = <A>(effect: Effect.Effect<A, unknown, BunServices.BunServices | Scope.Scope>) =>
   Effect.runPromise(Effect.provide(Scope.provide(effect, scope), BunServices.layer));
 
-function test(name: string, body: Effect.Effect<void, unknown, BunServices.BunServices | Scope.Scope>) {
-  buntest(name, async () => { await run(body); }, STEP_TIMEOUT);
+function test(name: string, body: Effect.Effect<void, unknown, BunServices.BunServices | Scope.Scope>, timeout = STEP_TIMEOUT) {
+  buntest(name, async () => { await run(body); }, timeout);
 }
 
 beforeAll(async () => {
@@ -134,7 +134,8 @@ test("approving a program's sign-in request on the login page ends on the home p
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
   yield* openRequestPage(request.requestId);
   // A request opened without a machine (the Jive app, jive 0.12 or older) names none, so there is nothing to trust.
-  for (const label of ["jive version", "Device", "Trust", "Time", "Asked by"]) expect(yield* inBrowser(`read ${label}`, () => detailRow(label).textContent())).toBe(`${label}unknown`);
+  expect(yield* inBrowser("read the time", () => detailRow("time").textContent())).toMatch(/^time[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M$/);
+  for (const label of ["jive version", "device", "trust", "asked by"]) expect(yield* inBrowser(`read ${label}`, () => detailRow(label).textContent())).toBe(`${label}unknown`);
   expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
   yield* inBrowser("sign in", () => browser.page.getByRole("button", { name: "Sign in" }).click());
   yield* expectHomeSignedIn();
@@ -176,15 +177,15 @@ test("a machine's request shows the programs, the machine, its trust and its add
   const request = yield* openMachineRequest();
   yield* openRequestPage(request.requestId);
 
-  expect(yield* inBrowser("read Asked by", () => detailRow("Asked by").textContent())).toBe("Asked bylaunchd › agenticloud-connect › jive login");
+  expect(yield* inBrowser("read Asked by", () => detailRow("asked by").textContent())).toBe("asked bylaunchd › agenticloud-connect › jive login");
   const keyName = (yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: request.requestId })))?.machine?.keyName;
   expect(keyName).toMatch(/^[a-z]+-[a-z]+-[a-z]+$/);
-  expect(yield* inBrowser("read Device", () => detailRow("Device").textContent())).toBe(`Device${MACHINE_OS_NAME} · key ${keyName}`);
+  expect(yield* inBrowser("read Device", () => detailRow("device").textContent())).toBe(`device${MACHINE_OS_NAME} · key ${keyName}`);
   expect(yield* inBrowser("read jive version", () => detailRow("jive version").textContent())).toBe("jive versionunknown");
   expect(yield* inBrowser("read the title", () => browser.page.getByText("Approve Sign-In?", { exact: true }).count())).toBe(1);
-  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("Trust⚠ Not trusted");
-  expect(yield* inBrowser("read Location", () => detailRow("Location").textContent())).toBe("LocationToronto, Ontario, CA");
-  expect(yield* inBrowser("read IP address", () => detailRow("IP address").textContent())).toBe(`IP address${MACHINE_IP_ADDRESS}`);
+  expect(yield* inBrowser("read Trust", () => detailRow("trust").textContent())).toBe("trust⚠ Not trusted");
+  expect(yield* inBrowser("read Location", () => detailRow("location (unverified)").textContent())).toBe("location (unverified)Toronto, Ontario, CA");
+  expect(yield* inBrowser("read IP address", () => detailRow("IP address (unverified)").textContent())).toBe(`IP address (unverified)${MACHINE_IP_ADDRESS}`);
   expect(yield* inBrowser("read the trust box", () => trustBox().isChecked())).toBe(false);
   expect(yield* inBrowser("read the machine name", () => machineNameField().inputValue())).toBe(MACHINE_OS_NAME);
   yield* expectNothingOverlaps("a machine's request");
@@ -214,8 +215,8 @@ test("ticking Trust this machine with a new name trusts the machine under that n
   expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
     .toMatchObject({ name: "E2E work laptop", osName: MACHINE_OS_NAME, trusted: true, keyStorage: "file" });
   yield* openRequestPage(next.requestId);
-  expect(yield* inBrowser("read Device", () => detailRow("Device").textContent())).toMatch(/^DeviceE2E work laptop · key [a-z]+-[a-z]+-[a-z]+$/);
-  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("Trust✓ Trusted");
+  expect(yield* inBrowser("read Device", () => detailRow("device").textContent())).toMatch(/^deviceE2E work laptop · key [a-z]+-[a-z]+-[a-z]+$/);
+  expect(yield* inBrowser("read Trust", () => detailRow("trust").textContent())).toBe("trust✓ Trusted");
   expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
   expect(yield* inBrowser("count name fields", () => machineNameField().count())).toBe(0);
   yield* screenshot("machine-request-trusted");
@@ -225,8 +226,8 @@ test("a request from jive 0.12 or older, which names no machine, is shown as an 
   const token = yield* sessionToken();
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, { previousSessionToken: token! }));
   yield* openRequestPage(request.requestId);
-  expect(yield* inBrowser("read Device", () => detailRow("Device").textContent())).toBe("Device⚠ unknown");
-  expect(yield* inBrowser("read Trust", () => detailRow("Trust").textContent())).toBe("Trust⚠ Not trusted");
+  expect(yield* inBrowser("read Device", () => detailRow("device").textContent())).toBe("device⚠ unknown");
+  expect(yield* inBrowser("read Trust", () => detailRow("trust").textContent())).toBe("trust⚠ Not trusted");
   expect(yield* inBrowser("read jive version", () => detailRow("jive version").textContent())).toBe("jive version0.12 or older");
   expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
   yield* screenshot("old-jive-request");
@@ -458,6 +459,67 @@ test("Preferences: Tab style is Flat until Boxed is chosen, changes every strip 
   yield* inBrowser("choose Flat", () => radio("Flat").click());
   yield* inBrowser("show Flat chosen", () => browser.page.getByRole("radio", { name: "Flat", checked: true }).waitFor());
   expect((yield* looks()).every(({ bar }) => bar === "3px")).toBe(true);
+}));
+
+test("Preferences: every theme applies at once, survives a reload, fits a small phone in both tab styles, and is told apart in grayscale", Effect.gen(function* () {
+  const radio = (name: string) => browser.page.getByRole("radio", { name, exact: true });
+  const background = () => inBrowser("read the background", () => browser.page.evaluate(() => { let e: Element | null = document.querySelector("[aria-label='Version']"); while (e !== null && getComputedStyle(e).backgroundColor === "rgba(0, 0, 0, 0)") e = e.parentElement; return e === null ? "none" : getComputedStyle(e).backgroundColor; }));
+  /** What is left of two colours in grayscale, as the contrast between them. */
+  const grayContrast = (a: string, b: string) => { const lum = (c: string) => (c.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((v) => Number(v) / 255).map((v) => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0); const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi! + 0.05) / (lo! + 0.05); };
+  const seen = new Set<string>();
+  for (const look of ["Slate", "Paper", "Terminal", "Bloom", "Bold", "Ink"]) for (const scheme of ["light", "dark"] as const) {
+    yield* inBrowser(`make the browser ${scheme}`, () => browser.page.emulateMedia({ colorScheme: scheme }));
+    yield* inBrowser("open Preferences", () => browser.page.goto(`${website.origin}/preferences`));
+    yield* inBrowser(`choose ${look}`, () => radio(look).click());
+    yield* inBrowser("show it chosen", () => browser.page.getByRole("radio", { name: look, checked: true }).waitFor());
+    expect(yield* inBrowser("read its mark", () => radio(look).textContent())).toContain(`✓ ${look}`);
+    yield* Effect.sleep("150 millis");
+    const shown = yield* background();
+    seen.add(shown);
+    for (const style of ["Boxed", "Flat"]) {
+      yield* inBrowser(`choose ${style}`, () => radio(style).click());
+      yield* expectTabsFit(`${look}, ${scheme}, ${style}`);
+    }
+    const tabs = yield* inBrowser("read the tabs", () => browser.page.evaluate(() => [...document.querySelectorAll("[role=tab]")].map((e) => ({ selected: e.getAttribute("aria-selected") === "true", bar: getComputedStyle(e).borderBottomColor, weight: Number(getComputedStyle(e.querySelector("span")!).fontWeight), color: getComputedStyle(e.querySelector("span")!).color }))));
+    const on = tabs.find(({ selected }) => selected)!, off = tabs.find(({ selected }) => !selected)!;
+    expect(grayContrast(on.bar, off.bar)).toBeGreaterThanOrEqual(3);
+    expect(on.weight - off.weight).toBeGreaterThanOrEqual(200);
+    expect(grayContrast(off.color, shown)).toBeGreaterThanOrEqual(4.5);
+    yield* inBrowser("reload", () => browser.page.reload());
+    yield* inBrowser("show it still chosen", () => browser.page.getByRole("radio", { name: look, checked: true }).waitFor());
+    yield* Effect.sleep("150 millis");
+    expect(yield* background()).toBe(shown);
+    yield* expectNothingOverlaps(`Preferences in ${look}, ${scheme}`);
+    yield* screenshot(`preferences-${look}-${scheme}`);
+  }
+  expect(seen.size).toBeGreaterThanOrEqual(10);
+  yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
+}), 180_000);
+
+test("+ New creates a managed organization: a project of its name with a production deployment in Jive's team, then opens its page; a name taken is refused", Effect.gen(function* () {
+  const name = `e2e-new-managed-${RUN}`;
+  const openForm = Effect.gen(function* () {
+    yield* inBrowser("open + New", () => browser.page.goto(`${website.origin}/organizations/new`));
+    yield* inBrowser("show the form", () => browser.page.getByRole("group", { name: "New organization", exact: true }).waitFor());
+    yield* inBrowser("name it", () => browser.page.getByLabel("Name", { exact: true }).fill(name));
+    expect(yield* inBrowser("read Managed", () => browser.page.getByRole("radio", { name: "Managed", exact: true }).getAttribute("aria-checked"))).toBe("true");
+    yield* inBrowser("create it", () => browser.page.getByRole("button", { name: "Create", exact: true }).click());
+  });
+  yield* openForm;
+  yield* expectAddress(`/organizations?name=${name}`);
+  const project = fakeProjects.get(name);
+  expect(project?.deployments.map(({ deploymentType, kind, region }) => ({ deploymentType, kind, region }))).toEqual([{ deploymentType: "prod", kind: "cloud", region: "aws-us-east-1" }]);
+  expect(yield* inBrowser("read its hosting", () => hostingRow(name).textContent())).toBe("HostingManaged");
+  expect(yield* inBrowser("read its server", () => serverRow(name).textContent())).toBe(`Convex server${project!.deployments[0]!.deploymentUrl}`);
+  const token = yield* sessionToken();
+  const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token! }));
+  expect(listed.find((organization) => organization.name === name)?.convexServer).toEqual({ hosting: "managed", url: project!.deployments[0]!.deploymentUrl });
+  expect(FAKE_TEAM).toBe(4242);
+  yield* screenshot("new-organization-managed");
+  yield* openForm;
+  yield* inBrowser("say the name is taken", () => browser.page.getByText(`An organization named ${name} already exists.`, { exact: false }).waitFor());
+  expect(fakeProjects.get(name)).toBe(project!);
+  expect(project!.deployments.length).toBe(1);
 }));
 
 const backgroundColour = () => inBrowser("read the page's background", () =>

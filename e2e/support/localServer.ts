@@ -15,6 +15,48 @@ const SERVER_REPOSITORY = "https://github.com/jive-sh/server.git";
 const SCRATCH_DIR = resolve(import.meta.dir, "../../.e2e");
 const SERVER_DIR = resolve(SCRATCH_DIR, "server");
 
+/** The fake Management API's team, and what it was asked: each project created with the deployments in it. */
+export const FAKE_TEAM = 4242;
+export const fakeProjects = new Map<string, { readonly id: number; readonly deployments: Array<{ readonly name: string; readonly deploymentType: string; readonly deploymentUrl: string; readonly kind: string; readonly region: string }> }>();
+const FAKE_TEAM_TOKEN = "fake-team-token";
+
+/** Convex's Management API as `organizations:create` calls it, on this machine: no test creates anything in Convex. */
+const serveFakeManagementApi = Effect.acquireRelease(
+  Effect.sync(() => Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      if (request.headers.get("authorization") !== `Bearer ${FAKE_TEAM_TOKEN}`) return new Response("", { status: 401 });
+      const { pathname } = new URL(request.url);
+      const body = request.method === "POST" ? await request.json() as Record<string, string> : {};
+      const byId = (id: string) => [...fakeProjects.values()].find((project) => project.id === Number(id));
+      if (pathname === "/token_details") return Response.json({ type: "teamToken", teamId: FAKE_TEAM });
+      const created = /^\/teams\/4242\/create_project$/.test(pathname);
+      const found = /^\/teams\/4242\/projects\/([^/]+)$/.exec(pathname);
+      const listed = /^\/projects\/(\d+)\/list_deployments$/.exec(pathname);
+      const deployed = /^\/projects\/(\d+)\/create_deployment$/.exec(pathname);
+      if (created) {
+        const project = { id: 1000 + fakeProjects.size, deployments: [] };
+        fakeProjects.set(body["projectName"]!, project);
+        return Response.json({ id: project.id, slug: body["projectName"] });
+      }
+      if (found !== null) {
+        const slug = decodeURIComponent(found[1]!);
+        const project = fakeProjects.get(slug);
+        return project === undefined ? new Response("null", { status: 404 }) : Response.json({ id: project.id, slug });
+      }
+      if (listed !== null) return Response.json(byId(listed[1]!)?.deployments ?? []);
+      if (deployed !== null) {
+        const deployment = { name: `fake-otter-${deployed[1]}`, deploymentType: body["type"]!, deploymentUrl: `https://fake-otter-${deployed[1]}.convex.cloud`, kind: "cloud", region: body["region"]! };
+        byId(deployed[1]!)!.deployments.push(deployment);
+        return Response.json(deployment);
+      }
+      return new Response("null", { status: 404 });
+    },
+  })),
+  (fake) => Effect.promise(() => fake.stop(true)),
+);
+
 export interface LocalServer {
   /** The local backend's Convex URL, which stands in for the client's `convexUrl`. */
   readonly url: string;
@@ -72,7 +114,11 @@ export const startLocalServer = Effect.fn(function* (input: { readonly websiteDo
     })),
     (fake) => Effect.sync(() => fake.stop(true)),
   );
+  const managementApi = yield* serveFakeManagementApi;
   const environment = {
+    CONVEX_MANAGEMENT_API_URL: `http://127.0.0.1:${managementApi.port}`,
+    CONVEX_TEAM_ACCESS_TOKEN: FAKE_TEAM_TOKEN,
+    CONVEX_TEAM_ID: String(FAKE_TEAM),
     IP_LOCATION_URL: `http://127.0.0.1:${ipLocation.port}`,
     GITHUB_ACTIONS_JWKS: yield* githubActionsJwks(),
     WEBSITE_DOMAIN: input.websiteDomain,

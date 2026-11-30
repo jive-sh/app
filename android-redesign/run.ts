@@ -143,9 +143,43 @@ for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640
     noCrash(`${at}-b`);
   }
   await style("Flat", s.name);
+  // Forms above the keyboard: each field in turn with the keyboard open, then Create, on the form and on the approval page.
+  shell("settings put secure show_ime_with_hard_keyboard 1"); await dark(false);
+  const imeTop = () => { const m = /type=ime frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\] visible=true/.exec(shell("dumpsys window")); return m === null ? undefined : +m[2]!; };
+  const focused = () => { const x = shell("uiautomator dump /sdcard/k.xml > /dev/null; cat /sdcard/k.xml"); const m = /<node [^>]*class="android.widget.EditText"[^>]*focused="true"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(x); return m === null ? undefined : { y1: +m[2]!, y2: +m[4]! }; };
+  const fieldCheck = (what: string, top: number | undefined) => { const b = focused(); check(`${s.name}: ${what}: the keyboard is open and the whole field is above it`, top !== undefined && b !== undefined && b.y2 - b.y1 > 40 && b.y2 <= top, JSON.stringify({ b, top })); };
+  await open(await word("Organizations"), `${s.name}: Organizations, keyboard`); await waitFor(has("convex.cloud"), 40); await open(await selector("open-empires"), `${s.name}: selector, keyboard`); await open(await word("+ New"), `${s.name}: + New, keyboard`); await word("Create");
+  await open((await screen()).find((n) => n.words.some((w) => w === "Self-hosted")), `${s.name}: Self-hosted, keyboard`); await waitFor(has("Admin key"), 20);
+  for (const [i, label] of ["Name", "Convex server address", "Admin key"].entries()) {
+    let at: Node | undefined; for (let k = 0; k < 6 && at === undefined; k++) { const top = imeTop() ?? H - 130; at = (await screen()).filter((n) => n.words.some((w) => w === label || (label === "Convex server address" && w === "https://"))).sort((a, b) => (b.y2 - b.y1) - (a.y2 - a.y1)).find((n) => n.y2 - n.y1 > 60 && n.y2 <= top); if (at === undefined) { shell(`input swipe ${W / 2} ${Math.round(top * 0.85)} ${W / 2} ${Math.round(top * 0.55)} 300`); await pause(1.5); } }
+    await open(at, `${s.name}: ${label} can be pressed with the keyboard ${i === 0 ? "closed" : "open"}`); await pause(2); shell(`input text 'typed${i}'`); await pause(2); fieldCheck(label, imeTop()); shot(`${s.name}-K-${label.replace(/ /g, "-")}`);
+  }
+  const top = imeTop() ?? 0; let create: Node | undefined; for (let k = 0; k < 6 && create === undefined; k++) { create = (await screen()).find((n) => n.words.includes("Create") && n.y2 - n.y1 > 40 && n.y2 <= top); if (create === undefined) { shell(`input swipe ${W / 2} ${Math.round(top * 0.9)} ${W / 2} ${Math.round(top * 0.5)} 300`); await pause(1.5); } }
+  check(`${s.name}: Create scrolls above the open keyboard`, create !== undefined && imeTop() !== undefined, JSON.stringify({ create: create === undefined ? null : [create.y1, create.y2], top })); shot(`${s.name}-K-Create`);
+  shell("input keyevent KEYCODE_BACK"); await pause(2); noCrash(`${s.name}-keyboard`);
+  stop(); shell(`am start -W -n ${PACKAGE}/.MainActivity -a android.intent.action.VIEW -d https://jive.sh/login?request=test-request`); await waitFor(is("Sign in"), 60);
+  await open(await findDown((n) => n.words.includes("Trust this machine") && n.x2 - n.x1 < W / 2), `${s.name}: Trust this machine is ticked`); await pause(1);
+  await open((await screen()).filter((n) => n.words.some((w) => w === "Nickname" || w === "Layout MacBook Pro") && n.y2 - n.y1 > 60).sort((a, b) => b.y1 - a.y1)[0], `${s.name}: the nickname field`); await pause(3); fieldCheck("the approval page's nickname", imeTop()); shot(`${s.name}-K-approval`);
+  shell("settings put secure show_ime_with_hard_keyboard 0"); stop(); launch(); await word("This device");
+  // Every theme, in light and dark: the picker, the rows, and that the choice outlives the process.
+  const names = ["Slate", "Paper", "Terminal", "Bloom", "Bold", "Ink"];
+  const raw = () => { const r = Buffer.from(adb("exec-out", "screencap").bytes); const w = r.readUInt32LE(0), h = r.readUInt32LE(4), o = r.length - w * h * 4; const n = new Map<string, number>(); for (let p = o; p + 3 < r.length; p += 388) { const c = `${r[p]},${r[p + 1]},${r[p + 2]}`; n.set(c, (n.get(c) ?? 0) + 1); } return [...n].sort((x, y) => y[1] - x[1])[0]![0]; };
+  for (const theme of ["light", "dark"] as const) {
+    await dark(theme === "dark"); const seen = new Set<string>();
+    for (const look of names) {
+      await open(await word("Account"), `${s.name}-${theme}-${look}: Account`); await open(await word("Preferences"), `${s.name}-${theme}-${look}: Preferences`); await word("Tab style");
+      await open(await findDown((n) => n.words.includes(look) || n.words.includes("✓ " + look)), `${s.name}-${theme}-${look}: chosen`);
+      check(`${s.name}-${theme}-${look}: it is marked in words`, (await waitFor(is("✓ " + look), 15)) !== undefined); await top();
+      await page(`${s.name}-${theme}-T-${look}-preferences`, ["Preferences", "Tab style", "Appearance"]); await strips(`${s.name}-${theme}-${look}`, ACCOUNT, 0); seen.add(raw());
+      await open(await word("Linked Devices"), `${s.name}-${theme}-${look}: Linked Devices`); await word("This device"); await page(`${s.name}-${theme}-T-${look}-devices`, ["This device", "agenticloud", "✓ Trusted", "● Active now"]);
+      if (look === "Terminal") { const before = raw(); stop(); launch(); await word("This device"); await pause(2); check(`${s.name}-${theme}-${look}: after a relaunch, still that theme`, raw() === before, `${before} → ${raw()}`); }
+      if (look === "Paper") { await open(await word("Organizations"), `${s.name}-${theme}-${look}: Organizations`); await waitFor(has("convex.cloud"), 40); await page(`${s.name}-${theme}-T-${look}-organization`, ["Hosting", "Managed"]); }
+    }
+    check(`${s.name}-${theme}: the themes' pages differ`, seen.size >= 5, [...seen].join(" ")); noCrash(`${s.name}-${theme}-themes`);
+  }
   for (const theme of ["light", "dark"] as const) {
     stop(); await dark(theme === "dark"); shell(`am start -W -n ${PACKAGE}/.MainActivity -a android.intent.action.VIEW -d https://jive.sh/login?request=test-request`);
-    check(`${s.name}-${theme}: the approval page draws`, (await waitFor(is("Sign in"), 60)) !== undefined); await page(`${s.name}-${theme}-B-8-approval`, ["Approve Sign-In?", "jive version", "Device", "Layout MacBook Pro", "Trust", "⚠ Not trusted", "Location", "Toronto, Ontario, CA", "IP address", "203.0.113.7", "Time", "unknown", "Asked by", "Sign in"], ["A program asks to sign in to your Jive account"]);
+    check(`${s.name}-${theme}: the approval page draws`, (await waitFor(is("Sign in"), 60)) !== undefined); await page(`${s.name}-${theme}-B-8-approval`, ["Approve Sign-In?", "jive version", "device", "Layout MacBook Pro", "trust", "⚠ Not trusted", "location (unverified)", "Toronto, Ontario, CA", "IP address (unverified)", "203.0.113.7", "time", "unknown", "asked by", "Sign in"], ["A program asks to sign in to your Jive account"]);
   }
   await dark(false); install("copy-z.apk"); stop(); launch(); await word("This device"); await page(`${s.name}-light-B-9-no-insets`, ["Account", "Linked Devices"]); noCrash(`${s.name}-no-insets`);
 }
