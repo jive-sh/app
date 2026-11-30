@@ -67,7 +67,30 @@ async function tabsCheck(where: string) {
   const line = await versionLine(); shot(`${where}-version-line`); note(`${where}: ${line}`);
   return line;
 }
-if (mode === "update") {
+if (mode === "nokill") {
+  const line = async () => (await screen()).flatMap((n) => n.words).find((w) => w.includes("· runtime ")) ?? "";
+  const dismiss = async () => { const w = (await screen()).find(is("Wait")); if (w !== undefined) { note("a System UI dialog was in the way"); await tap(w); } };
+  const before = process.env["OFFERED_UPDATE"]!; adb("logcat", "-c"); install("old.apk");
+  let at = ""; for (let i = 0; i < 8 && !at.includes(before); i++) { stop(); launch(); await waitFor(has("Appearance"), 90); await dismiss(); await pause(15); at = await line(); }
+  check("no-kill: the untouched APK starts on what production offered", at.includes(before), at); const pid = shell(`pidof ${PACKAGE}`); adb("logcat", "-c");
+  let last = at, returns = 0; const deadline = Date.now() + 55 * 60 * 1000;
+  while (Date.now() < deadline) {
+    shell("input keyevent KEYCODE_HOME"); await pause(12); shell("rm -f /sdcard/r.mp4");
+    const film = Bun.spawn(["adb", "shell", "screenrecord", "--time-limit", "28", "--size", "540x1200", "--bit-rate", "4000000", "/sdcard/r.mp4"], { stdout: "ignore", stderr: "ignore" }); await pause(1.5);
+    shell(`am start -n ${PACKAGE}/.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER`); returns++; await film.exited; await pause(2);
+    last = await line(); if (last === "") await dismiss(); note(`return ${returns}: ${last.replace(/update ([0-9a-f]{8})[0-9a-f-]*, published [^·]*/, "update $1… ")}`);
+    if (last !== "" && !last.includes(before)) break;
+  }
+  adb("pull", "/sdcard/r.mp4", "out/nokill.mp4"); shot("nokill-end"); const log = adb("logcat", "-d", "-v", "threadtime").text; writeFileSync("out/nokill.logcat.txt", log);
+  const events = log.split("\n").filter((l) => /dev\.expo\.updates/.test(l) && /state change: (Check|CheckCompleteAvailable|Download|DownloadCompleteWithUpdate|Restart|CheckError)\b/.test(l)).map((l) => `${l.slice(6, 18)} ${/state change: (\w+)/.exec(l)![1]}`); note("the last events: " + events.slice(-8).join(", "));
+  check("no-kill: it runs the newer version, only backgrounded and brought back", last.includes("update ") && !last.includes(before), last);
+  check("no-kill: the same process throughout", shell(`pidof ${PACKAGE}`) === pid, `${pid} → ${shell(`pidof ${PACKAGE}`)}`);
+  check("no-kill: exactly one restart", events.filter((e) => e.endsWith(" Restart")).length === 1, events.filter((e) => e.endsWith(" Restart")).join(", "));
+  noCrash("nokill"); await tap((await screen()).find(is("Organizations"))); check("no-kill: it works after the restart", (await waitFor(has("Sign in again"), 20)) !== undefined);
+  const raw = Bun.spawnSync(["ffmpeg", "-v", "error", "-i", "out/nokill.mp4", "-vf", "fps=20,crop=iw:ih*0.84:0:ih*0.08,scale=54:100", "-pix_fmt", "gray", "-f", "rawvideo", "-"], { stdout: "pipe", maxBuffer: 1 << 28 }).stdout; const size = 5400, frames = Math.floor(raw.length / size); const plain: Array<number> = [];
+  for (let f = 0; f < frames; f++) { let lo = 255, hi = 0; for (let i = f * size; i < (f + 1) * size; i++) { lo = Math.min(lo, raw[i]!); hi = Math.max(hi, raw[i]!); } if (hi - lo < 14) plain.push(f); }
+  note(`the film: ${frames} pictures at 20 a second; plain ones at ${plain.map((f) => (f / 20).toFixed(2)).join(" ") || "none"} s`); Bun.spawnSync(["ffmpeg", "-v", "error", "-y", "-i", "out/nokill.mp4", "-vf", "fps=4,scale=180:-1,tile=14x8", "-frames:v", "1", "out/nokill-film.png"]);
+} else if (mode === "update") {
   const net = async (on: boolean) => { shell(`cmd connectivity airplane-mode ${on ? "disable" : "enable"}`); shell(`svc wifi ${on ? "enable" : "disable"}`); shell(`svc data ${on ? "enable" : "disable"}`); for (let i = 0; i < 40; i++) { const up = /1 received| 0% packet loss/.test(shell("ping -c 1 -W 2 10.0.2.2")) && /\d+ms|1 received/.test(shell("ping -c 1 -W 2 u.expo.dev")) || shell("dumpsys connectivity | grep -c 'VALIDATED'") !== "0"; if (up === on) break; await pause(2); } await pause(on ? 4 : 2); };
   const dismiss = async () => { const w = (await screen()).find(is("Wait")); if (w !== undefined) { note("a System UI dialog was in the way"); await tap(w); } };
   const line = async () => (await screen()).flatMap((n) => n.words).find((w) => w.includes("· runtime ")) ?? "";
@@ -79,7 +102,7 @@ if (mode === "update") {
   const restarts = () => { const l = adb("logcat", "-d", "-v", "threadtime").text; return l.split("\n").filter((x) => /dev\.expo\.updates/.test(x) && /state change: Restart/.test(x)).length; };
   // Offline first: nothing to find, and the app works.
   await net(false); adb("logcat", "-c"); install("old-a.apk"); launch(); await waitFor(is("Create an account"), 90); await dismiss();
-  const off = await until((l) => l.includes("could not check"), 60); shot("u-offline"); check("offline: the line says the check failed and why", off.line.includes("Jive 0.14.2") && /could not check for a new version: .+/.test(off.line), off.line); note(`offline said: ${off.seen.join(" → ")}`);
+  const off = await until((l) => l.includes("could not check"), 60); shot("u-offline"); check("offline: the line says the check failed and why", off.line.includes("Jive 0.14.3") && /could not check for a new version: .+/.test(off.line), off.line); note(`offline said: ${off.seen.join(" → ")}`);
   check("offline: the app works", await tap((await screen()).find(is("Organizations"))) && (await waitFor(has("Sign in again"), 20)) !== undefined && await tap((await screen()).find(is("Accounts")))); await clear("u-offline"); noCrash("u-offline");
   // Back online, only by going home and coming back.
   const offlinePid = pid(); await home(); await net(true); front();
@@ -95,7 +118,7 @@ if (mode === "update") {
   // A form with text holds it; emptying the form lets it go.
   stop(); shell(`pm uninstall ${PACKAGE}`); await net(false); install("old-b.apk"); launch(); await waitFor(is("Sign out"), 90); await dismiss(); adb("logcat", "-c");
   await tap((await screen()).find(is("Organizations"))); await tap(await waitFor(is("+ New"), 40)); const name = await waitFor((n) => n.words.some((w) => w === "Name") && n.y2 - n.y1 > 60, 30); await tap(name); shell("input text held"); await pause(2); shell("input keyevent 111"); await pause(2);
-  const formPid = pid(); await net(true); await home(); front(); const held = await until((l) => l.includes("a new version is ready"), 90); shot("u-form-held"); check("a form with text: it downloads, says it is waiting, and doesn't restart", held.line.includes("Jive 0.14.2") && held.line.includes("a new version is ready"), held.seen.join(" → "));
+  const formPid = pid(); await net(true); await home(); front(); const held = await until((l) => l.includes("a new version is ready"), 90); shot("u-form-held"); check("a form with text: it downloads, says it is waiting, and doesn't restart", held.line.includes("Jive 0.14.3") && held.line.includes("a new version is ready"), held.seen.join(" → "));
   for (let i = 0; i < 3; i++) { await home(); front(); await pause(12); } const still = (await screen()).some((n) => n.words.includes("held")); check("a form with text: still there after three returns and 36 more seconds, no restart", still && restarts() === 0 && pid() === formPid, `${still} ${restarts()}`); await clear("u-form-held");
   await tap((await screen()).find(is("held"))); for (let i = 0; i < 6; i++) shell("input keyevent 67"); const freed = await until((l) => l.includes(offered), 60); shot("u-form-freed"); check("emptying the form lets it restart", freed.line.includes(offered) && restarts() === 1, `${restarts()} ; ${freed.line}`); noCrash("u-form");
   // A sign-in request on the screen holds it.
@@ -160,7 +183,7 @@ if (mode === "update") {
   adb("logcat", "-c");
   install("copy-a.apk"); launch();
   const line = await tabsCheck("a");
-  check("a: it runs the candidate's JavaScript on runtime 0.5.0", line.includes("Jive 0.14.2") && line.includes("runtime 0.5.0"), line);
+  check("a: it runs the candidate's JavaScript on runtime 0.5.0", line.includes("Jive 0.14.3") && line.includes("runtime 0.5.0"), line);
   noCrash("a"); stop(); launch(); await waitFor(is("Create an account"), 60); noCrash("a-relaunched");
   install("copy-b.apk"); stop(); launch();
   check("b: the signed-in account page draws", (await waitFor(is("Sign out"), 90)) !== undefined); await clear("b-account"); shot("b-account"); await swipe(); await clear("b-account-scrolled"); shot("b-account-scrolled"); for (let i = 0; i < 3; i++) { shell("input swipe 540 700 540 1700 300"); await pause(1); }

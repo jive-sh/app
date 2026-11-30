@@ -39,7 +39,14 @@ export interface UpdateSource {
 
 const KEPT = 20;
 const LONGEST_WHY = 140;
-const whyOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause)).replace(/\s+/g, " ").slice(0, LONGEST_WHY);
+
+/** What went wrong, without what expo-updates and Expo's modules wrap around it: the call's name and each step it was part of. */
+export function whyOf(cause: unknown): string {
+  const said = (cause instanceof Error ? cause.message : String(cause)).replace(/\s+/g, " ").trim();
+  const innermost = said.slice(said.lastIndexOf("Caused by: ") + (said.includes("Caused by: ") ? "Caused by: ".length : 0));
+  const why = innermost.replace(/^(?:Failed to (?:check for|download remote|download new) update: )+/, "");
+  return why.length <= LONGEST_WHY ? why : `${why.slice(0, LONGEST_WHY - 1)}…`;
+}
 
 export interface Updater {
   /** Checks, downloads what is newer, and restarts into it once nothing holds it. One at a time: a call made meanwhile joins the running one. */
