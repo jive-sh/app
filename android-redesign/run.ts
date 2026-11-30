@@ -58,6 +58,17 @@ const versionLine = async () => (await find(has("· runtime ")))?.words.find((w)
 const install = (apk: string) => { const r = adb("install", "-r", apk); check(`${apk} installs`, (r.text + r.err).includes("Success"), (r.text + r.err).trim()); };
 
 note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop ro.build.version.sdk")} ${shell("wm size")}`);
+/** Whether the device can open a connection to the internet: ping can't tell, an emulator doesn't forward it. */
+const online = () => shell("toybox nc -w 4 u.expo.dev 443 < /dev/null && echo opened || echo refused").includes("opened") || shell("dumpsys connectivity | grep -c 'VALIDATED.*NOT_SUSPENDED'").trim() !== "0";
+/** Cuts every network and proves it, after proving the proof can see one. */
+async function cutNetwork() {
+  let before = false; for (let i = 0; i < 20 && !before; i++) { before = online(); if (!before) await pause(3); }
+  check("before cutting it, the emulator's network is seen to be on", before);
+  let off = false;
+  for (let i = 0; i < 6 && !off; i++) { shell("svc wifi disable"); shell("svc data disable"); await pause(4); shell("cmd connectivity airplane-mode enable"); await pause(3); shell("svc wifi disable"); shell("cmd wifi set-wifi-enabled disabled"); await pause(4); off = !online(); }
+  check("the emulator's network is off", off, shell("dumpsys connectivity | grep -m3 NetworkAgentInfo").slice(0, 200));
+  if (!off) process.exit(1);
+}
 
 const dark = async (on: boolean) => { shell(`cmd uimode night ${on ? "yes" : "no"}`); await pause(4); };
 const dismiss = async () => { const w = (await screen()).find(is("Wait")); if (w !== undefined) { note("a System UI dialog was in the way"); await tap(w); } };
@@ -75,7 +86,7 @@ async function page(name: string, required: ReadonlyArray<string>, absent: Reado
   shot(name);
 }
 note("size " + shell("wm size") + " density " + shell("wm density"));
-shell("cmd connectivity airplane-mode enable"); shell("svc wifi disable"); shell("svc data disable"); await pause(5); adb("logcat", "-c");
+await cutNetwork(); adb("logcat", "-c");
 await dark(false);
 install("copy-a.apk"); launch(); await waitFor(is("Create an account"), 90);
 for (const theme of ["light", "dark"] as const) {
