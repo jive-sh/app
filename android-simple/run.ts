@@ -67,7 +67,31 @@ async function tabsCheck(where: string) {
   const line = await versionLine(); shot(`${where}-version-line`); note(`${where}: ${line}`);
   return line;
 }
-if (mode === "candidate") {
+if (mode === "after") {
+  const colour = () => { const raw = Buffer.from(adb("exec-out", "screencap").bytes); const w = raw.readUInt32LE(0), h = raw.readUInt32LE(4), s = raw.length - w * h * 4; const n = new Map<string, number>(); for (let p = s; p + 3 < raw.length; p += 388) { const c = `${raw[p]},${raw[p + 1]},${raw[p + 2]}`; n.set(c, (n.get(c) ?? 0) + 1); } return [...n].sort((x, y) => y[1] - x[1])[0]![0]; };
+  shell("cmd connectivity airplane-mode enable"); shell("svc wifi disable"); shell("svc data disable"); shell("cmd uimode night no"); shell("settings put secure show_ime_with_hard_keyboard 1"); await pause(4); adb("logcat", "-c");
+  install("copy-10.apk"); launch(); await waitFor(has("Appearance"), 90);
+  const was = await versionLine(); note(was); check("after: the old copy runs 0.10.0", was.includes("Jive 0.10.0"), was);
+  check("after: Dark chosen on 0.10.0", await tap(await find(is("Dark"))) && colour() === "18,18,18", colour()); shot("after-010-dark");
+  install("copy-a.apk"); launch(); await waitFor(is("Create an account"), 90); await pause(3);
+  check("after: 0.14.1 over 0.10.0 keeps the saved Dark (secure-store survives)", colour() === "18,18,18", colour()); await clear("after-dark"); shot("after-0141-dark"); noCrash("after-upgrade");
+  for (const t of [{ label: "Light", c: "255,255,255" }, { label: "Dark", c: "18,18,18" }, { label: "Light", c: "255,255,255" }]) { check(`after: ${t.label} applies`, await tap(await find((n) => n.words.some((w) => w === t.label || w === "✓ " + t.label))) && colour() === t.c, colour()); }
+  stop(); launch(); await waitFor(is("Create an account"), 60); await pause(2); check("after: Light survives a relaunch", colour() === "255,255,255", colour());
+  shell("settings put system accelerometer_rotation 0"); shell("settings put system user_rotation 1"); await pause(4); const land = (await screen()).some(is("Accounts")); check("after: turned on its side, it still draws", land); await clear("after-landscape"); shot("after-landscape"); note("the app's own orientation is portrait: " + shell("wm size") + " " + shell("dumpsys window displays | grep -m1 cur=")); shell("settings put system user_rotation 0"); await pause(3); noCrash("after-appearance");
+  install("copy-b.apk"); stop(); launch(); await waitFor(is("Sign out"), 90);
+  let seen = ""; for (let i = 0; i < 8 && !seen.includes("Phone approval"); i++) { await swipe(); seen = (await screen()).flatMap((n) => n.words).join(" "); } check("after: the signed-in page scrolls down to Phone approval", seen.includes("Phone approval")); await clear("after-scrolled"); shot("after-scrolled");
+  for (let i = 0; i < 6; i++) { shell("input swipe 540 700 540 1700 250"); await pause(1); } check("after: and back up to the tabs", (await screen()).some(is("Accounts")));
+  await tap((await screen()).find(is("Organizations"))); await tap(await waitFor(is("+ New"), 40)); check("after: + New opens the form", (await waitFor(is("New organization"), 30)) !== undefined);
+  await tap((await screen()).find(has("Self-hosted"))); await waitFor(has("Server address"), 20); shot("after-form");
+  const ime = () => { const d = shell("dumpsys window"); const m = /type=ime frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\] visible=true/.exec(d); return m === null ? undefined : +m[2]!; };
+  for (const f of [{ hint: "Name", value: "typed-name" }, { hint: "Server address", value: "http://127.0.0.1:3298" }, { hint: "Admin key", value: "t-admin-key" }]) {
+    const field = await waitFor((n) => n.words.some((w) => w === f.hint || w.startsWith(f.hint)) && n.y2 - n.y1 > 60, 15) ?? (await screen()).find(has(f.hint === "Server address" ? "convex.example" : f.hint)); await tap(field); shell(`input text '${f.value}'`); await pause(3);
+    const top = ime(); const xml = shell("uiautomator dump /sdcard/k.xml; cat /sdcard/k.xml"); const m = /<node [^>]*class="android.widget.EditText"[^>]*focused="true"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(xml); shot(`after-typing-${f.hint.replace(" ", "-")}`);
+    check(`after: typing into ${f.hint}: the keyboard is open and the field is above it`, top !== undefined && m !== null && +m[4]! <= top, `field bottom ${m?.[4]} keyboard top ${top}`);
+    if (f.hint !== "Admin key") check(`after: ${f.hint} holds what was typed`, xml.includes(f.value)); else check("after: the admin key isn't shown", !xml.includes(f.value));
+  }
+  noCrash("after-keyboard");
+} else if (mode === "candidate") {
   shell("cmd connectivity airplane-mode enable"); shell("svc wifi disable"); shell("svc data disable"); await pause(4);
   const ping = shell("ping -c 1 -W 2 8.8.8.8");
   check("the emulator's network is off", !/ 0% packet loss|1 received/.test(ping), ping);
