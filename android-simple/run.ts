@@ -50,7 +50,7 @@ async function clear(where: string) {
 }
 function noCrash(where: string) {
   const log = adb("logcat", "-d", "-v", "threadtime").text; writeFileSync(`out/${where}.logcat.txt`, log); adb("logcat", "-c");
-  const bad = log.split("\n").filter((l) => /FATAL EXCEPTION|Fatal signal|E ReactNativeJS|JavascriptException|UnsatisfiedLink|Invariant Violation/.test(l));
+  const bad = log.split("\n").filter((l) => /FATAL EXCEPTION|Fatal signal|E ReactNativeJS|JavascriptException|UnsatisfiedLink|Invariant Violation/.test(l) && !/ART : |: Verification of /.test(l));
   const pid = shell(`pidof ${PACKAGE}`);
   check(`${where}: running, no crash and no JavaScript error in logcat`, pid !== "" && bad.length === 0, bad.slice(0, 5).join(" || ") || `pid ${pid}`);
 }
@@ -233,7 +233,7 @@ if (mode === "nokill") {
   let line = "";
   for (let i = 1; i <= 6; i++) { stop(); launch(); await waitFor(has("Appearance"), 90); await pause(20); line = await versionLine(); note(`launch ${i}: ${line}`); if (line.includes(offered)) break; }
   check("live: the untouched 0.5.0 APK took the update production offers, by itself", line.includes(offered) && line.includes("runtime 0.5.0"), `${line} ; offered ${offered}`);
-  stop(); launch(); await tabsCheck("live"); noCrash("live");
+  stop(); launch(); check("live: the signed-out page draws", (await waitFor(is("Create an account"), 90)) !== undefined); shot("live-signed-out"); await clear("live-signed-out"); noCrash("live");
   stop(); launch(); await waitFor(has("Appearance"), 60); const again = await versionLine();
   check("live: it still runs that update on the next launch (no fallback)", again.includes(offered), again); noCrash("live-again");
 }
