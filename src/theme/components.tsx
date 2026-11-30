@@ -1,13 +1,16 @@
 import type { ReactNode } from "react";
-import { Button, Input, Text, XStack, YStack, styled, type InputProps } from "tamagui";
+import { Button, CoreText, Input, XStack, YStack, styled, type InputProps } from "./tamagui";
 
 /**
  * The pages' building blocks, Tamagui components styled once in the theme's values (`palettes.ts`), so no page writes
  * a colour. Sizes are Tamagui's space tokens: "2" is 8 pixels, "3" 12, "6" 24.
  */
 
-/** A whole page's content, centred. */
-export const PageContent = styled(YStack, { flex: 1, items: "center", justify: "center", gap: "2", p: "6" });
+/** Text in the theme's colour. */
+export const Text = styled(CoreText, { color: "color" });
+
+/** A whole page's content, centred on a tall screen. It grows but never shrinks: a page longer than the screen scrolls. */
+export const PageContent = styled(YStack, { grow: 1, shrink: 0, items: "center", justify: "center", gap: "2", p: "6" });
 
 export const Title = styled(Text, { color: "color", fontSize: 32, fontWeight: "600" });
 

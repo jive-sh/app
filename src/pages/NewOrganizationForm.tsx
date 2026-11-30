@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Spinner, XStack, YStack } from "tamagui";
+import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { createOrganization, messageOf } from "../session";
 import { ActionButton, Card, CardTitle, ErrorText, Note, TextField } from "../theme/components";
 

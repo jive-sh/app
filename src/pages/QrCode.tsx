@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
-import { Image, Spinner } from "tamagui";
+import { Image, Spinner } from "../theme/tamagui";
 
 /** A QR code for `text`, drawn as an SVG data URI so it renders with a plain image on the website. */
 export function QrCode({ text, label }: { readonly text: string; readonly label: string }) {

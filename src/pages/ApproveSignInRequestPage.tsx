@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Spinner } from "tamagui";
+import { Spinner } from "../theme/tamagui";
 import { createAccount, describeSignInRequest, messageOf, signIn, type SignInRequestApproval } from "../session";
 import { trustOfferOf } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
-import { Spinner } from "tamagui";
+import { Spinner } from "../theme/tamagui";
 import { loadSshPublicKey, messageOf } from "../session";
 import { ActionButton, ErrorText, Heading, Note, Panel, PublicKeyText } from "../theme/components";
 

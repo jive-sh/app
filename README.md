@@ -91,10 +91,12 @@ Build of the `production` profile when no build exists for the app version (`run
 version bump in `app.json` makes a new APK), then publishes the JavaScript as an EAS Update to channel `production`,
 which installed apps pick up. A project's first build generates the Android keystore EAS holds.
 
-The app version, and so the runtime, is 0.6.0 since this package's 0.11.0: Tamagui's native entry loads
-`react-native-safe-area-context`, a native module the 0.5.0 APK doesn't carry, so the move to Tamagui needed a new APK.
-An APK of runtime 0.5.0 keeps running 0.10.0, the last update published for it, until the 0.6.0 APK is installed over
-it.
+The app version, and so the runtime, is 0.5.0, whose APK is the installed app's (EAS build b9715ece), so every deploy reaches
+it over the air. JavaScript that needs native code that APK lacks would crash it, so `package.json` pins every package
+with native code to the exact version it was built with, `src/theme/tamagui.ts` is the only place Tamagui is imported
+from and never imports its Sheet (which loads `react-native-safe-area-context`), and an override keeps
+`react-native-reanimated` and `react-native-worklets` uninstalled. 0.11.0 to 0.13.0 were published for runtime 0.6.0,
+whose APK (EAS build dac8e237) gets no further updates.
 
 Until 0.3.0 this package was also the backend, a Cloudflare Worker with D1 and KV; that code is in git history
 (`a38bd68`).

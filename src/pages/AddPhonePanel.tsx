@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Spinner } from "tamagui";
+import { Spinner } from "../theme/tamagui";
 import { messageOf, openPhoneLink, phoneLinkClaimed, type PhoneLink } from "../session";
 import { phoneLinkUrl } from "../signInRequestLink/parse";
 import { ActionButton, ErrorText, Note, Panel } from "../theme/components";

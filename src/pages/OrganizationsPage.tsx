@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Spinner, YStack } from "tamagui";
+import { Spinner, YStack } from "../theme/tamagui";
 import type { Place } from "../place";
 import { loadOrganizations, loadUsage, messageOf, type Organization, type OrganizationUsage } from "../session";
 import { ActionButton, Card, CardTitle, ErrorText, Heading, Note, Value } from "../theme/components";

@@ -69,6 +69,26 @@ const openRequestPage = Effect.fn(function* (requestId: string) {
   yield* inBrowser("show the request", () => browser.page.getByRole("button", { name: "Sign in" }).waitFor());
 });
 
+/** Nothing is drawn over the tabs or the version line, and nothing above the top of the page, where no scrolling reaches; on a small phone's screen too. */
+const expectNothingOverlaps = Effect.fn(function* (where: string) {
+  for (const viewport of [{ width: 360, height: 560 }, { width: 1280, height: 720 }]) {
+    yield* inBrowser("resize", () => browser.page.setViewportSize(viewport));
+    const overlaps = yield* inBrowser("measure the page", () => browser.page.evaluate(() => {
+      const shown = [...document.querySelectorAll("button, input, img, span, h1, p")].filter((element) => element.getBoundingClientRect().height > 0 && (element.children.length === 0 || element.tagName === "BUTTON"));
+      const bars = [...document.querySelectorAll("[role=tab], [aria-label='Version']")];
+      const scroller = [...document.querySelectorAll("div")].find((element) => getComputedStyle(element).overflowY === "auto" || getComputedStyle(element).overflowY === "scroll");
+      const top = scroller === undefined ? 0 : scroller.getBoundingClientRect().top - scroller.scrollTop;
+      const name = (element: Element) => (element.getAttribute("aria-label") ?? element.textContent ?? element.tagName).slice(0, 40);
+      return shown.flatMap((element) => {
+        const box = element.getBoundingClientRect();
+        const over = bars.filter((bar) => !bar.contains(element) && !element.contains(bar)).filter((bar) => { const b = bar.getBoundingClientRect(); return box.top < b.bottom - 1 && box.bottom > b.top + 1 && box.left < b.right - 1 && box.right > b.left + 1; });
+        return [...over.map((bar) => `${name(element)} over ${name(bar)}`), ...(box.top < top - 1 ? [`${name(element)} above the page`] : [])];
+      });
+    }));
+    expect({ where, viewport, overlaps }).toEqual({ where, viewport, overlaps: [] });
+  }
+});
+
 /** Saves the page as it looks now to `.e2e/screenshots/<name>.png`, the evidence of what a person sees. */
 const screenshot = (name: string) => inBrowser(`screenshot ${name}`, () => browser.page.screenshot({ path: resolve(SCREENSHOTS_DIR, `${name}.png`), fullPage: true }));
 
@@ -152,6 +172,7 @@ test("a machine's request shows the programs, the machine, its trust and its add
   expect(yield* inBrowser("read IP address", () => detailRow("IP address").textContent())).toBe(`IP address${MACHINE_IP_ADDRESS}`);
   expect(yield* inBrowser("read the trust box", () => trustBox().isChecked())).toBe(false);
   expect(yield* inBrowser("read the machine name", () => machineNameField().inputValue())).toBe(MACHINE_OS_NAME);
+  yield* expectNothingOverlaps("a machine's request");
   yield* screenshot("machine-request-untrusted");
 
   yield* inBrowser("sign in", () => browser.page.getByRole("button", { name: "Sign in" }).click());
@@ -214,6 +235,7 @@ test("the home page lists the machine with its key name, trust, place and last s
   expect(yield* inBrowser("read Trust", () => cardRow("E2E work laptop", "Trust").textContent())).toBe("Trust✓ Trusted");
   expect(yield* inBrowser("read Near", () => cardRow("E2E work laptop", "Near").textContent())).toBe("NearToronto, Ontario, CA");
   expect(yield* inBrowser("read Last signed in", () => cardRow("E2E work laptop", "Last signed in").textContent())).toMatch(/^Last signed in\d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}$/);
+  yield* expectNothingOverlaps("the signed-in account page");
   yield* screenshot("home-machine-trusted");
 
   yield* inBrowser("untrust it", () => browser.page.getByRole("button", { name: "Untrust E2E work laptop" }).click());
@@ -274,6 +296,7 @@ test("an organization's page says whether its Convex server is managed or self-h
   expect(yield* inBrowser("read the managed server", () => serverRow(MANAGED).textContent())).toBe("Convex serverManagedhttps://e2e-managed-123.convex.cloud");
   yield* screenshot("organization-managed");
   yield* inBrowser("open the dropdown", () => browser.page.getByRole("button", { name: "Organization", exact: true }).click());
+  yield* expectNothingOverlaps("an organization's page with the dropdown open");
   yield* inBrowser("choose the self-hosted organization", () => browser.page.getByRole("button", { name: SELF_HOSTED, exact: true }).click());
   expect(yield* inBrowser("read the self-hosted server", () => serverRow(SELF_HOSTED).textContent())).toBe("Convex serverSelf-hostedhttp://127.0.0.1:3299");
 }));
@@ -288,6 +311,7 @@ test("+ New creates a self-hosted organization from its name, server address and
   yield* inBrowser("give its address", () => form.getByLabel("Server address", { exact: true }).fill("http://127.0.0.1:3298"));
   yield* inBrowser("give its admin key", () => form.getByLabel("Admin key", { exact: true }).fill("e2e-admin-key"));
   expect(yield* inBrowser("read the admin key field's kind", () => form.getByLabel("Admin key", { exact: true }).getAttribute("type"))).toBe("password");
+  yield* expectNothingOverlaps("the new-organization form");
   yield* screenshot("new-organization");
   yield* inBrowser("create it", () => form.getByRole("button", { name: "Create", exact: true }).click());
   yield* expectAddress(`/organizations?name=${CREATED}`);
@@ -304,32 +328,42 @@ const backgroundColour = () => inBrowser("read the page's background", () =>
     while (element !== null && getComputedStyle(element).backgroundColor === "rgba(0, 0, 0, 0)") element = element.parentElement;
     return element === null ? "none" : getComputedStyle(element).backgroundColor;
   }));
+/** Waits for the page to be drawn on `expected`, which it redraws to after the browser's setting or the choice changes, and checks it stays there. */
+const expectBackground = Effect.fn(function* (expected: string) {
+  let shown = yield* backgroundColour();
+  for (let attempt = 0; attempt < 100 && shown !== expected; attempt++) {
+    yield* Effect.sleep("50 millis");
+    shown = yield* backgroundColour();
+  }
+  expect(shown).toBe(expected);
+  yield* Effect.sleep("200 millis");
+  expect(yield* backgroundColour()).toBe(expected);
+});
 const appearanceOption = (label: string) => browser.page.getByRole("radio", { name: label, exact: true });
 
 test("Appearance: System follows the browser, Light and Dark override it, and the choice survives a reload", Effect.gen(function* () {
   yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
   yield* openHomeWithMachine("E2E studio");
   expect(yield* inBrowser("read System", () => appearanceOption("System").getAttribute("aria-checked"))).toBe("true");
-  expect(yield* backgroundColour()).toBe("rgb(255, 255, 255)");
+  yield* expectBackground("rgb(255, 255, 255)");
   yield* inBrowser("make the browser dark", () => browser.page.emulateMedia({ colorScheme: "dark" }));
-  yield* inBrowser("follow the browser", () => browser.page.waitForFunction(() => document.body.innerText.length > 0));
-  expect(yield* backgroundColour()).toBe("rgb(18, 18, 18)");
+  yield* expectBackground("rgb(18, 18, 18)");
   yield* screenshot("home-dark");
 
   yield* inBrowser("choose Light", () => appearanceOption("Light").click());
-  expect(yield* backgroundColour()).toBe("rgb(255, 255, 255)");
+  yield* expectBackground("rgb(255, 255, 255)");
   expect(yield* inBrowser("read the chosen label", () => appearanceOption("Light").textContent())).toBe("✓ Light");
   yield* screenshot("home-light");
   yield* inBrowser("reload", () => browser.page.reload());
   yield* inBrowser("list the machine again", () => machineCard("E2E studio").waitFor());
   expect(yield* inBrowser("read Light", () => appearanceOption("Light").getAttribute("aria-checked"))).toBe("true");
-  expect(yield* backgroundColour()).toBe("rgb(255, 255, 255)");
+  yield* expectBackground("rgb(255, 255, 255)");
 
   yield* inBrowser("choose Dark", () => appearanceOption("Dark").click());
   yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
-  expect(yield* backgroundColour()).toBe("rgb(18, 18, 18)");
+  yield* expectBackground("rgb(18, 18, 18)");
   yield* inBrowser("choose System", () => appearanceOption("System").click());
-  expect(yield* backgroundColour()).toBe("rgb(255, 255, 255)");
+  yield* expectBackground("rgb(255, 255, 255)");
 }));
 
 test("every page ends with the version line naming this release", Effect.gen(function* () {

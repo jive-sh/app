@@ -1,4 +1,4 @@
-import { XStack, YStack } from "tamagui";
+import { XStack, YStack } from "../theme/tamagui";
 import { tabOf, usePlace, type Tab } from "../place";
 import { ActionButton } from "../theme/components";
 import { AccountPage } from "./AccountPage";
@@ -20,7 +20,7 @@ export function HomePage({ onSignedIn }: { readonly onSignedIn: () => void }) {
   const { place, go } = usePlace();
   const openTab = tabOf(place);
   return (
-    <YStack flex={1}>
+    <YStack grow={1} shrink={0}>
       <XStack role="tablist" aria-label="Sections" gap="2" px="4" pt="2" self="stretch">
         {TABS.map(({ tab, label }) => (
           <ActionButton

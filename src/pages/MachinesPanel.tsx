@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Spinner } from "tamagui";
+import { Spinner } from "../theme/tamagui";
 import { loadMachines, messageOf, renameMachine, trustMachine, untrustMachine, type Machine } from "../session";
 import { ActionButton, Actions, Card, CardTitle, ErrorText, Heading, Note, NotTrustedLabel, Panel, TextField, TrustedLabel, Value } from "../theme/components";
 import { DetailRow, placeNameOf } from "./SignInRequestDetails";

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
-import { Spinner } from "tamagui";
+import { Spinner } from "../theme/tamagui";
 import { phoneApproval } from "../phoneApproval";
 import { createAccount, loadAccount, messageOf, signIn, signOut, type Account } from "../session";
 import { ActionButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle, Title } from "../theme/components";

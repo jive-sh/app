@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useColorScheme } from "react-native";
-import { TamaguiProvider } from "tamagui";
 import { tamaguiConfig } from "../../tamagui.config";
 import { appearanceChoiceStore, type AppearanceChoice } from "../appearanceChoice";
 import type { ThemeName } from "./palettes";
+import { TamaguiProvider } from "./tamagui";
 
 export type { ThemeName } from "./palettes";
 

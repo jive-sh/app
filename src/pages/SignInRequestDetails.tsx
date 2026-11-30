@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Text, XStack, YStack } from "tamagui";
-import { NotTrustedLabel, TrustedLabel, Value } from "../theme/components";
+import { XStack, YStack } from "../theme/tamagui";
+import { NotTrustedLabel, Text, TrustedLabel, Value } from "../theme/components";
 
 export interface SignInRequestShown {
   readonly callers: ReadonlyArray<{ readonly programs: ReadonlyArray<string> }>;

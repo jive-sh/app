@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import { XStack } from "tamagui";
+import { XStack } from "../theme/tamagui";
 import { APPEARANCE_CHOICES, type AppearanceChoice } from "../appearanceChoice";
 import { useAppearance } from "../theme";
 import { ActionButton, Heading, Note, Panel } from "../theme/components";

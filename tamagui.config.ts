@@ -1,6 +1,6 @@
 import { defaultConfig } from "@tamagui/config/v6";
-import { createTamagui } from "tamagui";
 import { PALETTES } from "./src/theme/palettes";
+import { createTamagui } from "./src/theme/tamagui";
 
 /**
  * Tamagui's default configuration (https://tamagui.dev/docs/core/config-v6) with a monospace font and two themes, light and dark, each
@@ -23,6 +23,6 @@ export default tamaguiConfig;
 
 type AppTamaguiConfig = typeof tamaguiConfig;
 
-declare module "tamagui" {
+declare module "@tamagui/core" {
   interface TamaguiCustomConfig extends AppTamaguiConfig {}
 }

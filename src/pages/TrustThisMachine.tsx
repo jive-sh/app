@@ -1,5 +1,5 @@
-import { Checkbox, Label, Text, XStack, YStack } from "tamagui";
-import { TextField } from "../theme/components";
+import { Checkbox, Label, XStack, YStack } from "../theme/tamagui";
+import { Text, TextField } from "../theme/components";
 
 export interface TrustChoice {
   readonly trusted: boolean;
