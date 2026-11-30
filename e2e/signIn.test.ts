@@ -273,6 +273,7 @@ test("a sign-out the server doesn't hear of keeps the session, says so, and work
   expect(yield* sessionToken()).toBe(null);
   expect(yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: before! }))).toBe(null);
   yield* inBrowser("sign in again", () => browser.page.getByRole("button", { name: "Sign in", exact: true }).click());
+  yield* expectHomeSignedIn();
   yield* openHomeWithMachine("E2E studio");
 }));
 
