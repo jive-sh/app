@@ -77,8 +77,10 @@ export function Page({ header, children }: { readonly header?: ReactNode; readon
   const offset = useRef(0);
 
   const reveal = useCallback(() => {
+    // Browsers bring the field into view themselves.
+    if (Platform.OS === "web") return;
     const field = TextInput.State.currentlyFocusedInput();
-    if (Platform.OS === "web" || field === null || field === undefined || area.current === null) return;
+    if (field === null || field === undefined || area.current === null) return;
     area.current.measureInWindow((_x, top, _width, height) => field.measureInWindow((_fx, fieldTop, _fw, fieldHeight) => {
       const bottom = keyboardTop === undefined ? top + height : Math.min(top + height, keyboardTop);
       const by = revealBy({ field: { top: fieldTop, bottom: fieldTop + fieldHeight }, visible: { top, bottom }, room: FIELD_ROOM });
