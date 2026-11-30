@@ -20,7 +20,8 @@ async function screen(name?: string): Promise<ReadonlyArray<Node>> {
     const xml = adb("exec-out", "cat", "/sdcard/u.xml").text; shell("rm -f /sdcard/u.xml");
     if (name !== undefined) writeFileSync(`out/${name}.xml`, xml);
     const nodes = [...xml.matchAll(/<node ([^>]*?)\/?>/g)].flatMap((m) => {
-      const a = (k: string) => decode(new RegExp(`(?:^| )${k}="([^"]*)"`).exec(m[1]!)?.[1] ?? "");
+      // Android quotes an attribute with ' when its text holds a ".
+      const a = (k: string) => { const v = new RegExp(`(?:^| )${k}=(?:"([^"]*)"|'([^']*)')`).exec(m[1]!); return decode(v?.[1] ?? v?.[2] ?? ""); };
       const b = /\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(a("bounds"));
       return b === null ? [] : [{ words: [a("text"), a("content-desc")].filter((w) => w !== ""), x1: +b[1]!, y1: +b[2]!, x2: +b[3]!, y2: +b[4]!, pkg: a("package") }];
     });
