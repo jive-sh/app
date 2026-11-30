@@ -61,6 +61,8 @@ note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop 
 
 const dark = async (on: boolean) => { shell(`cmd uimode night ${on ? "yes" : "no"}`); await pause(4); };
 const dismiss = async () => { const w = (await screen()).find(is("Wait")); if (w !== undefined) { note("a System UI dialog was in the way"); await tap(w); } };
+/** Pastes into the form's Name, which takes 80 characters, and compares with the key the page showed. */
+const pasted = async (theme: string, key: string) => { const field = () => /<node [^>]*class="android.widget.EditText"[^>]*\/?>/.exec(shell("uiautomator dump /sdcard/p.xml > /dev/null; cat /sdcard/p.xml"))?.[0] ?? ""; const b = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(field()); if (b === null) { check(theme + ": the Name field is found", false); return; } shell("input tap " + Math.round((+b[1]! + +b[3]!) / 2) + " " + Math.round((+b[2]! + +b[4]!) / 2)); await pause(2); shell("input keyevent 279"); await pause(3); const text = decode(/ text="([^"]*)"/.exec(field())?.[1] ?? ""); check(theme + ": what Copy put on the clipboard is the key", text.length > 40 && key.startsWith(text), text + " ; " + key); for (let i = 0; i < 90; i += 30) shell("input keyevent " + "67 ".repeat(30)); shell("input keyevent KEYCODE_ESCAPE"); await pause(2); };
 const open = async (n: Node | undefined, what: string) => { check(what, await tap(n)); };
 const word = async (w: string) => waitFor(is(w), 40);
 /** Nothing covered, nothing under the bars, and no forbidden title; then a picture. */
@@ -92,7 +94,8 @@ for (const theme of ["light", "dark"] as const) {
   check(`${theme}: no place on the machine that reported none`, lines.some((l) => !l.includes("near")) && lines.filter((l) => l.includes("near")).length <= 1);
   await open((await screen()).find(is("Trust A laptop with a long name from its OS")) ?? (await screen()).find(is("Trust")), `${theme}: Trust opens its field`);
   shell("input keyevent KEYCODE_ESCAPE"); await page(`${theme}-2-trusting`, ["Account"]); await open(await find(is("Cancel")), `${theme}: Cancel`);
-  await open(await word("Keychain"), `${theme}: Keychain`); await page(`${theme}-3-keychain`, ["SSH key", "Jive signs your commits and pushes with it."], ["Copy"]);
+  await open(await word("Keychain"), `${theme}: Keychain`); await page(`${theme}-3-keychain`, ["SSH key", "Jive signs your commits and pushes with it.", "Copy"]);
+  await open(await word("Copy"), `${theme}: Copy`); check(`${theme}: it says Copied`, (await word("Copied")) !== undefined); await pause(6); shot(`${theme}-3-keychain-copied`); const key = (await screen()).flatMap((n) => n.words).find((w) => w.startsWith("ssh-ed25519 ")) ?? "no key";
   await open(await word("Organizations"), `${theme}: Organizations`); await waitFor(has("convex.cloud"), 40);
   await page(`${theme}-4-organization`, ["open-empires", "Hosting", "Managed", "Convex server", "This month", "Repositories"]);
   const selector = async () => (await screen()).find((n) => n.words.some((w) => /[▾▴]$/.test(w)) || (n.words.includes("open-empires") && n.y1 < 500));
@@ -103,6 +106,7 @@ for (const theme of ["light", "dark"] as const) {
   await page(`${theme}-5-self-hosted`, ["a-self-hosted-one", "Self-hosted", "None"]);
   await open((await screen()).find((n) => n.words.includes("a-self-hosted-one") && n.y1 < 500), `${theme}: the selector opens again`); await open(await word("+ New"), `${theme}: + New`); await waitFor(is("Create"), 20);
   await page(`${theme}-6-new-managed`, ["+ New", "Name", "Hosting", "Create"], ["New organization "]);
+  await pasted(theme, key);
   await open((await screen()).find((n) => n.words.some((w) => w === "Self-hosted")), `${theme}: Self-hosted`); await waitFor(has("Admin key"), 20);
   await page(`${theme}-6-new-self-hosted`, ["Convex server address", "Admin key", "Create"]);
   await open((await screen()).find(is("Managed")), `${theme}: back to Managed`);

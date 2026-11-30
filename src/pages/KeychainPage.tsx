@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Platform } from "react-native";
+import { clipboard } from "../clipboard";
 import { loadSshPublicKey, messageOf } from "../session";
 import { ErrorText, PublicKeyText } from "../theme/components";
 import { Dim, PageColumn, Row, RowAction, RowActions, RowLabel } from "../theme/rows";
@@ -12,8 +12,7 @@ type State =
 
 /**
  * Account, Keychain: the account's SSH public key, which the server holds and signs commits and pushes with, shown in
- * full as one OpenSSH line so the person can add it to GitHub. The website copies it with Copy; in the app the text is
- * selectable, since copying there would need a native module the installed app lacks.
+ * full as one OpenSSH line so the person can add it to GitHub, with Copy.
  */
 export function KeychainPage() {
   const [state, setState] = useState<State>({ status: "loading" });
@@ -27,7 +26,7 @@ export function KeychainPage() {
 
   const copy = useCallback(async (publicKey: string) => {
     try {
-      await navigator.clipboard.writeText(publicKey);
+      await clipboard.write(publicKey);
       setState({ status: "shown", publicKey, copied: true });
     } catch (cause) {
       setState({ status: "failed", message: `Copying failed: ${messageOf(cause)}` });
@@ -43,9 +42,7 @@ export function KeychainPage() {
         {state.status === "shown" ? (
           <>
             <PublicKeyText aria-label="SSH public key" select="text" maxW="100%">{state.publicKey}</PublicKeyText>
-            {Platform.OS === "web" ? (
-              <RowActions><RowAction onPress={() => void copy(state.publicKey)}>{state.copied ? "Copied" : "Copy"}</RowAction></RowActions>
-            ) : null}
+            <RowActions><RowAction onPress={() => void copy(state.publicKey)}>{state.copied ? "Copied" : "Copy"}</RowAction></RowActions>
           </>
         ) : null}
         {state.status === "failed" ? <ErrorText mt="0">{state.message}</ErrorText> : null}
