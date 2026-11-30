@@ -76,8 +76,9 @@ const tapIcon = () => shell(`am start -n ${PACKAGE}/.MainActivity -a android.int
 const dismiss = async () => { const w = (await screen()).find(is("Wait")); if (w !== undefined) { note("a System UI dialog was in the way"); await tap(w); } };
 const line = async () => { for (let i = 0; i < 5; i++) { const l = (await screen()).flatMap((n) => n.words).find((w) => w.includes("· runtime ")); if (l !== undefined) return l; await dismiss(); await swipe(); } return ""; };
 const short = (l: string) => l.replace(/ · runtime.*?(update [0-9a-f]{8}|built-in).*/, " $1");
+const inRecents = () => shell("dumpsys activity recents | grep -c 'Recent #.*sh.jive.app'").trim() !== "0";
 const leaveBy: Record<string, () => Promise<void>> = {
-  "swiped from recents": async () => { shell("input keyevent KEYCODE_APP_SWITCH"); await pause(4); shot("recents"); shell("input swipe 540 1300 540 100 200"); await pause(4); },
+  "swiped from recents": async () => { shell("input keyevent KEYCODE_APP_SWITCH"); await pause(4); shot("recents"); for (let i = 0; i < 4 && inRecents(); i++) { shell("input swipe 540 1300 540 50 120"); await pause(3); } shot("recents-after"); note(`the card after the swipe: ${inRecents() ? "STILL in recents" : "gone from recents"}`); },
   "Back": async () => { shell("input keyevent KEYCODE_BACK"); await pause(4); },
   "Home": async () => { shell("input keyevent KEYCODE_HOME"); await pause(4); },
   "Home, then 60 seconds": async () => { shell("input keyevent KEYCODE_HOME"); await pause(60); },
