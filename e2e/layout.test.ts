@@ -44,6 +44,8 @@ test("every page can be read and pressed in full, and the check fails on a page 
           }),
         });
         yield* inBrowser("a short window", () => page.setViewportSize({ width: 412, height: 480 }));
+        // The dropped list is drawn again for the new window's height; measured before that, the page has the old one's.
+        yield* Effect.sleep("500 millis");
         const tall = yield* inBrowser("measure the page's height", () => page.evaluate(() => {
           const scroller = [...document.querySelectorAll("div")].filter((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowY)).at(-1);
           return scroller !== undefined && scroller.scrollHeight > scroller.clientHeight + 60;
