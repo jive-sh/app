@@ -33,7 +33,7 @@ async function screen(name?: string): Promise<ReadonlyArray<Node>> {
 }
 const is = (w: string) => (n: Node) => n.words.includes(w);
 const has = (w: string) => (n: Node) => n.words.some((x) => x.includes(w));
-async function waitFor(m: (n: Node) => boolean, seconds: number) { const end = Date.now() + seconds * 1000; for (;;) { const n = (await screen()).find(m); if (n !== undefined || Date.now() > end) return n; await pause(2); } }
+async function waitFor(m: (n: Node) => boolean, seconds: number) { const end = Date.now() + seconds * 1000; for (;;) { const all = await screen(); const n = all.find(m); if (n !== undefined || Date.now() > end) return n; const wait = all.find((x) => x.pkg !== PACKAGE && x.words.includes("Wait")); if (wait !== undefined) { note("a System UI dialog was in the way"); shell(`input tap ${Math.round((wait.x1 + wait.x2) / 2)} ${Math.round((wait.y1 + wait.y2) / 2)}`); } await pause(2); } }
 const tap = async (n: Node | undefined) => { if (n === undefined) return false; shell(`input tap ${Math.round((n.x1 + n.x2) / 2)} ${Math.round((n.y1 + n.y2) / 2)}`); await pause(3); return true; };
 const shot = (name: string) => writeFileSync(`out/${name}.png`, adb("exec-out", "screencap", "-p").bytes);
 const launch = () => shell(`am start -W -n ${PACKAGE}/.MainActivity`);
@@ -58,6 +58,18 @@ const versionLine = async () => (await find(has("· runtime ")))?.words.find((w)
 const install = (apk: string) => { const r = adb("install", "-r", apk); check(`${apk} installs`, (r.text + r.err).includes("Success"), (r.text + r.err).trim()); };
 
 note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop ro.build.version.sdk")} ${shell("wm size")}`);
+/** Whether a real HTTP request from the device is answered. */
+const probe = () => { const said = shell("(printf 'HEAD / HTTP/1.0\\r\\nHost: www.google.com\\r\\n\\r\\n'; sleep 4) | toybox nc -w 8 www.google.com 80 2>&1 | head -1").trim(); return { answered: /^HTTP\/1/.test(said), said: said.slice(0, 90) }; };
+/** Cuts every way out at the test image's firewall and proves it, after proving the probe can see a way out. */
+async function cutNetwork() {
+  const root = adb("root"); adb("wait-for-device"); await pause(5); note("adb root: " + (root.text + root.err).trim() + ", now " + shell("whoami"));
+  let before = probe(); for (let i = 0; i < 20 && !before.answered; i++) { await pause(3); before = probe(); }
+  check("before cutting it, the emulator's network answers", before.answered, before.said);
+  for (const tables of ["iptables", "ip6tables"]) { const said = shell(tables + " -w 10 -I OUTPUT ! -o lo -j REJECT"); if (said !== "") note(tables + ": " + said); }
+  let after = probe(); for (let i = 0; i < 5 && after.answered; i++) { await pause(3); after = probe(); }
+  check("the emulator's network is off", !after.answered, after.said);
+  if (failures > 0) process.exit(1);
+}
 async function tabsCheck(where: string) {
   check(`${where}: the account page draws`, (await waitFor(is("Create an account"), 90)) !== undefined);
   await clear(`${where}-account`); const now = await screen(); shot(`${where}-account`);
@@ -179,14 +191,13 @@ if (mode === "nokill") {
   }
   noCrash("after-keyboard");
 } else if (mode === "candidate") {
-  shell("cmd connectivity airplane-mode enable"); shell("svc wifi disable"); shell("svc data disable"); await pause(4);
-  const ping = shell("ping -c 1 -W 2 8.8.8.8");
-  check("the emulator's network is off", !/ 0% packet loss|1 received/.test(ping), ping);
-  if (failures > 0) process.exit(1);
+  await cutNetwork();
   adb("logcat", "-c");
   install("copy-a.apk"); launch();
   const line = await tabsCheck("a");
   check("a: it runs the candidate's JavaScript on runtime 0.5.0", line.includes("Jive " + process.env["CANDIDATE"]) && line.includes("runtime 0.5.0"), line);
+  stop(); launch(); let offline = ""; for (let i = 0; i < 15 && !offline.includes("couldn't"); i++) { await pause(3); offline = (await screen()).flatMap((n) => n.words).find((w) => w.includes("· runtime ")) ?? ""; } note(`a offline: ${offline}`);
+  check("a: offline, the line says no connection and nothing raw", /· couldn't check for a new version: no connection$/.test(offline), offline); shot("a-offline");
   noCrash("a"); stop(); launch(); await waitFor(is("Create an account"), 60); noCrash("a-relaunched");
   install("copy-b.apk"); stop(); launch();
   check("b: the signed-in account page draws", (await waitFor(is("Sign out"), 90)) !== undefined); await clear("b-account"); shot("b-account"); await swipe(); await clear("b-account-scrolled"); shot("b-account-scrolled"); for (let i = 0; i < 3; i++) { shell("input swipe 540 700 540 1700 300"); await pause(1); }
@@ -203,6 +214,10 @@ if (mode === "nokill") {
   await clear("b-approval"); const approval = await screen(); shot("b-approval");
   for (const text of ["Layout MacBook Pro", "⚠ Not trusted", "Toronto, Ontario, CA", "203.0.113.7"]) check(`b: the approval page shows ${text}`, approval.some(is(text)));
   noCrash("b-approval");
+  // Sign out, with no network: the push token can't be read, and that must not keep the person signed in.
+  stop(); launch(); const out = await waitFor(is("Sign out"), 60); adb("logcat", "-c"); await tap(out);
+  let calls: ReadonlyArray<string> = []; for (let i = 0; i < 10 && !calls.includes("sessions:signOut"); i++) { await pause(3); calls = [...adb("logcat", "-d", "-v", "brief").text.matchAll(/prelude call (\S+?)['"]?\s/g)].map((m) => m[1]!); }
+  check("b: Sign out ends the session though the push token can't be read", calls.includes("sessions:signOut"), calls.join(" ")); noCrash("b-sign-out");
   for (const copy of [{ apk: "copy-z.apk", fixed: true }, { apk: "copy-y.apk", fixed: false }]) {
     install(copy.apk); stop(); launch(); const t = await tabsTop(); shot(copy.fixed ? "z-no-insets" : "y-no-insets-control");
     check(copy.fixed ? "z: with no insets from the window, nothing is under the status bar" : "y: the control, the same without the fix, is drawn under the status bar", t.found && (copy.fixed ? t.top >= t.bar : t.top >= 0 && t.top < t.bar), JSON.stringify(t));

@@ -21,6 +21,10 @@ jobs:
           echo "OFFERED_UPDATE=$(grep -a -oE '"id":"[0-9a-f-]{36}"' manifest.txt | head -1 | cut -d'"' -f4)" >> "$GITHUB_ENV"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Room for the emulator
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / && test "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -ge 12
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -28,6 +32,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
+          cores: 4
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bun android-simple/run.ts live
