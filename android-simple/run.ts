@@ -81,9 +81,17 @@ if (mode === "keyboard") {
     note(`${size}: keyboard ${JSON.stringify(ime)}; focused field ${focused?.[2]}..${focused?.[4]}; Create ${JSON.stringify(now.find(is("Create"))?.y2)}`);
     check(`${size}: the keyboard is open`, ime.shown && ime.top !== undefined, ime.raw);
     check(`${size}: Admin key, being typed into, is above it`, focused !== null && ime.top !== undefined && +focused[4]! <= ime.top);
-    shell(`input swipe 540 ${Math.round(Number(size.split("x")[1]) * 0.42)} 540 ${Math.round(Number(size.split("x")[1]) * 0.12)} 400`); await pause(2); const create = (await screen()).find(is("Create")); shot(`kb-${size}-swiped`);
+    let create: Node | undefined; for (let i = 0; i < 4; i++) { shell(`input swipe 540 ${Math.round(Number(size.split("x")[1]) * 0.42)} 540 ${Math.round(Number(size.split("x")[1]) * 0.22)} 400`); await pause(2); create = (await screen()).find(is("Create")); if (create !== undefined && ime.top !== undefined && create.y2 <= ime.top) break; } shot(`kb-${size}-swiped`);
     check(`${size}: Create can be scrolled above the keyboard`, create !== undefined && ime.top !== undefined && create.y2 <= ime.top, JSON.stringify(create));
-    shell("input keyevent 111"); await pause(1);
+    shell("input keyevent 111"); await pause(2); await clear(`kb-${size}-closed`); shot(`kb-${size}-closed`);
+    stop(); shell(`am start -W -n ${PACKAGE}/.MainActivity -a android.intent.action.VIEW -d https://jive.sh/login?request=test-request`); await dismiss(); await waitFor(is("Sign in"), 60);
+    let box: Node | undefined; for (let i = 0; i < 4 && box === undefined; i++) { box = (await screen()).find(is("Trust this machine")); if (box === undefined) await swipe(); } await tap(box);
+    let nick: Node | undefined; for (let i = 0; i < 4 && nick === undefined; i++) { nick = (await screen()).find((n) => n.words.includes("Layout MacBook Pro") && n.y2 - n.y1 > 70); if (nick === undefined) await swipe(); } await tap(nick); await pause(3); shell("input text z"); await pause(2);
+    const ime2 = imeTop(); const f2 = /<node [^>]*class="android.widget.EditText"[^>]*focused="true"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(shell("uiautomator dump /sdcard/k.xml > /dev/null; cat /sdcard/k.xml")); shot(`kb-${size}-approval`);
+    check(`${size}: the approval page's Nickname, being typed into, is above the keyboard`, f2 !== null && ime2.top !== undefined && +f2[4]! <= ime2.top, `field ${f2?.[2]}..${f2?.[4]} keyboard ${ime2.top} shown ${ime2.shown}`);
+    let sign: Node | undefined; for (let i = 0; i < 4; i++) { sign = (await screen()).find(is("Sign in")); if (sign !== undefined && ime2.top !== undefined && sign.y2 <= ime2.top) break; shell(`input swipe 540 ${Math.round(Number(size.split("x")[1]) * 0.42)} 540 ${Math.round(Number(size.split("x")[1]) * 0.22)} 400`); await pause(2); }
+    check(`${size}: the approval page's Sign in can be reached with the keyboard open`, sign !== undefined && ime2.top !== undefined && sign.y2 <= ime2.top, JSON.stringify(sign)); shot(`kb-${size}-approval-signin`);
+    shell("input keyevent 111"); await pause(1); noCrash(`kb-${size}`);
   }
 } else if (mode === "after") {
   const colour = () => { const raw = Buffer.from(adb("exec-out", "screencap").bytes); const w = raw.readUInt32LE(0), h = raw.readUInt32LE(4), s = raw.length - w * h * 4; const n = new Map<string, number>(); for (let p = s; p + 3 < raw.length; p += 388) { const c = `${raw[p]},${raw[p + 1]},${raw[p + 2]}`; n.set(c, (n.get(c) ?? 0) + 1); } return [...n].sort((x, y) => y[1] - x[1])[0]![0]; };
@@ -117,7 +125,7 @@ if (mode === "keyboard") {
   adb("logcat", "-c");
   install("copy-a.apk"); launch();
   const line = await tabsCheck("a");
-  check("a: it runs the candidate's JavaScript on runtime 0.5.0", line.includes("Jive 0.14.1") && line.includes("runtime 0.5.0"), line);
+  check("a: it runs the candidate's JavaScript on runtime 0.5.0", line.includes("Jive 0.14.2") && line.includes("runtime 0.5.0"), line);
   noCrash("a"); stop(); launch(); await waitFor(is("Create an account"), 60); noCrash("a-relaunched");
   install("copy-b.apk"); stop(); launch();
   check("b: the signed-in account page draws", (await waitFor(is("Sign out"), 90)) !== undefined); await clear("b-account"); shot("b-account"); await swipe(); await clear("b-account-scrolled"); shot("b-account-scrolled"); for (let i = 0; i < 3; i++) { shell("input swipe 540 700 540 1700 300"); await pause(1); }
