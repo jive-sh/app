@@ -16,8 +16,8 @@ export const Title = styled(Text, { color: "color", fontSize: 32, fontWeight: "6
 
 export const Subtitle = styled(Text, { color: "muted-color", fontSize: 16 });
 
-/** One section of a page, under its heading. */
-export const Panel = styled(YStack, { items: "center", gap: "3", mt: "6", minW: 260 });
+/** One section of a page, under its heading. Its width is the page's own, so Android knows it before it wraps any text in it. */
+export const Panel = styled(YStack, { items: "center", gap: "3", mt: "6", w: "100%", maxW: 360 });
 
 export const Heading = styled(Text, { color: "color", fontSize: 24, fontWeight: "500" });
 

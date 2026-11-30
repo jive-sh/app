@@ -39,6 +39,14 @@ const launch = () => shell(`am start -W -n ${PACKAGE}/.MainActivity`);
 const stop = () => shell(`am force-stop ${PACKAGE}`);
 const swipe = async () => { shell("input swipe 540 1600 540 700 400"); await pause(1.5); };
 async function find(m: (n: Node) => boolean) { for (let i = 0; i < 8; i++) { const n = (await screen()).find(m); if (n !== undefined) return n; await swipe(); } return undefined; }
+/** No two texts or controls are drawn over each other, unless one is inside the other; nothing is under Android's bars. */
+async function clear(where: string) {
+  const own = (await screen(where)).filter((n) => n.pkg === PACKAGE && n.words.length > 0 && n.x2 > n.x1 && n.y2 > n.y1);
+  const inside = (a: Node, b: Node) => a.x1 >= b.x1 - 1 && a.x2 <= b.x2 + 1 && a.y1 >= b.y1 - 1 && a.y2 <= b.y2 + 1;
+  const hits: Array<string> = [];
+  for (const [i, a] of own.entries()) for (const b of own.slice(i + 1)) if (!inside(a, b) && !inside(b, a) && Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) > 2 && Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1) > 2) hits.push(`${a.words[0]} over ${b.words[0]}`);
+  check(`${where}: nothing is drawn over anything else`, own.length > 3 && hits.length === 0, hits.join(" | "));
+}
 function noCrash(where: string) {
   const log = adb("logcat", "-d", "-v", "threadtime").text; writeFileSync(`out/${where}.logcat.txt`, log); adb("logcat", "-c");
   const bad = log.split("\n").filter((l) => /FATAL EXCEPTION|Fatal signal|E ReactNativeJS|JavascriptException|UnsatisfiedLink|Invariant Violation/.test(l));
@@ -51,7 +59,7 @@ const install = (apk: string) => { const r = adb("install", "-r", apk); check(`$
 note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop ro.build.version.sdk")} ${shell("wm size")}`);
 async function tabsCheck(where: string) {
   check(`${where}: the account page draws`, (await waitFor(is("Create an account"), 90)) !== undefined);
-  const now = await screen(`${where}-account`); shot(`${where}-account`);
+  await clear(`${where}-account`); const now = await screen(); shot(`${where}-account`);
   const a = now.find(is("Accounts")), o = now.find(is("Organizations"));
   check(`${where}: Accounts and Organizations are side by side at the top`, a !== undefined && o !== undefined && Math.abs(a.y1 - o.y1) < 4 && a.x2 <= o.x1 + 2 && a.y1 < 500, JSON.stringify({ a, o }));
   check(`${where}: the Organizations tab opens`, await tap(o) && (await waitFor(has("Sign in again"), 30)) !== undefined); shot(`${where}-organizations`);
@@ -67,12 +75,12 @@ if (mode === "candidate") {
   adb("logcat", "-c");
   install("copy-a.apk"); launch();
   const line = await tabsCheck("a");
-  check("a: it runs the candidate's JavaScript on runtime 0.5.0", line.includes("Jive 0.14.0") && line.includes("runtime 0.5.0"), line);
+  check("a: it runs the candidate's JavaScript on runtime 0.5.0", line.includes("Jive 0.14.1") && line.includes("runtime 0.5.0"), line);
   noCrash("a"); stop(); launch(); await waitFor(is("Create an account"), 60); noCrash("a-relaunched");
   install("copy-b.apk"); stop(); launch();
-  check("b: the signed-in account page draws", (await waitFor(is("Sign out"), 90)) !== undefined); await screen("b-account"); shot("b-account");
+  check("b: the signed-in account page draws", (await waitFor(is("Sign out"), 90)) !== undefined); await clear("b-account"); shot("b-account"); await swipe(); await clear("b-account-scrolled"); shot("b-account-scrolled"); for (let i = 0; i < 3; i++) { shell("input swipe 540 700 540 1700 300"); await pause(1); }
   await tap((await screen()).find(is("Organizations")));
-  const plus = await waitFor(is("+ New"), 40); const listed = await screen("b-dropdown"); shot("b-dropdown");
+  const plus = await waitFor(is("+ New"), 40); await clear("b-dropdown"); const listed = await screen(); shot("b-dropdown");
   const entries = ["open-empires", "jive-sh"].map((n) => listed.find(is(n)));
   check("b: the organization dropdown is open, vertical, + New last", plus !== undefined && entries.every((e) => e !== undefined && e.y2 <= plus.y1 + 2), JSON.stringify({ plus, entries }));
   check("b: an organization opens from it", await tap(listed.find(is("jive-sh"))) && (await waitFor(has("fiery-rat-314"), 30)) !== undefined); shot("b-organization");
@@ -81,7 +89,7 @@ if (mode === "candidate") {
   noCrash("b"); stop();
   shell(`am start -W -n ${PACKAGE}/.MainActivity -a android.intent.action.VIEW -d https://jive.sh/login?request=test-request`);
   check("b: the approval page draws with Sign in visible", (await waitFor(is("Sign in"), 60)) !== undefined);
-  const approval = await screen("b-approval"); shot("b-approval");
+  await clear("b-approval"); const approval = await screen(); shot("b-approval");
   for (const text of ["Layout MacBook Pro", "⚠ Not trusted", "Toronto, Ontario, CA", "203.0.113.7"]) check(`b: the approval page shows ${text}`, approval.some(is(text)));
   noCrash("b-approval");
 } else {
