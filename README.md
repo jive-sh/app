@@ -21,7 +21,7 @@ through its published client, `@jive-sh/server-client`, whose `convexUrl` is the
 | Every page | Drawn with [Tamagui](https://tamagui.dev) 3 in the chosen theme: `tamagui.config.ts` makes Tamagui's light and dark themes with the app's palettes over them (`src/theme/palettes.ts` holds every colour), `src/theme` puts `TamaguiProvider` at the root with the theme the Appearance choice names, and `src/theme/components.tsx` holds the Tamagui components the pages are built from, scrolling, and ending with the version line: `Jive <this package's version> · website` on the website; in the app `Jive <version> · runtime <runtime version> · update <EAS update id>, published <when>`, or `· built-in, no update running` when the app runs the code its APK was built with (`src/runningVersion`, from expo-updates). |
 | `/` in the app, signed in | Also **Phone approval**: turn it on and this phone receives the account's program sign-in requests as notifications. |
 | `/` on the website, anyone | **The Jive app**: on a computer, a QR code for the Android app's install page; on an Android phone, an "Install the Jive app" link to it. The link comes from `/install-links.json`, which every deploy writes from the newest EAS build of the production profile (jive-abstract-app-expo's install links), so it is never in this code. |
-| `/` on the website, signed in | Also **Add a phone**: approves a sign-in request with this computer's passkey and shows its link as a QR code. |
+| `/` on the website, signed in | Also **Add a phone**: asks for one of the account's passkeys and shows the link it opens (`keychain:openPhoneLink`) as a QR code. |
 | `/add-phone?request=<id>&claim=<secret>` | In the app, opened by scanning that QR code: claims the session, creates a passkey on the phone for the account, and turns on phone approval, each step on its own. On the website it says to open the link on the phone. |
 
 The session token is sent as the `sessionToken` argument of each call. `src/` holds only React Native code; the web
@@ -70,11 +70,12 @@ it through `auth:signIn`, as the website does. The passkey works in the app beca
 `delegate_permission/common.get_login_creds`; the server accepts the app's `android:apk-key-hash:` origin from the
 same file.
 
-**A phone without the account's passkey.** A passkey in iCloud Keychain does not reach an Android phone. So "Add a phone" on the website opens a sign-in request, approves it
-with the computer's passkey, and shows `/add-phone?request=<id>&claim=<secret>` as a QR code; the phone's camera opens
+**A phone without the account's passkey.** A passkey in iCloud Keychain does not reach an Android phone. So "Add a phone" on the website asks for one of the
+account's passkeys (`keychain:phoneLinkChallenge`), opens a link with it (`keychain:openPhoneLink`), and shows `/add-phone?request=<id>&claim=<secret>` as a QR code; the phone's camera opens
 it in the app (App Links), which claims that session (`signInRequests:claim`), creates a passkey on the phone with the
-account's own user handle (`auth:addPasskeyOptions`, `auth:addPasskey`) and turns on phone approval. The link works
-once, for ten minutes, like any sign-in request. A phone that already holds the account's passkey skips the passkey
+account's own user handle (`auth:addPasskeyOptions`, `auth:addPasskey`) and turns on phone approval. When the server
+refuses the passkey, the page shows its sentence and still turns on phone approval. The link works once,
+for ten minutes, like any sign-in request. A phone that already holds the account's passkey skips the passkey
 step (the options exclude it).
 
 Push on Android needs Firebase Cloud Messaging: the Firebase project `jive-sh` (owned by alex.l.leung@gmail.com)
