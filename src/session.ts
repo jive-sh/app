@@ -3,9 +3,7 @@ import { ConvexError } from "convex/values";
 import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
 import { checkIns } from "./deviceCheckIn/checkIns";
-import { phoneApproval } from "./phoneApproval";
 import { server } from "./server";
-import { signOutSteps } from "./signOutSteps";
 
 /**
  * The page's side of signing in, against @jive-sh/server (`server.ts`). Where the session token is kept and how a passkey is asked for differ by
@@ -34,15 +32,34 @@ async function signedInToken(): Promise<string> {
   return token;
 }
 
-/** Signs out here (`signOutSteps`). */
+/**
+ * Signs this device out on the server, which ends every session it holds and its remote approval, then forgets the session
+ * here: in that order, so a sign-out the server never heard of can be tried again.
+ */
 export async function signOut(): Promise<void> {
   const token = await storedToken();
-  if (token === undefined) return;
-  await signOutSteps({
-    turnOffApproval: phoneApproval.supported ? () => phoneApproval.turnOff(token) : undefined,
-    endSession: async () => { await server.mutation(api.sessions.signOut, { sessionToken: token }); },
-    forget: () => deviceCredentials.forgetToken(),
-  });
+  if (token !== undefined) await server.mutation(api.sessions.signOut, { sessionToken: token });
+  await deviceCredentials.forgetToken();
+}
+
+/** Signs another device out: every session it holds ends, and it gets no more requests. */
+export async function signOutDevice(deviceId: string): Promise<void> {
+  await server.mutation(api.linkedDevices.signOut, { sessionToken: await signedInToken(), deviceId });
+}
+
+/** Stops a device's sign-in requests; any of the account's devices may. */
+export async function turnOffRemoteApproval(deviceId: string): Promise<void> {
+  await server.mutation(api.linkedDevices.turnOffRemoteApproval, { sessionToken: await signedInToken(), deviceId });
+}
+
+/** Refuses a program's request: it can't be approved any more, and the program is told. */
+export async function refuseSignInRequest(requestId: SignInRequestId): Promise<void> {
+  await server.mutation(api.signInRequests.refuse, { sessionToken: await signedInToken(), requestId });
+}
+
+/** Sets what the account is shown as, and answers it as the server stored it. */
+export async function setUsername(username: string): Promise<string> {
+  return (await server.mutation(api.accounts.setUsername, { sessionToken: await signedInToken(), username })).username;
 }
 
 /** Keeps a session just opened here, and tells the server which device it is on. */
@@ -60,10 +77,10 @@ export async function loadAccount(): Promise<Account | undefined> {
 }
 
 /** Creates an account: a passkey and nothing else. Its handle is derived on the server. */
-export async function createAccount(approval?: SignInRequestApproval): Promise<void> {
+export async function createAccount(): Promise<void> {
   const { options } = await server.action(api.auth.registrationOptions, {});
   const response = await withoutRestart(() => deviceCredentials.createPasskey(options));
-  const opened = await server.action(api.auth.register, { challenge: options.challenge, response, ...approvalArgumentsOf(approval) });
+  const opened = await server.action(api.auth.register, { challenge: options.challenge, response });
   await keepSession(opened.sessionToken);
 }
 
@@ -192,6 +209,24 @@ export type Passkey = Awaited<ReturnType<typeof loadKeychain>>["passkeys"][numbe
 /** Names a passkey; a blank name leaves it without one. */
 export async function renamePasskey(input: { readonly passkeyId: string; readonly name: string }): Promise<void> {
   await server.mutation(api.keychain.renamePasskey, { sessionToken: await signedInToken(), ...input });
+}
+
+/** What removing a passkey takes: the devices it signs out, and the challenge another of the account's passkeys answers. */
+export interface PasskeyRemoval {
+  readonly passkeyId: string;
+  readonly options: { readonly challenge: string };
+  readonly endsSessions: ReadonlyArray<{ readonly deviceId: string; readonly name?: string; readonly thisDevice: boolean }>;
+}
+
+export async function askToRemovePasskey(passkeyId: string): Promise<PasskeyRemoval> {
+  const { options, endsSessions } = await server.action(api.keychain.removePasskeyChallenge, { sessionToken: await signedInToken(), passkeyId });
+  return { passkeyId, options, endsSessions };
+}
+
+/** Removes the passkey once another of the account's passkeys says yes. */
+export async function removePasskey(removal: PasskeyRemoval): Promise<void> {
+  const response = await withoutRestart(() => deviceCredentials.usePasskey(removal.options));
+  await server.action(api.keychain.removePasskey, { sessionToken: await signedInToken(), passkeyId: removal.passkeyId, challenge: removal.options.challenge, response });
 }
 
 /** Adds a passkey to the account: one it already has says yes, then this device makes the new one. */

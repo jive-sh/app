@@ -173,6 +173,15 @@ export const seedOrganizationWithServer = Effect.fn(function* (input: { readonly
   yield* runToCompletion({ command: "bunx", args: ["convex", "run", "organizations:insert", JSON.stringify({ ...input, createdByAccountId: creator._id })], cwd: SERVER_DIR });
 });
 
+/** Gives an account on the local backend a second passkey, which nothing here can use, for one to be removed. */
+export const addPasskeyRow = Effect.fn(function* (input: { readonly username: string }) {
+  const account = (yield* accountRows()).find(({ username }) => username === input.username);
+  if (account === undefined) return yield* Effect.fail(`no account named ${input.username}`);
+  const file = resolve(SCRATCH_DIR, "passkeys.jsonl");
+  yield* Effect.promise(() => Bun.write(file, JSON.stringify({ accountId: account._id, credentialId: `e2e-${crypto.randomUUID()}`, publicKey: "pQECAyYgASFYIA", createdAt: Date.now(), name: "Old phone" })));
+  yield* runToCompletion({ command: "bunx", args: ["convex", "import", "--table", "passkeys", "--append", "--yes", "--format", "jsonLines", file], cwd: SERVER_DIR });
+});
+
 /** Gives an account on the local backend another username: handles are derived at sign-up, so none can be asked for. */
 export const renameAccount = Effect.fn(function* (input: { readonly from: string; readonly to: string }) {
   const rows = yield* accountRows();

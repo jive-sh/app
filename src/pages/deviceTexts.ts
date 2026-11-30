@@ -25,10 +25,11 @@ export function activeText({ activeNow, lastActiveAt, now }: { readonly activeNo
 /** What a device is called: the name it was given or reports, "unknown" while it has reported nothing. */
 export const deviceNameOf = (device: { readonly name?: string }): string => device.name ?? "unknown";
 
-/** What a device says of itself under its name: its own name for itself when it was given another, and a computer's key. */
-export function deviceDetail(device: { readonly name?: string; readonly osName?: string; readonly keyName?: string }): string | undefined {
+/** What a device is, under its name: its own name for itself when it was given another, or its kind, and then a computer's key. */
+export function deviceDetail(device: { readonly name?: string; readonly osName?: string; readonly keyName?: string; readonly kind: "phone" | "browser" | "computer" | "unknown" }): string | undefined {
+  const what = device.osName !== undefined && device.osName !== device.name ? device.osName : device.kind === "unknown" ? undefined : device.kind;
   const parts = [
-    ...(device.osName === undefined || device.osName === device.name ? [] : [device.osName]),
+    ...(what === undefined ? [] : [what]),
     ...(device.keyName === undefined ? [] : [`key ${device.keyName}`]),
   ];
   return parts.length === 0 ? undefined : parts.join(" · ");

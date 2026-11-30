@@ -5,15 +5,16 @@ const answers: Record<string, unknown> = {
   "ssh:publicKey": { publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAndroidSimpleTestKeyAndroidSimpleTest android-simple@jive.sh" },
   "machines:list": [
     { machineId: "m", name: "agenticloud", osName: "agenticloud", keyName: "bygone-resolute-puma", trusted: true, lastSignedInAt: now, location: { city: "Toronto", region: "Ontario", countryCode: "CA", latitude: 43.7, longitude: -79.4 } },
-    { machineId: "n", name: "A laptop with a long name from its OS", osName: "x", keyName: "charm-cedar-slice", trusted: false, lastSignedInAt: now - 86400000 },
+    { machineId: "n", name: "A laptop with a long name from its OS", osName: "Alex's MacBook Pro", keyName: "charm-cedar-slice", trusted: false, lastSignedInAt: now - 86400000 },
   ],
   "approvalDevices:list": [],
   "linkedDevices:list": { activeWithinMs: 300000, devices: [
     { deviceId: "p", name: "Alex's phone", osName: "Pixel 10 Pro", kind: "phone", thisDevice: true, signedIn: true, activeNow: true, lastActiveAt: now, remoteApproval: "off" },
     { deviceId: "m", name: "agenticloud", osName: "agenticloud", keyName: "bygone-resolute-puma", kind: "computer", trusted: true, thisDevice: false, signedIn: true, activeNow: true, lastActiveAt: now },
-    { deviceId: "n", name: "A laptop with a long name from its OS", osName: "x", keyName: "charm-cedar-slice", kind: "computer", trusted: false, thisDevice: false, signedIn: false, activeNow: false, lastActiveAt: now - 2 * 86400000 },
+    { deviceId: "n", name: "A laptop with a long name from its OS", osName: "Alex's MacBook Pro", keyName: "charm-cedar-slice", kind: "computer", trusted: false, thisDevice: false, signedIn: false, activeNow: false, lastActiveAt: now - 2 * 86400000 },
     { deviceId: "b", name: "Chrome on macOS", osName: "Chrome on macOS", kind: "browser", thisDevice: false, signedIn: true, activeNow: false, lastActiveAt: now - 5 * 86400000 },
     { deviceId: "t", name: "Tablet", osName: "Pixel Tablet", kind: "phone", thisDevice: false, signedIn: true, activeNow: false, lastActiveAt: now - 3600000, remoteApproval: "off" },
+    { deviceId: "o", name: "Old phone", osName: "Pixel 6", kind: "phone", thisDevice: false, signedIn: true, activeNow: false, lastActiveAt: now - 7200000, remoteApproval: "on" },
     { deviceId: "u", kind: "unknown", thisDevice: false, signedIn: true, activeNow: false },
   ] },
   "linkedDevices:history": [

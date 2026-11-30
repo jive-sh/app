@@ -6,7 +6,7 @@
       "name": "@jive-sh/app",
       "dependencies": {
         "@expo/metro-runtime": "58.0.16",
-        "@jive-sh/server-client": "^0.27.3",
+        "@jive-sh/server-client": "^0.30.0",
         "@simplewebauthn/browser": "^14.0.0",
         "@tamagui/config": "3.3.3",
         "@tamagui/core": "3.3.3",
@@ -371,7 +371,7 @@
 
     "@jest/types": ["@jest/types@29.6.3", "", { "dependencies": { "@jest/schemas": "^29.6.3", "@types/istanbul-lib-coverage": "^2.0.0", "@types/istanbul-reports": "^3.0.0", "@types/node": "*", "@types/yargs": "^17.0.8", "chalk": "^4.0.0" } }, "sha512-u3UPsIilWKOM3F9CXtrG8LEJmNxwoCQC/XVj4IKYXvvpx7QIi/Kg1LI5uDmDpKlac62NUtX7eLjRh+jVZcLOzw=="],
 
-    "@jive-sh/server-client": ["@jive-sh/server-client@0.27.3", "", { "peerDependencies": { "convex": "^1.48.0" } }, "sha512-6rlIlOzh+EI9wmJ+YZrmsElNSoUnYtnLzRLEkvkwVUOUZ7XYigSiwScVZMhhJyLofuKLer7h1MqgLXir4/E2Cw=="],
+    "@jive-sh/server-client": ["@jive-sh/server-client@0.30.0", "", { "peerDependencies": { "convex": "^1.48.0" } }, "sha512-+crYSfS8+trINQOoMEwYCvrD4fx+T+XZ0oEmbmQA5oNdXdOwoKgTL4uDdhAZs+8gzKlK/SbHA7lAbEQsecvsGw=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 

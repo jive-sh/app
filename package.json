@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@expo/metro-runtime": "58.0.16",
-    "@jive-sh/server-client": "^0.27.3",
+    "@jive-sh/server-client": "^0.30.0",
     "@simplewebauthn/browser": "^14.0.0",
     "@tamagui/config": "3.3.3",
     "@tamagui/core": "3.3.3",

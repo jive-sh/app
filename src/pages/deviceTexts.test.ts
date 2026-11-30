@@ -29,11 +29,11 @@ describe("what a device is called", () => {
   });
 
   test.each([
-    { name: "renamed, with a key", device: { name: "Work laptop", osName: "Alex's MacBook Pro", keyName: "charm-cedar-slice" }, text: "Alex's MacBook Pro · key charm-cedar-slice" },
-    { name: "under its own name", device: { name: "Pixel 10 Pro", osName: "Pixel 10 Pro" }, text: undefined },
-    { name: "under its own name, with a key", device: { name: "agenticloud", osName: "agenticloud", keyName: "bygone-resolute-puma" }, text: "key bygone-resolute-puma" },
-    { name: "nothing reported", device: {}, text: undefined },
-  ])("$name: $text", ({ device, text }) => {
+    { name: "renamed, with a key", device: { kind: "computer", name: "Work laptop", osName: "Alex's MacBook Pro", keyName: "charm-cedar-slice" }, text: "Alex's MacBook Pro · key charm-cedar-slice" },
+    { name: "under its own name", device: { kind: "phone", name: "Pixel 10 Pro", osName: "Pixel 10 Pro" }, text: "phone" },
+    { name: "under its own name, with a key", device: { kind: "computer", name: "agenticloud", osName: "agenticloud", keyName: "bygone-resolute-puma" }, text: "computer · key bygone-resolute-puma" },
+    { name: "nothing reported", device: { kind: "unknown" }, text: undefined },
+  ] as const)("$name: $text", ({ device, text }) => {
     expect(deviceDetail(device)).toBe(text as string);
   });
 });
