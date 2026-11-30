@@ -58,16 +58,17 @@ const versionLine = async () => (await find(has("· runtime ")))?.words.find((w)
 const install = (apk: string) => { const r = adb("install", "-r", apk); check(`${apk} installs`, (r.text + r.err).includes("Success"), (r.text + r.err).trim()); };
 
 note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop ro.build.version.sdk")} ${shell("wm size")}`);
-/** Whether the device can open a connection to the internet: ping can't tell, an emulator doesn't forward it. */
-const online = () => shell("toybox nc -w 4 u.expo.dev 443 < /dev/null && echo opened || echo refused").includes("opened") || shell("dumpsys connectivity | grep -c 'VALIDATED.*NOT_SUSPENDED'").trim() !== "0";
-/** Cuts every network and proves it, after proving the proof can see one. */
+/** What a real HTTPS request from the device gets: an HTTP status, or 000 when there is no way out. */
+const probe = () => shell("curl -s -o /dev/null -m 8 -w %{http_code} https://u.expo.dev/; echo").split("\n")[0]!.trim();
+/** Cuts every way out at the test image's firewall and proves it, after proving the probe can see a way out. */
 async function cutNetwork() {
-  let before = false; for (let i = 0; i < 20 && !before; i++) { before = online(); if (!before) await pause(3); }
-  check("before cutting it, the emulator's network is seen to be on", before);
-  let off = false;
-  for (let i = 0; i < 6 && !off; i++) { shell("svc wifi disable"); shell("svc data disable"); await pause(4); shell("cmd connectivity airplane-mode enable"); await pause(3); shell("svc wifi disable"); shell("cmd wifi set-wifi-enabled disabled"); await pause(4); off = !online(); }
-  check("the emulator's network is off", off, shell("dumpsys connectivity | grep -m3 NetworkAgentInfo").slice(0, 200));
-  if (!off) process.exit(1);
+  note("adb root: " + adb("root").text.trim()); adb("wait-for-device"); await pause(5);
+  let before = ""; for (let i = 0; i < 20 && !/^[1-5][0-9][0-9]$/.test(before); i++) { before = probe(); if (!/^[1-5][0-9][0-9]$/.test(before)) await pause(3); }
+  check("before cutting it, the emulator's network answers", /^[1-5][0-9][0-9]$/.test(before), before);
+  for (const tables of ["iptables", "ip6tables"]) { const said = shell(tables + " -w 10 -I OUTPUT ! -o lo -j REJECT"); if (said !== "") note(tables + ": " + said); }
+  let off = ""; for (let i = 0; i < 5 && off !== "000"; i++) { off = probe(); if (off !== "000") await pause(3); }
+  check("the emulator's network is off", off === "000", off);
+  if (off !== "000" || failures > 0) process.exit(1);
 }
 async function tabsCheck(where: string) {
   check(`${where}: the account page draws`, (await waitFor(is("Create an account"), 90)) !== undefined);
