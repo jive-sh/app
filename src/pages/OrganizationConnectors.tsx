@@ -1,30 +1,59 @@
+import { type ReactNode, useCallback, useState } from "react";
 import { connectorGroup, type ConnectorGroup, type ResourceRow } from "../connectors";
+import { GITHUB_DEVICE_FLOW_LIVE, mayConnectGitHub } from "../organizationGitHub";
+import { loadUsers } from "../organizationMemberships";
 import { loadConnectors } from "../organizationReads";
 import { ErrorText, Text, Value } from "../theme/components";
 import { DenseRow, Dim, Row, RowName, RowTop } from "../theme/rows";
-import { Spinner, YStack } from "../theme/tamagui";
+import { Spinner, XStack, YStack } from "../theme/tamagui";
+import { GitHubConnection } from "./GitHubConnection";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { useOrganizationRead } from "./useOrganizationRead";
 
-/** Connectors: a group per connector with its state, and the resources it holds as rows under it. */
-export function OrganizationConnectors({ organization: { name } }: OrganizationPageProps) {
-  const read = useOrganizationRead({ name, read: loadConnectors });
-  if (read.status === "loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
-  if (read.status === "failed") return <Row><ErrorText mt="0" text="left">{read.message}</ErrorText></Row>;
-  return <>{read.answer.map((connector) => <Group key={connector.kind} group={connectorGroup({ connector, now: read.at })} />)}</>;
+async function connectionControls(name: string) {
+  const { role } = await loadUsers(name);
+  if (role !== "owner") return { owner: false, connect: false };
+  return { owner: true, connect: GITHUB_DEVICE_FLOW_LIVE && await mayConnectGitHub(name) };
 }
 
-function Group({ group: { name, state, rows } }: { readonly group: ConnectorGroup }) {
+export function OrganizationConnectors({ organization: { name } }: OrganizationPageProps) {
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((current) => current + 1), []);
+  const read = useOrganizationRead({ name, read: loadConnectors, revision });
+  const controls = useOrganizationRead({ name, read: connectionControls, revision });
+  if (read.status === "loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
+  if (read.status === "failed") return <Row><ErrorText mt="0" text="left">{read.message}</ErrorText></Row>;
+  return <>{read.answer.map((connector) => (
+    <Group key={connector.kind} group={connectorGroup({ connector, now: read.at })} collapsed={connector.kind === "github"}>
+      {connector.kind === "github" && controls.status === "shown" && controls.answer.owner ? (
+        <GitHubConnection name={name} connected={connector.state === "connected"} canConnect={controls.answer.connect} onChanged={refresh} />
+      ) : null}
+    </Group>
+  ))}</>;
+}
+
+function Group({ group: { name, state, rows }, collapsed, children }: {
+  readonly group: ConnectorGroup;
+  readonly collapsed: boolean;
+  readonly children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const toggle = collapsed && rows.some(({ value }) => value !== undefined);
   return (
     <YStack role="group" aria-label={name}>
       <DenseRow pt="4">
         <RowTop>
-          <RowName>{name}</RowName>
+          {toggle ? (
+            <XStack role="button" tabIndex={0} aria-label={name + " repositories"} aria-expanded={expanded} cursor="pointer" onPress={() => setExpanded(!expanded)}>
+              <RowName>{name} {expanded ? "▴" : "▾"}</RowName>
+            </XStack>
+          ) : <RowName>{name}</RowName>}
           <YStack grow={1} />
           <Text fontSize={14}>{state}</Text>
         </RowTop>
       </DenseRow>
-      {rows.map((row) => <Resource key={row.key} row={row} />)}
+      {children}
+      {!toggle || expanded ? rows.map((row) => <Resource key={row.key} row={row} />) : null}
     </YStack>
   );
 }

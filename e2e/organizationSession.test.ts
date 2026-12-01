@@ -90,6 +90,7 @@ test("signing out discards the owner's organization list and its pending refresh
       }));
       const tab = (name: string) => page.getByRole("tab", { name, exact: true });
       yield* inBrowser("open the owner's Organizations", () => tab("Organizations").click());
+      yield* inBrowser("expand the owner's GitHub row", () => page.getByRole("button", { name: "GitHub repositories", exact: true }).click());
       yield* inBrowser("wait for the owner's private list and details", () => page.getByText("private-owner/private-repository", { exact: true }).waitFor());
       yield* inBrowser("close and reopen Organizations", async () => {
         await tab("Account").click();
