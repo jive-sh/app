@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { inBrowser, openWebsiteInBrowser, type WebsiteInBrowser } from "./support/browser";
 import { FAKE_TEAM, addPasskeyRow, fakeProjects, renameAccount, seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
 import { MACHINE_IP_ADDRESS, claimSignatureOf, createMachineKey, openMachineSignInRequest, type MachineKey, type MachineSignInRequest } from "./support/machine";
+import { answerUsage } from "./support/usage";
 import { serveWebsite } from "./support/website";
 
 /**
@@ -253,7 +254,7 @@ test("the home page lists the machine with its key name, trust, place and last s
   yield* inBrowser("open its history", () => browser.page.getByRole("button", { name: "History of E2E work laptop" }).click());
   const history = machineCard("E2E work laptop").getByRole("list", { name: "Login history" });
   yield* inBrowser("read an approval", () => history.getByText(/^✓ Approved/).first().waitFor());
-  yield* inBrowser("read when, what asked and where from", () => history.getByText(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M · .*jive login.* · reported near Toronto, Ontario, CA$/).first().waitFor());
+  yield* inBrowser("read when, what asked and where from", () => history.getByText(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M · .*jive login.* · Toronto, Ontario, CA$/).first().waitFor());
   yield* screenshot("home-machine-history");
   yield* inBrowser("hide its history", () => browser.page.getByRole("button", { name: "Hide history of E2E work laptop" }).click());
   expect(yield* inBrowser("count histories", () => history.count())).toBe(0);
@@ -310,28 +311,28 @@ test("a sign-out the server doesn't hear of keeps the session, says so, and work
   const before = yield* sessionToken();
   yield* inBrowser("cut the server off", () => browser.page.route("**/api/mutation", (route) => route.abort()));
   yield* inBrowser("try to sign out", () => here.getByRole("button", { name: "Sign out", exact: true }).click());
-  yield* inBrowser("say it failed", () => browser.page.getByText(/^Jive could not sign out: /).waitFor());
+  yield* inBrowser("say it failed", () => browser.page.getByText(/^Sign out: /).waitFor());
   yield* inBrowser("stay signed in", () => here.waitFor());
   expect(yield* sessionToken()).toBe(before);
   yield* inBrowser("bring the server back", () => browser.page.unroute("**/api/mutation"));
   yield* openHomeWithMachine("E2E studio");
 }));
 
-test("Keychain lists the account's passkeys, renames one, and says why this device can't hold a second", Effect.gen(function* () {
+test("Keychain lists the account's passkeys, renames one, and refuses a second on this device", Effect.gen(function* () {
   yield* openKeychain();
   const passkey = (name: string) => browser.page.getByRole("group", { name: `Passkey ${name}`, exact: true });
-  yield* inBrowser("read when it was added and used", () => passkey("Passkey").getByText(/^Added [A-Z][a-z]{2} \d{1,2} · last used today, on this device$/).waitFor());
+  yield* inBrowser("read when it was added and used", () => passkey("Passkey").getByText(/^Added [A-Z][a-z]{2} \d{1,2} · Used today · This device$/).waitFor());
   yield* inBrowser("start renaming it", () => browser.page.getByRole("button", { name: "Rename Passkey" }).click());
   yield* inBrowser("rename it", () => browser.page.getByLabel("Name for Passkey").fill("E2E authenticator"));
   yield* inBrowser("save", () => browser.page.getByRole("button", { name: "Save", exact: true }).click());
   yield* inBrowser("show its new name", () => passkey("E2E authenticator").waitFor());
   yield* screenshot("keychain");
   yield* inBrowser("add a passkey", () => browser.page.getByRole("button", { name: "Add a passkey" }).click());
-  yield* inBrowser("say this device has one", () => browser.page.getByText("This device already holds a passkey of this account.", { exact: true }).waitFor());
+  yield* inBrowser("say this device has one", () => browser.page.getByText("Already on this device", { exact: true }).waitFor());
   expect(yield* inBrowser("count the passkeys", () => browser.page.getByRole("group", { name: /^Passkey / }).count())).toBe(1);
 }));
 
-test("Preferences: the username changes to what the server stores, and its refusals are shown as it words them", Effect.gen(function* () {
+test("Preferences: the username changes to what the server stores, and its refusals are labels", Effect.gen(function* () {
   yield* inBrowser("open Preferences", () => browser.page.goto(`${website.origin}/preferences`));
   const shown = () => inBrowser("read the username", () => browser.page.getByLabel("Username", { exact: true }).textContent());
   yield* inBrowser("show the username", () => browser.page.getByLabel("Username", { exact: true }).waitFor());
@@ -339,7 +340,7 @@ test("Preferences: the username changes to what the server stores, and its refus
   yield* inBrowser("change it", () => browser.page.getByRole("button", { name: "Change username" }).click());
   yield* inBrowser("type a bad one", () => browser.page.getByLabel("New username").fill("-x"));
   yield* inBrowser("save", () => browser.page.getByRole("button", { name: "Save", exact: true }).click());
-  yield* inBrowser("show the refusal", () => browser.page.getByText("A username is 3 to 32 letters, digits and hyphens, and starts and ends with a letter or digit.", { exact: true }).waitFor());
+  yield* inBrowser("show the refusal", () => browser.page.getByText("3–32 letters, digits, hyphens", { exact: true }).waitFor());
   const name = `E2E-Name-${crypto.randomUUID().slice(0, 6)}`;
   yield* inBrowser("type a good one", () => browser.page.getByLabel("New username").fill(name));
   yield* inBrowser("save it", () => browser.page.getByRole("button", { name: "Save", exact: true }).click());
@@ -409,8 +410,9 @@ const tab = (name: string) =>browser.page.getByRole("tab", { name, exact: true }
 /** The one tab under Organizations. */
 const selector = () => browser.page.getByRole("tablist", { name: "Organization", exact: true }).getByRole("tab");
 const organizationCard = (name: string) => browser.page.getByRole("group", { name: `Organization ${name}`, exact: true });
-const serverRow = (name: string) => organizationCard(name).getByRole("group", { name: "Convex server", exact: true });
-const hostingRow = (name: string) => organizationCard(name).getByRole("group", { name: "Hosting", exact: true });
+const github = (name: string) => organizationCard(name).getByRole("group", { name: "GitHub", exact: true });
+const hosting = (name: string) => organizationCard(name).getByRole("group", { name: "Hosting", exact: true });
+const thisMonth = (name: string) => organizationCard(name).getByRole("group", { name: "This month", exact: true });
 const expectAddress = (path: string) => inBrowser(`be at ${path}`, () => browser.page.waitForURL(`${website.origin}${path}`));
 
 test("the selector under Organizations drops the organizations on Jive; choosing one opens its page, with its repositories, at its own address", Effect.gen(function* () {
@@ -424,7 +426,7 @@ test("the selector under Organizations drops the organizations on Jive; choosing
   yield* inBrowser("drop the list of organizations", () => selector().click());
   yield* inBrowser("choose the organization", () => browser.page.getByRole("button", { name: "e2e-organization", exact: true }).click());
   yield* expectAddress("/organizations?name=e2e-organization");
-  expect(yield* inBrowser("read Repositories", () => organizationCard("e2e-organization").getByRole("group", { name: "Repositories", exact: true }).textContent())).toBe("Repositoriese2e-owner/e2e-repository");
+  expect(yield* inBrowser("read GitHub", () => github("e2e-organization").textContent())).toBe("GitHube2e-owner/e2e-repository");
   expect(yield* inBrowser("read the selector", () => tab("e2e-organization").textContent())).toBe("e2e-organization ▾");
   yield* inBrowser("drop the list", () => tab("e2e-organization").click());
   expect(yield* inBrowser("read the open selector", () => tab("e2e-organization").textContent())).toBe("e2e-organization ▴");
@@ -432,24 +434,57 @@ test("the selector under Organizations drops the organizations on Jive; choosing
   expect(entries).toContain("✓ e2e-organization");
   expect(entries.at(-1)).toBe("+ New");
   yield* inBrowser("close the list", () => tab("e2e-organization").click());
-  expect(yield* inBrowser("count its server rows", () => serverRow("e2e-organization").count())).toBe(0);
+  yield* inBrowser("show its tabs again", () => tab("Billing").waitFor());
   yield* inBrowser("go back to Account", () => tab("Account").click());
   yield* expectAddress("/");
   yield* inBrowser("show the account again", () => machineCard("E2E studio").waitFor());
 }));
 
-test("an organization's page says whether its Convex server is managed or self-hosted, and its address; a link opens it", Effect.gen(function* () {
+test("Billing says where an organization's server is hosted and, when Jive hosts it, what it used this month, in Convex's own names", Effect.gen(function* () {
   yield* seedOrganizationWithServer({ name: MANAGED, convexServer: { hosting: "managed", url: "https://e2e-managed-123.convex.cloud", team: 4242 } });
   yield* seedOrganizationWithServer({ name: SELF_HOSTED, convexServer: { hosting: "selfHosted", url: "http://127.0.0.1:3299" } });
-  yield* inBrowser("open the managed organization's link", () => browser.page.goto(`${website.origin}/organizations?name=${MANAGED}`));
-  expect(yield* inBrowser("read the managed hosting", () => hostingRow(MANAGED).textContent())).toBe("HostingManaged");
-  expect(yield* inBrowser("read the managed server", () => serverRow(MANAGED).textContent())).toBe("Convex serverhttps://e2e-managed-123.convex.cloud");
+  yield* inBrowser("open the managed organization's billing", () => browser.page.goto(`${website.origin}/organizations?name=${MANAGED}&tab=billing`));
+  expect(yield* inBrowser("read its hosting", () => hosting(MANAGED).textContent())).toBe("HostingManaged");
+  yield* inBrowser("read that this account doesn't own it, or that its server doesn't answer", () => thisMonth(MANAGED).getByText(/^(Owners only|unknown)$/).waitFor());
+  yield* answerUsage({ page: browser.page, usage: [{ name: MANAGED, usage: { status: "measured", seedStatus: "partial", metrics: [
+    { metric: "actionComputeConvexGbHours", unit: "GB-hours", currentMonth: 0.4 }, { metric: "databaseIoGb", unit: "GB", currentMonth: 12.5 }, { metric: "functionCalls", unit: "calls", currentMonth: 1234567 },
+  ] } }] });
+  yield* inBrowser("read it again", () => browser.page.reload());
+  yield* inBrowser("show the month", () => thisMonth(MANAGED).getByText("1,234,567", { exact: true }).waitFor());
+  expect(yield* inBrowser("read the month", () => thisMonth(MANAGED).textContent())).toBe("This monthAction compute, Convex0.4 GB-hoursDatabase I/O12.5 GBFunction calls1,234,567Loading");
   yield* screenshot("organization-managed");
   yield* inBrowser("open the dropdown", () => tab(MANAGED).click());
   yield* expectNothingOverlaps("an organization's page with the dropdown open");
   yield* inBrowser("choose the self-hosted organization", () => browser.page.getByRole("button", { name: SELF_HOSTED, exact: true }).click());
-  expect(yield* inBrowser("read the self-hosted hosting", () => hostingRow(SELF_HOSTED).textContent())).toBe("HostingSelf-hosted");
-  expect(yield* inBrowser("read the self-hosted server", () => serverRow(SELF_HOSTED).textContent())).toBe("Convex serverhttp://127.0.0.1:3299");
+  yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=billing`);
+  expect(yield* inBrowser("read the self-hosted hosting", () => organizationCard(SELF_HOSTED).textContent())).toBe("HostingSelf-hostedAddresshttp://127.0.0.1:3299");
+}));
+
+test("the third level is Connectors and Billing: each has its own address, and + New has neither", Effect.gen(function* () {
+  yield* inBrowser("open an old address", () => browser.page.goto(`${website.origin}/organizations?name=${SELF_HOSTED}&tab=resources`));
+  expect(yield* inBrowser("read the first tab", () => tab("Connectors").getAttribute("aria-selected"))).toBe("true");
+  expect(yield* inBrowser("read GitHub", () => github(SELF_HOSTED).textContent())).toBe("GitHubNone");
+  yield* inBrowser("open Billing", () => tab("Billing").click());
+  yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=billing`);
+  yield* inBrowser("go back", () => browser.page.goBack());
+  yield* inBrowser("show Connectors again", () => github(SELF_HOSTED).waitFor());
+  yield* inBrowser("open + New", () => browser.page.goto(`${website.origin}/organizations/new`));
+  yield* inBrowser("show the form", () => browser.page.getByRole("group", { name: "New organization", exact: true }).waitFor());
+  expect(yield* inBrowser("count the third level", () => tab("Billing").count())).toBe(0);
+}));
+
+test("a passkey prompt the person closes shows nothing", Effect.gen(function* () {
+  const closed = () => inBrowser("close every passkey prompt", () => browser.page.evaluate(() => {
+    navigator.credentials.get = () => Promise.reject(new DOMException("The operation either timed out or was not allowed.", "NotAllowedError"));
+  }));
+  const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
+  yield* openRequestPage(request.requestId);
+  yield* closed();
+  const before = yield* inBrowser("read the page", () => browser.page.locator("body").innerText());
+  yield* inBrowser("approve, and close the prompt", () => browser.page.getByRole("button", { name: "Approve", exact: true }).click());
+  yield* Effect.sleep("1500 millis");
+  yield* inBrowser("offer Approve again", () => browser.page.getByRole("button", { name: "Approve", exact: true }).waitFor());
+  expect(yield* inBrowser("read the page again", () => browser.page.locator("body").innerText())).toBe(before);
 }));
 
 /** The one account the server lets create an organization (`model/organizationOwner.ts`). */
@@ -463,20 +498,21 @@ test("+ New shows the server's refusal to another account, and creates a self-ho
   const form = browser.page.getByRole("group", { name: "New organization", exact: true });
   yield* inBrowser("name it", () => form.getByLabel("Name", { exact: true }).fill(CREATED));
   yield* inBrowser("choose Self-hosted", () => form.getByRole("radio", { name: "Self-hosted", exact: true }).click());
-  yield* inBrowser("give its address", () => form.getByLabel("Convex server address", { exact: true }).fill("http://127.0.0.1:3298"));
+  yield* inBrowser("give its address", () => form.getByLabel("Server address", { exact: true }).fill("http://127.0.0.1:3298"));
   yield* inBrowser("give its admin key", () => form.getByLabel("Admin key", { exact: true }).fill("e2e-admin-key"));
   expect(yield* inBrowser("read the admin key field's kind", () => form.getByLabel("Admin key", { exact: true }).getAttribute("type"))).toBe("password");
   yield* expectNothingOverlaps("the new-organization form");
   yield* screenshot("new-organization");
   yield* inBrowser("try to create it", () => form.getByRole("button", { name: "Create", exact: true }).click());
-  yield* inBrowser("show the refusal", () => form.getByText("This account may not create an organization.", { exact: false }).waitFor());
+  yield* inBrowser("show the refusal", () => form.getByText("Not allowed", { exact: true }).waitFor());
   expect(yield* inBrowser("read the name still typed", () => form.getByLabel("Name", { exact: true }).inputValue())).toBe(CREATED);
   const token = yield* sessionToken();
   const account = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: token! }));
   yield* renameAccount({ from: account!.username, to: OWNER_USERNAME });
   yield* inBrowser("create it", () => form.getByRole("button", { name: "Create", exact: true }).click());
   yield* expectAddress(`/organizations?name=${CREATED}`);
-  expect(yield* inBrowser("read its server", () => serverRow(CREATED).textContent())).toBe("Convex serverhttp://127.0.0.1:3298");
+  yield* inBrowser("open its billing", () => tab("Billing").click());
+  expect(yield* inBrowser("read its server", () => organizationCard(CREATED).textContent())).toBe("HostingSelf-hostedAddresshttp://127.0.0.1:3298");
   const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token! }));
   expect(listed.find(({ name }) => name === CREATED)?.convexServer).toEqual({ hosting: "selfHosted", url: "http://127.0.0.1:3298" });
 }));
@@ -575,15 +611,15 @@ test("+ New creates a managed organization: a project of its name with a product
   yield* expectAddress(`/organizations?name=${name}`);
   const project = fakeProjects.get(name);
   expect(project?.deployments.map(({ deploymentType, kind, region }) => ({ deploymentType, kind, region }))).toEqual([{ deploymentType: "prod", kind: "cloud", region: "aws-us-east-1" }]);
-  expect(yield* inBrowser("read its hosting", () => hostingRow(name).textContent())).toBe("HostingManaged");
-  expect(yield* inBrowser("read its server", () => serverRow(name).textContent())).toBe(`Convex server${project!.deployments[0]!.deploymentUrl}`);
+  yield* inBrowser("open its billing", () => tab("Billing").click());
+  expect(yield* inBrowser("read its hosting", () => hosting(name).textContent())).toBe("HostingManaged");
   const token = yield* sessionToken();
   const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token! }));
   expect(listed.find((organization) => organization.name === name)?.convexServer).toEqual({ hosting: "managed", url: project!.deployments[0]!.deploymentUrl });
   expect(FAKE_TEAM).toBe(4242);
   yield* screenshot("new-organization-managed");
   yield* openForm;
-  yield* inBrowser("say the name is taken", () => browser.page.getByText(`An organization named ${name} already exists.`, { exact: false }).waitFor());
+  yield* inBrowser("say the name is taken", () => browser.page.getByText("Name taken", { exact: true }).waitFor());
   expect(fakeProjects.get(name)).toBe(project!);
   expect(project!.deployments.length).toBe(1);
 }));
@@ -637,10 +673,10 @@ test("Appearance: System follows the browser, Light and Dark override it, and th
 
 test("every page ends with the version line naming this release", Effect.gen(function* () {
   const { version } = yield* Effect.promise(() => Bun.file(resolve(import.meta.dir, "../package.json")).json() as Promise<{ version: string }>);
-  expect(yield* inBrowser("read the version on the home page", () => browser.page.getByLabel("Version", { exact: true }).textContent())).toBe(`Jive ${version} · website`);
+  expect(yield* inBrowser("read the version on the home page", () => browser.page.getByLabel("Version", { exact: true }).textContent())).toBe(`Jive ${version}`);
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
   yield* openRequestPage(request.requestId);
-  expect(yield* inBrowser("read the version on the request page", () => browser.page.getByLabel("Version", { exact: true }).textContent())).toBe(`Jive ${version} · website`);
+  expect(yield* inBrowser("read the version on the request page", () => browser.page.getByLabel("Version", { exact: true }).textContent())).toBe(`Jive ${version}`);
 }));
 
 test("Add a phone's code lets the phone that scans it sign in and add a passkey; a session from a plain sign-in request may not", Effect.gen(function* () {

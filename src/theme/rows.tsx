@@ -13,6 +13,9 @@ export const PageColumn = styled(YStack, {
 
 export const Row = styled(YStack, { borderBottomWidth: 1, borderColor: "line-color", px: "4", py: "3", gap: "2" });
 
+/** One of many rows that are read together: a connector's repositories, a month's figures. */
+export const DenseRow = styled(YStack, { borderBottomWidth: 1, borderColor: "line-color", px: "4", py: "1-5" });
+
 /** A row's first line: its name and marks, wrapping when the screen is narrow. */
 export const RowTop = styled(XStack, { items: "center", flexWrap: "wrap", gap: "2" });
 
@@ -86,12 +89,12 @@ export function Switch({ name, on, onPress }: { readonly name: string; readonly 
   );
 }
 
-/** One fact of an organization: its name in a column, what it is beside it. */
-export function Fact({ name, children }: { readonly name: string; readonly children: ReactNode }) {
+/** One fact of an organization: its name, and what it is beside it. A dense one is a line of a list, its figure at the right edge. */
+export function Fact({ name, dense, children }: { readonly name: string; readonly dense?: boolean; readonly children: ReactNode }) {
   return (
-    <XStack role="group" aria-label={name} borderBottomWidth={1} borderColor="line-color" px="4" py="3">
-      <Text color="muted-color" fontSize={15} w={120}>{name}</Text>
-      <YStack flex={1} gap="1">{children}</YStack>
+    <XStack role="group" aria-label={name} borderBottomWidth={1} borderColor="line-color" px="4" py={dense === true ? "1-5" : "3"} gap="3">
+      <Text color={dense === true ? "color" : "muted-color"} fontSize={15} {...(dense === true ? { flex: 1 } : { w: 108 })}>{name}</Text>
+      <YStack {...(dense === true ? {} : { flex: 1 })}>{children}</YStack>
     </XStack>
   );
 }

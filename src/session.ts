@@ -3,6 +3,7 @@ import { ConvexError } from "convex/values";
 import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
 import { checkIns } from "./deviceCheckIn/checkIns";
+import { failureOf, isAlreadyHere, Problem, SIGNED_OUT } from "./problem";
 import { server } from "./server";
 
 /**
@@ -28,7 +29,7 @@ export const storedToken = (): Promise<string | undefined> => deviceCredentials.
 /** The stored session token, for a call that needs one; refuses when none is stored. */
 async function signedInToken(): Promise<string> {
   const token = await storedToken();
-  if (token === undefined) throw new Error("Sign in again: this session has ended.");
+  if (token === undefined) throw new Problem(SIGNED_OUT);
   return token;
 }
 
@@ -101,19 +102,6 @@ export async function describeSignInRequest(requestId: SignInRequestId) {
 }
 
 /**
- * What to show for a failure. The server's refusals carry a message for the person; a cancelled ceremony throws a
- * DOMException whose default text ("The operation either timed out or was not allowed") reads as a fault, though
- * it is usually the person closing the prompt.
- */
-export function messageOf(cause: unknown): string {
-  if (cause instanceof ConvexError) return String(cause.data);
-  if (cause instanceof Error && (cause.name === "NotAllowedError" || cause.name === "AbortError")) {
-    return "That was cancelled. Try again when you are ready.";
-  }
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
-/**
  * "Add a phone", on the computer: asks for one of the account's passkeys and opens a link for the phone with it
  * (`keychain:openPhoneLink`), returning what the QR code carries. The phone claims a session with it, once, within ten
  * minutes, and may then create a passkey of its own.
@@ -135,15 +123,13 @@ export async function phoneLinkClaimed(link: PhoneLink): Promise<boolean> {
 export async function claimPhoneLink(link: PhoneLink): Promise<void> {
   const claimed = await server.action(api.signInRequests.claim, { requestId: link.requestId, claimSecret: link.claimSecret });
   if (claimed.status !== "approved") {
-    throw new Error(claimed.status === "pending"
-      ? "The computer has not approved this code yet. Try again in a moment."
-      : "This code has expired or was already used. Show a new one on your computer.");
+    throw new Problem(claimed.status === "pending" ? "Not approved yet" : "Expired");
   }
   await keepSession(claimed.sessionToken);
 }
 
-/** What became of creating a passkey here: `refused` is the server's own sentence, to show as it is. */
-export type PasskeyAdded = { readonly kind: "added" } | { readonly kind: "refused"; readonly sentence: string };
+/** What became of creating a passkey here: `refused` says why, as it is shown. */
+export type PasskeyAdded = { readonly kind: "added" } | { readonly kind: "refused"; readonly problem: string };
 
 /** On the phone, signed in: creates a passkey here for the account, so this phone can approve sign-ins. */
 export async function addPasskeyHere(): Promise<PasskeyAdded> {
@@ -152,7 +138,7 @@ export async function addPasskeyHere(): Promise<PasskeyAdded> {
   try {
     ({ options } = await server.action(api.auth.addPasskeyOptions, { sessionToken }));
   } catch (cause) {
-    if (cause instanceof ConvexError) return { kind: "refused", sentence: String(cause.data) };
+    if (cause instanceof ConvexError) return { kind: "refused", problem: failureOf(cause) };
     throw cause;
   }
   let response: unknown;
@@ -160,7 +146,7 @@ export async function addPasskeyHere(): Promise<PasskeyAdded> {
     response = await withoutRestart(() => deviceCredentials.createPasskey(options));
   } catch (cause) {
     // The account's passkey is already on this phone (synced), so the options excluded it: nothing to add.
-    if (cause instanceof Error && cause.name === "InvalidStateError") return { kind: "added" };
+    if (isAlreadyHere(cause)) return { kind: "added" };
     throw cause;
   }
   await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response });
@@ -239,15 +225,14 @@ export async function addPasskey(): Promise<void> {
   try {
     response = await withoutRestart(() => deviceCredentials.createPasskey(options));
   } catch (cause) {
-    if (cause instanceof Error && cause.name === "InvalidStateError") throw new Error("This device already holds a passkey of this account.");
+    if (isAlreadyHere(cause)) throw new Problem("Already on this device");
     throw cause;
   }
   await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response });
 }
 
 /**
- * The organizations registered on Jive, their code repositories and each one's Convex server (`organizations:list`).
- * Jive records no membership yet, so none names its members or the account's role.
+ * The signed-in account's organizations, with their repositories and recorded Convex servers (`organizations:list`).
  */
 export async function loadOrganizations() {
   return await server.query(api.organizations.list, { sessionToken: await signedInToken() });
@@ -268,10 +253,7 @@ export async function createOrganization(input: { readonly name: string; readonl
   await server.action(api.organizations.create, { sessionToken: await signedInToken(), name: input.name, convexServer: input.convexServer });
 }
 
-/**
- * Each managed organization's Convex usage this calendar month (UTC), read by the server from its deployment
- * (`organizations:usage`). A self-hosted organization is not listed.
- */
+/** What each managed organization the account owns used this calendar month (UTC), as its deployment reports it (`organizations:usage`). */
 export async function loadUsage() {
   return await server.action(api.organizations.usage, { sessionToken: await signedInToken() });
 }

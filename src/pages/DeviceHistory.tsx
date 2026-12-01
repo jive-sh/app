@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { loadHistory, messageOf, type HistoryEntry } from "../session";
+import { loadHistory, type HistoryEntry } from "../session";
+import { failureOf } from "../problem";
 import { ErrorText, Text } from "../theme/components";
 import { Dim } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
@@ -18,7 +19,7 @@ export function DeviceHistory({ deviceId }: { readonly deviceId: string }) {
     let current = true;
     loadHistory(deviceId).then(
       (entries) => { if (current) setState({ status: "shown", entries }); },
-      (cause: unknown) => { if (current) setState({ status: "failed", message: `Jive could not read this device's history: ${messageOf(cause)}` }); },
+      (cause: unknown) => { if (current) setState({ status: "failed", message: failureOf(cause) }); },
     );
     return () => { current = false; };
   }, [deviceId]);

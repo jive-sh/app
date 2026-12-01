@@ -158,11 +158,11 @@ describe("it never loops", () => {
 
 describe("a failed check or download changes nothing but the line", () => {
   test.each([
-    { name: "offline", set: { checkFails: "Unable to resolve host \"u.expo.dev\"" }, failed: { step: "check", noConnection: true }, line: "couldn't check for a new version: no connection" },
-    { name: "a check the server refuses", set: { checkFails: "HTTP response error 503" }, failed: { step: "check", noConnection: false }, line: "couldn't check for a new version" },
-    { name: "a download that breaks off", set: { fetchFails: "unexpected end of stream" }, failed: { step: "download", noConnection: false }, line: "couldn't download the new version" },
-    { name: "a download that loses the network", set: { fetchFails: "Network is unreachable" }, failed: { step: "download", noConnection: true }, line: "couldn't download the new version: no connection" },
-    { name: "a download with nothing in it", set: { downloads_ok: false }, failed: { step: "download", noConnection: false }, line: "couldn't download the new version" },
+    { name: "offline", set: { checkFails: "Unable to resolve host \"u.expo.dev\"" }, failed: { step: "check", noConnection: true }, line: "Offline" },
+    { name: "a check the server refuses", set: { checkFails: "HTTP response error 503" }, failed: { step: "check", noConnection: false }, line: "Check failed" },
+    { name: "a download that breaks off", set: { fetchFails: "unexpected end of stream" }, failed: { step: "download", noConnection: false }, line: "Download failed" },
+    { name: "a download that loses the network", set: { fetchFails: "Network is unreachable" }, failed: { step: "download", noConnection: true }, line: "Offline" },
+    { name: "a download with nothing in it", set: { downloads_ok: false }, failed: { step: "download", noConnection: false }, line: "Download failed" },
   ])("$name", async ({ set, failed, line }) => {
     const { world, boot } = phone({ offered: "new" });
     Object.assign(world, set);
@@ -194,7 +194,6 @@ test("the line says each state in words", () => {
   expect([
     { kind: "notChecked" }, { kind: "checking" }, { kind: "downloading" }, { kind: "waiting" }, { kind: "restarting" }, { kind: "upToDate" }, { kind: "triedBefore" }, { kind: "failed", step: "restart", noConnection: false },
   ].map((status) => updateStatusText(status as UpdateStatus))).toEqual([
-    undefined, "checking for a new version", "downloading a new version", "a new version is ready, restarting into it when you leave this page", "restarting into the new version", "up to date",
-    "a newer version did not start, so this one stays", "couldn't restart into the new version",
+    undefined, "Checking", "Downloading", "Update ready", "Restarting", "Up to date", "Update failed", "Restart failed",
   ]);
 });

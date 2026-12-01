@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Spinner, YStack } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
-import { createOrganization, messageOf } from "../session";
+import { problemOf } from "../problem";
+import { createOrganization } from "../session";
 import { ActionButton, ErrorText, TextField } from "../theme/components";
 import { Field, Segmented } from "../theme/rows";
 
@@ -22,7 +23,7 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
   const [hosting, setHosting] = useState<Hosting>("managed");
   const [url, setUrl] = useState("");
   const [adminKey, setAdminKey] = useState("");
-  const [state, setState] = useState<{ readonly status: "editing"; readonly problem?: string } | { readonly status: "creating" }>({ status: "editing" });
+  const [state, setState] = useState<{ readonly status: "editing"; readonly problem?: string | undefined } | { readonly status: "creating" }>({ status: "editing" });
   useHoldRestart(state.status === "creating" || [name, url, adminKey].some((text) => text !== ""));
 
   const create = async () => {
@@ -32,7 +33,7 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
       await createOrganization({ name: trimmedName, convexServer: hosting === "managed" ? { hosting } : { hosting, url: url.trim(), adminKey: adminKey.trim() } });
       await onCreated(trimmedName);
     } catch (cause) {
-      setState({ status: "editing", problem: messageOf(cause) });
+      setState({ status: "editing", problem: problemOf(cause) });
     }
   };
 
@@ -42,7 +43,7 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
       <Field name="Hosting"><Segmented name="Hosting" options={HOSTINGS} chosen={hosting} onChoose={setHosting} /></Field>
       {hosting === "selfHosted" ? (
         <>
-          <Field name="Convex server address"><TextField aria-label="Convex server address" placeholder="https://" value={url} onChangeText={setUrl} autoCapitalize="none" /></Field>
+          <Field name="Server address"><TextField aria-label="Server address" placeholder="https://" value={url} onChangeText={setUrl} autoCapitalize="none" /></Field>
           <Field name="Admin key"><TextField aria-label="Admin key" value={adminKey} onChangeText={setAdminKey} type="password" secureTextEntry autoCapitalize="none" /></Field>
         </>
       ) : null}

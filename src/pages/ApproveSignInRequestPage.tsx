@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
-import { describeSignInRequest, messageOf, refuseSignInRequest, signIn, storedToken, type SignInRequestApproval } from "../session";
+import { describeSignInRequest, refuseSignInRequest, signIn, storedToken, type SignInRequestApproval } from "../session";
+import { failureOf, problemOf } from "../problem";
 import { trustOfferOf } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";
 import { ActionButton, ErrorText, Heading, Note, PageContent, Panel } from "../theme/components";
@@ -11,8 +12,8 @@ import { TrustThisMachine, type TrustChoice } from "./TrustThisMachine";
 
 type State =
   | { readonly status: "starting" }
-  /** `problem` is why the last passkey attempt failed; the buttons stay, so the person can try again. */
-  | { readonly status: "ready"; readonly request: SignInRequestShown; readonly problem?: string }
+  /** `problem` is why the last passkey attempt failed, absent when the person closed the prompt; the buttons stay. */
+  | { readonly status: "ready"; readonly request: SignInRequestShown; readonly problem?: string | undefined }
   | { readonly status: "working"; readonly request: SignInRequestShown }
   | { readonly status: "refused" }
   | { readonly status: "failed"; readonly message: string };
@@ -42,15 +43,15 @@ export function ApproveSignInRequestPage({ visit, onApproved }: { readonly visit
     describeSignInRequest(requestId).then(
       (request) => {
         if (request === null) {
-          setState({ status: "failed", message: "This sign-in link has expired or was already used. Start again from the program that opened it." });
+          setState({ status: "failed", message: "Expired" });
         } else if (request.status !== "pending") {
-          setState({ status: "failed", message: "This sign-in request has already been approved." });
+          setState({ status: "failed", message: "✓ Already approved" });
         } else {
           setTrustChoice({ trusted: false, machineName: request.machine === undefined ? "" : request.machine.name });
           setState({ status: "ready", request });
         }
       },
-      (cause: unknown) => setState({ status: "failed", message: messageOf(cause) }),
+      (cause: unknown) => setState({ status: "failed", message: failureOf(cause) }),
     );
   }, [requestId]);
 
@@ -59,7 +60,7 @@ export function ApproveSignInRequestPage({ visit, onApproved }: { readonly visit
     try {
       await input.ceremony(input.approval);
     } catch (cause) {
-      setState({ status: "ready", request: input.request, problem: messageOf(cause) });
+      setState({ status: "ready", request: input.request, problem: problemOf(cause) });
       return;
     }
     onApproved();
@@ -76,7 +77,7 @@ export function ApproveSignInRequestPage({ visit, onApproved }: { readonly visit
       await refuseSignInRequest(requestId);
       setState({ status: "refused" });
     } catch (cause) {
-      setState({ status: "ready", request, problem: messageOf(cause) });
+      setState({ status: "ready", request, problem: problemOf(cause) });
     }
   }, [requestId]);
 

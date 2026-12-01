@@ -1,14 +1,15 @@
 import { useCallback, useState } from "react";
 import { Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
-import { createAccount, messageOf, signIn } from "../session";
+import { problemOf } from "../problem";
+import { createAccount, signIn } from "../session";
 import { ActionButton, ErrorText, Note, PageContent, Panel } from "../theme/components";
 import { Spinner } from "../theme/tamagui";
 import { AppearanceSetting } from "./AppearanceSetting";
 import { InstallAppPanel } from "./InstallAppPanel";
 
 type State =
-  | { readonly status: "ready"; readonly problem?: string }
+  | { readonly status: "ready"; readonly problem?: string | undefined }
   | { readonly status: "working"; readonly label: string };
 
 /**
@@ -25,7 +26,7 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
       await action();
       await onSignedIn();
     } catch (cause) {
-      setState({ status: "ready", problem: messageOf(cause) });
+      setState({ status: "ready", problem: problemOf(cause) });
     }
   }, [onSignedIn]);
 
@@ -38,8 +39,8 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
         </Panel>
       ) : (
         <Panel>
-          <ActionButton emphasis="primary" onPress={() => void run("Creating your passkey", () => createAccount())}>Create an account</ActionButton>
-          <ActionButton emphasis="secondary" onPress={() => void run("Waiting for your passkey", () => signIn())}>Sign in</ActionButton>
+          <ActionButton emphasis="primary" onPress={() => void run("Creating passkey", () => createAccount())}>Create an account</ActionButton>
+          <ActionButton emphasis="secondary" onPress={() => void run("Signing in", () => signIn())}>Sign in</ActionButton>
           {state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
         </Panel>
       )}

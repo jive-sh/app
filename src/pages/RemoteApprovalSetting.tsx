@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
-import { messageOf, storedToken, turnOffRemoteApproval } from "../session";
+import { failureOf, problemOf, Problem, SIGNED_OUT } from "../problem";
+import { storedToken, turnOffRemoteApproval } from "../session";
 import { ErrorText } from "../theme/components";
 import { Setting, Switch } from "../theme/rows";
 import { Spinner } from "../theme/tamagui";
 
 type State =
   | { readonly status: "working" }
-  | { readonly status: "known"; readonly on: boolean; readonly problem?: string };
+  | { readonly status: "known"; readonly on: boolean; readonly problem?: string | undefined };
 
 async function withToken<A>(use: (sessionToken: string) => Promise<A>): Promise<A> {
   const token = await storedToken();
-  if (token === undefined) throw new Error("Sign in again: this session has ended.");
+  if (token === undefined) throw new Problem(SIGNED_OUT);
   return await use(token);
 }
 
@@ -29,7 +30,7 @@ export function RemoteApprovalSetting({ deviceId, registered }: { readonly devic
     let current = true;
     phoneApproval.mayNotify().then(
       (may) => { if (current) setState({ status: "known", on: registered && may }); },
-      (cause: unknown) => { if (current) setState({ status: "known", on: false, problem: messageOf(cause) }); },
+      (cause: unknown) => { if (current) setState({ status: "known", on: false, problem: failureOf(cause) }); },
     );
     return () => { current = false; };
   }, [registered]);
@@ -40,7 +41,7 @@ export function RemoteApprovalSetting({ deviceId, registered }: { readonly devic
       await (on ? withToken(phoneApproval.turnOn) : turnOffRemoteApproval(deviceId));
       setState({ status: "known", on });
     } catch (cause) {
-      setState({ status: "known", on: !on, problem: messageOf(cause) });
+      setState({ status: "known", on: !on, problem: problemOf(cause) });
     }
   }, [deviceId]);
 

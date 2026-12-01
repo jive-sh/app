@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
-import { loadDevices, messageOf, renameDevice, signOutDevice, trustDevice, turnOffRemoteApproval, untrustDevice, type Device } from "../session";
+import { loadDevices, renameDevice, signOutDevice, trustDevice, turnOffRemoteApproval, untrustDevice, type Device } from "../session";
+import { failureOf, problemOf } from "../problem";
 import { thisDeviceName } from "../thisDevice";
 import { ErrorText, NotTrustedLabel, Text, TextField, TrustedLabel } from "../theme/components";
 import { Dim, PageColumn, Row, RowAction, RowActions, RowName, RowTop, Setting, Switch, Tag } from "../theme/rows";
@@ -23,7 +24,7 @@ interface Editing {
 
 type State =
   | { readonly status: "loading" }
-  | { readonly status: "shown"; readonly devices: ReadonlyArray<Device>; readonly at: number; readonly editing?: Editing; readonly problem?: string }
+  | { readonly status: "shown"; readonly devices: ReadonlyArray<Device>; readonly at: number; readonly editing?: Editing; readonly problem?: string | undefined }
   | { readonly status: "failed"; readonly message: string };
 
 /**
@@ -43,7 +44,7 @@ export function LinkedDevicesPage({ onSignOut }: { readonly onSignOut: () => voi
     try {
       setState({ status: "shown", devices: await loadDevices(), at: Date.now() });
     } catch (cause) {
-      setState({ status: "failed", message: `Jive could not read your devices: ${messageOf(cause)}` });
+      setState({ status: "failed", message: failureOf(cause) });
     }
   }, []);
 
@@ -57,7 +58,7 @@ export function LinkedDevicesPage({ onSignOut }: { readonly onSignOut: () => voi
       await action();
       await refresh();
     } catch (cause) {
-      setState({ ...shown, problem: messageOf(cause) });
+      setState({ ...shown, problem: problemOf(cause) });
     } finally {
       setChanging(false);
     }

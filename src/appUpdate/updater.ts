@@ -17,21 +17,21 @@ export type UpdateStatus =
 export type UpdateStep = "check" | "download" | "restart";
 
 const FAILED: Readonly<Record<UpdateStep, string>> = {
-  check: "couldn't check for a new version",
-  download: "couldn't download the new version",
-  restart: "couldn't restart into the new version",
+  check: "Check failed",
+  download: "Download failed",
+  restart: "Restart failed",
 };
 
 export function updateStatusText(status: UpdateStatus): string | undefined {
   switch (status.kind) {
     case "notChecked": return undefined;
-    case "checking": return "checking for a new version";
-    case "downloading": return "downloading a new version";
-    case "waiting": return "a new version is ready, restarting into it when you leave this page";
-    case "restarting": return "restarting into the new version";
-    case "upToDate": return "up to date";
-    case "triedBefore": return "a newer version did not start, so this one stays";
-    case "failed": return status.noConnection ? `${FAILED[status.step]}: no connection` : FAILED[status.step];
+    case "checking": return "Checking";
+    case "downloading": return "Downloading";
+    case "waiting": return "Update ready";
+    case "restarting": return "Restarting";
+    case "upToDate": return "Up to date";
+    case "triedBefore": return "Update failed";
+    case "failed": return status.noConnection ? "Offline" : FAILED[status.step];
   }
 }
 

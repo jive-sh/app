@@ -4,7 +4,15 @@ import { Effect } from "effect";
 import type { Page } from "playwright";
 import { inBrowser } from "./browser";
 import { seedOrganization, seedOrganizationWithServer } from "./localServer";
+import { answerUsage } from "./usage";
 import { createMachineKey, openMachineSignInRequest } from "./machine";
+
+/** Every metric Convex names, each with a figure as long as one gets. */
+const EVERY_METRIC = [
+  { metric: "functionCalls", unit: "calls", currentMonth: 123_456_789 }, { metric: "databaseIoGb", unit: "GB", currentMonth: 12345.678 }, { metric: "dataEgressGb", unit: "GB", currentMonth: 0.00001 },
+  { metric: "searchQueryGb", unit: "Query-GB", currentMonth: 12345.678 }, { metric: "queryMutationComputeGbHours", unit: "GB-hours", currentMonth: 12345.678 }, { metric: "actionComputeConvexGbHours", unit: "GB-hours", currentMonth: 12345.678 },
+  { metric: "actionComputeNodeJsGbHours", unit: "GB-hours", currentMonth: 0 }, { metric: "actionComputeCpuGbHours", unit: "GB-hours", currentMonth: 1 }, { metric: "aiGatewayCostDollars", unit: "dollars", currentMonth: 12345.678 },
+];
 
 const SESSION_TOKEN_KEY = "jive.session.token";
 const PROGRAMS = ["launchd", "agenticloud-connect", "jive login"];
@@ -52,7 +60,7 @@ export const walkPages = Effect.fn(function* <R>(input: {
     }
   }
   yield* goto("/add-phone?request=a&claim=b");
-  yield* shows("Open on your phone");
+  yield* shows("Phones only");
   yield* each({ name: "add-phone link, signed out", required: ["Version"] });
 
   yield* goto("/login");
@@ -137,25 +145,30 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* seedOrganization({ organizationName: names.plain, repository: { repositoryId: `${Date.now()}`, repositoryOwnerId: "920000", owner: "e2e-owner", name: "e2e-repository" } });
   yield* seedOrganizationWithServer({ name: names.managed, convexServer: { hosting: "managed", url: "https://l-managed-123.convex.cloud", team: 4242 } });
   yield* seedOrganizationWithServer({ name: names.hosted, convexServer: { hosting: "selfHosted", url: "http://127.0.0.1:3299" } });
+  yield* answerUsage({ page, usage: [{ name: names.managed, usage: { status: "measured", seedStatus: "complete", metrics: EVERY_METRIC } }] });
   yield* goto("/organizations");
   yield* inBrowser("drop the list", () => page.getByRole("tablist", { name: "Organization", exact: true }).getByRole("tab").click());
   yield* inBrowser("list the organizations", () => button(names.plain).waitFor());
   yield* each({ name: "organizations, list dropped", required: [names.plain, names.managed, names.hosted, "+ New", "Version"] });
   for (const { name, required } of [
-    { name: names.plain, required: ["e2e-owner/e2e-repository"] },
-    { name: names.managed, required: ["Managed", "https://l-managed-123.convex.cloud"] },
+    { name: names.plain, required: ["Hosting", "None"] },
+    { name: names.managed, required: ["Managed", "This month", "Query and mutation compute"] },
     { name: names.hosted, required: ["Self-hosted", "http://127.0.0.1:3299"] },
   ]) {
     yield* goto(`/organizations?name=${name}`);
     yield* inBrowser("show the organization", () => page.getByRole("group", { name: `Organization ${name}`, exact: true }).waitFor());
     yield* settle;
-    yield* each({ name: `organization ${name.slice(0, -9)}`, required });
+    yield* each({ name: `organization ${name.slice(0, -9)}`, required: ["Connectors", "Billing", "GitHub"] });
+    yield* goto(`/organizations?name=${name}&tab=billing`);
+    yield* inBrowser("show the billing", () => page.getByRole("group", { name: "Hosting", exact: true }).waitFor());
+    yield* settle;
+    yield* each({ name: `organization ${name.slice(0, -9)}, billing`, required: ["Connectors", "Billing", ...required] });
     yield* inBrowser("open the dropdown", () => page.getByRole("tab", { name, exact: true }).click());
-    yield* each({ name: `organization ${name.slice(0, -9)}, dropdown open`, required: [...required, "+ New"] });
+    yield* each({ name: `organization ${name.slice(0, -9)}, dropdown open`, required: ["+ New"] });
   }
   yield* goto("/organizations/new");
   yield* inBrowser("show the form", () => button("Create").waitFor());
   yield* each({ name: "new organization, managed", required: ["Name", "Managed", "Self-hosted", "Create", "Version"] });
   yield* inBrowser("choose Self-hosted", () => page.getByRole("radio", { name: "Self-hosted", exact: true }).click());
-  yield* each({ name: "new organization, self-hosted", required: ["Name", "Convex server address", "Admin key", "Create", "Version"] });
+  yield* each({ name: "new organization, self-hosted", required: ["Name", "Server address", "Admin key", "Create", "Version"] });
 });
