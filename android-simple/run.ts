@@ -65,7 +65,7 @@ note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop 
 
 check("the production channel advertised an update for runtime 0.5.0", /^[0-9a-f-]{36}$/.test(process.env.OFFERED_UPDATE ?? ""));
 install("old.apk");
-const expected = "Jive 0.18.0 · runtime 0.5.0";
+const expected = "Jive 0.19.0 · runtime 0.5.0";
 adb("logcat", "-c");
 let line = "";
 for (let launchNumber = 0; launchNumber < 8; launchNumber++) {
@@ -78,6 +78,6 @@ for (let launchNumber = 0; launchNumber < 8; launchNumber++) {
   if (line.startsWith(expected) && !line.includes("built-in")) break;
 }
 shot("production-ota");
-check("the production APK downloaded and launched Jive 0.18.0", line.startsWith(expected) && !line.includes("built-in"), line);
+check("the production APK downloaded and launched Jive 0.19.0", line.startsWith(expected) && !line.includes("built-in"), line);
 noCrash("production-ota");
 process.exit(failures === 0 ? 0 : 1);
