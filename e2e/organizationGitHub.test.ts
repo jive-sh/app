@@ -129,7 +129,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
       yield* inBrowser("try polling immediately on return and retain the code after failure", async () => {
         await pollFailed.promise;
         await offline.waitFor({ state: "detached" });
-        expect(await page.getByText("TEST-CODE", { exact: true }).isVisible()).toBe(true);
+        await page.getByText("TEST-CODE", { exact: true }).waitFor();
       });
       approved = true;
     }

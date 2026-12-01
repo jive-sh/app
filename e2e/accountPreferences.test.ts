@@ -92,7 +92,7 @@ test("account preferences follow the account, roll back failures, and migrate th
         signInAs = account;
         await page.getByRole("button", { name: "Sign in", exact: true }).click();
         await page.getByRole("tab", { name: "Preferences", exact: true }).click();
-        await page.getByText(account, { exact: true }).waitFor();
+        await page.getByRole("radiogroup", { name: "Appearance", exact: true }).waitFor();
       };
     };
 

@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { loadGitIdentity, saveGitIdentity, type GitIdentity } from "../gitIdentity";
 import { failureOf, problemOf } from "../problem";
+import type { Account } from "../session";
 import { ErrorText, Text, TextField } from "../theme/components";
 import { PageColumn, Row, RowAction, RowActions } from "../theme/rows";
 import { Spinner } from "../theme/tamagui";
+import { UsernameSetting } from "./UsernameSetting";
 
 const fields = [
   { key: "gitUsername", label: "Git username", maxLength: 128 },
@@ -19,7 +21,16 @@ type State =
   | { readonly status: "saving"; readonly identity: GitIdentity }
   | { readonly status: "editing"; readonly identity: GitIdentity; readonly draft: Draft; readonly problem?: string | undefined };
 
-export function ProfilePage() {
+export function ProfilePage({ account }: { readonly account: Account }) {
+  return (
+    <PageColumn>
+      <Row role="group" aria-label="Account name"><UsernameSetting account={account} /></Row>
+      <GitIdentitySettings />
+    </PageColumn>
+  );
+}
+
+function GitIdentitySettings() {
   const [state, setState] = useState<State>({ status: "loading" });
   useHoldRestart(state.status === "editing" || state.status === "saving");
 
@@ -33,12 +44,12 @@ export function ProfilePage() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  if (state.status === "loading") return <PageColumn><Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row></PageColumn>;
+  if (state.status === "loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
   if (state.status === "failed") return (
-    <PageColumn><Row>
+    <Row>
       <ErrorText mt="0" text="left">{state.problem}</ErrorText>
       <RowActions><RowAction onPress={() => void load()}>Retry</RowAction></RowActions>
-    </Row></PageColumn>
+    </Row>
   );
 
   const { identity } = state;
@@ -64,7 +75,7 @@ export function ProfilePage() {
   };
 
   return (
-    <PageColumn>
+    <>
       {fields.map(({ key, label, maxLength }) => (
         <Row key={key} role="group" aria-label={label}>
           <Text color="muted-color" fontSize={14}>{label}</Text>
@@ -85,6 +96,6 @@ export function ProfilePage() {
               <RowActions><RowAction onPress={() => void save(state.draft)}>Save</RowAction><RowAction onPress={cancel}>Cancel</RowAction></RowActions>
             </>}
       </Row>
-    </PageColumn>
+    </>
   );
 }

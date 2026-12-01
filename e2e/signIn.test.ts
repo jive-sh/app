@@ -332,8 +332,8 @@ test("Keychain lists the account's passkeys, renames one, and refuses a second o
   expect(yield* inBrowser("count the passkeys", () => browser.page.getByRole("group", { name: /^Passkey / }).count())).toBe(1);
 }));
 
-test("Preferences: the username changes to what the server stores, and its refusals are labels", Effect.gen(function* () {
-  yield* inBrowser("open Preferences", () => browser.page.goto(`${website.origin}/preferences`));
+test("Profile: the username changes to what the server stores, and its refusals are labels", Effect.gen(function* () {
+  yield* inBrowser("open Profile", () => browser.page.goto(`${website.origin}/profile`));
   const shown = () => inBrowser("read the username", () => browser.page.getByLabel("Username", { exact: true }).textContent());
   yield* inBrowser("show the username", () => browser.page.getByLabel("Username", { exact: true }).waitFor());
   const before = yield* shown();
@@ -345,11 +345,11 @@ test("Preferences: the username changes to what the server stores, and its refus
   yield* inBrowser("type a good one", () => browser.page.getByLabel("New username").fill(name));
   yield* inBrowser("save it", () => browser.page.getByRole("button", { name: "Save", exact: true }).click());
   yield* inBrowser("show it as stored", () => browser.page.getByLabel("Username", { exact: true }).filter({ hasText: name.toLowerCase() }).waitFor());
-  yield* screenshot("preferences-username");
+  yield* screenshot("profile-username-saved");
   yield* inBrowser("reload", () => browser.page.reload());
   yield* inBrowser("show it again", () => browser.page.getByLabel("Username", { exact: true }).filter({ hasText: name.toLowerCase() }).waitFor());
   expect(yield* shown()).not.toBe(before);
-  yield* expectAddress("/preferences");
+  yield* expectAddress("/profile");
 }));
 
 test("another device signed out from its row loses its session at once, and stays listed without Sign out", Effect.gen(function* () {

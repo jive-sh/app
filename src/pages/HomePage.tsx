@@ -47,8 +47,8 @@ export function HomePage({ account, onSignOut }: {
     <Page header={header}>
       {place.page === "linkedDevices" ? <LinkedDevicesPage onSignOut={onSignOut} />
         : place.page === "keychain" ? <KeychainPage />
-          : place.page === "profile" ? <ProfilePage />
-            : <PreferencesPage account={account} />}
+          : place.page === "profile" ? <ProfilePage account={account} />
+            : <PreferencesPage />}
     </Page>
   );
 }

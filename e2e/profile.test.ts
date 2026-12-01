@@ -103,8 +103,9 @@ test("Profile saves both private Git fields together, clears one, and fits all f
       await button("Cancel").click();
       expect(await page.getByText("Not set", { exact: true }).count()).toBe(1);
       await navigation("Preferences").click();
-      await page.getByText("jive-account", { exact: true }).waitFor();
-      expect(await page.getByText("Git username", { exact: true }).count()).toBe(0);
+      await page.getByRole("radiogroup", { name: "Appearance", exact: true }).waitFor();
+      expect(await page.getByText("Username", { exact: true }).count()).toBe(0);
+      expect(await button("Change username").count()).toBe(0);
     });
     identity = longIdentity;
     for (const style of ["flat", "boxed"] as const) {
@@ -141,6 +142,36 @@ test("Profile saves both private Git fields together, clears one, and fits all f
         await button("Change").click();
         await page.screenshot({ path: `.e2e/layout/profile-edit-${style}.png` });
         expect(clipped).toEqual([]);
+      });
+    }
+    identity = empty;
+    for (const style of ["flat", "boxed"] as const) for (const width of [360, 412]) {
+      yield* inBrowser(`check the Username move at ${width}px with ${style} tabs`, async () => {
+        tabStyle = style;
+        await page.setViewportSize({ width, height: width === 360 ? 640 : 915 });
+        await page.goto(origin + "/profile");
+        await page.getByRole("group", { name: "Git email", exact: true }).waitFor();
+        await page.waitForFunction((boxed) => {
+          const tab = document.querySelector('[role="tab"][aria-label="Profile"]');
+          return tab !== null && (getComputedStyle(tab).borderBottomWidth === "0px") === boxed;
+        }, style === "boxed");
+        const rows = page.getByRole("group").filter({ has: page.getByText(/^(?:Username|Git username|Git email)$/, { exact: true }) });
+        expect(await rows.evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label")))).toEqual(["Account name", "Git username", "Git email"]);
+        await page.getByLabel("Username", { exact: true }).filter({ hasText: "jive-account" }).waitFor();
+        const name = `${width}-${style}`;
+        await page.screenshot({ path: `.e2e/layout/username-profile-${name}.png` });
+        await button("Change username").click();
+        expect(await field("New username").inputValue()).toBe("jive-account");
+        await field("New username").fill("updated-name");
+        await page.screenshot({ path: `.e2e/layout/username-edit-${name}.png` });
+        await button("Cancel").click();
+        await page.getByLabel("Username", { exact: true }).filter({ hasText: "jive-account" }).waitFor();
+        await navigation("Preferences").click();
+        for (const label of ["Tab style", "Appearance", "Theme"]) await page.getByRole("radiogroup", { name: label, exact: true }).waitFor();
+        expect(await page.getByText("Username", { exact: true }).count()).toBe(0);
+        expect(await button("Change").count()).toBe(0);
+        expect(await button("Change username").count()).toBe(0);
+        await page.screenshot({ path: `.e2e/layout/username-preferences-${name}.png` });
       });
     }
     expect(pageErrors).toEqual([]);
