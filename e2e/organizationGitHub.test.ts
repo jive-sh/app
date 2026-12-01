@@ -1,7 +1,7 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
-import { GITHUB_DEVICE_FLOW_LIVE } from "../src/organizationGitHub";
+import { GITHUB_DEVICE_FLOW_LIVE } from "../src/githubDeviceFlow";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { serveWebsite } from "./support/website";
 

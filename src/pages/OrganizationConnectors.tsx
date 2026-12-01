@@ -1,11 +1,12 @@
 import { type ReactNode, useCallback, useState } from "react";
 import { connectorGroup, type ConnectorGroup, type ResourceRow } from "../connectors";
-import { GITHUB_DEVICE_FLOW_LIVE, mayConnectGitHub } from "../organizationGitHub";
+import { GITHUB_DEVICE_FLOW_LIVE } from "../githubDeviceFlow";
+import { mayConnectGitHub } from "../organizationGitHub";
 import { loadUsers } from "../organizationMemberships";
 import { loadConnectors } from "../organizationReads";
 import { ErrorText, Text, Value } from "../theme/components";
 import { DenseRow, Dim, Row, RowName, RowTop } from "../theme/rows";
-import { Spinner, XStack, YStack } from "../theme/tamagui";
+import { Spinner, YStack } from "../theme/tamagui";
 import { GitHubConnection } from "./GitHubConnection";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { useOrganizationRead } from "./useOrganizationRead";
@@ -39,18 +40,22 @@ function Group({ group: { name, state, rows }, collapsed, children }: {
 }) {
   const [expanded, setExpanded] = useState(false);
   const toggle = collapsed && rows.some(({ value }) => value !== undefined);
+  const header = (
+    <>
+      <RowName>{name}</RowName>
+      {toggle ? <Dim aria-hidden>{expanded ? "▴" : "▾"}</Dim> : null}
+      <YStack grow={1} />
+      <Text fontSize={14}>{state}</Text>
+    </>
+  );
   return (
     <YStack role="group" aria-label={name}>
       <DenseRow pt="4">
-        <RowTop>
-          {toggle ? (
-            <XStack role="button" tabIndex={0} aria-label={name + " repositories"} aria-expanded={expanded} cursor="pointer" onPress={() => setExpanded(!expanded)}>
-              <RowName>{name} {expanded ? "▴" : "▾"}</RowName>
-            </XStack>
-          ) : <RowName>{name}</RowName>}
-          <YStack grow={1} />
-          <Text fontSize={14}>{state}</Text>
-        </RowTop>
+        {toggle ? (
+          <RowTop role="button" tabIndex={0} aria-label={name + " repositories"} aria-expanded={expanded} cursor="pointer" minH={40} onPress={() => setExpanded(!expanded)}>
+            {header}
+          </RowTop>
+        ) : <RowTop>{header}</RowTop>}
       </DenseRow>
       {children}
       {!toggle || expanded ? rows.map((row) => <Resource key={row.key} row={row} />) : null}

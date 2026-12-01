@@ -3,9 +3,6 @@ import { makeFunctionReference } from "convex/server";
 import { Problem } from "./problem";
 import { server, signedInToken } from "./session";
 
-// Enable when the device-flow endpoints are deployed.
-export const GITHUB_DEVICE_FLOW_LIVE = false;
-
 export type GitHubDeviceRequest = {
   readonly status: "started";
   readonly requestId: string;
