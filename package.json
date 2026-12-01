@@ -2,7 +2,7 @@
   "$schema": "./package.schema.json",
   "name": "@jive-sh/app",
   "description": "Jive's website at jive.sh and its Android app: one Expo app that signs people in with their jive.sh passkey and approves a program's sign-in, on the web or from a phone notification, calling @jive-sh/server through its published client.",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "license": "MIT",
   "private": true,
   "main": "index.ts",
@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@expo/metro-runtime": "58.0.16",
-    "@jive-sh/server-client": "0.34.0",
+    "@jive-sh/server-client": "0.36.0",
     "@simplewebauthn/browser": "^14.0.0",
     "@tamagui/config": "3.3.3",
     "@tamagui/core": "3.3.3",

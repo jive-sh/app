@@ -56,6 +56,7 @@ export function OrganizationUsers({ organization: { name }, onLeft }: Organizati
     }
   };
   const isOwner = users.role === "owner";
+  const ownerCount = users.users.filter(({ role }) => role === "owner").length;
   return (
     <>
       {users.users.map((user) => (
@@ -67,7 +68,7 @@ export function OrganizationUsers({ organization: { name }, onLeft }: Organizati
             <Text fontSize={14}>{labelOf(user.role)}</Text>
           </RowTop>
           {state.problem?.username === user.username && state.problem.label !== undefined ? <ErrorText mt="0" text="left">{state.problem.label}</ErrorText> : null}
-          {!isOwner ? null : working === user.username ? <Spinner color="color" self="flex-start" /> : removing === user.username ? (
+          {!isOwner || (user.role === "owner" && ownerCount === 1) ? null : working === user.username ? <Spinner color="color" self="flex-start" /> : removing === user.username ? (
             <RowActions>
               <RowAction label={`Remove ${user.username} for good`} onPress={() => void change(user, () => removeUser({ name, username: user.username }), user.you)}>Remove</RowAction>
               <RowAction onPress={() => setRemoving(undefined)}>Cancel</RowAction>

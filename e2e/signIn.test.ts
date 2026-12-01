@@ -432,7 +432,12 @@ test("the selector under Organizations drops the organizations on Jive; choosing
   yield* inBrowser("drop the list of organizations", () => selector().click());
   yield* inBrowser("choose the organization", () => browser.page.getByRole("button", { name: "e2e-organization", exact: true }).click());
   yield* expectAddress("/organizations?name=e2e-organization");
-  expect(yield* inBrowser("read GitHub", () => github("e2e-organization").textContent())).toContain("e2e-owner/e2e-repository");
+  const repositories = github("e2e-organization").getByRole("button", { name: "GitHub repositories", exact: true });
+  const repository = github("e2e-organization").getByText("e2e-owner/e2e-repository", { exact: true });
+  yield* inBrowser("show the collapsed GitHub row", () => repositories.waitFor());
+  expect(yield* inBrowser("repositories start collapsed", () => repository.count())).toBe(0);
+  yield* inBrowser("expand GitHub", () => repositories.click());
+  yield* inBrowser("show the repository", () => repository.waitFor());
   expect(yield* inBrowser("read the selector", () => tab("e2e-organization").textContent())).toBe("e2e-organization ▾");
   yield* inBrowser("drop the list", () => tab("e2e-organization").click());
   expect(yield* inBrowser("read the open selector", () => tab("e2e-organization").textContent())).toBe("e2e-organization ▴");
@@ -454,11 +459,17 @@ test("Billing says where an organization's server is hosted and, when Jive hosts
   expect(yield* inBrowser("read its hosting", () => hosting(MANAGED).textContent())).toBe("HostingManaged");
   yield* inBrowser("read that this account doesn't own it, or that its server doesn't answer", () => organizationCard(MANAGED).getByText(/^(Owners only|unknown)$/).waitFor());
   yield* answerUsage({ page: browser.page, usage: [{ name: MANAGED, usage: { status: "measured", seedStatus: "partial", metrics: [
-    { metric: "actionComputeConvexGbHours", unit: "GB-hours", currentMonth: 0.4 }, { metric: "databaseIoGb", unit: "GB", currentMonth: 12.5 }, { metric: "functionCalls", unit: "calls", currentMonth: 1234567 },
+    { metric: "actionComputeConvexGbHours", unit: "GB-hours", currentMonth: 0.4 }, { metric: "databaseIoGb", unit: "GB", currentMonth: 12.5 }, { metric: "functionCalls", unit: "calls", currentMonth: 1234567 }, { metric: "dataEgressGb", unit: "GB", currentMonth: 0 },
   ] } }] });
   yield* inBrowser("read it again", () => browser.page.reload());
   yield* inBrowser("show the month", () => thisMonth(MANAGED).getByText("1,234,567", { exact: true }).waitFor());
   expect(yield* inBrowser("read the month", () => thisMonth(MANAGED).textContent())).toContain("Function calls1,234,567");
+  const zero = thisMonth(MANAGED).getByRole("button", { name: "Zero usage", exact: true });
+  const egress = thisMonth(MANAGED).getByRole("group", { name: "Data egress", exact: true });
+  expect(yield* inBrowser("zero usage is collapsed", () => egress.count())).toBe(0);
+  yield* inBrowser("expand zero usage", () => zero.click());
+  expect(yield* inBrowser("zero usage keeps labels and amounts", () => egress.textContent())).toBe("Data egress0 GB");
+  yield* inBrowser("collapse zero usage", () => zero.click());
   yield* screenshot("organization-managed");
   yield* inBrowser("open the dropdown", () => tab(MANAGED).click());
   yield* expectNothingOverlaps("an organization's page with the dropdown open");
@@ -475,6 +486,7 @@ test("the third level is Connectors and Billing: each has its own address, and +
   yield* inBrowser("open Users", () => tab("Users").click());
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=users`);
   yield* inBrowser("show the signed-in owner", () => browser.page.getByText("You", { exact: true }).waitFor());
+  expect(yield* inBrowser("the last owner cannot be demoted or removed", () => organizationCard(SELF_HOSTED).getByRole("button", { name: /^(Make .* Member|Remove )/ }).count())).toBe(0);
   yield* inBrowser("open Workflows", () => tab("Workflows").click());
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=workflows`);
   yield* inBrowser("show the unavailable workflow response", () => organizationCard(SELF_HOSTED).getByText("unknown", { exact: true }).waitFor());

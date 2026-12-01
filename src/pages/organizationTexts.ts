@@ -42,3 +42,7 @@ export const monthEndText = (at: number): string => new Date(at).toLocaleDateStr
 
 /** `Dec 1, 2026`, of a day written `2026-12-01`. */
 export const dayText = (day: string): string => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+/** Unknown usage and a positive projection stay visible even if nothing has been used yet. */
+export const hasZeroUsage = ({ value, projectedValue, projectedCost }: BillingLine): boolean =>
+  value === 0 && (projectedValue ?? 0) === 0 && (projectedCost ?? 0) === 0;

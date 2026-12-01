@@ -7,7 +7,7 @@ export type OrganizationRead<Answer> =
   | { readonly status: "failed"; readonly message: string };
 
 /** Asks the server once, when the tab that shows the answer opens. */
-export function useOrganizationRead<Answer>({ name, read }: { readonly name: string; readonly read: (name: string) => Promise<Answer> }): OrganizationRead<Answer> {
+export function useOrganizationRead<Answer>({ name, read, revision }: { readonly name: string; readonly read: (name: string) => Promise<Answer>; readonly revision?: number }): OrganizationRead<Answer> {
   const [state, setState] = useState<OrganizationRead<Answer>>({ status: "loading" });
   useEffect(() => {
     let current = true;
@@ -16,6 +16,6 @@ export function useOrganizationRead<Answer>({ name, read }: { readonly name: str
       (cause: unknown) => { if (current) setState({ status: "failed", message: failureOf(cause) }); },
     );
     return () => { current = false; };
-  }, [name, read]);
+  }, [name, read, revision]);
   return state;
 }
