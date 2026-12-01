@@ -2,6 +2,7 @@ import { api } from "@jive-sh/server-client";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
+import { Problem } from "../problem";
 import { server } from "../server";
 import type { PhoneApproval } from "./interface";
 
@@ -40,7 +41,7 @@ export const phoneApproval: PhoneApproval = {
   async turnOn(sessionToken) {
     await ensureChannel();
     const permission = await Notifications.requestPermissionsAsync();
-    if (!permission.granted) throw new Error("Jive needs permission to notify you, to show sign-in requests. Allow it in Settings.");
+    if (!permission.granted) throw new Problem("Notifications off");
     await server.mutation(api.linkedDevices.turnOnRemoteApproval, { sessionToken, expoPushToken: await expoPushToken() });
   },
   async pushTokenIfAllowed() {

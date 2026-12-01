@@ -41,14 +41,14 @@ describe("what a device is called", () => {
 describe("a line of a device's history", () => {
   const entry = { at, event: "request", outcome: "approved" } as const;
   test.each<{ readonly name: string; readonly entry: HistoryEntry; readonly what: string; readonly detail: string }>([
-    { name: "approved elsewhere", entry: { ...entry, approvedBy: { deviceId: "d", name: "Alex's phone" }, programs: [["jive login"]], location: { city: "Toronto", countryCode: "CA", latitude: 1, longitude: 2 } }, what: "✓ Approved on Alex's phone", detail: "Nov 28, 3:14 PM · jive login · reported near Toronto, CA" },
+    { name: "approved elsewhere", entry: { ...entry, approvedBy: { deviceId: "d", name: "Alex's phone" }, programs: [["jive login"]], location: { city: "Toronto", countryCode: "CA", latitude: 1, longitude: 2 } }, what: "✓ Approved on Alex's phone", detail: "Nov 28, 3:14 PM · jive login · Toronto, CA" },
     { name: "approved, by an unnamed device", entry: { ...entry, approvedBy: { deviceId: "d" } }, what: "✓ Approved on unknown", detail: "Nov 28, 3:14 PM" },
     { name: "approved, by no one known", entry, what: "✓ Approved", detail: "Nov 28, 3:14 PM" },
     { name: "refused", entry: { ...entry, outcome: "refused", approvedBy: { deviceId: "d", name: "Alex's phone" }, programs: [["skill-sync", "jive login"]] }, what: "✕ Refused on Alex's phone", detail: "Nov 28, 3:14 PM · skill-sync › jive login" },
-    { name: "expired", entry: { ...entry, outcome: "expired" }, what: "– Expired, no answer", detail: "Nov 28, 3:14 PM" },
-    { name: "pending", entry: { ...entry, outcome: "pending" }, what: "… Waiting for an answer", detail: "Nov 28, 3:14 PM" },
+    { name: "expired", entry: { ...entry, outcome: "expired" }, what: "– Expired", detail: "Nov 28, 3:14 PM" },
+    { name: "pending", entry: { ...entry, outcome: "pending" }, what: "… Waiting", detail: "Nov 28, 3:14 PM" },
     { name: "a sign-in", entry: { at, event: "signIn", outcome: "signedIn" }, what: "✓ Signed in", detail: "Nov 28, 3:14 PM" },
-    { name: "a phone link", entry: { at, event: "phoneLink", outcome: "signedIn" }, what: "✓ Signed in with a phone link", detail: "Nov 28, 3:14 PM" },
+    { name: "a phone link", entry: { at, event: "phoneLink", outcome: "signedIn" }, what: "✓ Signed in · phone link", detail: "Nov 28, 3:14 PM" },
     { name: "a place with no name is never shown", entry: { ...entry, location: { latitude: 1, longitude: 2 }, ipAddress: "203.0.113.7" }, what: "✓ Approved", detail: "Nov 28, 3:14 PM" },
   ])("$name", ({ entry: shown, what, detail }) => {
     expect(historyTexts(shown)).toEqual({ what, detail });
@@ -56,9 +56,9 @@ describe("a line of a device's history", () => {
 });
 
 test.each([
-  { name: "used today, here", lastUsedAt: now, usedByThisDevice: true, text: "Added Nov 28 · last used today, on this device" },
-  { name: "used yesterday", lastUsedAt: now - 24 * 60 * MINUTE, usedByThisDevice: false, text: "Added Nov 28 · last used yesterday" },
-  { name: "used before that", lastUsedAt: at, usedByThisDevice: false, text: "Added Nov 28 · last used Nov 28" },
+  { name: "used today, here", lastUsedAt: now, usedByThisDevice: true, text: "Added Nov 28 · Used today · This device" },
+  { name: "used yesterday", lastUsedAt: now - 24 * 60 * MINUTE, usedByThisDevice: false, text: "Added Nov 28 · Used yesterday" },
+  { name: "used before that", lastUsedAt: at, usedByThisDevice: false, text: "Added Nov 28 · Used Nov 28" },
   { name: "not used since the server records it", lastUsedAt: undefined, usedByThisDevice: true, text: "Added Nov 28" },
 ])("a passkey $name", ({ lastUsedAt, usedByThisDevice, text }) => {
   expect(passkeyText({ passkey: { addedAt: at, usedByThisDevice, ...(lastUsedAt === undefined ? {} : { lastUsedAt }) }, now })).toBe(text);

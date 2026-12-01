@@ -31,7 +31,14 @@ const answers: Record<string, unknown> = {
     { name: "a-self-hosted-one", codeRepositories: [], convexServer: { hosting: "selfHosted", url: "https://convex.example.com" } },
     { name: "jive-sh", codeRepositories: [{ owner: "jive-sh", name: "server" }], convexServer: { hosting: "managed", url: "https://fiery-rat-314.convex.cloud" } },
   ],
-  "organizations:usage": [],
+  "organizations:usage": [
+    { name: "open-empires", usage: { status: "measured", seedStatus: "partial", metrics: [
+      { metric: "actionComputeConvexGbHours", unit: "GB-hours", currentMonth: 12345.678 }, { metric: "actionComputeCpuGbHours", unit: "GB-hours", currentMonth: 1 }, { metric: "actionComputeNodeJsGbHours", unit: "GB-hours", currentMonth: 0.4567 },
+      { metric: "aiGatewayCostDollars", unit: "dollars", currentMonth: 12345.678 }, { metric: "databaseIoGb", unit: "GB", currentMonth: 12345.678 }, { metric: "dataEgressGb", unit: "GB", currentMonth: 0.00001 },
+      { metric: "functionCalls", unit: "calls", currentMonth: 123456789 }, { metric: "queryMutationComputeGbHours", unit: "GB-hours", currentMonth: 12345.678 }, { metric: "searchQueryGb", unit: "Query-GB", currentMonth: 12345.678 },
+    ] } },
+    { name: "jive-sh", usage: { status: "unavailable", reason: "Its Convex deployment did not report its usage." } },
+  ],
   "sessions:signOut": null,
   "approvalDevices:disable": null,
   "signInRequests:describe": { status: "pending", expiresAt: now + 600000, callers: [{ programs: ["launchd", "agenticloud-connect", "jive login"] }], machine: { name: "Layout MacBook Pro", osName: "Layout MacBook Pro", keyName: "charm-cedar-slice", keyStorage: "file", trusted: false }, ipAddress: "203.0.113.7", location: { city: "Toronto", region: "Ontario", countryCode: "CA", latitude: 43.7, longitude: -79.4 } },

@@ -22,14 +22,14 @@ const publishedAtText = (publishedAt: Date): string =>
   publishedAt.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /**
- * The line as a person reads it: `Jive 0.10.0 · website`, `Jive 0.10.0 · runtime 0.5.0 · update <id>, published 29 Nov
- * 2026, 10:41`, or `Jive 0.9.0 · runtime 0.5.0 · built-in, no update running`.
+ * The line as a person reads it: `Jive 0.10.0` on the website, `Jive 0.10.0 · runtime 0.5.0 · 29 Nov 2026, 10:41` in the app
+ * running an update published then, or `Jive 0.9.0 · runtime 0.5.0 · built-in`.
  */
 export function runningVersionText(running: RunningVersion): string {
   const app = running.app;
-  if (app === undefined) return `Jive ${running.release} · website`;
+  if (app === undefined) return `Jive ${running.release}`;
   const update = app.update.kind === "update"
-    ? `update ${app.update.updateId}, published ${publishedAtText(app.update.publishedAt)}`
-    : "built-in, no update running";
+    ? publishedAtText(app.update.publishedAt)
+    : "built-in";
   return `Jive ${running.release} · runtime ${app.runtime} · ${update}`;
 }

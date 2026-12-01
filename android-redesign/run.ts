@@ -89,7 +89,7 @@ const dp = (px: number) => Math.round((px * 160) / density);
 async function page(name: string, required: ReadonlyArray<string>, absent: ReadonlyArray<string> = []) {
   await dismiss(); await pause(1); await clear(name); const all = (await screen()).filter((n) => n.pkg === PACKAGE && n.words.length > 0);
   for (const w of required) check(`${name}: shows ${w}`, all.some((n) => n.words.some((x) => x === w || x.startsWith(w))));
-  for (const w of ["Jive", "Connect your integrations and ship.", "Machines", "Security key", "Phone approval", "Accounts", "Turn it on from that device.", ...absent]) check(`${name}: doesn't show ${w}`, !all.some((n) => n.words.includes(w)));
+  for (const w of ["Jive", "Connect your integrations and ship.", "Machines", "Security key", "Phone approval", "Accounts", "Turn it on from that device.", "Try again", "couldn't", "reported near", ...absent]) check(`${name}: doesn't show ${w}`, !all.some((n) => n.words.includes(w)));
   const y = Math.min(...all.filter((n) => n.y2 > n.y1).map((n) => n.y1)); check(`${name}: nothing under the status bar`, y >= 63, String(y));
   shot(name);
 }
@@ -101,6 +101,7 @@ async function strips(name: string, levels: ReadonlyArray<ReadonlyArray<string>>
     && rows.every((row, i) => i === 0 || (row[0]!.y1 >= rows[i - 1]![0]!.y2 - 2 && row[0]!.y1 - rows[i - 1]![0]!.y2 <= 2 * px));
   check(`${name}: the strips fill the width, tab by tab`, good, JSON.stringify(rows.map((row) => row.map((n) => n === undefined ? null : [dp(n.x1), dp(n.x2), dp(n.y1), dp(n.y2)]))));
 }
+const ORGANIZATION = [["Connectors", "Billing"]];
 const ACCOUNT = [["Account", "Organizations"], ["Linked Devices", "Keychain", "Preferences"]];
 const selector = async (name: string) => (await screen()).filter((n) => n.words.some((w) => w === name || w.startsWith(name + " "))).sort((a, b) => a.y1 - b.y1)[0];
 const style = async (w: "Flat" | "Boxed", where: string) => { await open(await word("Account"), `${where}: Account`); await open(await word("Preferences"), `${where}: Preferences`); await open((await word(w)) ?? (await word(`✓ ${w}`)), `${where}: ${w}`); check(`${where}: ${w} is chosen`, (await waitFor(is(`✓ ${w}`), 20)) !== undefined); };
@@ -135,7 +136,7 @@ for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640
     await strips(`${at}-B`, ACCOUNT, 0);
     await open(await findDown(is("History of agenticloud")) ?? await findDown((n) => n.words.includes("History")), `${at}: History opens in the row`); await waitFor(has("Approved on"), 20);
     for (let i = 0; i < 4 && (await screen()).find(has("Expired")) === undefined; i++) await down();
-    await page(`${at}-B-2-history`, ["✓ Approved on Alex's phone", "✕ Refused on Alex's phone"]); check(`${at}: an unnamed place isn't shown`, (await screen()).flatMap((n) => n.words).filter((w) => w.includes("reported near")).every((w) => w.endsWith("reported near Toronto, CA")));
+    await page(`${at}-B-2-history`, ["✓ Approved on Alex's phone", "✕ Refused on Alex's phone"]); check(`${at}: an unnamed place isn't shown`, (await screen()).flatMap((n) => n.words).every((w) => !w.includes("reported near") && !w.includes("43.7")));
     await open(await findDown(is("Hide history of agenticloud")) ?? await (async () => { await top(); return findDown((n) => n.words.includes("Hide history")); })(), `${at}: Hide history`);
     for (let i = 0; i < 5; i++) await down(); await page(`${at}-B-1-linked-devices-end`, ["Linked Devices", "unknown"]); await top();
     await open(await findDown(is("Trust A laptop with a long name from its OS")) ?? await findDown(is("Trust")), `${at}: Trust opens its field`); await pause(2); shell("input keyevent KEYCODE_ESCAPE"); await page(`${at}-B-2-trusting`, ["Account"]);
@@ -143,16 +144,18 @@ for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640
     await open(await word("Keychain"), `${at}: Keychain`); await word("SSH key"); await page(`${at}-B-3-keychain`, ["SSH key", "Copy", "Passkeys", "Google Password Manager"]);
     const key = (await screen()).flatMap((n) => n.words).find((w) => w.startsWith("ssh-ed25519 ")) ?? "no key"; await open(await word("Copy"), `${at}: Copy`); check(`${at}: it says Copied`, (await word("Copied")) !== undefined);
     check(`${at}: Add a passkey is reachable`, (await findDown(is("Add a passkey"))) !== undefined); await down(); shot(`${at}-B-3-keychain-end`); await top();
-    await open(await word("Organizations"), `${at}: Organizations`); await waitFor(has("convex.cloud"), 40); await page(`${at}-B-5-organization`, ["open-empires", "Hosting", "Managed", "Convex server", "This month", "Repositories"]);
+    await open(await word("Organizations"), `${at}: Organizations`); await waitFor(is("GitHub"), 40); await page(`${at}-B-5-connectors`, ["open-empires", "Connectors", "Billing", "GitHub", "open-empires/open-empires-organization"], ["Resources & Connectors"]); await strips(`${at}-B-organization`, ORGANIZATION, 0);
+    await open(await word("Billing"), `${at}: Billing`); await waitFor(has("123,456,789"), 40); await page(`${at}-B-5-billing`, ["Hosting", "Managed", "This month", "Action compute, Convex", "12,345.678 GB-hours", "$12,345.68"], ["functionCalls", "Convex server"]); await findDown(is("Loading")); await page(`${at}-B-5-billing-end`, ["123,456,789", "Query and mutation compute", "Loading"]); await top();
     await open(await selector("open-empires"), `${at}: the selector opens`); await word("+ New"); await page(`${at}-B-6-selector-open`, ["a-self-hosted-one", "jive-sh", "+ New"]);
-    await open((await screen()).find(is("a-self-hosted-one")), `${at}: choose another`); await waitFor(has("convex.example.com"), 20); await page(`${at}-B-5-self-hosted`, ["a-self-hosted-one", "Self-hosted", "None"]);
+    await open((await screen()).find(is("a-self-hosted-one")), `${at}: choose another`); await waitFor(has("convex.example.com"), 20); await page(`${at}-B-5-self-hosted`, ["a-self-hosted-one", "Hosting", "Self-hosted", "Address", "https://convex.example.com"]); await open(await word("Connectors"), `${at}: Connectors`); await waitFor(is("None"), 20); await page(`${at}-B-5-no-repositories`, ["GitHub", "None"]);
+    await open(await selector("a-self-hosted-one"), `${at}: the selector opens for jive-sh`); await open((await screen()).find(is("jive-sh")), `${at}: choose jive-sh`); await open(await word("Billing"), `${at}: its billing`); await waitFor(is("unknown"), 20); await page(`${at}-B-5-billing-unknown`, ["This month", "unknown"]); await open(await selector("jive-sh"), `${at}: the selector opens for a-self-hosted-one`); await open((await screen()).find(is("a-self-hosted-one")), `${at}: choose a-self-hosted-one`); await waitFor(has("convex.example.com"), 20);
     await open(await selector("a-self-hosted-one"), `${at}: the selector opens again`); await open(await word("+ New"), `${at}: + New`); await word("Create"); await page(`${at}-B-7-new-managed`, ["+ New", "Name", "Hosting", "Create"]);
-    await pasted(at, key); await open((await screen()).find((n) => n.words.some((w) => w === "Self-hosted")), `${at}: Self-hosted`); await waitFor(has("Admin key"), 20); await page(`${at}-B-7-new-self-hosted`, ["Convex server address", "Admin key"]);
+    await pasted(at, key); await open((await screen()).find((n) => n.words.some((w) => w === "Self-hosted")), `${at}: Self-hosted`); await waitFor(has("Admin key"), 20); await page(`${at}-B-7-new-self-hosted`, ["Server address", "Admin key"]);
     await open((await screen()).find(is("Managed")), `${at}: back to Managed`);
     await style("Boxed", at); await page(`${at}-A-4-preferences`, ["Tab style", "Flat", "✓ Boxed", "Preferences"]); await strips(`${at}-A-preferences`, ACCOUNT, 8);
     await open(await word("Linked Devices"), `${at}: Linked Devices, boxed`); await word("This device"); await page(`${at}-A-1-linked-devices`, ["Linked Devices", "Keychain", "Preferences", "This device"]); await strips(`${at}-A-linked-devices`, ACCOUNT, 8);
     await open(await word("Keychain"), `${at}: Keychain, boxed`); await word("SSH key"); await page(`${at}-A-3-keychain`, ["SSH key"]); await strips(`${at}-A-keychain`, ACCOUNT, 8);
-    await open(await word("Organizations"), `${at}: Organizations, boxed`); await waitFor(has("convex.cloud"), 40); await page(`${at}-A-5-organization`, ["open-empires"]); await open(await selector("open-empires"), `${at}: the selector opens, boxed`); await word("+ New"); await page(`${at}-A-6-selector-open`, ["+ New"]);
+    await open(await word("Organizations"), `${at}: Organizations, boxed`); await waitFor(is("GitHub"), 40); await page(`${at}-A-5-connectors`, ["open-empires"]); await strips(`${at}-A-organization`, ORGANIZATION, 8); await open(await word("Billing"), `${at}: Billing, boxed`); await waitFor(has("123,456,789"), 40); await page(`${at}-A-5-billing`, ["Hosting", "Managed"]); await open(await selector("open-empires"), `${at}: the selector opens, boxed`); await word("+ New"); await page(`${at}-A-6-selector-open`, ["+ New"]);
     await open((await screen()).find(is("+ New")), `${at}: + New, boxed`); await word("Create");
     if (theme === "dark") { stop(); launch(); await word("This device"); await pause(2); await strips(`${at}-A: after a relaunch, still boxed`, ACCOUNT, 8); await page(`${at}-A-9-relaunched`, ["This device"]); }
     noCrash(`${at}-b`);
@@ -175,10 +178,10 @@ for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640
   };
   const focused = () => { const x = shell("uiautomator dump /sdcard/k.xml > /dev/null; cat /sdcard/k.xml"); const m = /<node [^>]*class="android.widget.EditText"[^>]*focused="true"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(x); return m === null ? undefined : { y1: +m[2]!, y2: +m[4]! }; };
   const fieldCheck = (what: string, top: number | undefined) => { const b = focused(); check(`${s.name}: ${what}: the keyboard is open and the whole field is above it`, top !== undefined && b !== undefined && b.y2 - b.y1 > 40 && b.y2 <= top, JSON.stringify({ b, top })); };
-  await open(await word("Organizations"), `${s.name}: Organizations, keyboard`); await waitFor(has("convex.cloud"), 40); await open(await selector("open-empires"), `${s.name}: selector, keyboard`); await open(await word("+ New"), `${s.name}: + New, keyboard`); await word("Create");
+  await open(await word("Organizations"), `${s.name}: Organizations, keyboard`); await waitFor(is("GitHub"), 40); await open(await selector("open-empires"), `${s.name}: selector, keyboard`); await open(await word("+ New"), `${s.name}: + New, keyboard`); await word("Create");
   await open((await screen()).find((n) => n.words.some((w) => w === "Self-hosted")), `${s.name}: Self-hosted, keyboard`); await waitFor(has("Admin key"), 20);
-  for (const [i, label] of ["Name", "Convex server address", "Admin key"].entries()) {
-    let at: Node | undefined; for (let k = 0; k < 6 && at === undefined; k++) { const top = imeTop() ?? H - 130; at = (await screen()).filter((n) => n.words.some((w) => w === label || (label === "Convex server address" && w === "https://"))).sort((a, b) => (b.y2 - b.y1) - (a.y2 - a.y1)).find((n) => n.y2 - n.y1 > 60 && n.y2 <= top); if (at === undefined) { shell(`input swipe ${W / 2} ${Math.round(top * 0.85)} ${W / 2} ${Math.round(top * 0.55)} 300`); await pause(1.5); } }
+  for (const [i, label] of ["Name", "Server address", "Admin key"].entries()) {
+    let at: Node | undefined; for (let k = 0; k < 6 && at === undefined; k++) { const top = imeTop() ?? H - 130; at = (await screen()).filter((n) => n.words.some((w) => w === label || (label === "Server address" && w === "https://"))).sort((a, b) => (b.y2 - b.y1) - (a.y2 - a.y1)).find((n) => n.y2 - n.y1 > 60 && n.y2 <= top); if (at === undefined) { shell(`input swipe ${W / 2} ${Math.round(top * 0.85)} ${W / 2} ${Math.round(top * 0.55)} 300`); await pause(1.5); } }
     await open(at, `${s.name}: ${label} can be pressed with the keyboard ${i === 0 ? "closed" : "open"}`); await pause(2); shell(`input text 'typed${i}'`); await pause(2); fieldCheck(label, imeTop()); shot(`${s.name}-K-${label.replace(/ /g, "-")}`);
   }
   const keys = imeTop() ?? 0; let create: Node | undefined; for (let k = 0; k < 6 && create === undefined; k++) { create = (await screen()).find((n) => n.words.includes("Create") && n.y2 - n.y1 > 40 && n.y2 <= keys); if (create === undefined) { shell(`input swipe ${W / 2} ${Math.round(keys * 0.9)} ${W / 2} ${Math.round(keys * 0.5)} 300`); await pause(1.5); } }
@@ -200,7 +203,7 @@ for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640
       await page(`${s.name}-${theme}-T-${look}-preferences`, ["Preferences", "Tab style", "Appearance"]); await strips(`${s.name}-${theme}-${look}`, ACCOUNT, 0); seen.add(raw());
       await open(await word("Linked Devices"), `${s.name}-${theme}-${look}: Linked Devices`); await word("This device"); await page(`${s.name}-${theme}-T-${look}-devices`, ["This device", "agenticloud", "✓ Trusted", "● Active now"]);
       if (look === "Terminal") { const before = raw(); stop(); launch(); await word("This device"); await pause(2); check(`${s.name}-${theme}-${look}: after a relaunch, still that theme`, raw() === before, `${before} → ${raw()}`); }
-      if (look === "Paper") { await open(await word("Organizations"), `${s.name}-${theme}-${look}: Organizations`); await waitFor(has("convex.cloud"), 40); await page(`${s.name}-${theme}-T-${look}-organization`, ["Hosting", "Managed"]); }
+      if (look === "Paper") { await open(await word("Organizations"), `${s.name}-${theme}-${look}: Organizations`); await waitFor(is("GitHub"), 40); await open(await word("Billing"), `${s.name}-${theme}-${look}: Billing`); await waitFor(has("123,456,789"), 40); await page(`${s.name}-${theme}-T-${look}-organization`, ["Hosting", "Managed"]); }
     }
     check(`${s.name}-${theme}: the themes' pages differ`, seen.size >= 5, [...seen].join(" ")); noCrash(`${s.name}-${theme}-themes`);
   }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
-import { addPasskey, askToRemovePasskey, loadKeychain, messageOf, removePasskey, renamePasskey, type Passkey, type PasskeyRemoval } from "../session";
+import { addPasskey, askToRemovePasskey, loadKeychain, removePasskey, renamePasskey, type Passkey, type PasskeyRemoval } from "../session";
+import { failureOf, problemOf } from "../problem";
 import { ActionButton, ErrorText, PublicKeyText, TextField } from "../theme/components";
 import { Dim, PageColumn, Row, RowAction, RowActions, RowLabel, RowName } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
@@ -16,7 +17,7 @@ type Shown = {
   readonly editing?: { readonly passkeyId: string; readonly name: string };
   /** A passkey about to be removed, and what that signs out. */
   readonly removing?: PasskeyRemoval;
-  readonly problem?: string;
+  readonly problem?: string | undefined;
 };
 type State = { readonly status: "loading" } | Shown | { readonly status: "failed"; readonly message: string };
 
@@ -36,7 +37,7 @@ export function KeychainPage() {
       const { sshPublicKey, passkeys } = await loadKeychain();
       setState({ status: "shown", publicKey: sshPublicKey, passkeys, at: Date.now() });
     } catch (cause) {
-      setState({ status: "failed", message: `Jive could not read your keychain: ${messageOf(cause)}` });
+      setState({ status: "failed", message: failureOf(cause) });
     }
   }, []);
 
@@ -52,7 +53,7 @@ export function KeychainPage() {
       await action();
       await refresh();
     } catch (cause) {
-      setState({ ...before, problem: messageOf(cause) });
+      setState({ ...before, problem: problemOf(cause) });
     } finally {
       setWorking(false);
     }
@@ -62,8 +63,8 @@ export function KeychainPage() {
     try {
       await clipboard.write(shown.publicKey);
       setState({ ...shown, copied: true });
-    } catch (cause) {
-      setState({ ...shown, problem: `Copying failed: ${messageOf(cause)}` });
+    } catch {
+      setState({ ...shown, problem: "Not copied" });
     }
   }, []);
 
@@ -76,7 +77,7 @@ export function KeychainPage() {
     try {
       setState({ ...before, removing: await askToRemovePasskey(passkeyId) });
     } catch (cause) {
-      setState({ ...before, problem: messageOf(cause) });
+      setState({ ...before, problem: problemOf(cause) });
     } finally {
       setWorking(false);
     }
@@ -98,7 +99,7 @@ export function KeychainPage() {
             <Dim>{passkeyText({ passkey, now: state.at })}</Dim>
             {removing?.passkeyId === passkey.passkeyId ? (
               <>
-                {removing.endsSessions.length === 0 ? null : <Dim>Signs out {removing.endsSessions.map((device) => device.name ?? "unknown").join(", ")}</Dim>}
+                {removing.endsSessions.length === 0 ? null : <Dim>Signs out: {removing.endsSessions.map((device) => device.name ?? "unknown").join(", ")}</Dim>}
                 <RowActions>
                   <RowAction label={`Remove ${name} for good`} onPress={() => void change(rest, () => removePasskey(removing))}>Remove</RowAction>
                   <RowAction onPress={() => setState(rest)}>Cancel</RowAction>

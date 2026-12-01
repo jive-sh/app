@@ -36,21 +36,21 @@ export function deviceDetail(device: { readonly name?: string; readonly osName?:
 }
 
 /** `Nov 28, 3:14 PM`, in the device's time zone. */
-const momentText = (at: number): string => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).replace(/\u202f/g, " ");
+export const momentText = (at: number): string => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).replace(/\u202f/g, " ");
 
 /** One line of a device's history: what happened, marked by a sign and in words, and under it when, what asked and where from. */
 export function historyTexts(entry: HistoryEntry): { readonly what: string; readonly detail: string } {
   const by = entry.approvedBy === undefined ? "" : ` on ${entry.approvedBy.name ?? "unknown"}`;
-  const what = entry.outcome === "signedIn" ? (entry.event === "phoneLink" ? "✓ Signed in with a phone link" : "✓ Signed in")
+  const what = entry.outcome === "signedIn" ? (entry.event === "phoneLink" ? "✓ Signed in · phone link" : "✓ Signed in")
     : entry.outcome === "approved" ? `✓ Approved${by}`
       : entry.outcome === "refused" ? `✕ Refused${by}`
-        : entry.outcome === "expired" ? "– Expired, no answer"
-          : "… Waiting for an answer";
+        : entry.outcome === "expired" ? "– Expired"
+          : "… Waiting";
   const programs = (entry.programs ?? []).map((chain) => chain.join(" › ")).filter((chain) => chain !== "");
   const place = entry.location === undefined ? undefined : placeNameOf(entry.location);
   return {
     what,
-    detail: [momentText(entry.at), ...programs, ...(place === undefined ? [] : [`reported near ${place}`])].join(" · "),
+    detail: [momentText(entry.at), ...programs, ...(place === undefined ? [] : [place])].join(" · "),
   };
 }
 
@@ -62,9 +62,9 @@ function lastDayText({ at, now }: { readonly at: number; readonly now: number })
   return day(at) === day(now) ? "today" : day(at) === day(now - DAY) ? "yesterday" : dayText(at);
 }
 
-/** `Added Oct 21 · last used today, on this device`; a passkey not used since the server records that says only when it was added. */
+/** `Added Oct 21 · Used today · This device`; a passkey not used since the server records that says only when it was added. */
 export function passkeyText({ passkey, now }: { readonly passkey: { readonly addedAt: number; readonly lastUsedAt?: number; readonly usedByThisDevice: boolean }; readonly now: number }): string {
   const added = `Added ${dayText(passkey.addedAt)}`;
   if (passkey.lastUsedAt === undefined) return added;
-  return `${added} · last used ${lastDayText({ at: passkey.lastUsedAt, now })}${passkey.usedByThisDevice ? ", on this device" : ""}`;
+  return `${added} · Used ${lastDayText({ at: passkey.lastUsedAt, now })}${passkey.usedByThisDevice ? " · This device" : ""}`;
 }

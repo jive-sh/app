@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
-import { messageOf, openPhoneLink, phoneLinkClaimed, type PhoneLink } from "../session";
+import { problemOf } from "../problem";
+import { openPhoneLink, phoneLinkClaimed, type PhoneLink } from "../session";
 import { phoneLinkUrl } from "../signInRequestLink/parse";
 import { ActionButton, ErrorText, Note, Panel } from "../theme/components";
 import { QrCode } from "./QrCode";
 
 type State =
-  | { readonly status: "idle"; readonly problem?: string }
+  | { readonly status: "idle"; readonly problem?: string | undefined }
   | { readonly status: "working" }
   | { readonly status: "showing"; readonly link: PhoneLink; readonly expiresAt: number }
   | { readonly status: "added" };
@@ -27,7 +28,7 @@ export function AddPhonePanel() {
       const { expiresAt, ...link } = await openPhoneLink();
       setState({ status: "showing", link, expiresAt });
     } catch (cause) {
-      setState({ status: "idle", problem: messageOf(cause) });
+      setState({ status: "idle", problem: problemOf(cause) });
     }
   }, []);
 
@@ -35,7 +36,7 @@ export function AddPhonePanel() {
     if (state.status !== "showing") return;
     const timer = setInterval(() => {
       if (Date.now() >= state.expiresAt) {
-        setState({ status: "idle", problem: "That code expired. Show a new one." });
+        setState({ status: "idle", problem: "Expired" });
         return;
       }
       phoneLinkClaimed(state.link).then((claimed) => { if (claimed) setState({ status: "added" }); }, () => undefined);

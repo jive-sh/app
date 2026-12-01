@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
-import { messageOf, setUsername, type Account } from "../session";
+import { problemOf } from "../problem";
+import { setUsername, type Account } from "../session";
 import { ErrorText, Text, TextField } from "../theme/components";
 import { RowAction, RowActions, Setting } from "../theme/rows";
 import { Spinner } from "../theme/tamagui";
 
 type State =
   | { readonly status: "shown"; readonly username: string }
-  | { readonly status: "editing"; readonly username: string; readonly typed: string; readonly problem?: string }
+  | { readonly status: "editing"; readonly username: string; readonly typed: string; readonly problem?: string | undefined }
   | { readonly status: "saving"; readonly username: string };
 
-/** "Username": what the account is shown as. The server's refusals are shown as it words them. */
+/** "Username": what the account is shown as. */
 export function UsernameSetting({ account }: { readonly account: Account }) {
   const [state, setState] = useState<State>({ status: "shown", username: account.username });
   useHoldRestart(state.status !== "shown");
@@ -20,7 +21,7 @@ export function UsernameSetting({ account }: { readonly account: Account }) {
     try {
       setState({ status: "shown", username: await setUsername(typed) });
     } catch (cause) {
-      setState({ status: "editing", username: state.username, typed, problem: messageOf(cause) });
+      setState({ status: "editing", username: state.username, typed, problem: problemOf(cause) });
     }
   };
 
