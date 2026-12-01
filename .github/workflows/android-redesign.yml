@@ -1,0 +1,90 @@
+name: Redesign test
+on:
+  push:
+    branches: [android-session-resume]
+permissions:
+  contents: read
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix: { time: [1] }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: node node_modules/jive-abstract-app-expo/postinstall.cjs || true
+      - run: bun run jive:cicd:build
+      - run: bun run jive:cicd:audit
+      - run: npx playwright install-deps chromium
+      - run: bun run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "web-${{ matrix.time }}", path: .e2e/layout, include-hidden-files: true, retention-days: 14 }
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix: { api: [35], mode: [360x640, 412x915] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: bun install --frozen-lockfile
+      - run: node node_modules/jive-abstract-app-expo/postinstall.cjs || true
+      - run: bun run jive:cicd:build
+      - name: Export the JavaScript, and copy B's with the prelude
+        run: |
+          npx expo export --platform android --output-dir dist/a
+          sed -i '1i import "./android-redesign/prelude";' index.ts
+          sed -i 's/readStoredToken: async () => .*/readStoredToken: readFixtureToken,/' src/device/index.ts
+          cat >> src/device/index.ts <<'FIXTURE'
+          async function readFixtureToken() {
+            if (await SecureStore.getItemAsync("jive.fixture.seeded") === null) {
+              await SecureStore.setItemAsync(TOKEN_KEY, "android-simple");
+              await SecureStore.setItemAsync("jive.fixture.seeded", "yes");
+            }
+            return (await SecureStore.getItemAsync(TOKEN_KEY)) ?? undefined;
+          }
+          FIXTURE
+          grep -q readFixtureToken src/device/index.ts
+          npx expo export --platform android --output-dir dist/b
+          curl -sSfL -o old.apk https://expo.dev/artifacts/eas/h86g6holSV-zjQh213AtHfXi8LMP3qB44xlHMIL-roc.apk
+          bash android-redesign/repack.sh dist/a copy-a.apk
+          bash android-redesign/repack.sh dist/b copy-b.apk
+          # The window reports no insets: z.
+          sed -i '1i import "./android-redesign/noInsets";' index.ts
+          npx expo export --platform android --output-dir dist/z
+          bash android-redesign/repack.sh dist/z copy-z.apk
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: |
+          curl -s -H "expo-protocol-version: 1" -H "expo-runtime-version: 0.5.0" -H "expo-platform: android" -H "expo-channel-name: production" -H "accept: multipart/mixed" https://u.expo.dev/e882dece-57c7-4915-aade-baafb77f0a0c > manifest.txt
+          echo "OFFERED_UPDATE=$(grep -a -oE '"id":"[0-9a-f-]{36}"' manifest.txt | head -1 | cut -d'"' -f4)" >> "$GITHUB_ENV"
+      - name: Room for the emulator
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / && test "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -ge 12
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 3072M
+          cores: 4
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bun test ./android-redesign/crashAttribution.test.ts && CANDIDATE=$(node -p "require('./package.json').version") bun android-redesign/run.ts ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "android-${{ matrix.api }}-${{ matrix.mode }}", path: out, retention-days: 14 }

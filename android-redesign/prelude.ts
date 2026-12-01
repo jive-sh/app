@@ -1,0 +1,117 @@
+// Copy B only: API calls are answered here, in memory, and the app starts signed in. Nothing reaches a network.
+import * as Linking from "expo-linking";
+import { AppState } from "react-native";
+
+let noOrganizations = false;
+let expireOnBackground = false;
+let expired = false;
+let failNextResume = false;
+let approveOnBackground = false;
+let waitingForReturn = false;
+let failAccount = false;
+let failPoll = false;
+let githubApproved = false;
+Linking.addEventListener("url", ({ url }) => {
+  if (url.includes("fixture=no-organizations")) noOrganizations = true;
+  if (url.includes("fixture=expire")) expireOnBackground = true;
+  if (url.includes("fixture=github-resume")) failNextResume = true;
+  if (url.includes("fixture=github-approved")) approveOnBackground = true;
+});
+AppState.addEventListener("change", (state) => {
+  if (state === "background" && expireOnBackground) expired = true;
+  if (state === "background" && failNextResume) {
+    failNextResume = false;
+    waitingForReturn = true;
+    failAccount = true;
+    failPoll = true;
+  }
+  if (state === "background" && approveOnBackground) githubApproved = true;
+});
+
+const now = Date.now();
+const maxEmail = "e".repeat(64) + "@" + ["a".repeat(63), "b".repeat(63), "c".repeat(58), "io"].join(".");
+const answers: Record<string, unknown> = {
+  "accounts:me": { username: "android-simple", createdAt: now, passkeys: [{ credentialId: "c", createdAt: now }] },
+  "accounts:gitIdentity": { gitUsername: "ABCDEFGHIJKLMNOPQRSTUVWXYZ".repeat(4) + "ABCDEFGHIJKLMNOPQRSTUVWX", gitEmail: maxEmail },
+  "ssh:publicKey": { publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAndroidSimpleTestKeyAndroidSimpleTest android-simple@jive.sh" },
+  "machines:list": [
+    { machineId: "m", name: "agenticloud", osName: "agenticloud", keyName: "bygone-resolute-puma", trusted: true, lastSignedInAt: now, location: { city: "Toronto", region: "Ontario", countryCode: "CA", latitude: 43.7, longitude: -79.4 } },
+    { machineId: "n", name: "A laptop with a long name from its OS", osName: "Alex's MacBook Pro", keyName: "charm-cedar-slice", trusted: false, lastSignedInAt: now - 86400000 },
+  ],
+  "approvalDevices:list": [],
+  "linkedDevices:list": { activeWithinMs: 300000, devices: [
+    { deviceId: "p", name: "Alex's phone", osName: "Pixel 10 Pro", kind: "phone", thisDevice: true, signedIn: true, activeNow: true, lastActiveAt: now, remoteApproval: "off" },
+    { deviceId: "m", name: "agenticloud", osName: "agenticloud", keyName: "bygone-resolute-puma", kind: "computer", trusted: true, thisDevice: false, signedIn: true, activeNow: true, lastActiveAt: now },
+    { deviceId: "n", name: "A laptop with a long name from its OS", osName: "Alex's MacBook Pro", keyName: "charm-cedar-slice", kind: "computer", trusted: false, thisDevice: false, signedIn: false, activeNow: false, lastActiveAt: now - 2 * 86400000 },
+    { deviceId: "b", name: "Chrome on macOS", osName: "Chrome on macOS", kind: "browser", thisDevice: false, signedIn: true, activeNow: false, lastActiveAt: now - 5 * 86400000 },
+    { deviceId: "t", name: "Tablet", osName: "Pixel Tablet", kind: "phone", thisDevice: false, signedIn: true, activeNow: false, lastActiveAt: now - 3600000, remoteApproval: "off" },
+    { deviceId: "o", name: "Old phone", osName: "Pixel 6", kind: "phone", thisDevice: false, signedIn: true, activeNow: false, lastActiveAt: now - 7200000, remoteApproval: "on" },
+    { deviceId: "u", kind: "unknown", thisDevice: false, signedIn: true, activeNow: false },
+  ] },
+  "linkedDevices:history": [
+    { at: now - 86400000, event: "request", outcome: "approved", approvedBy: { deviceId: "p", name: "Alex's phone" }, programs: [["jive login"]], location: { city: "Toronto", countryCode: "CA", latitude: 43.7, longitude: -79.4 } },
+    { at: now - 90000000, event: "request", outcome: "refused", approvedBy: { deviceId: "p", name: "Alex's phone" }, programs: [["skill-sync", "jive login"]], location: { latitude: 43.7, longitude: -79.4 } },
+    { at: now - 190000000, event: "request", outcome: "expired", programs: [["jive login"]] },
+  ],
+  "keychain:list": { sshPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAndroidSimpleTestKeyAndroidSimpleTest android-simple@jive.sh", passkeys: [
+    { passkeyId: "a", name: "Google Password Manager", addedAt: now - 40 * 86400000, lastUsedAt: now, usedByThisDevice: true },
+    { passkeyId: "c", addedAt: now - 24 * 86400000, usedByThisDevice: false },
+  ] },
+  "organizations:list": [
+    { name: "open-empires", codeRepositories: [{ owner: "open-empires", name: "open-empires-organization" }], convexServer: { hosting: "managed", url: "https://colorful-crane-140.convex.cloud" } },
+    { name: "a-self-hosted-one", codeRepositories: [], convexServer: { hosting: "selfHosted", url: "https://convex.example.com" } },
+    { name: "jive-sh", codeRepositories: [{ owner: "jive-sh", name: "server" }], convexServer: { hosting: "managed", url: "https://fiery-rat-314.convex.cloud" } },
+  ],
+  "organizations:usage": [
+    { name: "open-empires", usage: { status: "measured", seedStatus: "partial", metrics: [
+      { metric: "actionComputeConvexGbHours", unit: "GB-hours", currentMonth: 12345.678 }, { metric: "actionComputeCpuGbHours", unit: "GB-hours", currentMonth: 1 }, { metric: "actionComputeNodeJsGbHours", unit: "GB-hours", currentMonth: 0.4567 },
+      { metric: "aiGatewayCostDollars", unit: "dollars", currentMonth: 12345.678 }, { metric: "databaseIoGb", unit: "GB", currentMonth: 12345.678 }, { metric: "dataEgressGb", unit: "GB", currentMonth: 0.00001 },
+      { metric: "functionCalls", unit: "calls", currentMonth: 123456789 }, { metric: "queryMutationComputeGbHours", unit: "GB-hours", currentMonth: 12345.678 }, { metric: "searchQueryGb", unit: "Query-GB", currentMonth: 12345.678 },
+    ] } },
+    { name: "jive-sh", usage: { status: "unavailable", reason: "Its Convex deployment did not report its usage." } },
+  ],
+  "connections:connectable": { organizations: ["open-empires"] },
+  "connections:pollGitHub": { status: "pending", pollAfterMs: 500 },
+  "sessions:signOut": null,
+  "approvalDevices:disable": null,
+  "signInRequests:describe": { status: "pending", expiresAt: now + 600000, callers: [{ programs: ["launchd", "agenticloud-connect", "jive login"] }], machine: { name: "Layout MacBook Pro", osName: "Layout MacBook Pro", keyName: "charm-cedar-slice", keyStorage: "file", trusted: false }, ipAddress: "203.0.113.7", location: { city: "Toronto", region: "Ontario", countryCode: "CA", latitude: 43.7, longitude: -79.4 } },
+};
+const organizations = answers["organizations:list"] as Array<{ name: string; codeRepositories: ReadonlyArray<{ owner: string; name: string }>; convexServer?: { hosting: string; url: string } }>;
+function organizationAnswer(path: string, name: string): unknown {
+  const org = organizations.find((organization) => organization.name === name);
+  if (org === undefined) return undefined;
+  if (path === "organizations:connectors") return [
+    { kind: "github", state: githubApproved ? "connected" : "notConnected", ...(githubApproved ? { account: "fixture-github" } : {}), resources: { repositories: org.codeRepositories } },
+    { kind: "npm", state: "notConnected", resources: { packages: [] } },
+    { kind: "convex", state: org.convexServer ? "connected" : "notConnected", resources: { server: org.convexServer } },
+  ];
+  if (path === "organizationMemberships:list") return { role: "owner", users: [{ username: "android-simple", role: "owner", you: true }] };
+  if (path === "organizations:workflows") return { status: "read", workflows: name === "open-empires" ? [{ name: "skill-refinement", running: 2, waiting: 14, ends: [] }] : [] };
+  if (path !== "organizations:billing") return undefined;
+  if (org.convexServer?.hosting !== "managed") return { hosting: org.convexServer?.hosting ?? "none" };
+  if (name !== "open-empires") return { hosting: "managed", usage: { status: "unavailable" } };
+  return { hosting: "managed", usage: { status: "measured", complete: false, monthEndsAt: Date.UTC(2027, 0, 1),
+    prices: { url: "https://www.convex.dev/pricing", readOn: "2026-12-01", plan: "Professional" },
+    lines: [
+      { label: "Action compute, Convex", unit: "GB-hours", value: 12345.678 },
+      { label: "AI Gateway", unit: "USD", value: 12345.68 },
+      { label: "Data egress", unit: "GB", value: 0 },
+      { label: "Function calls", unit: "calls", value: 123456789 },
+      { label: "Query and mutation compute", unit: "GB-hours", value: 12345.678 },
+    ],
+  } };
+}
+globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
+  const request = JSON.parse(String(init?.body ?? "{}")) as { path?: string; args?: Array<{ name?: string }> };
+  const path = String(request.path ?? "").replace(".js", "");
+  if (path === "accounts:me" && failAccount) { failAccount = false; throw new Error("Network request failed"); }
+  if (path === "connections:pollGitHub" && failPoll) { failPoll = false; throw new Error("Network request failed"); }
+  if (path === "accounts:me" && expired) return new Response(JSON.stringify({ status: "success", value: null, logLines: [] }), { status: 200, headers: { "content-type": "application/json" } });
+  if (path === "organizations:list" && noOrganizations) return new Response(JSON.stringify({ status: "success", value: [], logLines: [] }), { status: 200, headers: { "content-type": "application/json" } });
+  const reply = path === "connections:startGitHub" ? { status: "started", requestId: "fixture-request", userCode: "TEST-CODE", verificationUrl: "https://github.com/login/device", expiresAt: Date.now() + 120000, pollAfterMs: 500 }
+    : path === "connections:pollGitHub" && githubApproved ? { status: "connected", account: "fixture-github" }
+      : path === "connections:pollGitHub" && waitingForReturn ? { status: "pending", pollAfterMs: 30000 }
+      : organizationAnswer(path, request.args?.[0]?.name ?? "");
+  console.log(`prelude call ${path}`);
+  return new Response(JSON.stringify(reply !== undefined || path in answers ? { status: "success", value: reply ?? answers[path], logLines: [] } : { status: "error", errorMessage: `android-simple has no answer for ${path}`, logLines: [] }), { status: 200, headers: { "content-type": "application/json" } });
+}) as typeof fetch;

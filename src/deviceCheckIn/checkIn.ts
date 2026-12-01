@@ -1,0 +1,62 @@
+import type { ThisDevice } from "./interface";
+
+const AT_MOST_EVERY_MS = 60_000;
+const WAIT_AT_MOST_MS = 3_000;
+
+export interface CheckIns {
+  /** A session was just opened here: say now which device it is on. */
+  signedIn(): Promise<void>;
+  /** The app was launched or came to the front: say so, at most once a minute. */
+  seen(): Promise<void>;
+  /** Ends once no check-in is being made, or after three seconds: what is read next names this device if it can. */
+  settled(): Promise<void>;
+}
+
+/**
+ * When this device reports itself to the server (`POST /device-check-in`). It never fails a page: a check-in that can't
+ * be made is dropped, and the next launch or return makes one.
+ */
+export function createCheckIns(input: {
+  readonly device: ThisDevice;
+  readonly readSessionToken: () => Promise<string | undefined>;
+  readonly post: (body: Readonly<Record<string, string>>) => Promise<unknown>;
+  readonly now: () => number;
+}): CheckIns {
+  const { device, readSessionToken, post, now } = input;
+  let last = Number.NEGATIVE_INFINITY;
+  let making: Promise<void> | undefined;
+
+  const report = (): Promise<void> => {
+    const made = make().finally(() => { if (making === made) making = undefined; });
+    making = made;
+    return made;
+  };
+
+  const make = async (): Promise<void> => {
+    last = now();
+    try {
+      const sessionToken = await readSessionToken();
+      if (sessionToken === undefined) {
+        last = Number.NEGATIVE_INFINITY;
+        return;
+      }
+      const deviceSecret = await device.readSecret();
+      const expoPushToken = await device.readPushToken().catch(() => undefined);
+      await post({ sessionToken, deviceSecret, kind: device.kind, osName: device.osName, ...(expoPushToken === undefined ? {} : { expoPushToken }) });
+    } catch {
+      // Nothing to show: the pages work without it.
+    }
+  };
+
+  return {
+    signedIn: report,
+    async seen() {
+      if (now() - last < AT_MOST_EVERY_MS) return;
+      await report();
+    },
+    async settled() {
+      if (making === undefined) return;
+      await Promise.race([making, new Promise<void>((resolve) => setTimeout(resolve, WAIT_AT_MOST_MS))]);
+    },
+  };
+}
