@@ -35,7 +35,7 @@ jobs:
           cores: 4
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bun android-simple/run.ts live
+          script: bun android-simple/run.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "live-${{ matrix.api }}", path: out, retention-days: 14 }
