@@ -79,7 +79,7 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
             value = { hosting: "none" };
             break;
           case "organizationMemberships:list":
-            value = { role: "member", users: [{ username: "private-account", role: "member", you: true }] };
+            value = { role: "owner", users: [{ username: "private-account", role: "owner", you: true }] };
             break;
           case "signInRequests:describe":
             value = { status: "pending", expiresAt: Date.now() + 60_000, callers: [] };
@@ -110,7 +110,7 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
       if (name === "request") {
         yield* inBrowser("refuse after the server expires the session", () => page.getByRole("button", { name: "Refuse", exact: true }).click());
       } else if (name === "connector") {
-        yield* inBrowser("start GitHub sign-in after the session expires", () => page.getByText("Connect", { exact: true }).click());
+        yield* inBrowser("start GitHub sign-in after the session expires", () => page.getByRole("button", { name: "Connect GitHub", exact: true }).click());
       } else if (name === "offline") {
         offline = true;
         yield* inBrowser("focus offline", () => page.evaluate(() => window.dispatchEvent(new Event("focus"))));
