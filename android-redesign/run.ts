@@ -1,5 +1,6 @@
 /// <reference types="bun" />
 import { mkdirSync, writeFileSync } from "node:fs";
+import { crashEvidence } from "./crashAttribution";
 // Usage: bun run.ts candidate  (two copies of the 0.5.0 APK holding the candidate's JavaScript, network off)
 //        bun run.ts live       (the untouched 0.5.0 APK, network on, taking the update production offers)
 const mode = process.argv[2]!;
@@ -50,11 +51,9 @@ async function clear(where: string) {
 }
 function noCrash(where: string) {
   const log = adb("logcat", "-d", "-v", "threadtime").text; writeFileSync(`out/${where}.logcat.txt`, log); adb("logcat", "-c");
-  const lines = log.split("\n");
-  // uiautomator is a separate shell process. Its shutdown can race its accessibility callback on API 35.
-  // Exclude only processes the log identifies as that tool; keep crashes from every other process, even a dead app PID.
-  const tooling = new Set(lines.filter((l) => l.includes("Calling main entry com.android.commands.uiautomator.Launcher")).map((l) => l.trim().split(/\s+/)[2]));
-  const bad = lines.filter((l) => /FATAL EXCEPTION|Fatal signal|E ReactNativeJS|JavascriptException|UnsatisfiedLink|Invariant Violation/.test(l) && !/ART : |: Verification of /.test(l) && !tooling.has(l.trim().split(/\s+/)[2]));
+  const evidence = crashEvidence(log, PACKAGE);
+  writeFileSync(`out/${where}.crashes.json`, JSON.stringify(evidence, null, 2));
+  const bad = evidence.filter((event) => event.fails).map((event) => event.line);
   const pid = shell(`pidof ${PACKAGE}`);
   check(`${where}: running, no crash and no JavaScript error in logcat`, pid !== "" && bad.length === 0, bad.slice(0, 5).join(" || ") || `pid ${pid}`);
 }
@@ -108,6 +107,18 @@ const style = async (w: "Flat" | "Boxed", where: string) => { await open(await w
 const size = async (w: number, h: number, d: number) => { W = w; H = h; density = d; shell(`wm size ${w}x${h}`); shell(`wm density ${d}`); await pause(6); };
 
 await cutNetwork(); adb("logcat", "-c");
+// Prove the same gate detects a real package crash on this emulator before testing the candidate's normal behavior.
+install("copy-a.apk"); stop(); shell(`pm clear ${PACKAGE}`); launch();
+check("crash proof: the app starts", (await waitFor(is("Create an account"), 90)) !== undefined);
+adb("logcat", "-c");
+shell(`am crash ${PACKAGE}`); await pause(5);
+const injectedLog = adb("logcat", "-d", "-v", "threadtime").text;
+writeFileSync("out/injected-app-crash.logcat.txt", injectedLog);
+const injected = crashEvidence(injectedLog, PACKAGE);
+writeFileSync("out/injected-app-crash.crashes.json", JSON.stringify(injected, null, 2));
+check("crash proof: the gate rejects an actual application-package crash", injected.some((event) => event.attribution === "application" && event.fails && event.line.includes("FATAL EXCEPTION")), JSON.stringify(injected));
+stop(); adb("logcat", "-c");
+if (failures > 0) process.exit(1);
 const only = process.argv[2];
 for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640", w: 1080, h: 1920, d: 480 }]) {
   if (only !== undefined && only !== "redesign" && only !== s.name) continue;
