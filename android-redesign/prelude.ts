@@ -43,8 +43,34 @@ const answers: Record<string, unknown> = {
   "approvalDevices:disable": null,
   "signInRequests:describe": { status: "pending", expiresAt: now + 600000, callers: [{ programs: ["launchd", "agenticloud-connect", "jive login"] }], machine: { name: "Layout MacBook Pro", osName: "Layout MacBook Pro", keyName: "charm-cedar-slice", keyStorage: "file", trusted: false }, ipAddress: "203.0.113.7", location: { city: "Toronto", region: "Ontario", countryCode: "CA", latitude: 43.7, longitude: -79.4 } },
 };
+const organizations = answers["organizations:list"] as Array<{ name: string; codeRepositories: ReadonlyArray<{ owner: string; name: string }>; convexServer?: { hosting: string; url: string } }>;
+function organizationAnswer(path: string, name: string): unknown {
+  const org = organizations.find((organization) => organization.name === name);
+  if (org === undefined) return undefined;
+  if (path === "organizations:connectors") return [
+    { kind: "github", state: "notConnected", resources: { repositories: org.codeRepositories } },
+    { kind: "npm", state: "notConnected", resources: { packages: [] } },
+    { kind: "convex", state: org.convexServer ? "connected" : "notConnected", resources: { server: org.convexServer } },
+  ];
+  if (path === "organizationMemberships:list") return { role: "owner", users: [{ username: "android-simple", role: "owner", you: true }] };
+  if (path === "organizations:workflows") return { status: "read", workflows: name === "open-empires" ? [{ name: "skill-refinement", running: 2, waiting: 14, ends: [] }] : [] };
+  if (path !== "organizations:billing") return undefined;
+  if (org.convexServer?.hosting !== "managed") return { hosting: org.convexServer?.hosting ?? "none" };
+  if (name !== "open-empires") return { hosting: "managed", usage: { status: "unavailable" } };
+  return { hosting: "managed", usage: { status: "measured", complete: false, monthEndsAt: Date.UTC(2027, 0, 1),
+    prices: { url: "https://www.convex.dev/pricing", readOn: "2026-12-01", plan: "Professional" },
+    lines: [
+      { label: "Action compute, Convex", unit: "GB-hours", value: 12345.678 },
+      { label: "AI Gateway", unit: "dollars", value: 12345.68 },
+      { label: "Function calls", unit: "calls", value: 123456789 },
+      { label: "Query and mutation compute", unit: "GB-hours", value: 12345.678 },
+    ],
+  } };
+}
 globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
-  const path = String((JSON.parse(String(init?.body ?? "{}")) as { path?: string }).path ?? "").replace(".js", "");
+  const request = JSON.parse(String(init?.body ?? "{}")) as { path?: string; args?: Array<{ name?: string }> };
+  const path = String(request.path ?? "").replace(".js", "");
+  const reply = organizationAnswer(path, request.args?.[0]?.name ?? "");
   console.log(`prelude call ${path}`);
-  return new Response(JSON.stringify(path in answers ? { status: "success", value: answers[path], logLines: [] } : { status: "error", errorMessage: `android-simple has no answer for ${path}`, logLines: [] }), { status: 200, headers: { "content-type": "application/json" } });
+  return new Response(JSON.stringify(reply !== undefined || path in answers ? { status: "success", value: reply ?? answers[path], logLines: [] } : { status: "error", errorMessage: `android-simple has no answer for ${path}`, logLines: [] }), { status: 200, headers: { "content-type": "application/json" } });
 }) as typeof fetch;

@@ -15,7 +15,7 @@
 export type AccountPlace = { readonly page: "linkedDevices" } | { readonly page: "keychain" } | { readonly page: "preferences" };
 
 /** The tabs under one organization, in their order; the first is the one its bare address opens. */
-export const ORGANIZATION_TABS = ["connectors", "billing"] as const;
+export const ORGANIZATION_TABS = ["connectors", "workflows", "billing", "users"] as const;
 export type OrganizationTab = (typeof ORGANIZATION_TABS)[number];
 export const FIRST_ORGANIZATION_TAB: OrganizationTab = ORGANIZATION_TABS[0];
 
