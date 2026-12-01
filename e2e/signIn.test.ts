@@ -450,6 +450,7 @@ test("Billing says where an organization's server is hosted and, when Jive hosts
   yield* seedOrganizationWithServer({ username: yield* currentUsername(), name: MANAGED, convexServer: { hosting: "managed", url: "https://e2e-managed-123.convex.cloud", team: 4242 } });
   yield* seedOrganizationWithServer({ username: yield* currentUsername(), name: SELF_HOSTED, convexServer: { hosting: "selfHosted", url: "http://127.0.0.1:3299" } });
   yield* inBrowser("open the managed organization's billing", () => browser.page.goto(`${website.origin}/organizations?name=${MANAGED}&tab=billing`));
+  yield* inBrowser("wait for Billing to load", () => hosting(MANAGED).waitFor());
   expect(yield* inBrowser("read its hosting", () => hosting(MANAGED).textContent())).toBe("HostingManaged");
   yield* inBrowser("read that this account doesn't own it, or that its server doesn't answer", () => organizationCard(MANAGED).getByText(/^(Owners only|unknown)$/).waitFor());
   yield* answerUsage({ page: browser.page, usage: [{ name: MANAGED, usage: { status: "measured", seedStatus: "partial", metrics: [
@@ -463,6 +464,7 @@ test("Billing says where an organization's server is hosted and, when Jive hosts
   yield* expectNothingOverlaps("an organization's page with the dropdown open");
   yield* inBrowser("choose the self-hosted organization", () => browser.page.getByRole("button", { name: SELF_HOSTED, exact: true }).click());
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=billing`);
+  yield* inBrowser("wait for Billing to load", () => hosting(SELF_HOSTED).waitFor());
   expect(yield* inBrowser("read the self-hosted hosting", () => organizationCard(SELF_HOSTED).textContent())).toBe("HostingSelf-hosted");
 }));
 
@@ -525,6 +527,7 @@ test("+ New shows the server's refusal to another account, and creates a self-ho
   yield* inBrowser("create it", () => form.getByRole("button", { name: "Create", exact: true }).click());
   yield* expectAddress(`/organizations?name=${CREATED}`);
   yield* inBrowser("open its billing", () => tab("Billing").click());
+  yield* inBrowser("wait for Billing to load", () => hosting(CREATED).waitFor());
   expect(yield* inBrowser("read its server", () => organizationCard(CREATED).textContent())).toBe("HostingSelf-hosted");
   const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token! }));
   expect(listed.find(({ name }) => name === CREATED)?.convexServer).toEqual({ hosting: "selfHosted", url: "http://127.0.0.1:3298" });
@@ -623,8 +626,9 @@ test("+ New creates a managed organization: a project of its name with a product
   yield* openForm;
   yield* expectAddress(`/organizations?name=${name}`);
   const project = fakeProjects.get(name);
-  expect(project?.deployments.map(({ deploymentType, kind, region }) => ({ deploymentType, kind, region }))).toEqual([{ deploymentType: "prod", kind: "cloud", region: "aws-us-east-1" }]);
+  expect(project?.deployments.map(({ deploymentType, kind, region, reference, isDefault }) => ({ deploymentType, kind, region, reference, isDefault }))).toEqual([{ deploymentType: "prod", kind: "cloud", region: "aws-us-east-1", reference: "production", isDefault: true }]);
   yield* inBrowser("open its billing", () => tab("Billing").click());
+  yield* inBrowser("wait for Billing to load", () => hosting(name).waitFor());
   expect(yield* inBrowser("read its hosting", () => hosting(name).textContent())).toBe("HostingManaged");
   const token = yield* sessionToken();
   const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token! }));

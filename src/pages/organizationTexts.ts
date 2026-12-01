@@ -1,5 +1,5 @@
 import type { BillingLine, RepositoryName, WorkflowSummary } from "../organizationReads";
-import { usageFigure } from "../usageFigure/format";
+import { isCurrencyUnit, usageFigure } from "../usageFigure/format";
 import { momentText } from "./deviceTexts";
 
 /** `Nov 28, 3:14 PM`; in another year, the day and that year. Its spaces don't break, so a narrow screen wraps before it and never inside. */
@@ -27,7 +27,7 @@ const dollars = (value: number): string => usageFigure({ unit: "dollars", curren
 
 /** A line of the month: what was used, what the plan includes of it, and what the month will come to, as used so far. */
 export function billingLineTexts({ unit, value, included, projectedValue, projectedCost }: BillingLine): { readonly used: string; readonly included?: string; readonly projected?: string } {
-  const projected = [...(projectedValue === undefined || (unit === "dollars" && projectedCost !== undefined) ? [] : [figureOf({ unit, value: projectedValue })]), ...(projectedCost === undefined ? [] : [dollars(projectedCost)])];
+  const projected = [...(projectedValue === undefined || (isCurrencyUnit(unit) && projectedCost !== undefined) ? [] : [figureOf({ unit, value: projectedValue })]), ...(projectedCost === undefined ? [] : [dollars(projectedCost)])];
   return {
     used: figureOf({ unit, value }),
     ...(included === undefined ? {} : { included: `Included ${figureOf({ unit, value: included })}` }),

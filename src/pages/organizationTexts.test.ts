@@ -30,7 +30,7 @@ test.each([
 });
 
 test("a line that is money says its projection once", () => {
-  expect(billingLineTexts({ label: "AI Gateway", unit: "dollars", value: 1.25, projectedValue: 38.75, projectedCost: 38.75 })).toEqual({ used: "$1.25", projected: "Projected $38.75" });
+  expect(billingLineTexts({ label: "AI Gateway", unit: "USD", value: 1.25, projectedValue: 38.75, projectedCost: 38.75 })).toEqual({ used: "$1.25", projected: "Projected $38.75" });
 });
 
 test("a cost, a month's end and the day prices were read", () => {

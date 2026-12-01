@@ -17,7 +17,7 @@ const SERVER_DIR = resolve(SCRATCH_DIR, "server");
 
 /** The fake Management API's team, and what it was asked: each project created with the deployments in it. */
 export const FAKE_TEAM = 4242;
-export const fakeProjects = new Map<string, { readonly id: number; readonly deployments: Array<{ readonly name: string; readonly deploymentType: string; readonly deploymentUrl: string; readonly kind: string; readonly region: string }> }>();
+export const fakeProjects = new Map<string, { readonly id: number; readonly deployments: Array<{ readonly name: string; readonly deploymentType: string; readonly deploymentUrl: string; readonly kind: string; readonly region: string; readonly reference: string; readonly isDefault: boolean }> }>();
 const FAKE_TEAM_TOKEN = "fake-team-token";
 
 /** Convex's Management API as `organizations:create` calls it, on this machine: no test creates anything in Convex. */
@@ -28,7 +28,7 @@ const serveFakeManagementApi = Effect.acquireRelease(
     async fetch(request) {
       if (request.headers.get("authorization") !== `Bearer ${FAKE_TEAM_TOKEN}`) return new Response("", { status: 401 });
       const { pathname } = new URL(request.url);
-      const body = request.method === "POST" ? await request.json() as Record<string, string> : {};
+      const body = request.method === "POST" ? await request.json() as { projectName?: string; type?: string; region?: string; reference?: string; isDefault?: boolean } : {};
       const byId = (id: string) => [...fakeProjects.values()].find((project) => project.id === Number(id));
       if (pathname === "/token_details") return Response.json({ type: "teamToken", teamId: FAKE_TEAM });
       const created = /^\/teams\/4242\/create_project$/.test(pathname);
@@ -47,7 +47,7 @@ const serveFakeManagementApi = Effect.acquireRelease(
       }
       if (listed !== null) return Response.json(byId(listed[1]!)?.deployments ?? []);
       if (deployed !== null) {
-        const deployment = { name: `fake-otter-${deployed[1]}`, deploymentType: body["type"]!, deploymentUrl: `https://fake-otter-${deployed[1]}.convex.cloud`, kind: "cloud", region: body["region"]! };
+        const deployment = { name: `fake-otter-${deployed[1]}`, deploymentType: body["type"]!, deploymentUrl: `https://fake-otter-${deployed[1]}.convex.cloud`, kind: "cloud", region: body["region"]!, reference: body.reference!, isDefault: body.isDefault === true };
         byId(deployed[1]!)!.deployments.push(deployment);
         return Response.json(deployment);
       }
