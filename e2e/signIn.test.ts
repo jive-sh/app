@@ -348,6 +348,7 @@ test("Preferences: the username changes to what the server stores, and its refus
   yield* inBrowser("reload", () => browser.page.reload());
   yield* inBrowser("show it again", () => browser.page.getByLabel("Username", { exact: true }).filter({ hasText: name.toLowerCase() }).waitFor());
   expect(yield* shown()).not.toBe(before);
+  yield* expectAddress("/preferences");
 }));
 
 test("another device signed out from its row loses its session at once, and stays listed without Sign out", Effect.gen(function* () {

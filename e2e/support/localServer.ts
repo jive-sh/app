@@ -157,8 +157,13 @@ export const seedOrganization = (input: { readonly organizationName: string; rea
 
 interface AccountRow {
   readonly _id: string;
+  /** What it was given at sign-up. */
   readonly username: string;
+  readonly chosenUsername?: string;
 }
+
+/** What the server shows an account as. */
+const shownAs = (row: AccountRow): string => row.chosenUsername ?? row.username;
 
 /** Every row of the local backend's `accounts` table, oldest first. */
 const accountRows = Effect.fn(function* () {
@@ -175,7 +180,7 @@ export const seedOrganizationWithServer = Effect.fn(function* (input: { readonly
 
 /** Gives an account on the local backend a second passkey, which nothing here can use, for one to be removed. */
 export const addPasskeyRow = Effect.fn(function* (input: { readonly username: string }) {
-  const account = (yield* accountRows()).find(({ username }) => username === input.username);
+  const account = (yield* accountRows()).find((row) => shownAs(row) === input.username);
   if (account === undefined) return yield* Effect.fail(`no account named ${input.username}`);
   const file = resolve(SCRATCH_DIR, "passkeys.jsonl");
   yield* Effect.promise(() => Bun.write(file, JSON.stringify({ accountId: account._id, credentialId: `e2e-${crypto.randomUUID()}`, publicKey: "pQECAyYgASFYIA", createdAt: Date.now(), name: "Old phone" })));
@@ -186,6 +191,6 @@ export const addPasskeyRow = Effect.fn(function* (input: { readonly username: st
 export const renameAccount = Effect.fn(function* (input: { readonly from: string; readonly to: string }) {
   const rows = yield* accountRows();
   const file = resolve(SCRATCH_DIR, "accounts.jsonl");
-  yield* Effect.promise(() => Bun.write(file, rows.map((row) => JSON.stringify(row.username === input.from ? { ...row, username: input.to } : row)).join("\n")));
+  yield* Effect.promise(() => Bun.write(file, rows.map((row) => JSON.stringify(shownAs(row) === input.from ? { ...row, username: input.to } : row)).join("\n")));
   yield* runToCompletion({ command: "bunx", args: ["convex", "import", "--table", "accounts", "--replace", "--yes", "--format", "jsonLines", file], cwd: SERVER_DIR });
 });
