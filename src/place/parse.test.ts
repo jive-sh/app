@@ -6,6 +6,7 @@ describe("the place an address names", () => {
     { name: "Linked Devices", place: { page: "linkedDevices" }, path: "/" },
     { name: "Keychain", place: { page: "keychain" }, path: "/keychain" },
     { name: "Preferences", place: { page: "preferences" }, path: "/preferences" },
+    { name: "Profile", place: { page: "profile" }, path: "/profile" },
     { name: "Organizations", place: { page: "organizations" }, path: "/organizations" },
     { name: "one organization", place: { page: "organization", name: "open-empires", tab: "connectors" }, path: "/organizations?name=open-empires" },
     { name: "its billing", place: { page: "organization", name: "open-empires", tab: "billing" }, path: "/organizations?name=open-empires&tab=billing" },

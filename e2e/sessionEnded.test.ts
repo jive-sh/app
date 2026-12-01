@@ -11,6 +11,7 @@ const paths = [
   { name: "linked devices", path: "/", shown: "Linked Devices" },
   { name: "keychain", path: "/keychain", shown: "Keychain" },
   { name: "preferences", path: "/preferences", shown: "Preferences" },
+  { name: "profile", path: "/profile", shown: "Git username" },
   { name: "connectors", path: `/organizations?name=${organization}`, shown: "Connectors" },
   { name: "workflows", path: `/organizations?name=${organization}&tab=workflows`, shown: "Workflows" },
   { name: "billing", path: `/organizations?name=${organization}&tab=billing`, shown: "Billing" },
@@ -53,6 +54,9 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
             if (offline) return await route.abort();
             if (expired) { validating.resolve(); await validation.promise; }
             value = expired ? null : { username: "private-account", createdAt: 0, passkeys: [] };
+            break;
+          case "accounts:gitIdentity":
+            value = { gitUsername: "private-git-author", gitEmail: "private@example.com" };
             break;
           case "linkedDevices:list":
             value = { activeWithinMs: 300_000, devices: [] };

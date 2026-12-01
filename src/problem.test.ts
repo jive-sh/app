@@ -55,6 +55,11 @@ const refusals = [
   { says: "rose is already a user of this organization.", label: "Already a user" },
   { says: "rose is not a user of this organization.", label: "Not a user" },
   { says: "An organization keeps at least one owner.", label: "Last owner" },
+  { says: "Enter a valid Git email address.", label: "Invalid Git email" },
+  { says: "Git username cannot contain angle brackets, control characters or line breaks.", label: "Invalid Git username" },
+  { says: "Git email cannot contain angle brackets, control characters or line breaks.", label: "Invalid Git email" },
+  { says: "Git username must be at most 128 characters.", label: "Git username up to 128 characters" },
+  { says: "Git email must be at most 254 characters.", label: "Git email up to 254 characters" },
   { says: "A sentence this app has never seen.", label: "Failed" },
 ];
 

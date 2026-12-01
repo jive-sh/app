@@ -9,6 +9,7 @@ import { YStack } from "../theme/tamagui";
 import { LinkedDevicesPage } from "./LinkedDevicesPage";
 import { OrganizationsPage, OrganizationsStrip, useOrganizations } from "./OrganizationsPage";
 import { PreferencesPage } from "./PreferencesPage";
+import { ProfilePage } from "./ProfilePage";
 import { Page } from "./Screen";
 
 
@@ -48,10 +49,12 @@ function SignedInHome({ state, place, go, onSignOut }: {
       {sections}
       <TabStrip
         label="Account"
+        compact
         tabs={[
           { key: "linkedDevices", label: "Linked Devices", selected: place.page === "linkedDevices", onPress: () => go({ page: "linkedDevices" }) },
           { key: "keychain", label: "Keychain", selected: place.page === "keychain", onPress: () => go({ page: "keychain" }) },
           { key: "preferences", label: "Preferences", selected: place.page === "preferences", onPress: () => go({ page: "preferences" }) },
+          { key: "profile", label: "Profile", selected: place.page === "profile", onPress: () => go({ page: "profile" }) },
         ]}
       />
     </YStack>
@@ -62,7 +65,8 @@ function SignedInHome({ state, place, go, onSignOut }: {
       {problem}
       {place.page === "linkedDevices" ? <LinkedDevicesPage onSignOut={onSignOut} />
         : place.page === "keychain" ? <KeychainPage />
-          : <PreferencesPage account={state.account} />}
+          : place.page === "profile" ? <ProfilePage />
+            : <PreferencesPage account={state.account} />}
     </Page>
   );
 }
