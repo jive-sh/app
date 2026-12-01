@@ -4,7 +4,7 @@ import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
 import { addPasskeyHere, claimPhoneLink, loadAccount, storedToken, type PhoneLink } from "../session";
-import { problemOf, Problem, SIGNED_OUT } from "../problem";
+import { problemOf, Problem } from "../problem";
 import { ActionButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle } from "../theme/components";
 import { Page } from "./Screen";
 
@@ -46,7 +46,7 @@ export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
         }
         if (step === "phoneApproval") {
           const token = await storedToken();
-          if (token === undefined) throw new Problem(SIGNED_OUT);
+          if (token === undefined) throw new Problem("Sign in");
           await phoneApproval.turnOn(token);
         }
       } catch (cause) {

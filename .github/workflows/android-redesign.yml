@@ -45,7 +45,17 @@ jobs:
         run: |
           npx expo export --platform android --output-dir dist/a
           sed -i '1i import "./android-redesign/prelude";' index.ts
-          sed -i 's/(await SecureStore.getItemAsync(TOKEN_KEY)) ?? undefined/"android-simple"/' src/device/index.ts && grep -c android-simple src/device/index.ts
+          sed -i 's/readStoredToken: async () => .*/readStoredToken: readFixtureToken,/' src/device/index.ts
+          cat >> src/device/index.ts <<'FIXTURE'
+          async function readFixtureToken() {
+            if (await SecureStore.getItemAsync("jive.fixture.seeded") === null) {
+              await SecureStore.setItemAsync(TOKEN_KEY, "android-simple");
+              await SecureStore.setItemAsync("jive.fixture.seeded", "yes");
+            }
+            return (await SecureStore.getItemAsync(TOKEN_KEY)) ?? undefined;
+          }
+          FIXTURE
+          grep -q readFixtureToken src/device/index.ts
           npx expo export --platform android --output-dir dist/b
           curl -sSfL -o old.apk https://expo.dev/artifacts/eas/h86g6holSV-zjQh213AtHfXi8LMP3qB44xlHMIL-roc.apk
           bash android-redesign/repack.sh dist/a copy-a.apk

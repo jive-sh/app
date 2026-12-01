@@ -125,7 +125,7 @@ for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640
   if (only !== undefined && only !== "redesign" && only !== s.name) continue;
   await size(s.w, s.h, s.d); note(`${s.name}: ${shell("wm size").replace(/\n/g, " ")} ${shell("wm density").replace(/\n/g, " ")}, so ${dp(W)}x${dp(H)} dp`);
   await dark(false); install("copy-a.apk"); stop(); shell(`pm clear ${PACKAGE}`); launch(); await waitFor(is("Create an account"), 90);
-  for (const theme of ["light", "dark"] as const) { await dark(theme === "dark"); await page(`${s.name}-${theme}-B-0-signed-out`, ["Create an account", "Sign in", "Appearance"], ["Account", "Organizations", "Linked Devices", "Keychain", "Preferences"]); }
+  for (const theme of ["light", "dark"] as const) { await dark(theme === "dark"); await page(`${s.name}-${theme}-B-0-signed-out`, ["Create an account", "Sign in", "Appearance", "0.19.1 ·"], ["Account", "Organizations", "Linked Devices", "Keychain", "Preferences"]); }
   noCrash(`${s.name}-a`); install("copy-b.apk"); stop(); await dark(false); launch();
   check(`${s.name}: signed in, Linked Devices draws`, (await waitFor(is("This device"), 90)) !== undefined);
   for (const theme of ["light", "dark"] as const) {
@@ -227,6 +227,24 @@ for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640
     check(`${s.name}-${theme}: the approval page draws`, (await waitFor(is("Approve"), 60)) !== undefined); await page(`${s.name}-${theme}-B-8-approval`, ["Approve Sign-In?", "jive version", "device", "Layout MacBook Pro", "trust", "⚠ Not trusted", "location (unverified)", "Toronto, Ontario, CA", "IP address (unverified)", "203.0.113.7", "time", "unknown", "asked by", "Approve", "Refuse"], ["A program asks to sign in to your Jive account", "Create an account", "Turn it on from that device."]);
   }
   await dark(false); install("copy-z.apk"); stop(); launch(); await word("This device"); await page(`${s.name}-light-B-9-no-insets`, ["Account", "Linked Devices"]); noCrash(`${s.name}-no-insets`);
+  install("copy-b.apk"); stop(); launch(); await word("This device");
+  shell(`am start -W -n ${PACKAGE}/.MainActivity -a android.intent.action.VIEW -d https://jive.sh/?fixture=no-organizations`);
+  await pause(2);
+  await open(await word("Organizations"), `${s.name}: open Organizations with no memberships`);
+  await word("Create");
+  await page(`${s.name}-no-organizations`, ["Organizations", "Create"], ["open-empires", "Connectors"]);
+
+  await open(await word("Account"), `${s.name}: open Account before the session ends`);
+  await open(await word("Keychain"), `${s.name}: open Keychain before the session ends`);
+  await word("SSH key");
+  shell(`am start -W -n ${PACKAGE}/.MainActivity -a android.intent.action.VIEW -d https://jive.sh/?fixture=expire`);
+  await pause(2);
+  shell("input keyevent KEYCODE_HOME"); await pause(3); launch();
+  await word("Sign in");
+  await page(`${s.name}-session-ended-in-background`, ["Create an account", "Sign in", "Appearance", "0.19.1 ·"], ["Account", "Organizations", "SSH key", "Signed out"]);
+  stop(); launch(); await word("Sign in");
+  await page(`${s.name}-session-ended-relaunched`, ["Create an account", "Sign in"], ["Account", "Organizations", "Signed out"]);
+  noCrash(`${s.name}-session-ended`);
 }
 console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

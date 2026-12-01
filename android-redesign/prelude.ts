@@ -1,4 +1,18 @@
 // Copy B only: API calls are answered here, in memory, and the app starts signed in. Nothing reaches a network.
+import * as Linking from "expo-linking";
+import { AppState } from "react-native";
+
+let noOrganizations = false;
+let expireOnBackground = false;
+let expired = false;
+Linking.addEventListener("url", ({ url }) => {
+  if (url.includes("fixture=no-organizations")) noOrganizations = true;
+  if (url.includes("fixture=expire")) expireOnBackground = true;
+});
+AppState.addEventListener("change", (state) => {
+  if (state === "background" && expireOnBackground) expired = true;
+});
+
 const now = Date.now();
 const answers: Record<string, unknown> = {
   "accounts:me": { username: "android-simple", createdAt: now, passkeys: [{ credentialId: "c", createdAt: now }] },
@@ -73,6 +87,8 @@ function organizationAnswer(path: string, name: string): unknown {
 globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
   const request = JSON.parse(String(init?.body ?? "{}")) as { path?: string; args?: Array<{ name?: string }> };
   const path = String(request.path ?? "").replace(".js", "");
+  if (path === "accounts:me" && expired) return new Response(JSON.stringify({ status: "success", value: null, logLines: [] }), { status: 200, headers: { "content-type": "application/json" } });
+  if (path === "organizations:list" && noOrganizations) return new Response(JSON.stringify({ status: "success", value: [], logLines: [] }), { status: 200, headers: { "content-type": "application/json" } });
   const reply = path === "connections:startGitHub" ? { status: "started", requestId: "fixture-request", userCode: "TEST-CODE", verificationUrl: "https://github.com/login/device", expiresAt: Date.now() + 120000, pollAfterMs: 500 } : organizationAnswer(path, request.args?.[0]?.name ?? "");
   console.log(`prelude call ${path}`);
   return new Response(JSON.stringify(reply !== undefined || path in answers ? { status: "success", value: reply ?? answers[path], logLines: [] } : { status: "error", errorMessage: `android-simple has no answer for ${path}`, logLines: [] }), { status: 200, headers: { "content-type": "application/json" } });

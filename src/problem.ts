@@ -13,11 +13,16 @@ export class Problem extends Error {
   }
 }
 
-export const SIGNED_OUT = "Signed out";
+const NOT_SIGNED_IN = "The session token opens no live session. Sign in again.";
+
+export const isSessionEndedReason = (reason: unknown): boolean =>
+  reason === NOT_SIGNED_IN || reason === "Sign in again: this session has expired or was signed out.";
+
+export const isSessionEnded = (cause: unknown): boolean =>
+  cause instanceof ConvexError && isSessionEndedReason(cause.data);
 
 /** What `@jive-sh/server` refuses with, and what is shown for it. Its own words reach nobody. */
 const REFUSALS: ReadonlyArray<{ readonly says: RegExp; readonly label: string }> = [
-  { says: /^(The session token opens no live session|Sign in again)/, label: SIGNED_OUT },
   { says: /^This passkey prompt expired/, label: "Expired" },
   { says: /^That passkey is not registered with Jive|^That passkey is not one of this account's/, label: "Unknown passkey" },
   { says: /^That passkey is already registered/, label: "Already registered" },
@@ -59,6 +64,7 @@ export const isAlreadyHere = (cause: unknown): boolean =>
 
 /** What to show for a failure, or nothing when the person closed the passkey prompt. */
 export function problemOf(cause: unknown): string | undefined {
+  if (isSessionEnded(cause)) return undefined;
   if (cause instanceof Problem) return cause.label;
   if (cause instanceof ConvexError) return REFUSALS.find(({ says }) => says.test(String(cause.data)))?.label ?? FAILED;
   if (!(cause instanceof Error)) return FAILED;

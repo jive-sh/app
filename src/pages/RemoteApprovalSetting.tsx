@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
-import { failureOf, problemOf, Problem, SIGNED_OUT } from "../problem";
+import { failureOf, problemOf, Problem } from "../problem";
 import { storedToken, turnOffRemoteApproval } from "../session";
 import { ErrorText } from "../theme/components";
 import { Setting, Switch } from "../theme/rows";
@@ -13,7 +13,7 @@ type State =
 
 async function withToken<A>(use: (sessionToken: string) => Promise<A>): Promise<A> {
   const token = await storedToken();
-  if (token === undefined) throw new Problem(SIGNED_OUT);
+  if (token === undefined) throw new Problem("Sign in");
   return await use(token);
 }
 

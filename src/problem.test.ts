@@ -19,8 +19,8 @@ describe("a closed passkey prompt shows nothing", () => {
 
 /** Every sentence server 0.31.1 refuses these pages with, read from its source, and the ones agreed for the Users calls. */
 const refusals = [
-  { says: "The session token opens no live session. Sign in again.", label: "Signed out" },
-  { says: "Sign in again: this session has expired or was signed out.", label: "Signed out" },
+  { says: "The session token opens no live session. Sign in again.", label: undefined },
+  { says: "Sign in again: this session has expired or was signed out.", label: undefined },
   { says: "This passkey prompt expired. Try again.", label: "Expired" },
   { says: "That passkey is not registered with Jive.", label: "Unknown passkey" },
   { says: "That passkey is not one of this account's passkeys.", label: "Unknown passkey" },

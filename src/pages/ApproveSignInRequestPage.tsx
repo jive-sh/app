@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
-import { describeSignInRequest, refuseSignInRequest, signIn, storedToken, type SignInRequestApproval } from "../session";
+import { describeSignInRequest, refuseSignInRequest, signIn, type SignInRequestApproval } from "../session";
 import { failureOf, problemOf } from "../problem";
 import { trustOfferOf } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";
@@ -33,7 +33,7 @@ type State =
  * leaves the page, with Trust this machine, for a second try. If the platform refuses a prompt nobody pressed a button
  * for, the Approve button is there as from a link.
  */
-export function ApproveSignInRequestPage({ visit, onApproved }: { readonly visit: ApprovalVisit; readonly onApproved: () => void }) {
+export function ApproveSignInRequestPage({ visit, signedIn, onApproved }: { readonly visit: ApprovalVisit; readonly signedIn: boolean; readonly onApproved: () => void }) {
   const { requestId, openedFrom } = visit;
   const [state, setState] = useState<State>({ status: "starting" });
   const [trustChoice, setTrustChoice] = useState<TrustChoice>({ trusted: false, machineName: "" });
@@ -67,10 +67,6 @@ export function ApproveSignInRequestPage({ visit, onApproved }: { readonly visit
   }, [onApproved]);
 
   // Only an account signed in here can refuse: the request was opened for it.
-  const [signedIn, setSignedIn] = useState(false);
-  useEffect(() => {
-    storedToken().then((token) => setSignedIn(token !== undefined), () => undefined);
-  }, []);
   const refuse = useCallback(async (request: SignInRequestShown) => {
     setState({ status: "working", request });
     try {
