@@ -3,8 +3,9 @@ import { ConvexError } from "convex/values";
 import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
 import { checkIns } from "./deviceCheckIn/checkIns";
-import { failureOf, isAlreadyHere, Problem, SIGNED_OUT } from "./problem";
+import { failureOf, isAlreadyHere, Problem } from "./problem";
 import { server } from "./server";
+import { endSession, readSessionToken, rememberSession } from "./sessionState";
 
 /**
  * The page's side of signing in, against @jive-sh/server (`server.ts`). Where the session token is kept and how a passkey is asked for differ by
@@ -24,12 +25,12 @@ import type { PhoneLink, SignInRequestId } from "./signInRequestLink/parse";
 
 export type { PhoneLink, SignInRequestApproval, SignInRequestId };
 
-export const storedToken = (): Promise<string | undefined> => deviceCredentials.readStoredToken();
+export const storedToken = readSessionToken;
 
 /** The stored session token, for a call that needs one; refuses when none is stored. */
 export async function signedInToken(): Promise<string> {
   const token = await storedToken();
-  if (token === undefined) throw new Problem(SIGNED_OUT);
+  if (token === undefined) throw new Problem("Sign in");
   return token;
 }
 
@@ -39,8 +40,9 @@ export async function signedInToken(): Promise<string> {
  */
 export async function signOut(): Promise<void> {
   const token = await storedToken();
-  if (token !== undefined) await server.mutation(api.sessions.signOut, { sessionToken: token });
-  await deviceCredentials.forgetToken();
+  if (token === undefined) return;
+  await server.mutation(api.sessions.signOut, { sessionToken: token });
+  await endSession(token);
 }
 
 /** Signs another device out: every session it holds ends, and it gets no more requests. */
@@ -65,7 +67,7 @@ export async function setUsername(username: string): Promise<string> {
 
 /** Keeps a session just opened here, and tells the server which device it is on. */
 async function keepSession(sessionToken: string): Promise<void> {
-  await deviceCredentials.storeToken(sessionToken);
+  await rememberSession(sessionToken);
   void checkIns.signedIn();
 }
 
@@ -74,6 +76,7 @@ export async function loadAccount(): Promise<Account | undefined> {
   const token = await storedToken();
   if (token === undefined) return undefined;
   const account = await server.query(api.accounts.me, { sessionToken: token });
+  if (account === null) await endSession(token);
   return account ?? undefined;
 }
 

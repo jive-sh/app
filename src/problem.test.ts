@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ConvexError } from "convex/values";
-import { failureOf, isAlreadyHere, problemOf, Problem } from "./problem";
+import { failureOf, isAlreadyHere, isSessionEnded, problemOf, Problem } from "./problem";
 
 const named = (name: string, message = "The operation either timed out or was not allowed.") => Object.assign(new Error(message), { name });
 
@@ -19,8 +19,6 @@ describe("a closed passkey prompt shows nothing", () => {
 
 /** Every sentence server 0.31.1 refuses these pages with, read from its source, and the ones agreed for the Users calls. */
 const refusals = [
-  { says: "The session token opens no live session. Sign in again.", label: "Signed out" },
-  { says: "Sign in again: this session has expired or was signed out.", label: "Signed out" },
   { says: "This passkey prompt expired. Try again.", label: "Expired" },
   { says: "That passkey is not registered with Jive.", label: "Unknown passkey" },
   { says: "That passkey is not one of this account's passkeys.", label: "Unknown passkey" },
@@ -62,6 +60,16 @@ const refusals = [
 
 test.each(refusals)("the server's refusal reads $label", ({ says, label }) => {
   expect(problemOf(new ConvexError(says))).toBe(label);
+});
+
+test.each([
+  "The session token opens no live session. Sign in again.",
+  "Sign in again: this session has expired or was signed out.",
+])("an ended session has no error label", (reason) => {
+  const refusal = new ConvexError(reason);
+  expect(isSessionEnded(refusal)).toBe(true);
+  expect(isSessionEnded(new Error(reason))).toBe(false);
+  expect(problemOf(refusal)).toBeUndefined();
 });
 
 test.each([

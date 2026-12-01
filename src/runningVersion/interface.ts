@@ -17,19 +17,7 @@ export interface RunningVersion {
 
 export const RELEASE: string = packageJson.version;
 
-/** `29 Nov 2026, 10:41`, in the device's time zone. */
-const publishedAtText = (publishedAt: Date): string =>
-  publishedAt.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-
-/**
- * The line as a person reads it: `Jive 0.10.0` on the website, `Jive 0.10.0 · runtime 0.5.0 · 29 Nov 2026, 10:41` in the app
- * running an update published then, or `Jive 0.9.0 · runtime 0.5.0 · built-in`.
- */
+/** The release number shown on web and Android. */
 export function runningVersionText(running: RunningVersion): string {
-  const app = running.app;
-  if (app === undefined) return `Jive ${running.release}`;
-  const update = app.update.kind === "update"
-    ? publishedAtText(app.update.publishedAt)
-    : "built-in";
-  return `Jive ${running.release} · runtime ${app.runtime} · ${update}`;
+  return running.release;
 }
