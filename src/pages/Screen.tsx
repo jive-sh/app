@@ -7,7 +7,7 @@ import { RevealContext } from "../keyboard/context";
 import { coveredBy, revealBy } from "../keyboard/reveal";
 import { runningVersion, runningVersionText } from "../runningVersion";
 import { useAppearance, type Scheme } from "../theme";
-import { Text } from "../theme/components";
+import { ErrorText, Text } from "../theme/components";
 import { ScrollView, YStack } from "../theme/tamagui";
 
 /**
@@ -26,6 +26,7 @@ const REVEAL_AFTER_MS = 120;
 const STATUS_BAR_STYLES: Readonly<Record<Scheme, "dark-content" | "light-content">> = { light: "dark-content", dark: "light-content" };
 
 const VersionTextContext = createContext("");
+const SessionProblemContext = createContext<string | undefined>(undefined);
 
 /** Where Android's keyboard begins, from the top of the screen; undefined while it is closed. Android draws it over the app. */
 const KeyboardTopContext = createContext<number | undefined>(undefined);
@@ -45,7 +46,7 @@ function useKeyboardTop(): number | undefined {
  * What every page is drawn in: the theme's background behind the whole screen and Android's bars. It keeps the app on
  * its newest version (`appUpdate`), so it is drawn once and stays while the page inside it changes.
  */
-export function Screen({ children }: { readonly children: ReactNode }) {
+export function Screen({ children, sessionProblem }: { readonly children: ReactNode; readonly sessionProblem?: string | undefined }) {
   const { scheme, palette } = useAppearance();
   const updateText = updateStatusText(useAppUpdate(palette));
   const version = runningVersionText(runningVersion);
@@ -57,7 +58,7 @@ export function Screen({ children }: { readonly children: ReactNode }) {
     <VersionTextContext.Provider value={updateText === undefined ? version : `${version} · ${updateText}`}>
       <YStack flex={1} bg="background" pb={Math.max(BOTTOM_INSET, covered)} onLayout={({ nativeEvent }) => setAppBottom(nativeEvent.layout.y + nativeEvent.layout.height)}>
         <StatusBar barStyle={STATUS_BAR_STYLES[scheme]} />
-        {children}
+        <SessionProblemContext.Provider value={sessionProblem}>{children}</SessionProblemContext.Provider>
       </YStack>
     </VersionTextContext.Provider>
     </KeyboardTopContext.Provider>
@@ -71,6 +72,7 @@ export function Screen({ children }: { readonly children: ReactNode }) {
  */
 export function Page({ header, children }: { readonly header?: ReactNode; readonly children: ReactNode }) {
   const versionText = useContext(VersionTextContext);
+  const sessionProblem = useContext(SessionProblemContext);
   const keyboardTop = useContext(KeyboardTopContext);
   const scroller = useRef<ComponentRef<typeof NativeScrollView>>(null);
   const area = useRef<ComponentRef<typeof View>>(null);
@@ -99,7 +101,10 @@ export function Page({ header, children }: { readonly header?: ReactNode; readon
       <YStack pt={TOP_INSET} bg={header === undefined ? "background" : "strip-background"}>{header}</YStack>
       <View ref={area} style={{ flex: 1 }}>
       <ScrollView ref={scroller as never} flex={1} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }} scrollEventThrottle={16} onScroll={({ nativeEvent }) => { offset.current = nativeEvent.contentOffset.y; }}>
-        <RevealContext.Provider value={reveal}><YStack grow={1} shrink={0}>{children}</YStack></RevealContext.Provider>
+        <RevealContext.Provider value={reveal}><YStack grow={1} shrink={0}>
+          {sessionProblem === undefined ? null : <ErrorText px="4" self="center">{sessionProblem}</ErrorText>}
+          {children}
+        </YStack></RevealContext.Provider>
         <Text aria-label="Version" select="text" color="muted-color" fontSize={12} pb="6" px="6" pt="4" text="center">{versionText}</Text>
       </ScrollView>
       </View>

@@ -51,7 +51,7 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* goto("/");
   yield* shows("Create an account");
   yield* settle;
-  yield* each({ name: "account, signed out", required: ["Create an account", "Sign in", "System", "Light", "Dark", "Version"] });
+  yield* each({ name: "account, signed out", required: ["Create an account", "Sign in", "Version"] });
   if (input.tabs) {
     for (const path of ["/organizations", "/organizations?name=jive-sh", "/organizations/new"]) {
       yield* goto(path);

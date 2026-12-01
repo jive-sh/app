@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Linking } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
+import { onForeground } from "../foreground";
 import { disconnectGitHub, pollGitHub, startGitHub, type GitHubDeviceRequest } from "../organizationGitHub";
 import { failureOf } from "../problem";
 import { ErrorText, Value } from "../theme/components";
@@ -30,17 +31,28 @@ export function GitHubConnection({ name, connected, canConnect, onChanged }: {
   useEffect(() => {
     if (request === undefined) return;
     let active = true;
+    let polling = false;
+    let delay = request.pollAfterMs;
     let timer: ReturnType<typeof setTimeout>;
-    const check = async () => {
+    const expire = () => {
       if (!active) return;
-      if (Date.now() >= request.expiresAt) {
-        setState({ status: "idle", error: "Expired" });
-        return;
-      }
+      active = false;
+      clearTimeout(timer);
+      setState({ status: "idle", error: "Expired" });
+    };
+    const check = async () => {
+      if (!active || polling) return;
+      clearTimeout(timer);
+      if (Date.now() >= request.expiresAt) return expire();
+      polling = true;
       try {
         const reply = await pollGitHub(request.requestId);
         if (!active) return;
-        if (reply.status === "pending") return wait(reply.pollAfterMs);
+        if (reply.status === "pending") {
+          delay = reply.pollAfterMs;
+          return wait();
+        }
+        active = false;
         if (reply.status === "connected") {
           setState({ status: "idle" });
           onChanged();
@@ -48,15 +60,19 @@ export function GitHubConnection({ name, connected, canConnect, onChanged }: {
           const error = reply.status === "denied" ? "Denied" : reply.status === "expired" ? "Expired" : "Not allowed";
           setState({ status: "idle", error });
         }
-      } catch (cause) {
-        if (active) setState({ status: "idle", error: failureOf(cause) });
+      } catch {
+        if (active) wait();
+      } finally {
+        polling = false;
       }
     };
-    const wait = (delay: number) => {
+    const wait = () => {
       timer = setTimeout(() => void check(), Math.max(0, Math.min(delay, request.expiresAt - Date.now())));
     };
-    wait(request.pollAfterMs);
-    return () => { active = false; clearTimeout(timer); };
+    wait();
+    const deadline = setTimeout(expire, Math.max(0, request.expiresAt - Date.now()));
+    const stopForeground = onForeground(() => void check());
+    return () => { active = false; clearTimeout(timer); clearTimeout(deadline); stopForeground(); };
   }, [onChanged, request]);
 
   const connect = async () => {

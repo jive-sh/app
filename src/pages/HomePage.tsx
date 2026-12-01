@@ -1,8 +1,5 @@
-import { useCallback } from "react";
 import { isAccountPlace, usePlace, type OrganizationsPlace, type Place } from "../place";
 import { type Account } from "../session";
-import { ErrorText } from "../theme/components";
-import { PageColumn } from "../theme/rows";
 import { TabStrip } from "../theme/TabStrip";
 import { KeychainPage } from "./KeychainPage";
 import { YStack } from "../theme/tamagui";
@@ -13,24 +10,11 @@ import { ProfilePage } from "./ProfilePage";
 import { Page } from "./Screen";
 
 
-export function HomePage({ account, problem, onNavigate, onSignOut }: {
+export function HomePage({ account, onSignOut }: {
   readonly account: Account;
-  readonly problem?: string;
-  readonly onNavigate: () => void;
   readonly onSignOut: () => void;
 }) {
   const { place, go } = usePlace();
-  const navigate = useCallback((next: Place) => { onNavigate(); go(next); }, [onNavigate, go]);
-  return <SignedInHome state={{ account, problem }} place={place} go={navigate} onSignOut={onSignOut} />;
-}
-
-/** The signed-in subtree owns all account data and is remounted for each session generation. */
-function SignedInHome({ state, place, go, onSignOut }: {
-  readonly state: { readonly account: Account; readonly problem?: string };
-  readonly place: Place;
-  readonly go: (place: Place) => void;
-  readonly onSignOut: () => void;
-}) {
   const accountPlace = isAccountPlace(place);
   const sections = (
     <TabStrip
@@ -42,8 +26,7 @@ function SignedInHome({ state, place, go, onSignOut }: {
       ]}
     />
   );
-  const problem = state.problem === undefined ? null : <PageColumn><ErrorText text="left" px="4">{state.problem}</ErrorText></PageColumn>;
-  if (!accountPlace) return <OrganizationsHome place={place} go={go} sections={sections} problem={problem} />;
+  if (!accountPlace) return <OrganizationsHome place={place} go={go} sections={sections} />;
   const header = (
     <YStack>
       {sections}
@@ -62,26 +45,23 @@ function SignedInHome({ state, place, go, onSignOut }: {
 
   return (
     <Page header={header}>
-      {problem}
       {place.page === "linkedDevices" ? <LinkedDevicesPage onSignOut={onSignOut} />
         : place.page === "keychain" ? <KeychainPage />
           : place.page === "profile" ? <ProfilePage />
-            : <PreferencesPage account={state.account} />}
+            : <PreferencesPage account={account} />}
     </Page>
   );
 }
 
 /** Leaving Organizations discards its snapshot. Reopening the section reads the current memberships. */
-function OrganizationsHome({ place, go, sections, problem }: {
+function OrganizationsHome({ place, go, sections }: {
   readonly place: OrganizationsPlace;
   readonly go: (place: Place) => void;
   readonly sections: React.ReactNode;
-  readonly problem: React.ReactNode;
 }) {
   const organizations = useOrganizations({ go });
   return (
     <Page header={<YStack>{sections}<OrganizationsStrip place={place} go={go} organizations={organizations} /></YStack>}>
-      {problem}
       <OrganizationsPage place={place} organizations={organizations} />
     </Page>
   );

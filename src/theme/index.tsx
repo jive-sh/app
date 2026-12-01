@@ -30,11 +30,14 @@ const AppearanceContext = createContext<Appearance | undefined>(undefined);
  * (`preferences`), or with `system` the phone's or browser's own, light when it reports none. The saved choice is
  * read once at start, and the pages draw in the system's theme until it arrives.
  */
-export function ThemeProvider({ children }: { readonly children: ReactNode }) {
+export function ThemeProvider({ children, signedIn }: { readonly children: ReactNode; readonly signedIn: boolean }) {
   const systemScheme = useColorScheme();
-  const { choice, choose } = useSavedChoice(appearanceStore);
-  const { choice: look, choose: chooseLook } = useSavedChoice(lookStore);
-  const { choice: tabStyle, choose: chooseTabStyle } = useSavedChoice(tabStyleStore);
+  const { choice: savedAppearance, choose } = useSavedChoice(appearanceStore);
+  const { choice: savedLook, choose: chooseLook } = useSavedChoice(lookStore);
+  const { choice: savedTabStyle, choose: chooseTabStyle } = useSavedChoice(tabStyleStore);
+  const choice = signedIn ? savedAppearance : appearanceStore.fallback;
+  const look = signedIn ? savedLook : lookStore.fallback;
+  const tabStyle = signedIn ? savedTabStyle : tabStyleStore.fallback;
 
   const appearance = useMemo<Appearance>(() => {
     const scheme: Scheme = choice === "system" ? (systemScheme === "dark" ? "dark" : "light") : choice;

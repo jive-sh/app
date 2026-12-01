@@ -5,7 +5,6 @@ import { problemOf } from "../problem";
 import { createAccount, signIn } from "../session";
 import { ActionButton, ErrorText, Note, PageContent, Panel } from "../theme/components";
 import { Spinner } from "../theme/tamagui";
-import { AppearanceSetting } from "./AppearanceSetting";
 import { InstallAppPanel } from "./InstallAppPanel";
 
 type State =
@@ -14,7 +13,7 @@ type State =
 
 /**
  * Signed out: create an account or sign in. There is no form: creating an account creates a passkey and nothing else,
- * and its handle is derived on the server. Appearance is here too, since it is this device's and needs no account.
+ * and its handle is derived on the server.
  */
 export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<void> }) {
   const [state, setState] = useState<State>({ status: "ready" });
@@ -44,7 +43,6 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
           {state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
         </Panel>
       )}
-      <Panel items="stretch"><AppearanceSetting /></Panel>
       {Platform.OS === "web" ? <InstallAppPanel /> : null}
     </PageContent>
   );

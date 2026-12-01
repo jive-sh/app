@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { GITHUB_DEVICE_FLOW_LIVE } from "../src/githubDeviceFlow";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { setForeground } from "./support/foreground";
 import { serveWebsite } from "./support/website";
 
 test("GitHub account approval and disconnect stay scoped to eligible owners", async () => {
@@ -17,6 +18,11 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
     let polls = 0;
     let approved = false;
     let disconnected = 0;
+    let issued = 0;
+    let accountOffline = false;
+    let pollOffline = false;
+    let sessionEnded = false;
+    const pollFailed = Promise.withResolvers<void>();
     const name = "fixture-org";
     yield* inBrowser("serve only fixture responses", () => page.route("**/*", async (route) => {
       const request = route.request();
@@ -30,6 +36,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
       let value: unknown;
       switch (body?.path?.replace(".js:", ":")) {
         case "accounts:me":
+          if (accountOffline) return await route.abort();
           value = { username: "test-account", createdAt: 0, passkeys: [] };
           break;
         case "organizations:list":
@@ -47,13 +54,23 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
         case "connections:startGitHub":
           expect(role).toBe("owner");
           expect(args).toEqual({ sessionToken: "fixture-session", organizationName: name });
+          ++issued;
           value = { status: "started", requestId: "private-device-request", userCode: "TEST-CODE", verificationUrl: "https://github.com/login/device", expiresAt: Date.now() + 30_000, pollAfterMs: 50 };
           break;
         case "connections:pollGitHub":
           expect(args).toEqual({ sessionToken: "fixture-session", requestId: "private-device-request" });
           polls++;
+          if (pollOffline) {
+            pollOffline = false;
+            pollFailed.resolve();
+            return await route.abort();
+          }
+          if (sessionEnded) {
+            value = { status: "refused", reason: "The session token opens no live session. Sign in again." };
+            break;
+          }
           if (approved) connected = true;
-          value = approved ? { status: "connected", account: "fixture-account" } : { status: "pending", pollAfterMs: 50 };
+          value = approved ? { status: "connected", account: "fixture-account" } : { status: "pending", pollAfterMs: 900 };
           break;
         case "connections:disconnect":
           expect(role).toBe("owner");
@@ -91,9 +108,30 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
         while (!polls && Date.now() < until) await Bun.sleep(20);
         expect(polls).toBeGreaterThan(0);
       });
+      const returnToPage = () => inBrowser("return to the browser tab", async () => {
+        await setForeground(page, false);
+        await setForeground(page, true);
+      });
+      accountOffline = true;
+      yield* returnToPage();
+      const offline = page.getByText("Offline", { exact: true });
+      yield* inBrowser("show the foreground check's offline label and keep the code", async () => {
+        await offline.waitFor();
+        expect(await page.getByText("TEST-CODE", { exact: true }).isVisible()).toBe(true);
+      });
+
+      accountOffline = false;
+      pollOffline = true;
+      yield* returnToPage();
+      yield* inBrowser("try polling immediately on return and retain the code after failure", async () => {
+        await pollFailed.promise;
+        await offline.waitFor({ state: "detached" });
+        expect(await page.getByText("TEST-CODE", { exact: true }).isVisible()).toBe(true);
+      });
       approved = true;
     }
     yield* inBrowser("show the owner's disconnect action", () => disconnect.waitFor());
+    if (GITHUB_DEVICE_FLOW_LIVE) expect(issued).toBe(1);
     role = "member";
     yield* inBrowser("open the connected row as a member", () => page.reload());
     yield* inBrowser("read connector membership before checking buttons", () => page.getByText("● Connected · fixture-account", { exact: true }).waitFor());
@@ -104,6 +142,18 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
     yield* inBrowser("disconnect", () => page.getByRole("button", { name: "Confirm disconnect GitHub", exact: true }).click());
     yield* inBrowser("show the updated row", () => page.getByText("○ Not connected", { exact: true }).waitFor());
     expect(disconnected).toBe(1);
+    if (GITHUB_DEVICE_FLOW_LIVE) {
+      approved = false;
+      yield* inBrowser("start a new device request for the session-expiry check", () => connect.click());
+      yield* inBrowser("show the new code", () => page.getByText("TEST-CODE", { exact: true }).waitFor());
+      sessionEnded = true;
+      yield* inBrowser("return to sign-in when polling finds an ended session", async () => {
+        await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+        await page.waitForFunction(() => sessionStorage.getItem("jive.session.token") === null);
+        expect(await page.getByRole("tab").count()).toBe(0);
+        expect(await page.getByText("TEST-CODE", { exact: true }).count()).toBe(0);
+      });
+    }
     expect(pageErrors).toEqual([]);
   })));
 }, 45_000);

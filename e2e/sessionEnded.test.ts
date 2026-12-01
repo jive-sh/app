@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { setForeground } from "./support/foreground";
 import { serveWebsite } from "./support/website";
 
 const DEAD_SESSION = "The session token opens no live session. Sign in again.";
@@ -22,7 +23,8 @@ const paths = [
   { name: "request", path: "/login?request=fixture-request", shown: "Refuse" },
   { name: "connector", path: `/organizations?name=${organization}`, shown: "Connect" },
   { name: "navigate", path: "/preferences", shown: "Preferences" },
-  { name: "offline", path: "/preferences", shown: "Preferences" },
+  { name: "offline form", path: "/organizations/new", shown: "Name" },
+  { name: "offline approval", path: "/login?request=fixture-request", shown: "Refuse" },
   { name: "no organizations", path: "/organizations", shown: "Name" },
   { name: "signed out", path: "/", shown: "Sign in" },
 ] as const;
@@ -34,8 +36,13 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
     mkdirSync(".e2e/layout", { recursive: true });
     let expired = false;
     let offline = false;
+    let accountReads = 0;
     const validating = Promise.withResolvers<void>();
     const validation = Promise.withResolvers<void>();
+    const returnToPage = () => inBrowser("return to the foreground", async () => {
+      await setForeground(page, false);
+      await setForeground(page, true);
+    });
 
     yield* inBrowser("use a phone viewport and the fixture server", async () => {
       await page.setViewportSize({ width: 360, height: 640 });
@@ -51,6 +58,7 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
         let value: unknown;
         switch (body?.path?.replace(".js:", ":")) {
           case "accounts:me":
+            ++accountReads;
             if (offline) return await route.abort();
             if (expired) { validating.resolve(); await validation.promise; }
             value = expired ? null : { username: "private-account", createdAt: 0, passkeys: [] };
@@ -62,6 +70,10 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
             value = { activeWithinMs: 300_000, devices: [] };
             break;
           case "keychain:list":
+            if (name === "navigate" && expired) {
+              validating.resolve(); await validation.promise;
+              return await route.fulfill({ status: 200, headers, json: { status: "error", errorData: DEAD_SESSION, errorMessage: DEAD_SESSION, logLines: [] } });
+            }
             value = { sshPublicKey: "fixture-public-key", passkeys: [] };
             break;
           case "organizations:list":
@@ -109,41 +121,48 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
         yield* inBrowser("capture the page", () => page.screenshot({ path: `.e2e/layout/session-${name.replaceAll(" ", "-")}.png` }));
         return;
       }
-      if (name === "form") yield* inBrowser("type part of a new organization", () => page.getByLabel("Name", { exact: true }).fill("private-draft"));
+      if (shown === "Name") yield* inBrowser("type part of a new organization", () => page.getByLabel("Name", { exact: true }).fill("private-draft"));
+
+      if (name === "offline form" || name === "offline approval") {
+        const readsBefore = accountReads;
+        const problem = page.getByText("Offline", { exact: true });
+        const stillOpen = () => inBrowser("the page and its draft stay mounted", async () => {
+          if (shown === "Name") expect(await page.getByLabel("Name", { exact: true }).inputValue()).toBe("private-draft");
+          else expect(await page.getByRole("button", { name: "Refuse", exact: true }).isVisible()).toBe(true);
+          expect(await page.evaluate(() => sessionStorage.getItem("jive.session.token"))).toBe("dead-session-fixture");
+        });
+        offline = true;
+        yield* returnToPage();
+        yield* inBrowser("see the offline label", () => problem.waitFor());
+        yield* stillOpen();
+        expect(accountReads).toBe(readsBefore + 1);
+        offline = false;
+        yield* returnToPage();
+        yield* inBrowser("clear the offline label", () => problem.waitFor({ state: "detached" }));
+        yield* stillOpen();
+        expect(accountReads).toBe(readsBefore + 2);
+      }
 
       if (name === "request") {
         yield* inBrowser("refuse after the server expires the session", () => page.getByRole("button", { name: "Refuse", exact: true }).click());
       } else if (name === "connector") {
         yield* inBrowser("start GitHub sign-in after the session expires", () => page.getByRole("button", { name: "Connect GitHub", exact: true }).click());
-      } else if (name === "offline") {
-        offline = true;
-        yield* inBrowser("focus offline", () => page.evaluate(() => window.dispatchEvent(new Event("focus"))));
-        yield* inBrowser("show Retry", () => page.getByRole("button", { name: "Retry", exact: true }).waitFor());
-        expect(yield* inBrowser("retain the token offline", () => page.evaluate(() => sessionStorage.getItem("jive.session.token")))).toBe("dead-session-fixture");
-        expect(yield* inBrowser("hide account tabs offline", () => page.getByRole("tab", { name: "Account", exact: true }).isVisible())).toBe(false);
-        offline = false;
-        yield* inBrowser("retry", () => page.getByRole("button", { name: "Retry", exact: true }).click());
-        yield* inBrowser("restore Preferences", () => page.getByRole("tab", { name: "Preferences", exact: true }).waitFor());
-        return;
       } else {
         expired = true;
         if (name === "navigate") {
+          const readsBefore = accountReads;
           yield* inBrowser("open another account page", () => page.getByRole("tab", { name: "Keychain", exact: true }).click());
+          yield* inBrowser("wait for the Keychain reply", () => validating.promise);
+          yield* inBrowser("keep the account tabs visible while Keychain loads", () => page.getByRole("tab", { name: "Keychain", selected: true, exact: true }).waitFor());
+          expect(accountReads).toBe(readsBefore);
         } else {
-          yield* inBrowser("come to the front", () => page.evaluate((background) => {
-            if (background) {
-              Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
-              document.dispatchEvent(new Event("visibilitychange"));
-              Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-              document.dispatchEvent(new Event("visibilitychange"));
-            } else window.dispatchEvent(new Event("focus"));
-          }, name === "background"));
+          yield* returnToPage();
+          yield* inBrowser("wait for the next account answer to be pending", () => validating.promise);
+          yield* inBrowser("hide private content until the answer", async () => {
+            if (shown === "Name") await page.getByLabel("Name", { exact: true }).waitFor({ state: "hidden" });
+            else await page.getByText(shown, { exact: true }).first().waitFor({ state: "hidden" });
+          });
         }
-        yield* inBrowser("wait for the next account answer to be pending", () => validating.promise);
-        yield* inBrowser("hide private content until the answer", async () => {
-          if (shown === "Name") await page.getByLabel("Name", { exact: true }).waitFor({ state: "hidden" });
-          else await page.getByText(shown, { exact: true }).first().waitFor({ state: "hidden" });
-        });
         validation.resolve();
       }
       yield* inBrowser("show only sign-in", async () => {
