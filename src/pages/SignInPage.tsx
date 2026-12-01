@@ -1,0 +1,49 @@
+import { useCallback, useState } from "react";
+import { Platform } from "react-native";
+import { useHoldRestart } from "../appUpdate";
+import { problemOf } from "../problem";
+import { createAccount, signIn } from "../session";
+import { ActionButton, ErrorText, Note, PageContent, Panel } from "../theme/components";
+import { Spinner } from "../theme/tamagui";
+import { InstallAppPanel } from "./InstallAppPanel";
+
+type State =
+  | { readonly status: "ready"; readonly problem?: string | undefined }
+  | { readonly status: "working"; readonly label: string };
+
+/**
+ * Signed out: create an account or sign in. There is no form: creating an account creates a passkey and nothing else,
+ * and its handle is derived on the server.
+ */
+export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<void> }) {
+  const [state, setState] = useState<State>({ status: "ready" });
+  useHoldRestart(state.status === "working");
+
+  const run = useCallback(async (label: string, action: () => Promise<unknown>) => {
+    setState({ status: "working", label });
+    try {
+      await action();
+      await onSignedIn();
+    } catch (cause) {
+      setState({ status: "ready", problem: problemOf(cause) });
+    }
+  }, [onSignedIn]);
+
+  return (
+    <PageContent>
+      {state.status === "working" ? (
+        <Panel>
+          <Spinner color="color" />
+          <Note>{state.label}</Note>
+        </Panel>
+      ) : (
+        <Panel>
+          <ActionButton emphasis="primary" onPress={() => void run("Creating passkey", () => createAccount())}>Create an account</ActionButton>
+          <ActionButton emphasis="secondary" onPress={() => void run("Signing in", () => signIn())}>Sign in</ActionButton>
+          {state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
+        </Panel>
+      )}
+      {Platform.OS === "web" ? <InstallAppPanel /> : null}
+    </PageContent>
+  );
+}

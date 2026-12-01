@@ -1,0 +1,162 @@
+import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
+import { expect, test } from "bun:test";
+import { Effect } from "effect";
+import { GITHUB_DEVICE_FLOW_LIVE } from "../src/githubDeviceFlow";
+import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { setForeground } from "./support/foreground";
+import { serveWebsite } from "./support/website";
+
+test("GitHub account approval and disconnect stay scoped to eligible owners", async () => {
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { origin } = yield* serveWebsite();
+    const { page, pageErrors } = yield* openWebsiteInBrowser({
+      origin, productionServerUrl: convexUrl, localServerUrl: origin,
+      productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
+    });
+    let role: "owner" | "member" = "owner";
+    let connected = !GITHUB_DEVICE_FLOW_LIVE;
+    let polls = 0;
+    let approved = false;
+    let disconnected = 0;
+    let issued = 0;
+    let accountOffline = false;
+    let pollOffline = false;
+    let sessionEnded = false;
+    const pollFailed = Promise.withResolvers<void>();
+    const name = "fixture-org";
+    yield* inBrowser("serve only fixture responses", () => page.route("**/*", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin === origin) return await route.continue();
+      if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
+      const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
+      if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
+      const body = request.postDataJSON() as { path?: string; args?: Array<Record<string, unknown>> } | null;
+      const args = body?.args?.[0];
+      let value: unknown;
+      switch (body?.path?.replace(".js:", ":")) {
+        case "accounts:me":
+          if (accountOffline) return await route.abort();
+          value = { username: "test-account", createdAt: 0, passkeys: [] };
+          break;
+        case "accounts:preferences":
+          value = {};
+          break;
+        case "organizations:list":
+          value = [{ name, codeRepositories: [] }];
+          break;
+        case "organizations:connectors":
+          value = [{ kind: "github", state: connected ? "connected" : "notConnected", ...(connected ? { account: "fixture-account" } : {}), resources: { repositories: [] } }];
+          break;
+        case "organizationMemberships:list":
+          value = { role, users: [{ username: "test-account", role, you: true }] };
+          break;
+        case "connections:connectable":
+          value = { organizations: role === "owner" ? [name] : [] };
+          break;
+        case "connections:startGitHub":
+          expect(role).toBe("owner");
+          expect(args).toEqual({ sessionToken: "fixture-session", organizationName: name });
+          ++issued;
+          value = { status: "started", requestId: "private-device-request", userCode: "TEST-CODE", verificationUrl: "https://github.com/login/device", expiresAt: Date.now() + 30_000, pollAfterMs: 50 };
+          break;
+        case "connections:pollGitHub":
+          expect(args).toEqual({ sessionToken: "fixture-session", requestId: "private-device-request" });
+          polls++;
+          if (pollOffline) {
+            pollOffline = false;
+            pollFailed.resolve();
+            return await route.abort();
+          }
+          if (sessionEnded) {
+            value = { status: "refused", reason: "The session token opens no live session. Sign in again." };
+            break;
+          }
+          if (approved) connected = true;
+          value = approved ? { status: "connected", account: "fixture-account" } : { status: "pending", pollAfterMs: 900 };
+          break;
+        case "connections:disconnect":
+          expect(role).toBe("owner");
+          expect(args).toEqual({ sessionToken: "fixture-session", system: "github", organizationName: name });
+          disconnected++;
+          connected = false;
+          value = { status: "disconnected" };
+          break;
+        default:
+          return await route.abort();
+      }
+      await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
+    }));
+    yield* inBrowser("set the fixture session", () => page.addInitScript(() => sessionStorage.setItem("jive.session.token", "fixture-session")));
+    const connect = page.getByRole("button", { name: "Connect GitHub", exact: true });
+    const disconnect = page.getByRole("button", { name: "Disconnect GitHub", exact: true });
+    yield* inBrowser("open the owner connector", () => page.goto(origin + "/organizations?name=" + name));
+    if (GITHUB_DEVICE_FLOW_LIVE) {
+      yield* inBrowser("start GitHub sign-in", () => connect.click());
+      yield* inBrowser("show the GitHub code", () => page.getByText("TEST-CODE", { exact: true }).waitFor());
+      expect(yield* inBrowser("keep the request ID off-screen", () => page.getByText("private-device-request", { exact: true }).count())).toBe(0);
+      yield* inBrowser("copy the GitHub code", () => page.getByRole("button", { name: "Copy", exact: true }).click());
+      yield* inBrowser("show the copy state", () => page.getByText("Copied", { exact: true }).waitFor());
+      expect(yield* inBrowser("read the clipboard", () => page.evaluate(() => navigator.clipboard.readText()))).toBe("TEST-CODE");
+      yield* inBrowser("serve the GitHub device page locally", () => page.context().route("https://github.com/login/device", (route) => route.fulfill({ body: "GitHub fixture" })));
+      yield* inBrowser("open GitHub", async () => {
+        const opened = page.context().waitForEvent("page");
+        await page.getByRole("button", { name: "Open GitHub", exact: true }).click();
+        const popup = await opened;
+        await popup.waitForURL("https://github.com/login/device");
+        await popup.close();
+      });
+      yield* inBrowser("wait for a pending poll", async () => {
+        const until = Date.now() + 5000;
+        while (!polls && Date.now() < until) await Bun.sleep(20);
+        expect(polls).toBeGreaterThan(0);
+      });
+      const returnToPage = () => inBrowser("return to the browser tab", async () => {
+        await setForeground(page, false);
+        await setForeground(page, true);
+      });
+      accountOffline = true;
+      yield* returnToPage();
+      const offline = page.getByText("Offline", { exact: true });
+      yield* inBrowser("show the foreground check's offline label and keep the code", async () => {
+        await offline.waitFor();
+        expect(await page.getByText("TEST-CODE", { exact: true }).isVisible()).toBe(true);
+      });
+
+      accountOffline = false;
+      pollOffline = true;
+      yield* returnToPage();
+      yield* inBrowser("try polling immediately on return and retain the code after failure", async () => {
+        await pollFailed.promise;
+        await offline.waitFor({ state: "detached" });
+        expect(await page.getByText("TEST-CODE", { exact: true }).isVisible()).toBe(true);
+      });
+      approved = true;
+    }
+    yield* inBrowser("show the owner's disconnect action", () => disconnect.waitFor());
+    if (GITHUB_DEVICE_FLOW_LIVE) expect(issued).toBe(1);
+    role = "member";
+    yield* inBrowser("open the connected row as a member", () => page.reload());
+    yield* inBrowser("read connector membership before checking buttons", () => page.getByText("● Connected · fixture-account", { exact: true }).waitFor());
+    expect(yield* inBrowser("no member controls", () => connect.or(disconnect).count())).toBe(0);
+    role = "owner";
+    yield* inBrowser("restore the owner", () => page.reload());
+    yield* inBrowser("open the disconnect confirmation", () => disconnect.click());
+    yield* inBrowser("disconnect", () => page.getByRole("button", { name: "Confirm disconnect GitHub", exact: true }).click());
+    yield* inBrowser("show the updated row", () => page.getByText("○ Not connected", { exact: true }).waitFor());
+    expect(disconnected).toBe(1);
+    if (GITHUB_DEVICE_FLOW_LIVE) {
+      approved = false;
+      yield* inBrowser("start a new device request for the session-expiry check", () => connect.click());
+      yield* inBrowser("show the new code", () => page.getByText("TEST-CODE", { exact: true }).waitFor());
+      sessionEnded = true;
+      yield* inBrowser("return to sign-in when polling finds an ended session", async () => {
+        await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+        await page.waitForFunction(() => sessionStorage.getItem("jive.session.token") === null);
+        expect(await page.getByRole("tab").count()).toBe(0);
+        expect(await page.getByText("TEST-CODE", { exact: true }).count()).toBe(0);
+      });
+    }
+    expect(pageErrors).toEqual([]);
+  })));
+}, 45_000);
