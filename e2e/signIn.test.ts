@@ -614,7 +614,7 @@ test("Preferences: every theme applies at once, survives a reload, fits a small 
   yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
 }), 180_000);
 
-test("+ New creates a managed organization: a project of its name with a production deployment in Jive's team, then opens its page; a name taken is refused", Effect.gen(function* () {
+test("+ New creates a managed organization: a project of its name with a production deployment in Jive's team, then opens its page; a retry reuses the deployment", Effect.gen(function* () {
   const name = `e2e-new-managed-${RUN}`;
   const openForm = Effect.gen(function* () {
     yield* inBrowser("open + New", () => browser.page.goto(`${website.origin}/organizations/new`));
@@ -636,8 +636,9 @@ test("+ New creates a managed organization: a project of its name with a product
   expect(FAKE_TEAM).toBe(4242);
   yield* screenshot("new-organization-managed");
   yield* openForm;
-  yield* inBrowser("say the name is taken", () => browser.page.getByText("Name taken", { exact: true }).waitFor());
+  yield* expectAddress(`/organizations?name=${name}`);
   expect(fakeProjects.get(name)).toBe(project!);
+  expect(project!.deployments).toHaveLength(1);
   expect(project!.deployments.length).toBe(1);
 }));
 
