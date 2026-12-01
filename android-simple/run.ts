@@ -64,13 +64,13 @@ note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop 
 
 check("the production channel advertised an update for runtime 0.5.0", /^[0-9a-f-]{36}$/.test(process.env.OFFERED_UPDATE ?? ""));
 install("old.apk");
-const expected = "0.20.0 · Up to date";
+const expected = "0.20.1 · Up to date";
 adb("logcat", "-c");
 let line = "";
 for (let launchNumber = 0; launchNumber < 8; launchNumber++) {
   if (launchNumber > 0) stop();
   launch();
-  await waitFor(is("Appearance"), 60);
+  await waitFor(is("Sign in"), 60);
   await pause(15);
   const words = (await screen("production-ota")).flatMap((node) => node.words);
   line = words.find((word) => /^(?:Jive )?\d+\.\d+\.\d+/.test(word)) ?? "";
@@ -79,5 +79,7 @@ for (let launchNumber = 0; launchNumber < 8; launchNumber++) {
 }
 shot("production-ota");
 check("the original APK shows the new release and update status", line === expected, line);
+const signedOut = (await screen("production-ota")).flatMap((node) => node.words);
+check("the original APK signs in without preference controls", signedOut.includes("Sign in") && !signedOut.includes("Appearance") && !signedOut.includes("Account"));
 noCrash("production-ota");
 process.exit(failures === 0 ? 0 : 1);
