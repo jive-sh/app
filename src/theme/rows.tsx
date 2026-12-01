@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Text } from "./components";
 import { XStack, YStack, styled } from "./tamagui";
+import { BORDER_WIDTH, RADIUS_CONTROL, RADIUS_SMALL, WEIGHT_STRONG, WEIGHT_TEXT } from "./shape";
 
 /** The pieces a page under the tabs is built from: full-width rows between lines, with plain text actions. */
 
@@ -15,7 +16,7 @@ export const Row = styled(YStack, { borderBottomWidth: 1, borderColor: "line-col
 /** A row's first line: its name and marks, wrapping when the screen is narrow. */
 export const RowTop = styled(XStack, { items: "center", flexWrap: "wrap", gap: "2" });
 
-export const RowName = styled(Text, { fontSize: 17, fontWeight: "600" });
+export const RowName = styled(Text, { fontSize: 17, fontWeight: WEIGHT_STRONG });
 
 export const Dim = styled(Text, { color: "muted-color", fontSize: 14 });
 
@@ -24,7 +25,7 @@ export const RowLabel = styled(Text, { color: "muted-color", fontSize: 14, px: "
 
 export function Tag({ children }: { readonly children: string }) {
   return (
-    <XStack borderColor="border-color" borderWidth={1} rounded={4} px="1-5">
+    <XStack borderColor="border-color" borderWidth={BORDER_WIDTH} rounded={RADIUS_SMALL} px="1-5">
       <Text fontSize={12}>{children}</Text>
     </XStack>
   );
@@ -60,12 +61,12 @@ export function Segmented<Option extends string>(props: {
   readonly onChoose: (option: Option) => void;
 }) {
   return (
-    <XStack role="radiogroup" aria-label={props.name} self="flex-start" borderColor="border-color" borderWidth={1} rounded={8} overflow="hidden">
+    <XStack role="radiogroup" aria-label={props.name} self="flex-start" borderColor="border-color" borderWidth={BORDER_WIDTH} rounded={RADIUS_CONTROL} overflow="hidden">
       {props.options.map(({ option, label }) => {
         const chosen = option === props.chosen;
         return (
           <XStack key={option} role="radio" tabIndex={0} aria-label={label} aria-checked={chosen} onPress={() => props.onChoose(option)} cursor="pointer" bg={chosen ? "primary-background" : "transparent"} px="3" minH={36} items="center">
-            <Text color={chosen ? "primary-color" : "color"} fontSize={14} fontWeight={chosen ? "700" : "400"}>{chosen ? `✓ ${label}` : label}</Text>
+            <Text color={chosen ? "primary-color" : "color"} fontSize={14} fontWeight={chosen ? WEIGHT_STRONG : WEIGHT_TEXT}>{chosen ? `✓ ${label}` : label}</Text>
           </XStack>
         );
       })}

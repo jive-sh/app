@@ -1,19 +1,23 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useColorScheme } from "react-native";
 import { tamaguiConfig } from "../../tamagui.config";
-import { appearanceStore, tabStyleStore, type AppearanceChoice, type TabStyle } from "../preferences";
+import { appearanceStore, lookStore, tabStyleStore, type AppearanceChoice, type TabStyle } from "../preferences";
 import { useSavedChoice } from "../savedChoice/useSavedChoice";
-import type { ThemeName } from "./palettes";
+import { LOOKS, type LookName, type Palette, type Scheme } from "./palettes";
+import { LookTheme } from "./LookTheme";
 import { TamaguiProvider } from "./tamagui";
 
-export type { ThemeName } from "./palettes";
+export type { LookName, Palette, Scheme } from "./palettes";
 
 interface Appearance {
   readonly choice: AppearanceChoice;
   /** Saves the choice on this device and redraws every page in it. */
   readonly choose: (choice: AppearanceChoice) => void;
-  /** The Tamagui theme every page is drawn in. */
-  readonly themeName: ThemeName;
+  readonly scheme: Scheme;
+  readonly look: LookName;
+  /** Saves the theme on this device and redraws every page in it. */
+  readonly chooseLook: (look: LookName) => void;
+  readonly palette: Palette;
   readonly tabStyle: TabStyle;
   /** Saves the tab style on this device and redraws the tabs in it. */
   readonly chooseTabStyle: (tabStyle: TabStyle) => void;
@@ -29,16 +33,19 @@ const AppearanceContext = createContext<Appearance | undefined>(undefined);
 export function ThemeProvider({ children }: { readonly children: ReactNode }) {
   const systemScheme = useColorScheme();
   const { choice, choose } = useSavedChoice(appearanceStore);
+  const { choice: look, choose: chooseLook } = useSavedChoice(lookStore);
   const { choice: tabStyle, choose: chooseTabStyle } = useSavedChoice(tabStyleStore);
 
   const appearance = useMemo<Appearance>(() => {
-    const themeName: ThemeName = choice === "system" ? (systemScheme === "dark" ? "dark" : "light") : choice;
-    return { choice, choose, themeName, tabStyle, chooseTabStyle };
-  }, [choice, choose, systemScheme, tabStyle, chooseTabStyle]);
+    const scheme: Scheme = choice === "system" ? (systemScheme === "dark" ? "dark" : "light") : choice;
+    return { choice, choose, scheme, look, chooseLook, palette: LOOKS[look].palettes[scheme], tabStyle, chooseTabStyle };
+  }, [choice, choose, systemScheme, look, chooseLook, tabStyle, chooseTabStyle]);
 
   return (
     <AppearanceContext.Provider value={appearance}>
-      <TamaguiProvider config={tamaguiConfig} defaultTheme={appearance.themeName}>{children}</TamaguiProvider>
+      <TamaguiProvider config={tamaguiConfig} defaultTheme={appearance.scheme}>
+        <LookTheme look={look} scheme={appearance.scheme}>{children}</LookTheme>
+      </TamaguiProvider>
     </AppearanceContext.Provider>
   );
 }

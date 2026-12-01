@@ -2,7 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
-import { PALETTES, type ThemeName } from "../theme/palettes";
+import type { Palette } from "../theme/palettes";
 import { holds } from "./holds";
 import type { UpdateStatus } from "./interface";
 import { createUpdater, type UpdateSource } from "./updater";
@@ -13,7 +13,7 @@ const RESTARTED_KEY = "jive.update.restarted";
 /** Long enough after the app comes to the front for a link or notification it came with to open its page, which holds. */
 const SETTLE_MS = 1000;
 
-const source = (themeName: () => ThemeName): UpdateSource => ({
+const source = (palette: () => Palette): UpdateSource => ({
   runningUpdateId: Updates.updateId ?? undefined,
   async check() {
     const result = await Updates.checkForUpdateAsync();
@@ -26,7 +26,7 @@ const source = (themeName: () => ThemeName): UpdateSource => ({
     return { downloaded: (await Updates.fetchUpdateAsync()).isNew };
   },
   async reload() {
-    const { background, color } = PALETTES[themeName()];
+    const { background, color } = palette();
     await Updates.reloadAsync({ reloadScreenOptions: { backgroundColor: background, fade: true, spinner: { enabled: true, color } } });
   },
   async readRestarted() {
@@ -40,14 +40,14 @@ const source = (themeName: () => ThemeName): UpdateSource => ({
  * Keeps the app on its newest version by itself: on launch, and each time it comes to the front, it checks, downloads
  * and restarts into what it finds, by the rules in `updater.ts`. Used once, by the screen every page is drawn in.
  */
-export function useAppUpdate(themeName: ThemeName): UpdateStatus {
+export function useAppUpdate(palette: Palette): UpdateStatus {
   const [status, setStatus] = useState<UpdateStatus>({ kind: "notChecked" });
-  const [theme] = useState({ name: themeName });
-  theme.name = themeName;
+  const [drawn] = useState({ palette });
+  drawn.palette = palette;
 
   useEffect(() => {
     if (!Updates.isEnabled) return;
-    const updater = createUpdater({ source: source(() => theme.name), holds, onStatus: setStatus });
+    const updater = createUpdater({ source: source(() => drawn.palette), holds, onStatus: setStatus });
     let inBackground: { release(): void } | undefined = holds.take();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cameToFront = () => {
@@ -68,7 +68,7 @@ export function useAppUpdate(themeName: ThemeName): UpdateStatus {
       clearTimeout(timer);
       listening.remove();
     };
-  }, [theme]);
+  }, [drawn]);
 
   return status;
 }

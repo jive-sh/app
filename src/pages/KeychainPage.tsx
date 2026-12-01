@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
-import { addPasskey, loadKeychain, messageOf, renamePasskey, type Passkey } from "../session";
+import { addPasskey, askToRemovePasskey, loadKeychain, messageOf, removePasskey, renamePasskey, type Passkey, type PasskeyRemoval } from "../session";
 import { ActionButton, ErrorText, PublicKeyText, TextField } from "../theme/components";
 import { Dim, PageColumn, Row, RowAction, RowActions, RowLabel, RowName } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
@@ -14,6 +14,8 @@ type Shown = {
   readonly at: number;
   readonly copied?: boolean;
   readonly editing?: { readonly passkeyId: string; readonly name: string };
+  /** A passkey about to be removed, and what that signs out. */
+  readonly removing?: PasskeyRemoval;
   readonly problem?: string;
 };
 type State = { readonly status: "loading" } | Shown | { readonly status: "failed"; readonly message: string };
@@ -21,7 +23,8 @@ type State = { readonly status: "loading" } | Shown | { readonly status: "failed
 /**
  * Account, Keychain (`keychain:list`): the account's SSH public key, which the server holds and signs commits and pushes
  * with, shown in full as one OpenSSH line so the person can add it to GitHub, with Copy; and the account's passkeys, each
- * with its name, when it was added and last used, Rename, and Add a passkey, which asks for one the account already has.
+ * with its name, when it was added and last used, Rename and, when it isn't the only one, Remove, which says what it signs
+ * out before another passkey says yes; and Add a passkey, which asks for one the account already has.
  */
 export function KeychainPage() {
   const [state, setState] = useState<State>({ status: "loading" });
@@ -66,7 +69,18 @@ export function KeychainPage() {
 
   if (state.status === "loading") return <PageColumn><Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row></PageColumn>;
   if (state.status === "failed") return <PageColumn><Row><ErrorText mt="0">{state.message}</ErrorText></Row></PageColumn>;
-  const { editing, ...rest } = state;
+  const { editing, removing, ...rest } = state;
+  const ask = async (passkeyId: string) => {
+    const { problem: _, ...before } = rest;
+    setWorking(true);
+    try {
+      setState({ ...before, removing: await askToRemovePasskey(passkeyId) });
+    } catch (cause) {
+      setState({ ...before, problem: messageOf(cause) });
+    } finally {
+      setWorking(false);
+    }
+  };
   return (
     <PageColumn>
       <RowLabel>SSH key</RowLabel>
@@ -82,8 +96,16 @@ export function KeychainPage() {
           <Row key={passkey.passkeyId} role="group" aria-label={`Passkey ${name}`}>
             <RowName>{name}</RowName>
             <Dim>{passkeyText({ passkey, now: state.at })}</Dim>
-            {typing === undefined ? (
-              <RowActions><RowAction label={`Rename ${name}`} onPress={() => setState({ ...rest, editing: { passkeyId: passkey.passkeyId, name: passkey.name ?? "" } })}>Rename</RowAction></RowActions>
+            {removing?.passkeyId === passkey.passkeyId ? (
+              <>
+                {removing.endsSessions.length === 0 ? null : <Dim>Signs out {removing.endsSessions.map((device) => device.name ?? "unknown").join(", ")}</Dim>}
+                <RowActions>
+                  <RowAction label={`Remove ${name} for good`} onPress={() => void change(rest, () => removePasskey(removing))}>Remove</RowAction>
+                  <RowAction onPress={() => setState(rest)}>Cancel</RowAction>
+                </RowActions>
+              </>
+            ) : typing === undefined ? (
+              <RowActions><RowAction label={`Rename ${name}`} onPress={() => setState({ ...rest, editing: { passkeyId: passkey.passkeyId, name: passkey.name ?? "" } })}>Rename</RowAction>{state.passkeys.length > 1 ? <RowAction label={`Remove ${name}`} onPress={() => void ask(passkey.passkeyId)}>Remove</RowAction> : null}</RowActions>
             ) : (
               <>
                 <TextField aria-label={`Name for ${name}`} placeholder="Passkey" value={typing.name} onChangeText={(typed: string) => setState({ ...rest, editing: { ...typing, name: typed } })} maxLength={80} />

@@ -8,6 +8,7 @@ import { TabStrip } from "../theme/TabStrip";
 import { ScrollView, Spinner, XStack, YStack } from "../theme/tamagui";
 import { usageFigureInWords } from "../usageFigure/format";
 import { NewOrganizationForm } from "./NewOrganizationForm";
+import { WEIGHT_STRONG, WEIGHT_TEXT } from "../theme/shape";
 
 type State =
   | { readonly status: "loading" }
@@ -89,7 +90,7 @@ export function OrganizationsStrip({ place: opened, go, organizations }: { reado
 function SelectorEntry({ name, chosen, onPress }: { readonly name: string; readonly chosen: boolean; readonly onPress: () => void }) {
   return (
     <XStack role="button" tabIndex={0} aria-label={name} onPress={onPress} cursor="pointer" items="center" minH={46} px="4" borderBottomWidth={1} borderColor="line-color">
-      <Text fontSize={16} fontWeight={chosen ? "700" : "400"}>{chosen ? `✓ ${name}` : name}</Text>
+      <Text fontSize={16} fontWeight={chosen ? WEIGHT_STRONG : WEIGHT_TEXT}>{chosen ? `✓ ${name}` : name}</Text>
     </XStack>
   );
 }

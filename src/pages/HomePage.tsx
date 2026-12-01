@@ -94,7 +94,7 @@ export function HomePage({ onSignedIn }: { readonly onSignedIn: () => void }) {
       {state.status === "signedIn" ? (
         place.page === "linkedDevices" ? <LinkedDevicesPage onSignOut={() => void leave(state.account)} />
           : place.page === "keychain" ? <KeychainPage />
-            : place.page === "preferences" ? <PreferencesPage />
+            : place.page === "preferences" ? <PreferencesPage account={state.account} />
               : <OrganizationsPage place={place} organizations={organizations} />
       ) : null}
     </Page>

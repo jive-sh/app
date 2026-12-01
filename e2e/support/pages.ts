@@ -10,7 +10,7 @@ const SESSION_TOKEN_KEY = "jive.session.token";
 const PROGRAMS = ["launchd", "agenticloud-connect", "jive login"];
 
 /** What a person decides from on the approval page, and the buttons they decide with. */
-const APPROVAL = ["Approve Sign-In?", "launchd › agenticloud-connect › jive login", "Toronto, Ontario, CA", "203.0.113.7", "Sign in", "Create an account"];
+const APPROVAL = ["Approve Sign-In?", "launchd › agenticloud-connect › jive login", "Toronto, Ontario, CA", "203.0.113.7", "Approve"];
 
 /** One page as a person would reach it, with the texts and controls that must be on it. */
 export interface OpenPage {
@@ -63,7 +63,7 @@ export const walkPages = Effect.fn(function* <R>(input: {
   const machineRequest = () => openMachineSignInRequest({ siteUrl: input.siteUrl, key, osName: "Layout MacBook Pro", previousSessionToken: session, programs: PROGRAMS });
   const openRequest = Effect.fn(function* (requestId: string) {
     yield* goto(`/login?request=${encodeURIComponent(requestId)}`);
-    yield* inBrowser("show the request", () => button("Sign in").waitFor());
+    yield* inBrowser("show the request", () => button("Approve").waitFor());
   });
 
   const untrusted = yield* machineRequest();
@@ -75,15 +75,15 @@ export const walkPages = Effect.fn(function* <R>(input: {
     yield* each({ name: `approval, trust form ticked, ${who}`, required: [...APPROVAL, "⚠ Not trusted", "Trust this machine", "Nickname"] });
     const old = yield* Effect.promise(() => server.action(api.signInRequests.open, { previousSessionToken: session }));
     yield* openRequest(old.requestId);
-    yield* each({ name: `approval, unknown machine, ${who}`, required: ["⚠ unknown", "0.12 or older", "Sign in", "Create an account"] });
+    yield* each({ name: `approval, unknown machine, ${who}`, required: ["⚠ unknown", "0.12 or older", "Approve"] });
     const plain = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
     yield* openRequest(plain.requestId);
-    yield* each({ name: `approval, no machine, ${who}`, required: ["Sign in", "Create an account"] });
+    yield* each({ name: `approval, no machine, ${who}`, required: ["Approve"] });
   }
   yield* become(session);
   yield* openRequest(untrusted.requestId);
   yield* inBrowser("trust the machine", () => page.getByRole("checkbox", { name: "Trust this machine" }).click());
-  yield* inBrowser("approve", () => button("Sign in").click());
+  yield* inBrowser("approve", () => button("Approve").click());
   yield* inBrowser("show this device", () => page.getByRole("group", { name: "This device", exact: true }).waitFor());
   const signedIn = (yield* token())!;
   const trusted = yield* machineRequest();
