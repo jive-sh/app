@@ -145,6 +145,11 @@ for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640
     const key = (await screen()).flatMap((n) => n.words).find((w) => w.startsWith("ssh-ed25519 ")) ?? "no key"; await open(await word("Copy"), `${at}: Copy`); check(`${at}: it says Copied`, (await word("Copied")) !== undefined);
     check(`${at}: Add a passkey is reachable`, (await findDown(is("Add a passkey"))) !== undefined); await down(); shot(`${at}-B-3-keychain-end`); await top();
     await open(await word("Organizations"), `${at}: Organizations`); await waitFor(has("GitHub"), 40); await page(`${at}-B-5-connectors`, ["open-empires", "Connectors", "Billing", "GitHub"], ["Resources & Connectors", "open-empires/open-empires-organization"]); await strips(`${at}-B-organization`, ORGANIZATION, 0);
+    const connect = await waitFor((node) => node.words.includes("Connect GitHub") || node.words.includes("Connect"), 20);
+    await open(connect, at + ": Connect GitHub");
+    await word("TEST-CODE");
+    await page(at + "-B-5-github-code", ["GitHub code", "TEST-CODE", "Copy", "Open GitHub", "Cancel"], ["fixture-request"]);
+    await open(await word("Cancel"), at + ": cancel GitHub sign-in");
     const githubRepositories = await waitFor(has("GitHub repositories"), 20);
     await open(githubRepositories, at + ": expand GitHub");
     await word("open-empires/open-empires-organization");
@@ -153,6 +158,9 @@ for (const s of [{ name: "412x915", w: 1080, h: 2400, d: 420 }, { name: "360x640
     await open(await word("Workflows"), at + ": Workflows"); await word("skill-refinement"); await page(at + "-B-5-workflows", ["Workflows", "skill-refinement", "2 running"]);
     await open(await word("Users"), at + ": Users"); await word("You"); await page(at + "-B-5-users", ["Users", "android-simple", "You", "Owner", "Username", "Role", "Add"], ["Make member", "Remove"]);
     await open(await word("Billing"), `${at}: Billing`); await waitFor(has("123,456,789"), 40); await page(`${at}-B-5-billing`, ["Hosting", "Managed", "This month", "Action compute, Convex", "12,345.678 GB-hours", "$12,345.68"], ["functionCalls", "Convex server"]); await findDown(is("Prices")); await page(`${at}-B-5-billing-end`, ["123,456,789", "Query and mutation compute", "Prices"]); await top();
+    await open(await waitFor(has("Zero usage"), 20), at + ": expand zero usage");
+    await page(at + "-B-5-zero-usage", ["Zero usage", "Data egress", "0 GB"]);
+    await top();
     await open(await selector("open-empires"), `${at}: the selector opens`); await word("+ New"); await page(`${at}-B-6-selector-open`, ["a-self-hosted-one", "jive-sh", "+ New"]);
     await open((await screen()).find(is("a-self-hosted-one")), `${at}: choose another`); await waitFor(is("Self-hosted"), 20); await page(`${at}-B-5-self-hosted`, ["a-self-hosted-one", "Hosting", "Self-hosted"]); await open(await word("Connectors"), `${at}: Connectors`); await waitFor(has("Not connected"), 20); await page(`${at}-B-5-no-repositories`, ["GitHub", "○ Not connected"]);
     await open(await selector("a-self-hosted-one"), `${at}: the selector opens for jive-sh`); await open((await screen()).find(is("jive-sh")), `${at}: choose jive-sh`); await open(await word("Billing"), `${at}: its billing`); await waitFor(is("unknown"), 20); await page(`${at}-B-5-billing-unknown`, ["Hosting", "Usage", "unknown"]); await open(await selector("jive-sh"), `${at}: the selector opens for a-self-hosted-one`); await open((await screen()).find(is("a-self-hosted-one")), `${at}: choose a-self-hosted-one`); await waitFor(is("Self-hosted"), 20);

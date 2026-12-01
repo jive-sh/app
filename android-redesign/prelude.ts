@@ -39,6 +39,8 @@ const answers: Record<string, unknown> = {
     ] } },
     { name: "jive-sh", usage: { status: "unavailable", reason: "Its Convex deployment did not report its usage." } },
   ],
+  "connections:connectable": { organizations: ["open-empires"] },
+  "connections:pollGitHub": { status: "pending", pollAfterMs: 500 },
   "sessions:signOut": null,
   "approvalDevices:disable": null,
   "signInRequests:describe": { status: "pending", expiresAt: now + 600000, callers: [{ programs: ["launchd", "agenticloud-connect", "jive login"] }], machine: { name: "Layout MacBook Pro", osName: "Layout MacBook Pro", keyName: "charm-cedar-slice", keyStorage: "file", trusted: false }, ipAddress: "203.0.113.7", location: { city: "Toronto", region: "Ontario", countryCode: "CA", latitude: 43.7, longitude: -79.4 } },
@@ -61,7 +63,8 @@ function organizationAnswer(path: string, name: string): unknown {
     prices: { url: "https://www.convex.dev/pricing", readOn: "2026-12-01", plan: "Professional" },
     lines: [
       { label: "Action compute, Convex", unit: "GB-hours", value: 12345.678 },
-      { label: "AI Gateway", unit: "dollars", value: 12345.68 },
+      { label: "AI Gateway", unit: "USD", value: 12345.68 },
+      { label: "Data egress", unit: "GB", value: 0 },
       { label: "Function calls", unit: "calls", value: 123456789 },
       { label: "Query and mutation compute", unit: "GB-hours", value: 12345.678 },
     ],
@@ -70,7 +73,7 @@ function organizationAnswer(path: string, name: string): unknown {
 globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
   const request = JSON.parse(String(init?.body ?? "{}")) as { path?: string; args?: Array<{ name?: string }> };
   const path = String(request.path ?? "").replace(".js", "");
-  const reply = organizationAnswer(path, request.args?.[0]?.name ?? "");
+  const reply = path === "connections:startGitHub" ? { status: "started", requestId: "fixture-request", userCode: "TEST-CODE", verificationUrl: "https://github.com/login/device", expiresAt: Date.now() + 120000, pollAfterMs: 500 } : organizationAnswer(path, request.args?.[0]?.name ?? "");
   console.log(`prelude call ${path}`);
   return new Response(JSON.stringify(reply !== undefined || path in answers ? { status: "success", value: reply ?? answers[path], logLines: [] } : { status: "error", errorMessage: `android-simple has no answer for ${path}`, logLines: [] }), { status: 200, headers: { "content-type": "application/json" } });
 }) as typeof fetch;
