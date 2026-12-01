@@ -50,7 +50,11 @@ async function clear(where: string) {
 }
 function noCrash(where: string) {
   const log = adb("logcat", "-d", "-v", "threadtime").text; writeFileSync(`out/${where}.logcat.txt`, log); adb("logcat", "-c");
-  const bad = log.split("\n").filter((l) => /FATAL EXCEPTION|Fatal signal|E ReactNativeJS|JavascriptException|UnsatisfiedLink|Invariant Violation/.test(l) && !/ART : |: Verification of /.test(l));
+  const lines = log.split("\n");
+  // uiautomator is a separate shell process. Its shutdown can race its accessibility callback on API 35.
+  // Exclude only processes the log identifies as that tool; keep crashes from every other process, even a dead app PID.
+  const tooling = new Set(lines.filter((l) => l.includes("Calling main entry com.android.commands.uiautomator.Launcher")).map((l) => l.trim().split(/\s+/)[2]));
+  const bad = lines.filter((l) => /FATAL EXCEPTION|Fatal signal|E ReactNativeJS|JavascriptException|UnsatisfiedLink|Invariant Violation/.test(l) && !/ART : |: Verification of /.test(l) && !tooling.has(l.trim().split(/\s+/)[2]));
   const pid = shell(`pidof ${PACKAGE}`);
   check(`${where}: running, no crash and no JavaScript error in logcat`, pid !== "" && bad.length === 0, bad.slice(0, 5).join(" || ") || `pid ${pid}`);
 }
