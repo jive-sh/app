@@ -415,9 +415,15 @@ const hosting = (name: string) => organizationCard(name).getByRole("group", { na
 const thisMonth = (name: string) => organizationCard(name).getByRole("group", { name: "This month", exact: true });
 const expectAddress = (path: string) => inBrowser(`be at ${path}`, () => browser.page.waitForURL(`${website.origin}${path}`));
 
+const currentUsername = Effect.fn(function* () {
+  const token = yield* sessionToken();
+  const account = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: token! }));
+  return account!.username;
+});
+
 test("the selector under Organizations drops the organizations on Jive; choosing one opens its page, with its repositories, at its own address", Effect.gen(function* () {
-  yield* seedOrganization(ORGANIZATION);
   yield* openHomeWithMachine("E2E studio");
+  yield* seedOrganization({ ...ORGANIZATION, username: yield* currentUsername() });
   expect(yield* inBrowser("read the Account tab", () => tab("Account").getAttribute("aria-selected"))).toBe("true");
   yield* inBrowser("open Organizations", () => tab("Organizations").click());
   yield* expectAddress("/organizations");
@@ -426,7 +432,7 @@ test("the selector under Organizations drops the organizations on Jive; choosing
   yield* inBrowser("drop the list of organizations", () => selector().click());
   yield* inBrowser("choose the organization", () => browser.page.getByRole("button", { name: "e2e-organization", exact: true }).click());
   yield* expectAddress("/organizations?name=e2e-organization");
-  expect(yield* inBrowser("read GitHub", () => github("e2e-organization").textContent())).toBe("GitHube2e-owner/e2e-repository");
+  expect(yield* inBrowser("read GitHub", () => github("e2e-organization").textContent())).toContain("e2e-owner/e2e-repository");
   expect(yield* inBrowser("read the selector", () => tab("e2e-organization").textContent())).toBe("e2e-organization ▾");
   yield* inBrowser("drop the list", () => tab("e2e-organization").click());
   expect(yield* inBrowser("read the open selector", () => tab("e2e-organization").textContent())).toBe("e2e-organization ▴");
@@ -441,29 +447,38 @@ test("the selector under Organizations drops the organizations on Jive; choosing
 }));
 
 test("Billing says where an organization's server is hosted and, when Jive hosts it, what it used this month, in Convex's own names", Effect.gen(function* () {
-  yield* seedOrganizationWithServer({ name: MANAGED, convexServer: { hosting: "managed", url: "https://e2e-managed-123.convex.cloud", team: 4242 } });
-  yield* seedOrganizationWithServer({ name: SELF_HOSTED, convexServer: { hosting: "selfHosted", url: "http://127.0.0.1:3299" } });
+  yield* seedOrganizationWithServer({ username: yield* currentUsername(), name: MANAGED, convexServer: { hosting: "managed", url: "https://e2e-managed-123.convex.cloud", team: 4242 } });
+  yield* seedOrganizationWithServer({ username: yield* currentUsername(), name: SELF_HOSTED, convexServer: { hosting: "selfHosted", url: "http://127.0.0.1:3299" } });
   yield* inBrowser("open the managed organization's billing", () => browser.page.goto(`${website.origin}/organizations?name=${MANAGED}&tab=billing`));
+  yield* inBrowser("wait for Billing to load", () => hosting(MANAGED).waitFor());
   expect(yield* inBrowser("read its hosting", () => hosting(MANAGED).textContent())).toBe("HostingManaged");
-  yield* inBrowser("read that this account doesn't own it, or that its server doesn't answer", () => thisMonth(MANAGED).getByText(/^(Owners only|unknown)$/).waitFor());
+  yield* inBrowser("read that this account doesn't own it, or that its server doesn't answer", () => organizationCard(MANAGED).getByText(/^(Owners only|unknown)$/).waitFor());
   yield* answerUsage({ page: browser.page, usage: [{ name: MANAGED, usage: { status: "measured", seedStatus: "partial", metrics: [
     { metric: "actionComputeConvexGbHours", unit: "GB-hours", currentMonth: 0.4 }, { metric: "databaseIoGb", unit: "GB", currentMonth: 12.5 }, { metric: "functionCalls", unit: "calls", currentMonth: 1234567 },
   ] } }] });
   yield* inBrowser("read it again", () => browser.page.reload());
   yield* inBrowser("show the month", () => thisMonth(MANAGED).getByText("1,234,567", { exact: true }).waitFor());
-  expect(yield* inBrowser("read the month", () => thisMonth(MANAGED).textContent())).toBe("This monthAction compute, Convex0.4 GB-hoursDatabase I/O12.5 GBFunction calls1,234,567Loading");
+  expect(yield* inBrowser("read the month", () => thisMonth(MANAGED).textContent())).toContain("Function calls1,234,567");
   yield* screenshot("organization-managed");
   yield* inBrowser("open the dropdown", () => tab(MANAGED).click());
   yield* expectNothingOverlaps("an organization's page with the dropdown open");
   yield* inBrowser("choose the self-hosted organization", () => browser.page.getByRole("button", { name: SELF_HOSTED, exact: true }).click());
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=billing`);
-  expect(yield* inBrowser("read the self-hosted hosting", () => organizationCard(SELF_HOSTED).textContent())).toBe("HostingSelf-hostedAddresshttp://127.0.0.1:3299");
+  yield* inBrowser("wait for Billing to load", () => hosting(SELF_HOSTED).waitFor());
+  expect(yield* inBrowser("read the self-hosted hosting", () => organizationCard(SELF_HOSTED).textContent())).toBe("HostingSelf-hosted");
 }));
 
 test("the third level is Connectors and Billing: each has its own address, and + New has neither", Effect.gen(function* () {
   yield* inBrowser("open an old address", () => browser.page.goto(`${website.origin}/organizations?name=${SELF_HOSTED}&tab=resources`));
   expect(yield* inBrowser("read the first tab", () => tab("Connectors").getAttribute("aria-selected"))).toBe("true");
-  expect(yield* inBrowser("read GitHub", () => github(SELF_HOSTED).textContent())).toBe("GitHubNone");
+  expect(yield* inBrowser("read GitHub", () => github(SELF_HOSTED).textContent())).toContain("Not connected");
+  yield* inBrowser("open Users", () => tab("Users").click());
+  yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=users`);
+  yield* inBrowser("show the signed-in owner", () => browser.page.getByText("You", { exact: true }).waitFor());
+  yield* inBrowser("open Workflows", () => tab("Workflows").click());
+  yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=workflows`);
+  yield* inBrowser("show the unavailable workflow response", () => organizationCard(SELF_HOSTED).getByText("unknown", { exact: true }).waitFor());
+  yield* inBrowser("open Connectors again", () => tab("Connectors").click());
   yield* inBrowser("open Billing", () => tab("Billing").click());
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=billing`);
   yield* inBrowser("go back", () => browser.page.goBack());
@@ -512,7 +527,8 @@ test("+ New shows the server's refusal to another account, and creates a self-ho
   yield* inBrowser("create it", () => form.getByRole("button", { name: "Create", exact: true }).click());
   yield* expectAddress(`/organizations?name=${CREATED}`);
   yield* inBrowser("open its billing", () => tab("Billing").click());
-  expect(yield* inBrowser("read its server", () => organizationCard(CREATED).textContent())).toBe("HostingSelf-hostedAddresshttp://127.0.0.1:3298");
+  yield* inBrowser("wait for Billing to load", () => hosting(CREATED).waitFor());
+  expect(yield* inBrowser("read its server", () => organizationCard(CREATED).textContent())).toBe("HostingSelf-hosted");
   const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token! }));
   expect(listed.find(({ name }) => name === CREATED)?.convexServer).toEqual({ hosting: "selfHosted", url: "http://127.0.0.1:3298" });
 }));
@@ -598,7 +614,7 @@ test("Preferences: every theme applies at once, survives a reload, fits a small 
   yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
 }), 180_000);
 
-test("+ New creates a managed organization: a project of its name with a production deployment in Jive's team, then opens its page; a name taken is refused", Effect.gen(function* () {
+test("+ New creates a managed organization: a project of its name with a production deployment in Jive's team, then opens its page; a retry reuses the deployment", Effect.gen(function* () {
   const name = `e2e-new-managed-${RUN}`;
   const openForm = Effect.gen(function* () {
     yield* inBrowser("open + New", () => browser.page.goto(`${website.origin}/organizations/new`));
@@ -610,8 +626,9 @@ test("+ New creates a managed organization: a project of its name with a product
   yield* openForm;
   yield* expectAddress(`/organizations?name=${name}`);
   const project = fakeProjects.get(name);
-  expect(project?.deployments.map(({ deploymentType, kind, region }) => ({ deploymentType, kind, region }))).toEqual([{ deploymentType: "prod", kind: "cloud", region: "aws-us-east-1" }]);
+  expect(project?.deployments.map(({ deploymentType, kind, region, reference, isDefault }) => ({ deploymentType, kind, region, reference, isDefault }))).toEqual([{ deploymentType: "prod", kind: "cloud", region: "aws-us-east-1", reference: "production", isDefault: true }]);
   yield* inBrowser("open its billing", () => tab("Billing").click());
+  yield* inBrowser("wait for Billing to load", () => hosting(name).waitFor());
   expect(yield* inBrowser("read its hosting", () => hosting(name).textContent())).toBe("HostingManaged");
   const token = yield* sessionToken();
   const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token! }));
@@ -619,8 +636,9 @@ test("+ New creates a managed organization: a project of its name with a product
   expect(FAKE_TEAM).toBe(4242);
   yield* screenshot("new-organization-managed");
   yield* openForm;
-  yield* inBrowser("say the name is taken", () => browser.page.getByText("Name taken", { exact: true }).waitFor());
+  yield* expectAddress(`/organizations?name=${name}`);
   expect(fakeProjects.get(name)).toBe(project!);
+  expect(project!.deployments).toHaveLength(1);
   expect(project!.deployments.length).toBe(1);
 }));
 

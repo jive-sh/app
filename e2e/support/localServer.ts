@@ -17,7 +17,7 @@ const SERVER_DIR = resolve(SCRATCH_DIR, "server");
 
 /** The fake Management API's team, and what it was asked: each project created with the deployments in it. */
 export const FAKE_TEAM = 4242;
-export const fakeProjects = new Map<string, { readonly id: number; readonly deployments: Array<{ readonly name: string; readonly deploymentType: string; readonly deploymentUrl: string; readonly kind: string; readonly region: string }> }>();
+export const fakeProjects = new Map<string, { readonly id: number; readonly deployments: Array<{ readonly name: string; readonly deploymentType: string; readonly deploymentUrl: string; readonly kind: string; readonly region: string; readonly reference: string; readonly isDefault: boolean }> }>();
 const FAKE_TEAM_TOKEN = "fake-team-token";
 
 /** Convex's Management API as `organizations:create` calls it, on this machine: no test creates anything in Convex. */
@@ -28,7 +28,7 @@ const serveFakeManagementApi = Effect.acquireRelease(
     async fetch(request) {
       if (request.headers.get("authorization") !== `Bearer ${FAKE_TEAM_TOKEN}`) return new Response("", { status: 401 });
       const { pathname } = new URL(request.url);
-      const body = request.method === "POST" ? await request.json() as Record<string, string> : {};
+      const body = request.method === "POST" ? await request.json() as { projectName?: string; type?: string; region?: string; reference?: string; isDefault?: boolean } : {};
       const byId = (id: string) => [...fakeProjects.values()].find((project) => project.id === Number(id));
       if (pathname === "/token_details") return Response.json({ type: "teamToken", teamId: FAKE_TEAM });
       const created = /^\/teams\/4242\/create_project$/.test(pathname);
@@ -47,7 +47,7 @@ const serveFakeManagementApi = Effect.acquireRelease(
       }
       if (listed !== null) return Response.json(byId(listed[1]!)?.deployments ?? []);
       if (deployed !== null) {
-        const deployment = { name: `fake-otter-${deployed[1]}`, deploymentType: body["type"]!, deploymentUrl: `https://fake-otter-${deployed[1]}.convex.cloud`, kind: "cloud", region: body["region"]! };
+        const deployment = { name: `fake-otter-${deployed[1]}`, deploymentType: body["type"]!, deploymentUrl: `https://fake-otter-${deployed[1]}.convex.cloud`, kind: "cloud", region: body["region"]!, reference: body.reference!, isDefault: body.isDefault === true };
         byId(deployed[1]!)!.deployments.push(deployment);
         return Response.json(deployment);
       }
@@ -152,8 +152,13 @@ export const startLocalServer = Effect.fn(function* (input: { readonly websiteDo
  * Registers an organization and one GitHub repository on the local backend the way a deploy's after-deploy step does
  * (`seed:organizationWithRepository`), for the Organizations tab to show.
  */
-export const seedOrganization = (input: { readonly organizationName: string; readonly repository: { readonly repositoryId: string; readonly repositoryOwnerId: string; readonly owner: string; readonly name: string } }) =>
-  runToCompletion({ command: "bunx", args: ["convex", "run", "seed:organizationWithRepository", JSON.stringify(input)], cwd: SERVER_DIR });
+export const seedOrganization = Effect.fn(function* (input: { readonly username: string; readonly organizationName: string; readonly repository: { readonly repositoryId: string; readonly repositoryOwnerId: string; readonly owner: string; readonly name: string } }) {
+  const { username, ...seed } = input;
+  const printed = yield* runToCompletion({ command: "bunx", args: ["convex", "run", "seed:organizationWithRepository", JSON.stringify(seed)], cwd: SERVER_DIR });
+  const { organizationId } = JSON.parse(printed.slice(printed.indexOf("{"), printed.lastIndexOf("}") + 1));
+  const accountId = yield* fixtureAccountId(username);
+  yield* runToCompletion({ command: "bunx", args: ["convex", "run", "organizationMemberships:set", JSON.stringify({ organizationId, accountId, role: "owner" })], cwd: SERVER_DIR });
+});
 
 interface AccountRow {
   readonly _id: string;
@@ -171,11 +176,17 @@ const accountRows = Effect.fn(function* () {
   return JSON.parse(printed.slice(printed.indexOf("["), printed.lastIndexOf("]") + 1)) as ReadonlyArray<AccountRow>;
 });
 
+const fixtureAccountId = Effect.fn(function* (username: string) {
+  const account = (yield* accountRows()).find((row) => shownAs(row) === username);
+  if (account === undefined) return yield* Effect.fail("Fixture account missing");
+  return account._id;
+});
+
 /** An organization with its Convex server, as `organizations:create` records one, without calling Convex. */
-export const seedOrganizationWithServer = Effect.fn(function* (input: { readonly name: string; readonly convexServer: { readonly hosting: "managed"; readonly url: string; readonly team: number } | { readonly hosting: "selfHosted"; readonly url: string } }) {
-  const [creator] = yield* accountRows();
-  if (creator === undefined) return yield* Effect.fail("no account exists on the local backend to have created an organization");
-  yield* runToCompletion({ command: "bunx", args: ["convex", "run", "organizations:insert", JSON.stringify({ ...input, createdByAccountId: creator._id })], cwd: SERVER_DIR });
+export const seedOrganizationWithServer = Effect.fn(function* (input: { readonly username: string; readonly name: string; readonly convexServer: { readonly hosting: "managed"; readonly url: string; readonly team: number } | { readonly hosting: "selfHosted"; readonly url: string } }) {
+  const { username, ...seed } = input;
+  const createdByAccountId = yield* fixtureAccountId(username);
+  yield* runToCompletion({ command: "bunx", args: ["convex", "run", "organizations:insert", JSON.stringify({ ...seed, createdByAccountId })], cwd: SERVER_DIR });
 });
 
 /** Gives an account on the local backend a second passkey, which nothing here can use, for one to be removed. */

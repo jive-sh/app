@@ -27,7 +27,7 @@ export type { PhoneLink, SignInRequestApproval, SignInRequestId };
 export const storedToken = (): Promise<string | undefined> => deviceCredentials.readStoredToken();
 
 /** The stored session token, for a call that needs one; refuses when none is stored. */
-async function signedInToken(): Promise<string> {
+export async function signedInToken(): Promise<string> {
   const token = await storedToken();
   if (token === undefined) throw new Problem(SIGNED_OUT);
   return token;

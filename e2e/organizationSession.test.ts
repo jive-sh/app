@@ -56,6 +56,10 @@ test("signing out discards the owner's organization list and its pending refresh
               return await route.abort();
             }
             break;
+          case "organizations:connectors":
+            if (token !== ownerToken) return await route.abort();
+            value = [{ kind: "github", state: "notConnected", resources: { repositories: [{ owner: "private-owner", name: "private-repository" }] } }];
+            break;
           case "sessions:signOut":
             if (token !== ownerToken) return await route.abort();
             value = null;

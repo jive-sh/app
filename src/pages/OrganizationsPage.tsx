@@ -24,6 +24,8 @@ export interface Organizations {
   readonly select: (selecting: boolean) => void;
   /** Reads them again, then opens the one just created. */
   readonly onCreated: (name: string) => Promise<void>;
+  /** Reads them again, then opens the first: the account has left the open one. */
+  readonly onLeft: () => Promise<void>;
 }
 
 /** Each opening has its own snapshot. Closing the section invalidates pending reads and navigation. */
@@ -56,7 +58,12 @@ export function useOrganizations({ go }: { readonly go: (place: Place) => void }
     };
   }, [reload]);
 
-  return { state, selecting, select, onCreated: reload };
+  const onLeft = useCallback(async () => {
+    await reload();
+    if (active.current) go({ page: "organizations" });
+  }, [reload, go]);
+
+  return { state, selecting, select, onCreated: reload, onLeft };
 }
 
 /** What the Organizations tab shows: with nothing chosen, the first organization, or the new-organization form when there is none. */
@@ -116,26 +123,26 @@ function SelectorEntry({ name, chosen, onPress }: { readonly name: string; reado
 
 /** What is chosen in the selector: one organization, or the form that creates one. */
 export function OrganizationsPage({ place: opened, organizations }: { readonly place: OrganizationsPlace; readonly organizations: Organizations }) {
-  const { state, onCreated, selecting } = organizations;
+  const { state, onCreated, onLeft, selecting } = organizations;
   const place = chosenOf(opened, state);
   return (
     <PageColumn dimmed={selecting}>
       {state.status === "loading" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row> : null}
       {state.status === "failed" ? <Row><ErrorText mt="0">{state.message}</ErrorText></Row> : null}
-      {state.status === "shown" && place.page === "organization" ? <OrganizationDetails place={place} organizations={state.organizations} /> : null}
+      {state.status === "shown" && place.page === "organization" ? <OrganizationDetails place={place} organizations={state.organizations} onLeft={onLeft} /> : null}
       {place.page === "newOrganization" ? <NewOrganizationForm onCreated={onCreated} /> : null}
     </PageColumn>
   );
 }
 
-function OrganizationDetails({ place, organizations }: { readonly place: Extract<OrganizationsPlace, { page: "organization" }>; readonly organizations: ReadonlyArray<Organization> }) {
+function OrganizationDetails({ place, organizations, onLeft }: { readonly place: Extract<OrganizationsPlace, { page: "organization" }>; readonly organizations: ReadonlyArray<Organization>; readonly onLeft: () => Promise<void> }) {
   const { name, tab } = place;
   const organization = organizations.find((listed) => listed.name === name);
   if (organization === undefined) return <Row><Dim>Not found</Dim></Row>;
   const { Page } = ORGANIZATION_TAB_PAGES[tab];
   return (
     <YStack role="group" aria-label={`Organization ${name}`}>
-      <Page key={name} organization={organization} />
+      <Page key={`${tab} ${name}`} organization={organization} onLeft={onLeft} />
     </YStack>
   );
 }
