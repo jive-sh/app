@@ -57,7 +57,6 @@ function noCrash(where: string) {
   const pid = shell(`pidof ${PACKAGE}`);
   check(`${where}: running, no crash and no JavaScript error in logcat`, pid !== "" && bad.length === 0, bad.slice(0, 5).join(" || ") || `pid ${pid}`);
 }
-const versionLine = async () => (await find(has("· runtime ")))?.words.find((w) => w.includes("· runtime ")) ?? "";
 const install = (apk: string) => { const r = adb("install", "-r", apk); check(`${apk} installs`, (r.text + r.err).includes("Success"), (r.text + r.err).trim()); };
 
 note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop ro.build.version.sdk")} ${shell("wm size")}`);
@@ -65,7 +64,7 @@ note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop 
 
 check("the production channel advertised an update for runtime 0.5.0", /^[0-9a-f-]{36}$/.test(process.env.OFFERED_UPDATE ?? ""));
 install("old.apk");
-const expected = "Jive 0.19.0 · runtime 0.5.0";
+const expected = "0.19.1 · Up to date";
 adb("logcat", "-c");
 let line = "";
 for (let launchNumber = 0; launchNumber < 8; launchNumber++) {
@@ -73,11 +72,12 @@ for (let launchNumber = 0; launchNumber < 8; launchNumber++) {
   launch();
   await waitFor(is("Appearance"), 60);
   await pause(15);
-  line = (await screen("production-ota")).flatMap((node) => node.words).find((word) => word.includes("· runtime ")) ?? "";
+  const words = (await screen("production-ota")).flatMap((node) => node.words);
+  line = words.find((word) => /^(?:Jive )?\d+\.\d+\.\d+/.test(word)) ?? "";
   note("launch " + (launchNumber + 1) + ": " + line);
-  if (line.startsWith(expected) && !line.includes("built-in")) break;
+  if (line === expected) break;
 }
 shot("production-ota");
-check("the production APK downloaded and launched Jive 0.19.0", line.startsWith(expected) && !line.includes("built-in"), line);
+check("the original APK shows the new release and update status", line === expected, line);
 noCrash("production-ota");
 process.exit(failures === 0 ? 0 : 1);
