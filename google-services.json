@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "982051106916",
+    "project_id": "jive-sh",
+    "storage_bucket": "jive-sh.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:982051106916:android:16e58dfb3b5a13e9f12f71",
+        "android_client_info": {
+          "package_name": "sh.jive.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDIOeBMEFDDB8CzUgokFEEKVH5li_OYDSc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

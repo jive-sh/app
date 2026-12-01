@@ -1,0 +1,119 @@
+import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
+import { expect, test } from "bun:test";
+import { Effect } from "effect";
+import { mkdirSync } from "node:fs";
+import type { GitIdentity } from "../src/gitIdentity";
+import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { serveWebsite } from "./support/website";
+
+const empty = { gitUsername: null, gitEmail: null };
+const longIdentity = {
+  gitUsername: "A".repeat(128),
+  gitEmail: "e".repeat(64) + "@" + ["a".repeat(63), "b".repeat(63), "c".repeat(58), "io"].join("."),
+};
+
+test("Profile saves both private Git fields together, clears one, and fits all four account tabs", async () => {
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { origin } = yield* serveWebsite();
+    const { page, pageErrors } = yield* openWebsiteInBrowser({ origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin });
+    let identity: GitIdentity = empty;
+    const writes: Array<Record<string, unknown>> = [];
+    mkdirSync(".e2e/layout", { recursive: true });
+    yield* inBrowser("route reads and mutations to the Profile fixture", () => page.route("**/*", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin === origin) return await route.continue();
+      if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
+      const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
+      if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
+      if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
+      const body = request.postDataJSON() as { path?: string; args?: Array<Record<string, unknown>> } | null;
+      const args = body?.args?.[0];
+      let value: unknown;
+      switch (body?.path?.replace(".js:", ":")) {
+        case "accounts:me":
+          value = { username: "jive-account", createdAt: 0, passkeys: [] };
+          break;
+        case "accounts:gitIdentity":
+          value = identity;
+          break;
+        case "accounts:setGitIdentity": {
+          writes.push(args ?? {});
+          if (args?.gitEmail === "invalid") {
+            const error = "Enter a valid Git email address.";
+            return await route.fulfill({ status: 200, headers, json: { status: "error", errorData: error, errorMessage: error, logLines: [] } });
+          }
+          const normalized = (input: unknown, existing: string | null) => input === undefined ? existing : typeof input === "string" ? input.trim() || null : null;
+          identity = { gitUsername: normalized(args?.gitUsername, identity.gitUsername), gitEmail: normalized(args?.gitEmail, identity.gitEmail) };
+          value = identity;
+          break;
+        }
+        default:
+          return await route.abort();
+      }
+      await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
+    }));
+    yield* inBrowser("set the fixture session", () => page.addInitScript(() => sessionStorage.setItem("jive.session.token", "profile-session")));
+    const field = (label: string) => page.getByRole("textbox", { name: label, exact: true });
+    const button = (label: string) => page.getByRole("button", { name: label, exact: true });
+    const navigation = (label: string) => page.getByRole("tab", { name: label, exact: true });
+
+    yield* inBrowser("display the empty Profile on a small phone", async () => {
+      await page.setViewportSize({ width: 360, height: 640 });
+      await page.goto(origin + "/profile");
+      await button("Change").waitFor();
+      expect(await page.getByText("Not set", { exact: true }).count()).toBe(2);
+      await page.screenshot({ path: ".e2e/layout/profile-empty.png" });
+    });
+    yield* inBrowser("save both fields in one write", async () => {
+      await button("Change").click();
+      expect(await field("Git username").getAttribute("maxlength")).toBe("128");
+      expect(await field("Git email").getAttribute("maxlength")).toBe("254");
+      await field("Git username").fill("  Jive Author  ");
+      await field("Git email").fill("author@example.com");
+      await button("Save").click();
+      await page.getByText("Jive Author", { exact: true }).waitFor();
+      expect(writes).toEqual([{ sessionToken: "profile-session", gitUsername: "  Jive Author  ", gitEmail: "author@example.com" }]);
+    });
+    yield* inBrowser("clear Git email alone and keep Git username", async () => {
+      await button("Change").click();
+      await button("Clear Git email").click();
+      await button("Save").click();
+      await page.getByText("Not set", { exact: true }).waitFor();
+      expect(writes[1]).toEqual({ sessionToken: "profile-session", gitEmail: null });
+      expect(await page.getByText("Jive Author", { exact: true }).count()).toBe(1);
+    });
+    yield* inBrowser("show the validation label, retain the draft and cancel", async () => {
+      await button("Change").click();
+      await field("Git email").fill("invalid");
+      await button("Save").click();
+      await page.getByText("Invalid Git email", { exact: true }).waitFor();
+      expect(await field("Git email").inputValue()).toBe("invalid");
+      await button("Cancel").click();
+      expect(await page.getByText("Not set", { exact: true }).count()).toBe(1);
+      await navigation("Preferences").click();
+      await page.getByText("jive-account", { exact: true }).waitFor();
+      expect(await page.getByText("Git username", { exact: true }).count()).toBe(0);
+    });
+    identity = longIdentity;
+    for (const style of ["flat", "boxed"] as const) {
+      yield* inBrowser(`capture Profile with ${style} tabs and maximum-length values`, async () => {
+        await page.evaluate((tabStyle) => localStorage.setItem("jive.tabStyle", tabStyle), style);
+        await page.goto(origin + "/profile");
+        await page.getByText(longIdentity.gitEmail, { exact: true }).waitFor();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        expect(await page.getByText(longIdentity.gitEmail, { exact: true }).evaluate((value) => value.scrollWidth <= value.clientWidth)).toBe(true);
+        for (const label of ["Linked Devices", "Keychain", "Preferences", "Profile"]) {
+          expect(await navigation(label).evaluate((tab) => {
+            const label = tab.querySelector("[dir]") ?? tab.firstElementChild;
+            return label !== null && label.scrollWidth <= label.clientWidth + 1;
+          })).toBe(true);
+        }
+        await page.screenshot({ path: `.e2e/layout/profile-long-${style}.png` });
+        await button("Change").click();
+        await page.screenshot({ path: `.e2e/layout/profile-edit-${style}.png` });
+      });
+    }
+    expect(pageErrors).toEqual([]);
+  })));
+}, 40_000);
