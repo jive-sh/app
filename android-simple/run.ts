@@ -64,7 +64,7 @@ note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop 
 
 check("the production channel advertised an update for runtime 0.5.0", /^[0-9a-f-]{36}$/.test(process.env.OFFERED_UPDATE ?? ""));
 install("old.apk");
-const expected = "0.21.0 · Up to date";
+const expected = "0.21.1 · Up to date";
 adb("logcat", "-c");
 let line = "";
 for (let launchNumber = 0; launchNumber < 8; launchNumber++) {
