@@ -49,6 +49,7 @@ function SignedInHome({ state, place, go, onSignOut }: {
       {sections}
       <TabStrip
         label="Account"
+        compact
         tabs={[
           { key: "linkedDevices", label: "Linked Devices", selected: place.page === "linkedDevices", onPress: () => go({ page: "linkedDevices" }) },
           { key: "keychain", label: "Keychain", selected: place.page === "keychain", onPress: () => go({ page: "keychain" }) },

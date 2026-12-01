@@ -37,6 +37,12 @@ test("Profile saves both private Git fields together, clears one, and fits all f
         case "accounts:gitIdentity":
           value = identity;
           break;
+        case "linkedDevices:list":
+          value = { activeWithinMs: 300_000, devices: [] };
+          break;
+        case "keychain:list":
+          value = { sshPublicKey: "fixture-public-key", passkeys: [] };
+          break;
         case "accounts:setGitIdentity": {
           writes.push(args ?? {});
           if (args?.gitEmail === "invalid") {
@@ -103,15 +109,29 @@ test("Profile saves both private Git fields together, clears one, and fits all f
         await page.getByText(longIdentity.gitEmail, { exact: true }).waitFor();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         expect(await page.getByText(longIdentity.gitEmail, { exact: true }).evaluate((value) => value.scrollWidth <= value.clientWidth)).toBe(true);
-        for (const label of ["Linked Devices", "Keychain", "Preferences", "Profile"]) {
-          expect(await navigation(label).evaluate((tab) => {
-            const label = tab.querySelector("[dir]") ?? tab.firstElementChild;
-            return label !== null && label.scrollWidth <= label.clientWidth + 1;
-          })).toBe(true);
+        const labels = ["Linked Devices", "Keychain", "Preferences", "Profile"];
+        const clipped = [];
+        for (const selected of labels) {
+          await navigation(selected).click();
+          await page.getByRole("tab", { name: selected, selected: true, exact: true }).waitFor();
+          for (const label of labels) {
+            const widths = await navigation(label).evaluate((tab) => {
+              const walker = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT);
+              const text = walker.nextNode();
+              if (!text?.parentElement) return { available: 0, needed: Infinity };
+              const style = getComputedStyle(text.parentElement);
+              const context = document.createElement("canvas").getContext("2d")!;
+              context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+              return { available: text.parentElement.clientWidth, needed: Math.ceil(context.measureText(text.textContent ?? "").width) };
+            });
+            if (widths.needed > widths.available + 1) clipped.push({ style, selected, label, ...widths });
+          }
         }
+        await page.getByText(longIdentity.gitEmail, { exact: true }).waitFor();
         await page.screenshot({ path: `.e2e/layout/profile-long-${style}.png` });
         await button("Change").click();
         await page.screenshot({ path: `.e2e/layout/profile-edit-${style}.png` });
+        expect(clipped).toEqual([]);
       });
     }
     expect(pageErrors).toEqual([]);

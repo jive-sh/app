@@ -21,11 +21,13 @@ const textOf = (tab: StripTab): string => tab.expanded === undefined ? tab.label
  * text's colour and bold. Either way it differs from the others in shape or filling and in weight, never in colour alone.
  * This is the only place the look of a tab is written.
  */
-export function TabStrip({ label, tabs, first }: {
+export function TabStrip({ label, tabs, first, compact }: {
   readonly label: string;
   readonly tabs: ReadonlyArray<StripTab>;
   /** Whether this is the strip at the top, which the boxed style gives room above its boxes. */
   readonly first?: boolean;
+  /** Gives longer labels room on small screens. */
+  readonly compact?: boolean;
 }) {
   const { tabStyle } = useAppearance();
   const boxed = tabStyle === "boxed";
@@ -45,14 +47,14 @@ export function TabStrip({ label, tabs, first }: {
           items="center"
           justify="center"
           {...(boxed
-            ? { minH: 36, mx: tabs.length > 3 ? 2 : 4, px: 4, rounded: RADIUS_SMALL, bg: tab.selected ? "primary-background" : "tab-background" }
-            : { minH: 44, px: 6, borderBottomWidth: 3, borderColor: tab.selected ? "primary-background" : "strip-line" })}
+            ? { minH: 36, mx: tabs.length > 3 ? 2 : 4, px: compact ? 0 : 4, rounded: RADIUS_SMALL, bg: tab.selected ? "primary-background" : "tab-background" }
+            : { minH: 44, px: compact ? 2 : 6, borderBottomWidth: 3, borderColor: tab.selected ? "primary-background" : "strip-line" })}
         >
           <Text
             flex={1}
             text="center"
-            numberOfLines={1}
-            fontSize={14}
+            numberOfLines={compact ? undefined : 1}
+            fontSize={compact ? 13 : 14}
             fontWeight={tab.selected ? WEIGHT_STRONG : WEIGHT_TEXT}
             color={boxed ? (tab.selected ? "primary-color" : "color") : (tab.selected ? "color" : "muted-color")}
           >
