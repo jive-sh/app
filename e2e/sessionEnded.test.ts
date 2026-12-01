@@ -66,6 +66,9 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
           case "accounts:gitIdentity":
             value = { gitUsername: "private-git-author", gitEmail: "private@example.com" };
             break;
+          case "accounts:preferences":
+            value = {};
+            break;
           case "linkedDevices:list":
             value = { activeWithinMs: 300_000, devices: [] };
             break;

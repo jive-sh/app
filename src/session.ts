@@ -5,7 +5,7 @@ import { deviceCredentials } from "./device";
 import { checkIns } from "./deviceCheckIn/checkIns";
 import { failureOf, isAlreadyHere, Problem } from "./problem";
 import { server } from "./server";
-import { endSession, readSessionToken, rememberSession } from "./sessionState";
+import { clearPreferencesIfSignedOut, endSession, readSessionToken, rememberSession } from "./sessionState";
 
 /**
  * The page's side of signing in, against @jive-sh/server (`server.ts`). Where the session token is kept and how a passkey is asked for differ by
@@ -18,6 +18,11 @@ export interface Account {
   readonly username: string;
   readonly createdAt: number;
   readonly passkeys: ReadonlyArray<{ readonly credentialId: string; readonly createdAt: number }>;
+}
+
+export interface Session {
+  readonly token: string;
+  readonly account: Account;
 }
 
 import { approvalArgumentsOf, type SignInRequestApproval } from "./signInRequest/approval";
@@ -71,14 +76,22 @@ async function keepSession(sessionToken: string): Promise<void> {
   void checkIns.signedIn();
 }
 
-/** The signed-in account, or undefined when the stored session is gone (expired, revoked, or never stored). */
-export async function loadAccount(): Promise<Account | undefined> {
+/** The signed-in account and its token, if the server still accepts the session. */
+export async function loadSession(): Promise<Session | undefined> {
   const token = await storedToken();
-  if (token === undefined) return undefined;
+  if (token === undefined) {
+    await clearPreferencesIfSignedOut();
+    return undefined;
+  }
   const account = await server.query(api.accounts.me, { sessionToken: token });
-  if (account === null) await endSession(token);
-  return account ?? undefined;
+  if (account === null) {
+    await endSession(token);
+    return undefined;
+  }
+  return { token, account };
 }
+
+export const loadAccount = async (): Promise<Account | undefined> => (await loadSession())?.account;
 
 /** Creates an account: a passkey and nothing else. Its handle is derived on the server. */
 export async function createAccount(): Promise<void> {

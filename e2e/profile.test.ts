@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import type { GitIdentity } from "../src/gitIdentity";
+import type { TabStyle } from "../src/preferences";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { serveWebsite } from "./support/website";
 
@@ -17,6 +18,7 @@ test("Profile saves both private Git fields together, clears one, and fits all f
     const { origin } = yield* serveWebsite();
     const { page, pageErrors } = yield* openWebsiteInBrowser({ origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin });
     let identity: GitIdentity = empty;
+    let tabStyle: TabStyle = "flat";
     const writes: Array<Record<string, unknown>> = [];
     mkdirSync(".e2e/layout", { recursive: true });
     yield* inBrowser("route reads and mutations to the Profile fixture", () => page.route("**/*", async (route) => {
@@ -36,6 +38,9 @@ test("Profile saves both private Git fields together, clears one, and fits all f
           break;
         case "accounts:gitIdentity":
           value = identity;
+          break;
+        case "accounts:preferences":
+          value = { tabStyle };
           break;
         case "linkedDevices:list":
           value = { activeWithinMs: 300_000, devices: [] };
@@ -104,9 +109,13 @@ test("Profile saves both private Git fields together, clears one, and fits all f
     identity = longIdentity;
     for (const style of ["flat", "boxed"] as const) {
       yield* inBrowser(`capture Profile with ${style} tabs and maximum-length values`, async () => {
-        await page.evaluate((tabStyle) => localStorage.setItem("jive.tabStyle", tabStyle), style);
+        tabStyle = style;
         await page.goto(origin + "/profile");
         await page.getByText(longIdentity.gitEmail, { exact: true }).waitFor();
+        await page.waitForFunction((boxed) => {
+          const tab = document.querySelector('[role="tab"][aria-label="Profile"]');
+          return tab !== null && (getComputedStyle(tab).borderBottomWidth === "0px") === boxed;
+        }, style === "boxed");
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         expect(await page.getByText(longIdentity.gitEmail, { exact: true }).evaluate((value) => value.scrollWidth <= value.clientWidth)).toBe(true);
         const labels = ["Linked Devices", "Keychain", "Preferences", "Profile"];

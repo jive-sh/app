@@ -1,4 +1,5 @@
 import { deviceCredentials } from "./device";
+import { preferenceStorage } from "./preferenceStorage";
 
 const listeners = new Set<() => void>();
 let changing = Promise.resolve();
@@ -10,7 +11,23 @@ function change<A>(task: () => Promise<A>): Promise<A> {
 }
 
 export const readSessionToken = () => changing.then(() => deviceCredentials.readStoredToken());
-export const rememberSession = (token: string) => change(() => deviceCredentials.storeToken(token));
+export const rememberSession = (token: string) => change(async () => {
+  if (await deviceCredentials.readStoredToken() !== token) await preferenceStorage.forgetCache().catch(() => undefined);
+  await deviceCredentials.storeToken(token);
+});
+
+export const sessionIsCurrent = (token: string) => change(async () => await deviceCredentials.readStoredToken() === token);
+
+export const readSessionPreferences = (token: string) => change(async () =>
+  await deviceCredentials.readStoredToken() === token ? await preferenceStorage.readCache() : undefined);
+
+export const writeSessionPreferences = (token: string, snapshot: string) => change(async () => {
+  if (await deviceCredentials.readStoredToken() === token) await preferenceStorage.writeCache(snapshot);
+});
+
+export const clearPreferencesIfSignedOut = () => change(async () => {
+  if (await deviceCredentials.readStoredToken() === undefined) await preferenceStorage.forgetCache().catch(() => undefined);
+});
 
 export function onSessionEnded(listener: () => void): () => void {
   listeners.add(listener);
@@ -22,6 +39,7 @@ export function endSession(token: string): Promise<void> {
   return change(async () => {
     if (await deviceCredentials.readStoredToken() !== token) return;
     for (const listener of listeners) listener();
+    await preferenceStorage.forgetCache().catch(() => undefined);
     await deviceCredentials.forgetToken();
   });
 }

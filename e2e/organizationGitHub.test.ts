@@ -39,6 +39,9 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
           if (accountOffline) return await route.abort();
           value = { username: "test-account", createdAt: 0, passkeys: [] };
           break;
+        case "accounts:preferences":
+          value = {};
+          break;
         case "organizations:list":
           value = [{ name, codeRepositories: [] }];
           break;

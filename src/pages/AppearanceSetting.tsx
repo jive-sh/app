@@ -4,7 +4,7 @@ import { Segmented, Setting } from "../theme/rows";
 
 const LABELS: Readonly<Record<AppearanceChoice, string>> = { system: "System", light: "Light", dark: "Dark" };
 
-/** "Appearance": System, Light or Dark, saved on this device. System follows the phone's or browser's setting. */
+/** "Appearance": System, Light or Dark. System follows the phone's or browser's setting. */
 export function AppearanceSetting() {
   const { choice, choose } = useAppearance();
   return (

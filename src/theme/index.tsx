@@ -1,8 +1,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useColorScheme } from "react-native";
 import { tamaguiConfig } from "../../tamagui.config";
-import { appearanceStore, lookStore, tabStyleStore, type AppearanceChoice, type TabStyle } from "../preferences";
-import { useSavedChoice } from "../savedChoice/useSavedChoice";
+import { DEFAULT_PREFERENCES, type AppearanceChoice, type Preferences, type TabStyle } from "../preferences";
 import { LOOKS, type LookName, type Palette, type Scheme } from "./palettes";
 import { LookTheme } from "./LookTheme";
 import { TamaguiProvider } from "./tamagui";
@@ -11,38 +10,39 @@ export type { LookName, Palette, Scheme } from "./palettes";
 
 interface Appearance {
   readonly choice: AppearanceChoice;
-  /** Saves the choice on this device and redraws every page in it. */
+  /** Redraws every page in the choice and saves it to the account. */
   readonly choose: (choice: AppearanceChoice) => void;
   readonly scheme: Scheme;
   readonly look: LookName;
-  /** Saves the theme on this device and redraws every page in it. */
   readonly chooseLook: (look: LookName) => void;
   readonly palette: Palette;
   readonly tabStyle: TabStyle;
-  /** Saves the tab style on this device and redraws the tabs in it. */
   readonly chooseTabStyle: (tabStyle: TabStyle) => void;
+  readonly problem?: string | undefined;
 }
 
 const AppearanceContext = createContext<Appearance | undefined>(undefined);
 
 /**
  * Draws every page in Tamagui's light or dark theme (`tamagui.config.ts`): the one the person chose
- * (`preferences`), or with `system` the phone's or browser's own, light when it reports none. The saved choice is
- * read once at start, and the pages draw in the system's theme until it arrives.
+ * (`preferences`), or with `system` the phone's or browser's own, light when it reports none.
  */
-export function ThemeProvider({ children, signedIn }: { readonly children: ReactNode; readonly signedIn: boolean }) {
+export function ThemeProvider({ children, preferences }: {
+  readonly children: ReactNode;
+  readonly preferences: { readonly values: Preferences; readonly choose: (changes: Preferences) => void; readonly problem?: string | undefined };
+}) {
   const systemScheme = useColorScheme();
-  const { choice: savedAppearance, choose } = useSavedChoice(appearanceStore);
-  const { choice: savedLook, choose: chooseLook } = useSavedChoice(lookStore);
-  const { choice: savedTabStyle, choose: chooseTabStyle } = useSavedChoice(tabStyleStore);
-  const choice = signedIn ? savedAppearance : appearanceStore.fallback;
-  const look = signedIn ? savedLook : lookStore.fallback;
-  const tabStyle = signedIn ? savedTabStyle : tabStyleStore.fallback;
+  const { appearance: choice, theme: look, tabStyle } = { ...DEFAULT_PREFERENCES, ...preferences.values };
+  const { choose, problem } = preferences;
 
   const appearance = useMemo<Appearance>(() => {
     const scheme: Scheme = choice === "system" ? (systemScheme === "dark" ? "dark" : "light") : choice;
-    return { choice, choose, scheme, look, chooseLook, palette: LOOKS[look].palettes[scheme], tabStyle, chooseTabStyle };
-  }, [choice, choose, systemScheme, look, chooseLook, tabStyle, chooseTabStyle]);
+    return {
+      choice, choose: (appearance) => choose({ appearance }), scheme, look,
+      chooseLook: (theme) => choose({ theme }), palette: LOOKS[look].palettes[scheme],
+      tabStyle, chooseTabStyle: (tabStyle) => choose({ tabStyle }), problem,
+    };
+  }, [choice, choose, systemScheme, look, tabStyle, problem]);
 
   return (
     <AppearanceContext.Provider value={appearance}>

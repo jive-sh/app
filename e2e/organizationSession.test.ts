@@ -37,6 +37,9 @@ test("signing out discards the owner's organization list and its pending refresh
           case "accounts:me":
             value = { username: token === ownerToken ? "owner" : "nonmember", createdAt: 0, passkeys: [] };
             break;
+          case "accounts:preferences":
+            value = {};
+            break;
           case "linkedDevices:list":
             value = { activeWithinMs: 300_000, devices: [] };
             break;

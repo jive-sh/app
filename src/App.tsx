@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAccountPreferences } from "./accountPreferences";
 import { useHoldRestart } from "./appUpdate";
 import { useDeviceCheckIn } from "./deviceCheckIn/checkIns";
 import { onForeground } from "./foreground";
@@ -8,7 +9,7 @@ import { HomePage } from "./pages/HomePage";
 import { Page, Screen } from "./pages/Screen";
 import { SignInPage } from "./pages/SignInPage";
 import { failureOf, isSessionEnded } from "./problem";
-import { loadAccount, signOut, type Account } from "./session";
+import { loadSession, signOut, type Session } from "./session";
 import { onSessionEnded } from "./sessionState";
 import { useVisit } from "./signInRequestLink";
 import { ThemeProvider } from "./theme";
@@ -17,7 +18,7 @@ import { Spinner, YStack } from "./theme/tamagui";
 
 type State =
   | { readonly status: "starting" | "signingOut" | "signedOut" }
-  | { readonly status: "signedIn"; readonly account: Account; readonly checking?: boolean; readonly problem?: string }
+  | { readonly status: "signedIn"; readonly session: Session; readonly checked: number; readonly checking?: boolean; readonly problem?: string }
   | { readonly status: "failed"; readonly message: string };
 
 export default function App() {
@@ -36,8 +37,8 @@ export default function App() {
     setState((previous) => previous.status === "signedIn" ? { ...previous, checking: true }
       : previous.status === "signedOut" && !force ? previous : { status: "starting" });
     try {
-      const account = await loadAccount();
-      if (current === generation.current) setState(account === undefined ? { status: "signedOut" } : { status: "signedIn", account });
+      const session = await loadSession();
+      if (current === generation.current) setState(session === undefined ? { status: "signedOut" } : { status: "signedIn", session, checked: current });
     } catch (cause) {
       if (current === generation.current) {
         if (isSessionEnded(cause)) setState({ status: "signedOut" });
@@ -68,7 +69,7 @@ export default function App() {
     await refresh(true);
   }, [goHome, refresh]);
 
-  const leave = async (account: Account) => {
+  const leave = async (session: Session) => {
     const current = ++generation.current;
     deliberateSignOut.current = true;
     checking.current = false;
@@ -80,26 +81,27 @@ export default function App() {
         setState({ status: "signedOut" });
       }
     } catch (cause) {
-      if (current === generation.current) setState({ status: "signedIn", account, problem: `Sign out: ${failureOf(cause)}` });
+      if (current === generation.current) setState({ status: "signedIn", session, checked: current, problem: `Sign out: ${failureOf(cause)}` });
     } finally {
       deliberateSignOut.current = false;
     }
   };
 
-  const account = state.status === "signedIn" ? state.account : undefined;
+  const session = state.status === "signedIn" ? state.session : undefined;
+  const preferences = useAccountPreferences(session, state.status === "signedIn" ? state.checked : 0);
   const pending = state.status === "signedIn" && state.checking === true;
   const page = visit?.kind === "approve"
-    ? <ApproveSignInRequestPage key={visit.requestId} visit={visit} signedIn={account !== undefined} onApproved={signedIn} />
+    ? <ApproveSignInRequestPage key={visit.requestId} visit={visit} signedIn={session !== undefined} onApproved={signedIn} />
     : visit?.kind === "addPhone"
       ? <AddThisPhonePage key={visit.link.requestId} link={visit.link} />
-      : account !== undefined
-        ? <HomePage account={account} onSignOut={() => void leave(account)} />
+      : session !== undefined
+        ? <HomePage account={session.account} onSignOut={() => void leave(session)} />
         : <Page><SignInPage onSignedIn={signedIn} /></Page>;
 
   return (
-    <ThemeProvider signedIn={account !== undefined}>
+    <ThemeProvider preferences={preferences}>
       <Screen sessionProblem={state.status === "signedIn" && !pending ? state.problem : undefined}>
-        {state.status === "starting" || state.status === "signingOut" ? <Waiting />
+        {state.status === "starting" || state.status === "signingOut" || !preferences.ready ? <Waiting />
           : state.status === "failed" ? <Page><PageContent>
             <ErrorText>{state.message}</ErrorText>
             <ActionButton emphasis="primary" onPress={() => void refresh()}>Retry</ActionButton>

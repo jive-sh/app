@@ -1,3 +1,5 @@
+import type { LookName } from "../preferences";
+
 /**
  * Every colour the app draws, one palette per theme, keyed by the Tamagui theme value each one becomes
  * (`tamagui.config.ts`): `background`, `color` and `border-color` are Tamagui's own names, which its components read,
@@ -292,6 +294,6 @@ export const LOOKS = {
   bold: { label: "Bold", palettes: BOLD, shape: { "radius-control": 4, "radius-small": 0, "weight-text": "500", "weight-strong": "900", family: "system", "border-width": 2 } },
 } as const satisfies Readonly<Record<string, { readonly label: string; readonly palettes: Readonly<Record<Scheme, Palette>>; readonly shape: Shape }>>;
 
-export type LookName = keyof typeof LOOKS;
-export const LOOK_NAMES: ReadonlyArray<LookName> = ["ink", "slate", "paper", "terminal", "bloom", "bold"];
+export { LOOK_NAMES } from "../preferences";
+export type { LookName } from "../preferences";
 export type ThemeName = `${Scheme}_${LookName}`;
