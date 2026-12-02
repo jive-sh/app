@@ -19,7 +19,7 @@ export function useLiveQuery<Query extends FunctionReference<"query">>(
   return result;
 }
 
-function useLiveSessionError(token: string | undefined, error: Error | undefined): void {
+export function useLiveSessionError(token: string | undefined, error: Error | undefined): void {
   useEffect(() => {
     if (token !== undefined && isSessionEnded(error)) void endSession(token);
   }, [token, error]);

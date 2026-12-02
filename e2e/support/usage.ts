@@ -18,3 +18,20 @@ export const publishUsage = Effect.fn(function* ({ name, usage }: {
     lines: usage.metrics.map((metric, index) => ({ label: labels[index]!.label, unit: metric.unit, value: metric.currentMonth })),
   } } });
 });
+
+/** Keep the measured layout fixture stable when the real background sampler refreshes it. */
+export const serveBillingFixture = Effect.fn(function* (usage: Extract<OrganizationUsage, { status: "measured" }>) {
+  const metrics = Object.fromEntries(usage.metrics.map(({ metric, unit, currentMonth }) => [metric, { unit, usage: { current_month: currentMonth } }]));
+  const provider = yield* Effect.acquireRelease(
+    Effect.sync(() => Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        if (new URL(request.url).pathname !== "/api/v1/get_current_usage") return new Response(null, { status: 404 });
+        return Response.json({ seedStatus: usage.seedStatus, metrics });
+      },
+    })),
+    (provider) => Effect.promise(() => provider.stop(true)),
+  );
+  return provider.url.origin;
+});

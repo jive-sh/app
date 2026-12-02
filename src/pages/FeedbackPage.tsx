@@ -1,10 +1,9 @@
 import { api } from "@jive-sh/server-client";
-import { usePaginatedQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Component, useState, type ReactNode } from "react";
+import { useState } from "react";
+import { useFeedbackPages } from "../feedbackPages";
 import { useLiveQuery, useLiveSession } from "../liveQueries";
-import { failureOf, isSessionEnded } from "../problem";
-import { endSession } from "../sessionState";
+import { failureOf } from "../problem";
 import { server, signedInToken } from "../session";
 import { ErrorText } from "../theme/components";
 import { Dim, PageColumn, Row, RowAction, RowActions } from "../theme/rows";
@@ -15,7 +14,6 @@ import type { FeedbackCategory } from "../place/feedbackPlaces";
 
 type Post = FunctionReturnType<typeof api.feedback.listPosts>["page"][number];
 type Comment = FunctionReturnType<typeof api.feedback.listComments>["page"][number];
-const pageSize = 24;
 
 const itemOf = (entry: Post | Comment): FeedbackEntryData => ({
   author: entry.author?.username ?? "unknown",
@@ -43,7 +41,7 @@ export function FeedbackPage({ section }: { readonly section: FeedbackCategory }
       {writing ? <FeedbackComposer kind="post" allowPackage={section !== "platform"} packages={packages}
         submitLabel="Post" onCancel={() => setWriting(false)} onSubmit={post} />
         : <Row py="0" borderBottomWidth={0}><RowAction onPress={() => setWriting(true)}>New post</RowAction></Row>}
-      <FeedbackReadBoundary token={token}><Posts token={token} section={section} packages={packages} /></FeedbackReadBoundary>
+      <Posts key={token} token={token} section={section} packages={packages} />
     </PageColumn>
   );
 }
@@ -56,9 +54,9 @@ function Posts({ token, section, packages }: {
   readonly packages: ReadonlyArray<string> | undefined;
 }) {
   const [expanded, setExpanded] = useState<Post["postId"]>();
-  const listing = usePaginatedQuery(api.feedback.listPosts,
-    token === undefined ? "skip" : { sessionToken: token, section }, { initialNumItems: pageSize });
-  if (listing.status === "LoadingFirstPage") return <ListStatus />;
+  const listing = useFeedbackPages({ query: api.feedback.listPosts, args: token === undefined ? "skip" : { sessionToken: token, section } });
+  if (listing.error !== undefined) return <ListProblem error={listing.error} />;
+  if (listing.loading && listing.results.length === 0) return <ListStatus />;
   return (
     <>
       {listing.results.length === 0 ? <Row><Dim>No posts</Dim></Row> : null}
@@ -73,10 +71,10 @@ function Posts({ token, section, packages }: {
           <RowActions><RowAction onPress={() => setExpanded(expanded === entry.postId ? undefined : entry.postId)}>
             {expanded === entry.postId ? "Hide comments" : "Comments"}
           </RowAction></RowActions>
-          {expanded === entry.postId ? <FeedbackReadBoundary token={token}><Comments postId={entry.postId} /></FeedbackReadBoundary> : null}
+          {expanded === entry.postId ? <Comments postId={entry.postId} /> : null}
         </FeedbackEntry>
       ))}
-      {listing.status === "CanLoadMore" || listing.status === "LoadingMore" ? <More loading={listing.isLoading} onPress={() => listing.loadMore(pageSize)} /> : null}
+      {listing.canLoadMore || listing.loading ? <More loading={listing.loading} onPress={listing.loadMore} /> : null}
     </>
   );
 }
@@ -84,9 +82,9 @@ function Posts({ token, section, packages }: {
 function Comments({ postId }: { readonly postId: Post["postId"] }) {
   const [writing, setWriting] = useState(false);
   const token = useLiveSession();
-  const listing = usePaginatedQuery(api.feedback.listComments,
-    token === undefined ? "skip" : { sessionToken: token, postId }, { initialNumItems: pageSize });
-  if (listing.status === "LoadingFirstPage") return <ListStatus />;
+  const listing = useFeedbackPages({ query: api.feedback.listComments, args: token === undefined ? "skip" : { sessionToken: token, postId } });
+  if (listing.error !== undefined) return <ListProblem error={listing.error} />;
+  if (listing.loading && listing.results.length === 0) return <ListStatus />;
   return (
     <>
       {listing.results.length === 0 ? <Dim>No comments</Dim> : null}
@@ -98,7 +96,7 @@ function Comments({ postId }: { readonly postId: Post["postId"] }) {
           remove={entry.canRemove ? () => perform((sessionToken) => server.mutation(api.feedback.deleteComment, { sessionToken, commentId: entry.commentId })) : undefined}
           vote={(vote) => perform((sessionToken) => server.mutation(api.feedback.voteComment, { sessionToken, commentId: entry.commentId, vote }))} />
       ))}
-      {listing.status === "CanLoadMore" || listing.status === "LoadingMore" ? <More loading={listing.isLoading} onPress={() => listing.loadMore(pageSize)} /> : null}
+      {listing.canLoadMore || listing.loading ? <More loading={listing.loading} onPress={listing.loadMore} /> : null}
       {writing ? <FeedbackComposer kind="comment" submitLabel="Comment" onCancel={() => setWriting(false)}
         onSubmit={async ({ text }) => { await perform((sessionToken) => server.mutation(api.feedback.createComment, { sessionToken, postId, body: text })); setWriting(false); }} />
         : <RowActions><RowAction onPress={() => setWriting(true)}>Add comment</RowAction></RowActions>}
@@ -106,21 +104,8 @@ function Comments({ postId }: { readonly postId: Post["postId"] }) {
   );
 }
 
-class FeedbackReadBoundary extends Component<{ readonly token: string | undefined; readonly children: ReactNode }, { error?: Error }> {
-  state: { error?: Error } = {};
-
-  static getDerivedStateFromError(error: Error) {
-    return { error };
-  }
-
-  componentDidCatch(error: Error) {
-    if (this.props.token !== undefined && isSessionEnded(error)) void endSession(this.props.token);
-  }
-
-  render() {
-    const { error } = this.state;
-    return error === undefined ? this.props.children : <Row><ErrorText mt="0" text="left">{failureOf(error)}</ErrorText></Row>;
-  }
+function ListProblem({ error }: { readonly error: Error }) {
+  return <Row><ErrorText mt="0" text="left">{failureOf(error)}</ErrorText></Row>;
 }
 
 function ListStatus() {

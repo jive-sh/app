@@ -43,6 +43,7 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
     const mutations: string[] = [];
     const packageEdits: Array<string | null | undefined> = [];
     let splitComments = false;
+    let connectorOffline = true;
     let externalOpens = 0;
     mkdirSync(".e2e/layout", { recursive: true });
     const capture = (label: string) => page.screenshot({ path: ".e2e/layout/feedback-" + [width, style, scheme, label].join("-") + ".png" });
@@ -73,7 +74,7 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
           case "accounts:preferences": value = { appearance: "system", tabStyle: style }; break;
           case "workflows:list": value = [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }]; break;
           case "feedback:listPosts": {
-            if (input.section === "connectors") return await route.abort();
+            if (input.section === "connectors" && connectorOffline) return await route.abort();
             const items = posts.filter((item) => item.section === input.section).sort((left, right) => right.score - left.score || right.createdAt - left.createdAt);
             value = input.section === "platform" && items.length > 1 && input.paginationOpts.cursor === null
               ? { page: items.slice(0, 1), continueCursor: "next-posts", isDone: false }
@@ -178,6 +179,11 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
       await feedback.getByRole("tab", { name: "Connectors", exact: true }).click();
       await page.getByText("Offline", { exact: true }).waitFor();
       await capture("connectors-failed");
+      if (width === 360 && style === "flat" && scheme === "light") {
+        connectorOffline = false;
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await page.getByText("No posts", { exact: true }).waitFor({ timeout: 3000 });
+      }
       await feedback.getByRole("tab", { name: "Abstractions", exact: true }).click();
       await page.getByText(longPost.title, { exact: true }).waitFor();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
