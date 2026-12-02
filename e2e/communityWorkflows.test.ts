@@ -5,18 +5,13 @@ import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { serveWebsite } from "./support/website";
 
-const pkg = (slug: string, description = "Runs the workflow.") => ({
-  name: `@example/agentic-workflow-${slug}`,
-  description,
-  version: "1.2.3",
-  publishedAt: 123,
-  repositoryUrl: `https://github.com/example/agentic-workflow-${slug}` as string | null,
-  npmUrl: `https://www.npmjs.com/package/@example/agentic-workflow-${slug}`,
+const pkg = (slug: string) => ({
+  name: `jive-agentic-workflow-${slug}`,
+  npmUrl: `https://www.npmjs.com/package/jive-agentic-workflow-${slug}`,
 });
-const one = pkg("assign-feedback", "Assigns new feedback to the right team.");
-const many = [one, { ...pkg("build-package"), repositoryUrl: null }, pkg("check-branches"), pkg("collect-docs"), pkg("generate-report"), pkg("write-release")];
-const long = pkg("annotate-" + "workflow-package-name-".repeat(6) + "long",
-  "Collects all published results, preserves the contents of each change, and prepares them for review. ".repeat(6) + "unbroken".repeat(18) + " End of description.");
+const one = pkg("assign-feedback");
+const many = [one, pkg("build-package"), pkg("check-branches"), pkg("collect-docs"), pkg("generate-report"), pkg("write-release")];
+const long = pkg("annotate-" + "workflow-package-name-".repeat(6) + "long");
 const matrix = [360, 412].flatMap((width) =>
   (["flat", "boxed"] as const).flatMap((style) => (["light", "dark"] as const).map((scheme) => ({ width, style, scheme }))),
 );
@@ -28,7 +23,7 @@ test.each(matrix)("Community on a $width px phone in $scheme with $style tabs", 
       origin, productionServerUrl: convexUrl, localServerUrl: origin,
       productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
     });
-    let catalog = { collectedAt: 124 as number | null, workflows: [] as Array<ReturnType<typeof pkg>> };
+    let catalog: Array<ReturnType<typeof pkg>> = [];
     let failed = false;
     let expired = false;
     let catalogReads = 0;
@@ -89,32 +84,20 @@ test.each(matrix)("Community on a $width px phone in $scheme with $style tabs", 
     });
 
     yield* inBrowser("render each catalog state", async () => {
-      for (const { name, collectedAt, workflows, label } of [
-        { name: "uncollected", collectedAt: null, workflows: [], label: "Unavailable" },
-        { name: "one", collectedAt: 124, workflows: [one], label: one.name },
-        { name: "many", collectedAt: 124, workflows: many, label: many[0]!.name },
-        { name: "long", collectedAt: 124, workflows: [long], label: long.name },
+      for (const { name, workflows } of [
+        { name: "one", workflows: [one] },
+        { name: "many", workflows: many },
+        { name: "long", workflows: [long] },
       ]) {
-        catalog = { collectedAt, workflows };
+        catalog = workflows;
         await page.reload();
-        await page.getByText(label, { exact: true }).waitFor();
+        await page.getByRole("link", { name: workflows[0]!.name, exact: true }).waitFor();
         expect(await rows.evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label")))).toEqual(workflows.map(({ name }) => name));
+        expect(await rows.evaluateAll((elements) => elements.map((element) => element.textContent))).toEqual(workflows.map(({ name }) => name));
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        if (name === "one") {
-          await page.getByText(one.description, { exact: true }).waitFor();
-          await page.getByText(one.version, { exact: true }).waitFor();
-        }
-        if (name === "many") expect(await page.getByRole("link", { name: "Repository for " + many[1]!.name, exact: true }).count()).toBe(0);
+        expect(await rows.getByRole("link").count()).toBe(workflows.length);
+        if (name === "long") expect(await page.getByText(long.name, { exact: true }).evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
         await capture(name);
-        if (name === "long") {
-          const description = page.getByText(long.description, { exact: true });
-          await description.waitFor();
-          expect(await description.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-          const repository = page.getByRole("link", { name: "Repository for " + long.name, exact: true });
-          await repository.scrollIntoViewIfNeeded();
-          expect(await repository.isVisible()).toBe(true);
-          await capture("long-end");
-        }
       }
       failed = true;
       await page.reload();
@@ -124,24 +107,16 @@ test.each(matrix)("Community on a $width px phone in $scheme with $style tabs", 
     });
 
     if (width === 360 && style === "flat" && scheme === "light") {
-      yield* inBrowser("open npm from the row and the repository from the second action", async () => {
+      yield* inBrowser("open npm from the row and handle an ended session", async () => {
         failed = false;
-        catalog = { collectedAt: 124, workflows: [one] };
+        catalog = [one];
         await page.context().route(one.npmUrl, (route) => route.fulfill({ body: "npm fixture" }));
-        const repository = one.repositoryUrl!;
-        await page.context().route(repository, (route) => route.fulfill({ body: "repository fixture" }));
         await page.reload();
-        for (const { label, url } of [{ label: one.name, url: one.npmUrl }, { label: "Repository for " + one.name, url: repository }]) {
-          const newTab = page.context().waitForEvent("page");
-          const link = page.getByRole("link", { name: label, exact: true });
-          if (url === repository) {
-            await link.focus();
-            await link.press("Enter");
-          } else await link.click();
-          const opened = await newTab;
-          await opened.waitForURL(url);
-          await opened.close();
-        }
+        const newTab = page.context().waitForEvent("page");
+        await page.getByRole("link", { name: one.name, exact: true }).click();
+        const opened = await newTab;
+        await opened.waitForURL(one.npmUrl);
+        await opened.close();
         expired = true;
         await page.reload();
         await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
