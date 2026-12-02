@@ -1,3 +1,6 @@
+import { ConvexProvider } from "convex/react";
+import { api } from "@jive-sh/server-client";
+import { LiveSession, liveClient, useLiveQuery } from "./liveQueries";
 import { Platform } from "react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccountPreferences } from "./accountPreferences";
@@ -12,7 +15,7 @@ import { SignInPage } from "./pages/SignInPage";
 import { failureOf, isSessionEnded } from "./problem";
 import { recordSessionActivity } from "./server";
 import { loadSession, signOut, type Session } from "./session";
-import { onSessionEnded } from "./sessionState";
+import { endSession, onSessionEnded } from "./sessionState";
 import { useVisit } from "./signInRequestLink";
 import { ThemeProvider } from "./theme";
 import { ActionButton, ErrorText, PageContent } from "./theme/components";
@@ -20,10 +23,14 @@ import { Spinner, YStack } from "./theme/tamagui";
 
 type State =
   | { readonly status: "starting" | "signingOut" | "signedOut" }
-  | { readonly status: "signedIn"; readonly session: Session; readonly checked: number; readonly checking?: boolean; readonly problem?: string }
+  | { readonly status: "signedIn"; readonly session: Session; readonly checking?: boolean; readonly problem?: string }
   | { readonly status: "failed"; readonly message: string };
 
 export default function App() {
+  return <ConvexProvider client={liveClient}><AppContent /></ConvexProvider>;
+}
+
+function AppContent() {
   useDeviceCheckIn();
   const { visit, goHome } = useVisit();
   const [state, setState] = useState<State>({ status: "starting" });
@@ -41,7 +48,7 @@ export default function App() {
       : previous.status === "signedOut" && foreground ? previous : { status: "starting" });
     try {
       const session = await loadSession(foreground);
-      if (current === generation.current) setState(session === undefined ? { status: "signedOut" } : { status: "signedIn", session, checked: current });
+      if (current === generation.current) setState(session === undefined ? { status: "signedOut" } : { status: "signedIn", session });
     } catch (cause) {
       if (current === generation.current) {
         if (isSessionEnded(cause)) setState({ status: "signedOut" });
@@ -89,14 +96,21 @@ export default function App() {
         setState({ status: "signedOut" });
       }
     } catch (cause) {
-      if (current === generation.current) setState({ status: "signedIn", session, checked: current, problem: `Log out: ${failureOf(cause)}` });
+      if (current === generation.current) setState({ status: "signedIn", session, problem: `Log out: ${failureOf(cause)}` });
     } finally {
       deliberateSignOut.current = false;
     }
   };
 
-  const session = state.status === "signedIn" ? state.session : undefined;
-  const token = session?.token;
+  const opened = state.status === "signedIn" ? state.session : undefined;
+  const token = opened?.token;
+  const account = useLiveQuery(api.accounts.me, token === undefined ? "skip" : { sessionToken: token });
+  const liveAccount = account.status === "success" ? account.data : undefined;
+  useEffect(() => {
+    if (token !== undefined && liveAccount === null) void endSession(token);
+  }, [token, liveAccount]);
+  const session = opened === undefined || liveAccount === null ? undefined
+    : liveAccount === undefined ? opened : { ...opened, account: liveAccount };
   const activity = useCallback(() => {
     if (token !== undefined) recordSessionActivity(token);
   }, [token]);
@@ -110,15 +124,14 @@ export default function App() {
       window.removeEventListener("keydown", record, true);
     };
   }, [activity, token]);
-  const checked = state.status === "signedIn" ? state.checked : 0;
-  const preferences = useAccountPreferences(session, checked);
+  const preferences = useAccountPreferences(session);
   const pending = state.status === "signedIn" && state.checking === true;
   const page = visit?.kind === "approve"
-    ? <ApproveSignInRequestPage key={visit.requestId} visit={visit} sessionToken={token} checked={checked} onApproved={approved} />
+    ? <ApproveSignInRequestPage key={visit.requestId} visit={visit} sessionToken={token} onApproved={approved} />
     : visit?.kind === "addPhone"
       ? <AddThisPhonePage key={visit.link.requestId} link={visit.link} onDone={signedIn} />
       : session !== undefined
-        ? <HomePage account={session.account} checked={checked} onLogOut={() => void leave(session)} />
+        ? <HomePage account={session.account} onLogOut={() => void leave(session)} />
         : <Page><SignInPage onSignedIn={signedIn} /></Page>;
 
   return (
@@ -131,7 +144,7 @@ export default function App() {
           </PageContent></Page>
             : <>
               {/* Keep drafts and approval flows mounted during a foreground check. */}
-              <YStack onTouchStart={Platform.OS === "web" ? undefined : activity} style={{ flex: 1, display: pending ? "none" : "flex" }}>{page}</YStack>
+              <YStack onTouchStart={Platform.OS === "web" ? undefined : activity} style={{ flex: 1, display: pending ? "none" : "flex" }}><LiveSession.Provider value={token}>{page}</LiveSession.Provider></YStack>
               {pending ? <Waiting /> : null}
             </>}
       </Screen>

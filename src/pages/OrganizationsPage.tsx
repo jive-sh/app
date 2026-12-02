@@ -1,6 +1,8 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { api } from "@jive-sh/server-client";
+import { useEffect, useState } from "react";
+import { useLiveQuery, useLiveSession } from "../liveQueries";
 import { FIRST_ORGANIZATION_TAB, ORGANIZATION_TABS, type OrganizationsPlace, type Place } from "../place";
-import { loadOrganizations, type Organization } from "../session";
+import type { Organization } from "../session";
 import { failureOf } from "../problem";
 import { ErrorText } from "../theme/components";
 import { Dropdown, type DropdownOption } from "../theme/Dropdown";
@@ -21,48 +23,33 @@ export interface Organizations {
   /** Whether the selector's list is dropped; the page under it is dimmed while it is. */
   readonly selecting: boolean;
   readonly select: (selecting: boolean) => void;
-  /** Reads them again, then opens the one just created. */
+  /** Opens the new organization after the membership subscription includes it. */
   readonly onCreated: (name: string) => Promise<void>;
-  /** Reads them again, then opens the first: the account has left the open one. */
+  /** Opens the organization list after the account leaves the open one. */
   readonly onLeft: () => Promise<void>;
 }
 
-/** Each opening has its own snapshot. Closing the section invalidates pending reads and navigation. */
 export function useOrganizations({ go }: { readonly go: (place: Place) => void }): Organizations {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const token = useLiveSession();
+  const query = useLiveQuery(api.organizations.list, token === undefined ? "skip" : { sessionToken: token });
   const [selecting, select] = useState(false);
-  const active = useRef(false);
-  const request = useRef(0);
+  const [created, setCreated] = useState<string>();
+  const list = query.status === "success" ? query.data : undefined;
 
-  const reload = useCallback(async (created?: string) => {
-    if (!active.current) return;
-    const current = ++request.current;
-    try {
-      const organizations = await loadOrganizations();
-      if (current !== request.current) return;
-      setState({ status: "shown", organizations });
-    } catch (cause) {
-      if (current !== request.current) return;
-      setState({ status: "failed", message: failureOf(cause) });
+  useEffect(() => {
+    if (created !== undefined && list?.some(({ name }) => name === created)) {
+      setCreated(undefined);
+      go({ page: "organization", name: created, tab: FIRST_ORGANIZATION_TAB });
     }
-    if (created !== undefined) go({ page: "organization", name: created, tab: FIRST_ORGANIZATION_TAB });
-  }, [go]);
+  }, [created, go, list]);
 
-  useLayoutEffect(() => {
-    active.current = true;
-    void reload();
-    return () => {
-      active.current = false;
-      request.current += 1;
-    };
-  }, [reload]);
-
-  const onLeft = useCallback(async () => {
-    await reload();
-    if (active.current) go({ page: "organizations" });
-  }, [reload, go]);
-
-  return { state, selecting, select, onCreated: reload, onLeft };
+  const state: State = query.status === "success" ? { status: "shown", organizations: query.data }
+    : query.status === "error" ? { status: "failed", message: failureOf(query.error) } : { status: "loading" };
+  return {
+    state, selecting, select,
+    onCreated: async (name) => { setCreated(name); },
+    onLeft: async () => { go({ page: "organizations" }); },
+  };
 }
 
 /** What the Organizations tab shows: with nothing chosen, the first organization, or the new-organization form when there is none. */

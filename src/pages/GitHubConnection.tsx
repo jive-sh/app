@@ -15,11 +15,10 @@ type State =
   | { readonly status: "disconnect" }
   | { readonly status: "waiting"; readonly request: GitHubDeviceRequest };
 
-export function GitHubConnection({ name, connected, canConnect, onChanged }: {
+export function GitHubConnection({ name, connected, canConnect }: {
   readonly name: string;
   readonly connected: boolean;
   readonly canConnect: boolean;
-  readonly onChanged: () => void;
 }) {
   const [state, setState] = useState<State>({ status: "idle" });
   const [copied, setCopied] = useState(false);
@@ -55,7 +54,6 @@ export function GitHubConnection({ name, connected, canConnect, onChanged }: {
         active = false;
         if (reply.status === "connected") {
           setState({ status: "idle" });
-          onChanged();
         } else {
           const error = reply.status === "denied" ? "Denied" : reply.status === "expired" ? "Expired" : "Not allowed";
           setState({ status: "idle", error });
@@ -73,7 +71,7 @@ export function GitHubConnection({ name, connected, canConnect, onChanged }: {
     const deadline = setTimeout(expire, Math.max(0, request.expiresAt - Date.now()));
     const stopForeground = onForeground(() => void check());
     return () => { active = false; clearTimeout(timer); clearTimeout(deadline); stopForeground(); };
-  }, [onChanged, request]);
+  }, [request]);
 
   const connect = async () => {
     setControlError(undefined);
@@ -91,7 +89,6 @@ export function GitHubConnection({ name, connected, canConnect, onChanged }: {
     try {
       await disconnectGitHub(name);
       setState({ status: "idle" });
-      onChanged();
     } catch (cause) {
       failed(cause);
     }

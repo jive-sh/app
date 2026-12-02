@@ -6,9 +6,6 @@ export type OrganizationUsers = FunctionReturnType<typeof api.organizationMember
 export type OrganizationUser = OrganizationUsers["users"][number];
 export type Role = OrganizationUsers["role"];
 
-export const loadUsers = async (name: string, reads = server): Promise<OrganizationUsers> =>
-  await reads.query(api.organizationMemberships.list, { sessionToken: await signedInToken(), name });
-
 export async function addUser(input: { readonly name: string; readonly username: string; readonly role: Role }): Promise<void> {
   await server.mutation(api.organizationMemberships.add, { sessionToken: await signedInToken(), ...input });
 }

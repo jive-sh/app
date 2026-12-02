@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "@jive-sh/server-client";
+import { useRef, useState } from "react";
+import { useLiveQuery, useLiveSession } from "../liveQueries";
 import { Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
-import { forgetDevice, loadDevices, renameDevice, signOutDevice, trustDevice, turnOffSessionAdmin, turnOnSessionAdmin, untrustDevice, type Device } from "../session";
+import { forgetDevice, renameDevice, signOutDevice, trustDevice, turnOffSessionAdmin, turnOnSessionAdmin, untrustDevice, type Device } from "../session";
 import { failureOf, problemOf } from "../problem";
 import { thisDeviceName } from "../thisDevice";
 import { ErrorText, NotTrustedLabel, Text, TextField, TrustedLabel } from "../theme/components";
@@ -21,72 +23,54 @@ interface Editing {
   readonly name: string;
 }
 
-type State =
-  | { readonly status: "loading" }
-  | { readonly status: "shown"; readonly devices: ReadonlyArray<Device>; readonly at: number; readonly editing?: Editing; readonly problem?: string | undefined }
-  | { readonly status: "failed"; readonly message: string };
-
 /** Account, Sessions: the current device first, with the server deciding which device holds Session admin. */
-export function SessionsPage({ checked, onLogOut }: { readonly checked: number; readonly onLogOut: () => void }) {
-  const [state, setState] = useState<State>({ status: "loading" });
-  const [openHistory, setOpenHistory] = useState<string | undefined>(undefined);
+export function SessionsPage({ onLogOut }: { readonly onLogOut: () => void }) {
+  const token = useLiveSession();
+  const query = useLiveQuery(api.linkedDevices.list, token === undefined ? "skip" : { sessionToken: token });
+  const devices = query.status === "success" ? query.data.devices : [];
+  const [openHistory, setOpenHistory] = useState<string>();
+  const [editing, setEditing] = useState<Editing>();
   const busy = useRef(false);
   const [working, setWorking] = useState<string>();
   const [forgetting, setForgetting] = useState<string>();
-  useHoldRestart(working !== undefined || forgetting !== undefined || (state.status === "shown" && state.editing !== undefined));
+  const [problem, setProblem] = useState<string>();
+  useHoldRestart(working !== undefined || forgetting !== undefined || editing !== undefined);
 
-  const refresh = useCallback(async (keepDraft = false) => {
-    try {
-      const devices = await loadDevices();
-      setState((previous) => {
-        const editing = previous.status === "shown" ? previous.editing : undefined;
-        return { status: "shown", devices, at: Date.now(), ...(keepDraft && editing !== undefined ? { editing } : {}) };
-      });
-      if (!devices.some(({ thisDevice, sessionAdmin }) => thisDevice && sessionAdmin)) setForgetting(undefined);
-    } catch (cause) {
-      const message = failureOf(cause);
-      setState((previous) => keepDraft && previous.status === "shown" ? { ...previous, problem: message } : { status: "failed", message });
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh(true);
-  }, [checked, refresh]);
-
-  const change = useCallback(async (shown: Extract<State, { status: "shown" }>, deviceId: string, action: () => Promise<void>) => {
+  const change = async (deviceId: string, action: () => Promise<void>) => {
     if (busy.current) return;
     busy.current = true;
     setWorking(deviceId);
+    setProblem(undefined);
     try {
       await action();
-      await refresh();
+      setEditing((draft) => draft?.deviceId === deviceId ? undefined : draft);
     } catch (cause) {
-      setState({ ...shown, problem: problemOf(cause) });
+      setProblem(problemOf(cause));
     } finally {
       busy.current = false;
       setWorking(undefined);
     }
-  }, [refresh]);
+  };
 
-  const here = state.status === "shown" ? state.devices.find(({ thisDevice }) => thisDevice) : undefined;
+  const here = devices.find(({ thisDevice }) => thisDevice);
   const canManage = here?.sessionAdmin === true;
-  const rowOf = (shown: Extract<State, { status: "shown" }>, device: Device) => {
-    const changeRow = (action: () => Promise<void>) => void change({ status: "shown", devices: shown.devices, at: shown.at }, device.deviceId, action);
+  const rowOf = (device: Device) => {
+    const changeRow = (action: () => Promise<void>) => void change(device.deviceId, action);
     return (
       <DeviceRow
         key={device.deviceId}
         device={device}
-        now={shown.at}
+        now={Date.now()}
         onLogOut={onLogOut}
         canManage={canManage}
         forgetting={forgetting === device.deviceId}
         working={working === device.deviceId}
-        editing={shown.editing?.deviceId === device.deviceId ? shown.editing : undefined}
+        editing={editing?.deviceId === device.deviceId ? editing : undefined}
         historyOpen={openHistory === device.deviceId}
         onHistory={() => setOpenHistory(openHistory === device.deviceId ? undefined : device.deviceId)}
-        onEdit={(editing) => {
+        onEdit={(draft) => {
           setForgetting(undefined);
-          setState({ status: "shown", devices: shown.devices, at: shown.at, ...(editing === undefined ? {} : { editing }) });
+          setEditing(draft);
         }}
         onSave={(editing) => changeRow(() => editing.change === "trust"
           ? trustDevice({ deviceId: editing.deviceId, nickname: editing.name })
@@ -106,11 +90,11 @@ export function SessionsPage({ checked, onLogOut }: { readonly checked: number; 
 
   return (
     <PageColumn>
-      {state.status === "shown" && here !== undefined ? rowOf(state, here) : <ThisDeviceAlone onLogOut={onLogOut} />}
-      {state.status === "loading" ? <Row items="center"><Spinner color="color" /></Row> : null}
-      {state.status === "failed" ? <Row><ErrorText mt="0">{state.message}</ErrorText></Row> : null}
-      {state.status === "shown" ? state.devices.filter(({ thisDevice }) => !thisDevice).map((device) => rowOf(state, device)) : null}
-      {state.status === "shown" && state.problem !== undefined ? <Row><ErrorText mt="0">{state.problem}</ErrorText></Row> : null}
+      {here === undefined ? <ThisDeviceAlone onLogOut={onLogOut} /> : rowOf(here)}
+      {query.status === "pending" ? <Row items="center"><Spinner color="color" /></Row> : null}
+      {query.status === "error" ? <Row><ErrorText mt="0">{failureOf(query.error)}</ErrorText></Row> : null}
+      {devices.filter(({ thisDevice }) => !thisDevice).map(rowOf)}
+      {problem === undefined ? null : <Row><ErrorText mt="0">{problem}</ErrorText></Row>}
       {phoneApproval.supported ? null : <AddPhonePanel />}
       {Platform.OS === "web" ? <InstallAppPanel /> : null}
     </PageColumn>

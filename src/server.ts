@@ -41,11 +41,14 @@ function observe<F extends (...args: never[]) => Promise<unknown>>(call: F, rene
 }
 
 const observedServer = (renewOnActivity: boolean) => ({
-  query: observe(client.query.bind(client), renewOnActivity),
   mutation: observe(client.mutation.bind(client), renewOnActivity),
   action: observe(client.action.bind(client), renewOnActivity),
 });
 
+// Foreground revalidation requires a fresh response even if the account subscription is reconnecting.
+const query = observe(client.query.bind(client), false);
+export const validateSessionAccount = (sessionToken: string) => query(api.accounts.me, { sessionToken });
+
 export const server = observedServer(true);
-/** Polls, their follow-up reads, and sign-out still observe authentication refusals. */
+/** Actions used by polls and by sign-out observe refusals without requesting session renewal. */
 export const serverWithoutRenewal = observedServer(false);

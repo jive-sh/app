@@ -1,25 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
+import { api } from "@jive-sh/server-client";
+import { useState } from "react";
+import { useLiveQuery, useLiveSession } from "../liveQueries";
 import { useHoldRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
-import { addPasskey, askToRemovePasskey, loadKeychain, removePasskey, renamePasskey, type Passkey, type PasskeyRemoval } from "../session";
+import { addPasskey, askToRemovePasskey, removePasskey, renamePasskey, type PasskeyRemoval } from "../session";
 import { failureOf, problemOf } from "../problem";
 import { ActionButton, ErrorText, PublicKeyText, TextField } from "../theme/components";
 import { Dim, PageColumn, Row, RowAction, RowActions, RowLabel, RowName } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
 import { passkeyText } from "./deviceTexts";
 
-type Shown = {
-  readonly status: "shown";
-  readonly publicKey: string;
-  readonly passkeys: ReadonlyArray<Passkey>;
-  readonly at: number;
+type Interaction = {
   readonly copied?: boolean;
   readonly editing?: { readonly passkeyId: string; readonly name: string };
   /** A passkey about to be removed, and what that signs out. */
   readonly removing?: PasskeyRemoval;
   readonly problem?: string | undefined;
 };
-type State = { readonly status: "loading" } | Shown | { readonly status: "failed"; readonly message: string };
 
 /**
  * Account, Keychain (`keychain:list`): the account's SSH public key, which the server holds and signs commits and pushes
@@ -28,49 +25,40 @@ type State = { readonly status: "loading" } | Shown | { readonly status: "failed
  * out before another passkey says yes; and Add a passkey, which asks for one the account already has.
  */
 export function KeychainPage() {
-  const [state, setState] = useState<State>({ status: "loading" });
+  const token = useLiveSession();
+  const query = useLiveQuery(api.keychain.list, token === undefined ? "skip" : { sessionToken: token });
+  const [state, setState] = useState<Interaction>({});
   const [working, setWorking] = useState(false);
-  useHoldRestart(working || (state.status === "shown" && state.editing !== undefined));
+  useHoldRestart(working || state.editing !== undefined || state.removing !== undefined);
 
-  const refresh = useCallback(async () => {
-    try {
-      const { sshPublicKey, passkeys } = await loadKeychain();
-      setState({ status: "shown", publicKey: sshPublicKey, passkeys, at: Date.now() });
-    } catch (cause) {
-      setState({ status: "failed", message: failureOf(cause) });
-    }
-  }, []);
+  if (query.status === "pending") return <PageColumn><Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row></PageColumn>;
+  if (query.status === "error") return <PageColumn><Row><ErrorText mt="0">{failureOf(query.error)}</ErrorText></Row></PageColumn>;
+  const { sshPublicKey, passkeys } = query.data;
+  const { editing, removing, ...rest } = state;
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  const change = useCallback(async (shown: Shown, action: () => Promise<void>) => {
-    const { problem: _, ...before } = shown;
+  const change = async (previous: Interaction, action: () => Promise<void>) => {
+    const { problem: _, ...before } = previous;
     setState(before);
     setWorking(true);
     try {
       await action();
-      await refresh();
+      setState({});
     } catch (cause) {
       setState({ ...before, problem: problemOf(cause) });
     } finally {
       setWorking(false);
     }
-  }, [refresh]);
+  };
 
-  const copy = useCallback(async (shown: Shown) => {
+  const copy = async () => {
     try {
-      await clipboard.write(shown.publicKey);
-      setState({ ...shown, copied: true });
+      await clipboard.write(sshPublicKey);
+      setState((current) => ({ ...current, copied: true }));
     } catch {
-      setState({ ...shown, problem: "Not copied" });
+      setState((current) => ({ ...current, problem: "Not copied" }));
     }
-  }, []);
+  };
 
-  if (state.status === "loading") return <PageColumn><Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row></PageColumn>;
-  if (state.status === "failed") return <PageColumn><Row><ErrorText mt="0">{state.message}</ErrorText></Row></PageColumn>;
-  const { editing, removing, ...rest } = state;
   const ask = async (passkeyId: string) => {
     const { problem: _, ...before } = rest;
     setWorking(true);
@@ -86,17 +74,17 @@ export function KeychainPage() {
     <PageColumn>
       <RowLabel>SSH key</RowLabel>
       <Row role="group" aria-label="SSH key">
-        <PublicKeyText aria-label="SSH public key" select="text" maxW="100%">{state.publicKey}</PublicKeyText>
-        <RowActions><RowAction onPress={() => void copy(state)}>{state.copied === true ? "Copied" : "Copy"}</RowAction></RowActions>
+        <PublicKeyText aria-label="SSH public key" select="text" maxW="100%">{sshPublicKey}</PublicKeyText>
+        <RowActions><RowAction onPress={() => void copy()}>{state.copied === true ? "Copied" : "Copy"}</RowAction></RowActions>
       </Row>
       <RowLabel>Passkeys</RowLabel>
-      {state.passkeys.map((passkey) => {
+      {passkeys.map((passkey) => {
         const name = passkey.name ?? "Passkey";
         const typing = editing?.passkeyId === passkey.passkeyId ? editing : undefined;
         return (
           <Row key={passkey.passkeyId} role="group" aria-label={`Passkey ${name}`}>
             <RowName>{name}</RowName>
-            <Dim>{passkeyText({ passkey, now: state.at })}</Dim>
+            <Dim>{passkeyText({ passkey, now: Date.now() })}</Dim>
             {removing?.passkeyId === passkey.passkeyId ? (
               <>
                 {removing.endsSessions.length === 0 ? null : <Dim>Signs out: {removing.endsSessions.map((device) => device.name ?? "unknown").join(", ")}</Dim>}
@@ -106,7 +94,7 @@ export function KeychainPage() {
                 </RowActions>
               </>
             ) : typing === undefined ? (
-              <RowActions><RowAction label={`Rename ${name}`} onPress={() => setState({ ...rest, editing: { passkeyId: passkey.passkeyId, name: passkey.name ?? "" } })}>Rename</RowAction>{state.passkeys.length > 1 ? <RowAction label={`Remove ${name}`} onPress={() => void ask(passkey.passkeyId)}>Remove</RowAction> : null}</RowActions>
+              <RowActions><RowAction label={`Rename ${name}`} onPress={() => setState({ ...rest, editing: { passkeyId: passkey.passkeyId, name: passkey.name ?? "" } })}>Rename</RowAction>{passkeys.length > 1 ? <RowAction label={`Remove ${name}`} onPress={() => void ask(passkey.passkeyId)}>Remove</RowAction> : null}</RowActions>
             ) : (
               <>
                 <TextField aria-label={`Name for ${name}`} placeholder="Passkey" value={typing.name} onChangeText={(typed: string) => setState({ ...rest, editing: { ...typing, name: typed } })} maxLength={80} />

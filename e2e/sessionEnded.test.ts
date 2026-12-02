@@ -62,7 +62,8 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
             value = { username: "fixture-account", sessionExpiresAt: Date.now() + 60_000 };
             break;
           case "accounts:me":
-            ++accountReads;
+            // Count one-time foreground validation, not subscriptions simulated by the route fixture.
+            if (request.headers()["x-jive-fixture-subscription"] !== "true") ++accountReads;
             if (offline) return await route.abort();
             if (expired) { validating.resolve(); await validation.promise; }
             value = expired ? null : { username: "private-account", createdAt: 0, passkeys: [] };
@@ -95,10 +96,10 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
           case "connections:startGitHub":
             value = { status: "refused", reason: DEAD_SESSION };
             break;
-          case "organizations:workflows":
+          case "organizations:workflowsSnapshot":
             value = { status: "read", workflows: [] };
             break;
-          case "organizations:billing":
+          case "organizations:billingSnapshot":
             value = { hosting: "none" };
             break;
           case "organizationMemberships:list":

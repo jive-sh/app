@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { chromium, devices, webkit, type Page } from "playwright";
 import { inBrowser } from "./support/browser";
+import { installFixtureSocket } from "./support/fixtureSocket";
 import { serveWebsite } from "./support/website";
 
 const organization = "an-organization-with-a-long-name-that-still-fits-the-selector";
@@ -63,6 +64,7 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
     yield* inBrowser("read the text on all app screens with a phone viewport", async () => {
       const context = await browser.newContext({ ...devices["iPhone 15"], viewport: { width, height: 915 }, deviceScaleFactor: 1 });
       const page = await context.newPage();
+      await page.addInitScript(installFixtureSocket, { origin: convexUrl });
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
       mkdirSync(".e2e/layout", { recursive: true });
@@ -99,8 +101,8 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
           "organizations:list": [{ name: organization, codeRepositories: [repository] }],
           "organizations:connectorGroups": { canConnect: true, categories: [{ kind: "git-host", name: "Git host", packageName: "jive-abstract-connector-git-host", connectors: [{ system: "github", name: "GitHub", connectHosts: ["app"], resourceTypes: ["repository"], connections: [{ connectionId: "fixture", accountName: "test-account", resources: [{ type: "repository", id: "fixture", name: "jive-sh/sample-repository" }] }] }] }] },
           "connections:connectable": { organizations: [organization] },
-          "organizations:workflows": { status: "read", workflows: [{ name: "An installed workflow", running: 7654, waiting: 12, ends: [{ name: "Completed", count: 72 }] }] },
-          "organizations:billing": { hosting: "managed", usage: { status: "measured", complete: true, monthEndsAt: now, lines: [{ label: "Query and mutation compute", unit: "GB-hours", value: 123456 }, { label: "Data egress", unit: "GB", value: 0 }], prices: { plan: "Professional", readOn: "2026-12-02", url: "https://www.convex.dev/pricing" } } },
+          "organizations:workflowsSnapshot": { status: "read", workflows: [{ name: "An installed workflow", running: 7654, waiting: 12, ends: [{ name: "Completed", count: 72 }] }] },
+          "organizations:billingSnapshot": { hosting: "managed", usage: { status: "measured", complete: true, monthEndsAt: now, lines: [{ label: "Query and mutation compute", unit: "GB-hours", value: 123456 }, { label: "Data egress", unit: "GB", value: 0 }], prices: { plan: "Professional", readOn: "2026-12-02", url: "https://www.convex.dev/pricing" } } },
           "organizationMemberships:list": { role: "owner", users: [{ username: "test-account", role: "owner", you: true }, { username: longMember, role: "member", you: false }] },
           "workflows:list": [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }],
           "feedback:listPosts": { page: [], isDone: true, continueCursor: "" },

@@ -1,7 +1,9 @@
+import { api } from "@jive-sh/server-client";
+import { useLiveQuery } from "../liveQueries";
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
 import { problemOf } from "../problem";
-import { openPhoneLink, phoneLinkClaimed, type PhoneLink } from "../session";
+import { openPhoneLink, type PhoneLink } from "../session";
 import { phoneLinkUrl } from "../signInRequestLink/parse";
 import { ActionButton, ErrorText, Note, Panel } from "../theme/components";
 import { QrCode } from "./QrCode";
@@ -11,8 +13,6 @@ type State =
   | { readonly status: "working" }
   | { readonly status: "showing"; readonly link: PhoneLink; readonly expiresAt: number }
   | { readonly status: "added" };
-
-const CLAIM_POLL_MS = 2000;
 
 /**
  * "Add a phone", on the website: for a phone whose platform does not sync this account's passkey. This computer's
@@ -32,17 +32,17 @@ export function AddPhonePanel() {
     }
   }, []);
 
+  const claim = useLiveQuery(api.signInRequests.describe, state.status === "showing" ? { requestId: state.link.requestId } : "skip");
+  const claimed = claim.status === "success" && claim.data === null;
   useEffect(() => {
     if (state.status !== "showing") return;
-    const timer = setInterval(() => {
-      if (Date.now() >= state.expiresAt) {
-        setState({ status: "idle", problem: "Expired" });
-        return;
-      }
-      phoneLinkClaimed(state.link).then((claimed) => { if (claimed) setState({ status: "added" }); }, () => undefined);
-    }, CLAIM_POLL_MS);
-    return () => clearInterval(timer);
-  }, [state]);
+    if (claimed && Date.now() < state.expiresAt) {
+      setState({ status: "added" });
+      return;
+    }
+    const timer = setTimeout(() => setState({ status: "idle", problem: "Expired" }), Math.max(0, state.expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [state, claimed]);
 
   return (
     <Panel>

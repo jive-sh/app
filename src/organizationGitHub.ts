@@ -25,11 +25,6 @@ type Update =
 const start = makeFunctionReference<"action", { sessionToken: string; organizationName: string }, Started>("connections:startGitHub");
 const poll = makeFunctionReference<"action", { sessionToken: string; requestId: string }, Update>("connections:pollGitHub");
 
-export async function mayConnectGitHub(organizationName: string, reads = server): Promise<boolean> {
-  const { organizations } = await reads.query(api.connections.connectable, { sessionToken: await signedInToken(), system: "github" });
-  return organizations.includes(organizationName);
-}
-
 export async function startGitHub(organizationName: string): Promise<GitHubDeviceRequest> {
   const reply = await server.action(start, { sessionToken: await signedInToken(), organizationName });
   if (reply.status === "refused") throw new Problem("Not allowed");
