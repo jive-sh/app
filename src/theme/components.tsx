@@ -101,6 +101,7 @@ export function ActionButton(props: {
   const primary = props.emphasis === "primary";
   return (
     <Button
+      size={false}
       role={props.role ?? "button"}
       {...(props.label === undefined ? {} : { "aria-label": props.label })}
       {...(props.checked === undefined ? {} : { "aria-checked": props.checked })}
@@ -112,12 +113,13 @@ export function ActionButton(props: {
       borderColor={primary ? "primary-background" : "border-color"}
       borderWidth={BORDER_WIDTH}
       rounded={RADIUS_CONTROL}
+      flexDirection="column"
+      items="stretch"
+      maxW="100%"
       px={size.px}
       py={size.py}
-      minH={0}
-      h="auto"
     >
-      <Button.Text color={primary ? "primary-color" : "color"} fontSize={size.fontSize} fontFamily={FAMILY} fontWeight={primary ? WEIGHT_STRONG : WEIGHT_TEXT}>{props.children}</Button.Text>
+      <Text color={primary ? "primary-color" : "color"} fontSize={size.fontSize} fontWeight={primary ? WEIGHT_STRONG : WEIGHT_TEXT} text="center">{props.children}</Text>
     </Button>
   );
 }
