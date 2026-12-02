@@ -30,7 +30,7 @@ export function AddConnector({ organization, groups, initialKind, onConnected, o
   const published = new Set(packages.status === "success" ? packages.data.map(({ name }) => name) : []);
   const connectors = kind === undefined ? [] : installed.filter((connector) => published.has(connectorPackage(kind, connector.system)));
   const chosen = connectors.find((connector) => connector.system === system) ?? (connectors.length === 1 ? connectors[0] : undefined);
-  const label = kinds.find(({ key }) => key === kind)?.label;
+  const label = kind === undefined ? undefined : connectorLabel(kind);
   const fields = <>
     <RowName>Add connector</RowName>
     {abstracts.status === "error" ? <ErrorText mt="0" text="left">Unavailable</ErrorText> : null}
