@@ -41,6 +41,8 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
     let posts = [first, second, longPost].map((entry) => ({ ...entry }));
     let replies = comments.map((entry) => ({ ...entry }));
     const mutations: string[] = [];
+    const packageEdits: Array<string | null | undefined> = [];
+    let splitComments = false;
     let externalOpens = 0;
     mkdirSync(".e2e/layout", { recursive: true });
     const capture = (label: string) => page.screenshot({ path: ".e2e/layout/feedback-" + [width, style, scheme, label].join("-") + ".png" });
@@ -78,15 +80,30 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
               : feeds(input.paginationOpts.cursor === "next-posts" ? items.slice(1) : items);
             break;
           }
-          case "feedback:listComments": value = feeds(replies.filter((entry) => entry.postId === input.postId)); break;
+          case "feedback:listComments": {
+            const items = replies.filter((entry) => entry.postId === input.postId);
+            const { cursor, endCursor } = input.paginationOpts;
+            if (!splitComments || items.length < 2) value = feeds(items);
+            else if (cursor === null && endCursor === undefined) value = {
+              ...feeds(items.slice(0, 1)), continueCursor: "comments-end", splitCursor: "comments-middle", pageStatus: "SplitRequired",
+            };
+            else if (cursor === null && endCursor === "comments-middle") value = feeds(items.slice(0, 1));
+            else if (cursor === "comments-middle" && endCursor === "comments-end") value = feeds(items.slice(1));
+            else throw new Error("Unexpected comment cursor range");
+            break;
+          }
           case "feedback:createPost":
             mutations.push(path);
-            posts.push({ ...second, postId: "created", section: input.section, title: input.title, body: input.body, packageName: input.packageName ?? null, score: 0 });
-            value = "created";
+            value = "created-" + input.section;
+            posts.push({ ...second, postId: String(value), section: input.section, title: input.title, body: input.body, packageName: input.packageName ?? null, score: 0 });
             break;
           case "feedback:editPost":
             mutations.push(path);
-            posts = posts.map((entry) => entry.postId === input.postId ? { ...entry, title: input.title, body: input.body } : entry);
+            packageEdits.push(input.packageName);
+            posts = posts.map((entry) => entry.postId === input.postId ? {
+              ...entry, title: input.title, body: input.body,
+              ...(input.packageName === undefined ? {} : { packageName: input.packageName }),
+            } : entry);
             value = null;
             break;
           case "feedback:deletePost":
@@ -189,23 +206,34 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
           await row.getByRole("button", { name, exact: true, pressed: current !== "true" }).waitFor();
         }
         await own.getByRole("button", { name: "Edit post", exact: true }).click();
-        await own.getByLabel("Title", { exact: true }).fill("Edited post");
+        const editedTitle = "  Edited post  ";
+        const editedPostBody = "  Edited post body\nSecond line  ";
+        await own.getByLabel("Title", { exact: true }).fill(editedTitle);
+        await own.getByRole("textbox", { name: "Post", exact: true }).fill(editedPostBody);
         await own.getByRole("button", { name: "Save", exact: true }).click();
         await own.getByText("Edited post", { exact: true }).waitFor();
+        expect(posts.find(({ postId }) => postId === second.postId)).toMatchObject({ title: editedTitle, body: editedPostBody });
+        splitComments = true;
         await row.getByRole("button", { name: "Comments", exact: true }).click();
+        await row.getByText("Second comment", { exact: true }).waitFor();
+        expect(await row.getByText("First comment", { exact: true }).count()).toBe(1);
         await row.getByRole("button", { name: "Add comment", exact: true }).click();
         const comment = row.getByRole("textbox", { name: "Comment", exact: true });
         expect(await comment.evaluate((element) => element.tagName)).toBe("TEXTAREA");
-        await comment.fill("New comment\nSecond line");
+        const commentBody = "  New comment\nSecond line  ";
+        await comment.fill(commentBody);
         await row.getByRole("button", { name: "Comment", exact: true }).click();
         await row.getByText("New comment Second line", { exact: true }).waitFor();
+        expect(replies.find(({ commentId }) => commentId === "created-comment")?.body).toBe(commentBody);
         const newComment = row.getByRole("group", { name: "fixture-author", exact: true }).filter({ hasText: "New comment" });
         await newComment.getByRole("button", { name: "Upvote", exact: true }).click();
         await newComment.getByRole("button", { name: "Upvote", exact: true, pressed: true }).waitFor();
         await newComment.getByRole("button", { name: "Edit comment" }).click();
-        await newComment.getByRole("textbox", { name: "Comment", exact: true }).fill("New comment, edited");
+        const editedComment = "  New comment, edited  ";
+        await newComment.getByRole("textbox", { name: "Comment", exact: true }).fill(editedComment);
         await newComment.getByRole("button", { name: "Save", exact: true }).click();
         await newComment.getByText("New comment, edited", { exact: true }).waitFor();
+        expect(replies.find(({ commentId }) => commentId === "created-comment")?.body).toBe(editedComment);
         await newComment.getByRole("button", { name: "Delete comment" }).click();
         await newComment.getByRole("button", { name: "Confirm delete comment" }).click();
         await newComment.waitFor({ state: "detached" });
@@ -215,11 +243,35 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
         await row.getByRole("button", { name: "Confirm delete post", exact: true }).click();
         await row.waitFor({ state: "detached" });
         await page.getByRole("button", { name: "New post", exact: true }).click();
-        await page.getByRole("textbox", { name: "Title", exact: true }).fill("A new post");
-        await page.getByRole("textbox", { name: "Post", exact: true }).fill("Text from the composer");
+        const title = "  A new post  ";
+        const body = "  Text from the composer\nSecond line  ";
+        await page.getByRole("textbox", { name: "Title", exact: true }).fill(title);
+        await page.getByRole("textbox", { name: "Post", exact: true }).fill(body);
         await page.getByRole("button", { name: "Post", exact: true }).click();
-        await own.getByText("A new post", { exact: true }).waitFor();
-        expect(mutations).toEqual(["feedback:votePost", "feedback:votePost", "feedback:votePost", "feedback:editPost", "feedback:createComment", "feedback:voteComment", "feedback:editComment", "feedback:deleteComment", "feedback:deletePost", "feedback:createPost"]);
+        await own.filter({ hasText: "A new post" }).getByText("A new post", { exact: true }).waitFor();
+        expect(posts.find(({ postId }) => postId === "created-platform")).toMatchObject({ title, body, packageName: null });
+
+        await feedback.getByRole("tab", { name: "Workflows", exact: true }).click();
+        await page.getByRole("button", { name: "New post" }).click();
+        const packageTab = page.getByRole("tablist", { name: "Package", exact: true }).getByRole("tab");
+        await packageTab.click();
+        await page.getByRole("button", { name: workflow, exact: true }).click();
+        await page.getByRole("textbox", { name: "Title", exact: true }).fill("Workflow discussion");
+        await page.getByRole("textbox", { name: "Post", exact: true }).fill("Discuss this workflow");
+        await page.getByRole("button", { name: "Post", exact: true }).click();
+        await own.getByText(workflow, { exact: true }).waitFor();
+        await own.getByRole("button", { name: "Edit post", exact: true }).click();
+        await own.getByRole("textbox", { name: "Title", exact: true }).fill("Updated workflow discussion");
+        await own.getByRole("button", { name: "Save", exact: true }).click();
+        await own.getByText("Updated workflow discussion", { exact: true }).waitFor();
+        expect(posts.find(({ postId }) => postId === "created-workflows")?.packageName).toBe(workflow);
+        await own.getByRole("button", { name: "Edit post", exact: true }).click();
+        await packageTab.click();
+        await page.getByRole("button", { name: "None", exact: true }).click();
+        await own.getByRole("button", { name: "Save", exact: true }).click();
+        await own.getByText(workflow, { exact: true }).waitFor({ state: "detached" });
+        expect(packageEdits).toEqual([undefined, undefined, null]);
+        expect(mutations).toEqual(["feedback:votePost", "feedback:votePost", "feedback:votePost", "feedback:editPost", "feedback:createComment", "feedback:voteComment", "feedback:editComment", "feedback:deleteComment", "feedback:deletePost", "feedback:createPost", "feedback:createPost", "feedback:editPost", "feedback:editPost"]);
       });
     }
     expect(pageErrors).toEqual([]);

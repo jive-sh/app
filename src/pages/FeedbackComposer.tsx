@@ -8,7 +8,7 @@ import { Row, RowAction, RowActions } from "../theme/rows";
 export interface FeedbackDraft {
   readonly text: string;
   readonly title?: string;
-  readonly packageName?: string | undefined;
+  readonly packageName?: string | null | undefined;
 }
 
 export function FeedbackComposer({ original, kind, allowPackage, packages, submitLabel, onCancel, onSubmit }: {
@@ -22,11 +22,12 @@ export function FeedbackComposer({ original, kind, allowPackage, packages, submi
 }) {
   const [text, setText] = useState(original?.text ?? "");
   const [title, setTitle] = useState(original?.title ?? "");
-  const [packageName, setPackageName] = useState(original?.packageName);
+  const originalPackage = original?.packageName ?? undefined;
+  const [packageName, setPackageName] = useState(originalPackage);
   const [picking, setPicking] = useState(false);
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState<string>();
-  useHoldRestart(working || text !== (original?.text ?? "") || title !== (original?.title ?? "") || packageName !== original?.packageName);
+  useHoldRestart(working || text !== (original?.text ?? "") || title !== (original?.title ?? "") || packageName !== originalPackage);
   const label = kind === "post" ? "Post" : "Comment";
   const ready = text.trim() !== "" && (kind === "comment" || title.trim() !== "");
 
@@ -39,11 +40,11 @@ export function FeedbackComposer({ original, kind, allowPackage, packages, submi
     setProblem(undefined);
     setWorking(true);
     try {
-      const chosenPackage = packageName?.trim();
+      const chosenPackage = packageName?.trim() || undefined;
       await onSubmit({
-        text: text.trim(),
-        ...(kind === "post" ? { title: title.trim() } : {}),
-        ...(chosenPackage ? { packageName: chosenPackage } : {}),
+        text,
+        ...(kind === "post" ? { title } : {}),
+        ...(chosenPackage === originalPackage ? {} : { packageName: chosenPackage ?? null }),
       });
     } catch (cause) {
       setProblem(failureOf(cause));

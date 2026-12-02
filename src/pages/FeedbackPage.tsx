@@ -1,7 +1,7 @@
 import { api } from "@jive-sh/server-client";
-import type { FunctionReturnType } from "convex/server";
+import type { FunctionReturnType, PaginationOptions, PaginationResult } from "convex/server";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { failureOf } from "../problem";
+import { failureOf, Problem } from "../problem";
 import { server, signedInToken } from "../session";
 import { ErrorText } from "../theme/components";
 import { Dim, PageColumn, Row, RowAction, RowActions } from "../theme/rows";
@@ -12,14 +12,27 @@ import type { FeedbackCategory } from "../place/feedbackPlaces";
 
 type Post = FunctionReturnType<typeof api.feedback.listPosts>["page"][number];
 type Comment = FunctionReturnType<typeof api.feedback.listComments>["page"][number];
-type Result<A> = { readonly page: A[]; readonly continueCursor: string; readonly isDone: boolean };
+type PageRange = Pick<PaginationOptions, "cursor" | "endCursor">;
+type PageRequest<A> = (range: PageRange) => Promise<PaginationResult<A>>;
 type Listing<A> =
   | { readonly status: "loading" }
   | { readonly status: "failed"; readonly message: string }
-  | { readonly status: "shown"; readonly result: Result<A>; readonly problem?: string };
+  | { readonly status: "shown"; readonly result: PaginationResult<A>; readonly problem?: string };
 const pageSize = 24;
 
-function useFeedbackList<A>(request: (cursor: string | null) => Promise<Result<A>>, keyOf: (item: A) => string) {
+async function readPage<A>(request: PageRequest<A>, range: PageRange): Promise<PaginationResult<A>> {
+  const result = await request(range);
+  if (result.pageStatus !== "SplitRequired") return result;
+  const { splitCursor, continueCursor } = result;
+  if (!splitCursor || splitCursor === range.cursor || splitCursor === continueCursor) throw new Problem("Unavailable");
+  const [first, second] = await Promise.all([
+    readPage(request, { cursor: range.cursor, endCursor: splitCursor }),
+    readPage(request, { cursor: splitCursor, endCursor: continueCursor }),
+  ]);
+  return { page: [...first.page, ...second.page], continueCursor, isDone: result.isDone };
+}
+
+function useFeedbackList<A>(request: PageRequest<A>, keyOf: (item: A) => string) {
   const [listing, setListing] = useState<Listing<A>>({ status: "loading" });
   const [loadingMore, setLoadingMore] = useState(false);
   const generation = useRef(0);
@@ -28,10 +41,10 @@ function useFeedbackList<A>(request: (cursor: string | null) => Promise<Result<A
     const check = ++generation.current;
     setLoadingMore(false);
     try {
-      let result = await request(null);
+      let result = await readPage(request, { cursor: null });
       const rows = new Map(result.page.map((item) => [keyOf(item), item]));
       for (let page = 1; page < pageCount.current && !result.isDone && generation.current === check; page++) {
-        result = await request(result.continueCursor);
+        result = await readPage(request, { cursor: result.continueCursor });
         for (const item of result.page) rows.set(keyOf(item), item);
       }
       if (generation.current === check) setListing({ status: "shown", result: { ...result, page: [...rows.values()] } });
@@ -52,7 +65,7 @@ function useFeedbackList<A>(request: (cursor: string | null) => Promise<Result<A
     const check = ++generation.current;
     setLoadingMore(true);
     try {
-      const result = await request(listing.result.continueCursor);
+      const result = await readPage(request, { cursor: listing.result.continueCursor });
       if (generation.current === check) {
         pageCount.current += 1;
         const rows = new Map(listing.result.page.map((item) => [keyOf(item), item]));
@@ -83,8 +96,8 @@ export function FeedbackPage({ section }: { readonly section: FeedbackCategory }
   const [writing, setWriting] = useState(false);
   const [expanded, setExpanded] = useState<Post["postId"]>();
   const [packages, setPackages] = useState<ReadonlyArray<string>>();
-  const request = useCallback(async (cursor: string | null) => server.query(api.feedback.listPosts, {
-    sessionToken: await signedInToken(), section, paginationOpts: { cursor, numItems: pageSize },
+  const request = useCallback(async (range: PageRange) => server.query(api.feedback.listPosts, {
+    sessionToken: await signedInToken(), section, paginationOpts: { ...range, numItems: pageSize },
   }), [section]);
   const { listing, refresh, more, loadingMore } = useFeedbackList(request, keyOfPost);
 
@@ -104,7 +117,7 @@ export function FeedbackPage({ section }: { readonly section: FeedbackCategory }
 
   const post = async ({ title, text, packageName }: FeedbackDraft) => {
     await server.action(api.feedback.createPost, {
-      sessionToken: await signedInToken(), section, title: title ?? "", body: text, ...(packageName === undefined ? {} : { packageName }),
+      sessionToken: await signedInToken(), section, title: title ?? "", body: text, ...(typeof packageName === "string" ? { packageName } : {}),
     });
     setWriting(false);
     await refresh();
@@ -127,7 +140,7 @@ export function FeedbackPage({ section }: { readonly section: FeedbackCategory }
             <FeedbackEntry key={entry.postId} kind="post" entry={itemOf(entry)} allowPackage={section !== "platform"} packages={packages}
               edit={entry.canEdit ? ({ title, text, packageName }) => perform((sessionToken) => server.action(api.feedback.editPost, {
                 sessionToken, postId: entry.postId, title: title ?? "", body: text,
-                ...(section === "platform" ? {} : { packageName: packageName ?? null }),
+                ...(packageName === undefined ? {} : { packageName }),
               })) : undefined}
               remove={entry.canRemove ? () => perform((sessionToken) => server.mutation(api.feedback.deletePost, { sessionToken, postId: entry.postId })) : undefined}
               vote={(vote) => perform((sessionToken) => server.mutation(api.feedback.votePost, { sessionToken, postId: entry.postId, vote }))}>
@@ -146,8 +159,8 @@ export function FeedbackPage({ section }: { readonly section: FeedbackCategory }
 
 function Comments({ postId }: { readonly postId: Post["postId"] }) {
   const [writing, setWriting] = useState(false);
-  const request = useCallback(async (cursor: string | null) => server.query(api.feedback.listComments, {
-    sessionToken: await signedInToken(), postId, paginationOpts: { cursor, numItems: pageSize },
+  const request = useCallback(async (range: PageRange) => server.query(api.feedback.listComments, {
+    sessionToken: await signedInToken(), postId, paginationOpts: { ...range, numItems: pageSize },
   }), [postId]);
   const { listing, refresh, more, loadingMore } = useFeedbackList(request, keyOfComment);
   const perform = async (action: (token: string) => Promise<unknown>) => {
