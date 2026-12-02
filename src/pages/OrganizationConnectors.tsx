@@ -1,9 +1,5 @@
-import { api } from "@jive-sh/server-client";
-import type { FunctionReturnType } from "convex/server";
 import { useEffect, useState } from "react";
-import type { ConnectorConnectDeclaration } from "../connectorSignIn";
-import { useLiveQuery, useLiveSession } from "../liveQueries";
-import { disconnectGitHub } from "../connectorSignInClient";
+import { disconnectGitHub, useOrganizationConnectorGroups, type Connector, type ConnectorGroups } from "../organizationConnectorsData";
 import { failureOf } from "../problem";
 import { Dropdown, type DropdownOption } from "../theme/Dropdown";
 import { ActionButton, Actions, ErrorText, Value } from "../theme/components";
@@ -12,9 +8,6 @@ import { Spinner, YStack } from "../theme/tamagui";
 import { AddConnector } from "./AddConnector";
 import type { OrganizationPageProps } from "./organizationTabs";
 
-type Catalog = FunctionReturnType<typeof api.organizations.connectorGroups>;
-type Group = Catalog["categories"][number];
-export type Connector = Group["connectors"][number] & { readonly connect?: ConnectorConnectDeclaration | null };
 type Connection = Connector["connections"][number];
 type Selection = { readonly kind: string; readonly connectionId?: string };
 type AddDraft = { readonly revision: number; readonly kind?: string };
@@ -22,14 +15,13 @@ type AddDraft = { readonly revision: number; readonly kind?: string };
 const addLabel = "+ Add connector";
 
 export function OrganizationConnectors({ organization: { name } }: OrganizationPageProps) {
-  const token = useLiveSession();
-  const read = useLiveQuery(api.organizations.connectorGroups, token === undefined ? "skip" : { sessionToken: token, name });
+  const read = useOrganizationConnectorGroups({ name });
   if (read.status === "error") return <Row><ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText></Row>;
   if (read.status !== "success") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
   return <ConnectorCatalog name={name} catalog={read.data} />;
 }
 
-function ConnectorCatalog({ name, catalog }: { readonly name: string; readonly catalog: Catalog }) {
+function ConnectorCatalog({ name, catalog }: { readonly name: string; readonly catalog: ConnectorGroups }) {
   const [menu, setMenu] = useState<"kinds" | "connectors">();
   const [selection, setSelection] = useState<Selection>();
   const [adding, setAdding] = useState(false);

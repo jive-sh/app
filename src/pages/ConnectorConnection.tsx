@@ -3,7 +3,7 @@ import { Linking } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
 import { connectorApprovalUrl, connectorInputs, connectorLabel, type ConnectorConnectDeclaration, type ConnectorSignInResult, type WaitingForConnector } from "../connectorSignIn";
-import { connectorSignIn } from "../connectorSignInClient";
+import { connectorSignIn } from "../organizationConnectorsData";
 import { onForeground } from "../foreground";
 import { Problem, failureOf } from "../problem";
 import { ActionButton, Actions, ErrorText, TextField, Value } from "../theme/components";
@@ -17,14 +17,15 @@ type State =
   | { readonly status: "starting" }
   | { readonly status: "waiting"; readonly request: WaitingForConnector };
 
-export function ConnectorConnection({ organization, system, name, declaration, fields, onConnected, onProgress, onCancel }: {
+export function ConnectorConnection({ organization, system, name, declaration, fields, cancelLabel, onConnected, onProgress, onCancel }: {
   readonly organization: string;
   readonly system: string;
   readonly name: string;
   readonly declaration: ConnectorConnectDeclaration;
   readonly fields: ReactNode;
   readonly onConnected: (connectionId: string) => void;
-  readonly onProgress: (inProgress: boolean) => void;
+  readonly cancelLabel: string;
+  readonly onProgress?: (inProgress: boolean) => void;
   readonly onCancel: () => void;
 }) {
   const [state, setState] = useState<State>({ status: "form" });
@@ -38,7 +39,7 @@ export function ConnectorConnection({ organization, system, name, declaration, f
   const fail = (message: string) => {
     setProblem(message);
     setState({ status: "form" });
-    onProgress(false);
+    onProgress?.(false);
   };
   const applyReply = (reply: ConnectorSignInResult) => {
     switch (reply.status) {
@@ -103,11 +104,11 @@ export function ConnectorConnection({ organization, system, name, declaration, f
     setProblem(undefined);
     setCopied(false);
     setState({ status: "starting" });
-    onProgress(true);
+    onProgress?.(true);
     try { applyReply(await signIn.start(inputs)); } catch (cause) { fail(failureOf(cause)); }
   };
   const error = problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>;
-  const cancel = <ActionButton emphasis="secondary" size="small" onPress={onCancel}>Cancel</ActionButton>;
+  const cancel = <ActionButton emphasis="secondary" size="small" onPress={onCancel}>{cancelLabel}</ActionButton>;
   const title = `Connect ${name}`;
   if (state.status === "starting") return <><RowName>{title}</RowName><Spinner color="color" self="flex-start" /></>;
   if (state.status === "waiting") {

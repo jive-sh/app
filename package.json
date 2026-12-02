@@ -2,7 +2,7 @@
   "$schema": "./package.schema.json",
   "name": "@jive-sh/app",
   "description": "Jive's website at jive.sh and its Android app: one Expo app that signs people in with their jive.sh passkey and approves a program's sign-in, on the web or from a phone notification, calling @jive-sh/server through its published client.",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "license": "MIT",
   "private": true,
   "main": "index.ts",

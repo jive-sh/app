@@ -94,6 +94,7 @@ export function ActionButton(props: {
   readonly expanded?: boolean;
   /** Takes an equal share of its row's width, as each top tab does. */
   readonly grow?: boolean;
+  readonly disabled?: boolean;
   readonly onPress: () => void;
   readonly children: ReactNode;
 }) {
@@ -108,7 +109,10 @@ export function ActionButton(props: {
       {...(props.selected === undefined ? {} : { "aria-selected": props.selected })}
       {...(props.expanded === undefined ? {} : { "aria-expanded": props.expanded })}
       {...(props.grow === true ? { flex: 1 } : {})}
-      onPress={props.onPress}
+      onPress={props.disabled ? undefined : props.onPress}
+      disabled={props.disabled}
+      aria-disabled={props.disabled}
+      opacity={props.disabled ? 0.55 : undefined}
       bg={primary ? "primary-background" : "transparent"}
       borderColor={primary ? "primary-background" : "border-color"}
       borderWidth={BORDER_WIDTH}

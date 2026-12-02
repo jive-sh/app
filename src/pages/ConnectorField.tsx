@@ -4,8 +4,9 @@ import { Dim } from "../theme/rows";
 import { BORDER_WIDTH, RADIUS_CONTROL } from "../theme/shape";
 import { XStack, YStack } from "../theme/tamagui";
 
-export function ConnectorField({ name, value, options, selected, onChoose }: {
+export function ConnectorField({ name, showLabel = true, value, options, selected, onChoose }: {
   readonly name: string;
+  readonly showLabel?: boolean;
   readonly value: string;
   readonly options: ReadonlyArray<{ readonly key: string; readonly label: string }>;
   readonly selected?: string;
@@ -14,7 +15,7 @@ export function ConnectorField({ name, value, options, selected, onChoose }: {
   const [open, setOpen] = useState(false);
   const expanded = open && options.length > 0;
   return <YStack gap="1">
-    <Dim>{name}</Dim>
+    {showLabel ? <Dim>{name}</Dim> : null}
     <YStack borderWidth={BORDER_WIDTH} borderColor={expanded ? "primary-background" : "border-color"} rounded={RADIUS_CONTROL}>
       <XStack role="button" tabIndex={options.length > 0 ? 0 : undefined} aria-label={name} aria-disabled={options.length === 0} aria-expanded={expanded}
         onPress={options.length === 0 ? undefined : () => setOpen(!open)} cursor={options.length === 0 ? undefined : "pointer"}

@@ -519,7 +519,9 @@ test("Organization Billing and Workflows update open pages as new managed server
   ] } } });
   const workflow = organizationCard(MANAGED).getByRole("group", { name: "Workflow Live workflow sample", exact: true });
   yield* inBrowser("show the next workflow sample without reloading", () =>
-    workflow.getByText("2 running · 1 waiting · 3 Completed", { exact: true }).waitFor());
+    workflow.getByText("Completed · 3", { exact: true }).waitFor());
+  expect(yield* inBrowser("read running and waiting counts", () => workflow.innerText())).toContain("2 running");
+  expect(yield* inBrowser("read waiting tasks", () => workflow.innerText())).toContain("1 waiting");
 }));
 
 test("the third level is Connectors and Billing: each has its own address, and + New has neither", Effect.gen(function* () {

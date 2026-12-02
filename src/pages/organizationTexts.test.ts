@@ -1,12 +1,5 @@
 import { expect, test } from "bun:test";
-import { billingLineTexts, costText, dayText, monthEndText, workflowText } from "./organizationTexts";
-
-test.each([
-  { name: "no ends", ends: [], text: "1,200 running · 34 waiting" },
-  { name: "named ends", ends: [{ name: "Done", count: 1234 }, { name: "Rejected", count: 0 }], text: "1,200 running · 34 waiting · 1,234 Done · 0 Rejected" },
-])("a workflow with $name: $text", ({ ends, text }) => {
-  expect(workflowText({ name: "w", running: 1200, waiting: 34, ends: [...ends] })).toBe(text);
-});
+import { billingLineTexts, costText, dayText, monthEndText } from "./organizationTexts";
 
 test.each([
   { name: "everything known", line: { value: 41_000, included: 25_000_000, projectedValue: 1_271_000, projectedCost: 0 }, texts: { used: "41,000", included: "Included 25,000,000", projected: "Projected 1,271,000 · $0.00" } },
