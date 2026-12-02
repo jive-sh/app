@@ -1,0 +1,141 @@
+# @jive-sh/app
+
+Jive's website at `jive.sh` and its Android app: only the frontend, one [Expo](https://expo.dev) app extending
+[`jive-abstract-app-expo`](https://github.com/jive-sh/jive-abstract-app-expo), whose pipeline exports the web app to
+EAS Hosting and builds the Android app (`sh.jive.app`) on EAS Build as an internally distributed APK. Everything it shows comes from [`@jive-sh/server`](https://github.com/jive-sh/server), called
+through its published client, `@jive-sh/server-client`, whose `convexUrl` is the server's address.
+
+## Pages
+
+| Path | What it does |
+| --- | --- |
+| The home page | Signed out, Create an account or Sign in with a `jive.sh` passkey. Signed in, **Account**, **Organizations** and **Community** are the main tabs. Account contains **Sessions**, **Keychain**, **Preferences** and **Profile**. Organizations has a selector and **Connectors**, **Workflows**, **Billing** and **Users**. The website stores the page in its address. The app opens on Sessions. |
+| `/`, Account › Sessions | The current device appears first. Each row has its name, its live session's start time when there is one, and **Online now** or **Last seen**. Computer trust, keys, Rename and History remain in the row. The current device always has **Log out**. Its **Session admin** switch asks for a passkey when turned on. Session admins can log out or forget another device. Forget asks for confirmation and removes the device from the list. |
+| `/keychain`, Account › Keychain | From `keychain:list`: the account's SSH public key, in full as one OpenSSH line, with Copy; and its passkeys, each with its name, when it was added and last used, Rename and, when it isn't the only one, Remove, which names the devices it signs out before another passkey says yes. **Add a passkey** asks for one the account already has, then makes a new one on this device. |
+| `/preferences`, Account › Preferences | **Username**, what the account is shown as; **Tab style**, Flat (the default: the open tab is bold with a bar under it) or Boxed (ozy-app's: each tab a box, the open one filled and bold), and **Appearance**, System, Light or Dark; System follows the browser's or phone's setting; and one of six themes (Ink, Slate, Paper, Terminal, Bloom, Bold), each shown as a live swatch of a strip, a row and a button. A theme is one Tamagui theme per scheme and one font (`tamagui.config.ts`), from its palette, radius, weights, face and border (`src/theme/palettes.ts`), whose test holds every text at 4.5:1 and every chosen thing apart from an unchosen one by lightness. All are saved on this device (`src/savedChoice`) and apply at once. |
+| `/login` | The login page: the same screen as `/`; once signed in, the address becomes `/`. Any other page's address stays. |
+| `/community`, Community › Workflows | Public workflow packages from the Jive server, sorted by package name. Each row opens npm and has a separate Repository link when available. |
+| `/login?request=<id>` | A program on this person's machine (a CLI or the Jive daemon) is waiting to be signed in: **Approve Sign-In?** over the same labeled fields for every request, from `signInRequests:describe`, each reading "unknown" when the request doesn't carry it: **jive version**; **device**, the nickname the account gave the machine or its operating system's name, with its key's three-word name, which a copied nickname can't fake; **trust**, ✓ Trusted, or ⚠ Not trusted on a highlighted box (they differ in symbol, words and shape, not color alone); **location (unverified)**; **IP address (unverified)**; **time**; and **asked by**, each program that asked as its chain from the oldest ancestor to the direct caller. Approve asks for the passkey, which approves it. A direct requester link carries its approval secret. A notification or an in-app request uses a session admin’s passkey and preserves that session. Only a session admin can refuse. For a machine the account doesn't trust yet it also offers **Trust this machine**, unticked, with a Nickname field starting at the machine's name, sent as `trustedMachineName`. Trust changes only a label: every sign-in still asks for the passkey. In the app, the same screen opens from a `https://jive.sh/login?request=<id>` link (App Links) or a sign-in notification; from a notification it asks for the passkey at once, leaving the machine's trust as it was. |
+| `/organizations`, Organizations | One tab naming the chosen organization, with ▾. Pressing it drops the list of the account's organizations (`organizations:list`), the chosen one marked ✓ and **+ New** last, and dims the page under it. Choosing another keeps the open tab. Under it is the third level, the same strip (`src/theme/TabStrip.tsx`): **Connectors**, **Workflows**, **Billing** and **Users**. It isn't drawn while the list is, on **+ New**, or for an organization that isn't there. With nothing chosen it shows the first organization, or the new-organization form when there is none. |
+| `/organizations?name=<name>`, Connectors | The category and connector selectors show the attached entries followed by **+ New**. `organizations:connectorGroups` supplies the groups, installed providers, accounts and resources. An eligible owner can connect or disconnect GitHub from its selected row. |
+| `/organizations?name=<name>&tab=billing`, Billing | **Hosting**: Managed, Self-hosted with its address, or None; for a managed server **This month** (UTC), from `organizations:usage`, asked for when the tab opens: each figure under the name Convex's own usage page gives it (`src/usageFigure`), Loading or Incomplete while Convex hasn't loaded the whole month, and unknown when the deployment doesn't answer. |
+| `/organizations/new` | **+ New**: a name, then Managed (a Convex server Jive creates in its own Convex team) or Self-hosted (the server's address and admin key); Create calls `organizations:create` and opens the new organization's page. |
+| Every page | Drawn with [Tamagui](https://tamagui.dev) 3 in the chosen theme: `tamagui.config.ts` makes Tamagui's light and dark themes with the app's palettes over them (`src/theme/palettes.ts` holds every colour), `src/theme` puts `TamaguiProvider` at the root with the theme the Appearance choice names, and `src/theme/components.tsx` holds the Tamagui components the pages are built from, scrolling, and ending with the version line: `Jive <this package's version>` on the website; in the app `Jive <version> · runtime <runtime version> · <when the update was published>`, or `· built-in` when the app runs the code its APK was built with (`src/runningVersion`, from expo-updates). |
+| `/` on the website, anyone | **The Jive app**: on a computer, a QR code for the Android app's install page; on an Android phone, an "Install the Jive app" link to it. The link comes from `/install-links.json`, which every deploy writes from the newest EAS build of the production profile (jive-abstract-app-expo's install links), so it is never in this code. |
+| `/` on the website, signed in | Also **Add a phone**: asks for one of the account's passkeys and shows the link it opens (`keychain:openPhoneLink`) as a QR code. |
+| `/add-phone?request=<id>&claim=<secret>` | In the app, opened by scanning that QR code: claims the session, creates a passkey on the phone for the account, then opens Sessions. The Session admin switch can be used there. On the website it reads Phones only. |
+
+The app and website call `sessions:renew` on signed-in launch and when returning to the foreground. Visible reads
+and user input share a five-minute limit between attempts. The app does not call this mutation from routine
+polls or notification handlers. Authenticated device check-ins also renew the session on the server. The returned expiry is stored for the current token. A null reply clears that session and opens sign-in.
+
+The session token is sent as the `sessionToken` argument of each call. `src/` holds only React Native code; the web
+build is react-native-web. What differs by platform is one interface per concern, with `index.web.ts` for the website
+and `index.ts` for the app, which Metro picks by platform:
+
+| Module | Website | App |
+| --- | --- | --- |
+| `src/device` | Session token and expiry in `sessionStorage`; passkeys through `@simplewebauthn/browser` | Session token and expiry in the platform keystore (`expo-secure-store`); passkeys through `react-native-passkeys` (Credential Manager on Android) |
+| `src/phoneApproval` | Not supported | Notification permission, the `sign-in-requests` channel, the Expo push token registered with `approvalDevices:enable` |
+| `src/signInRequestLink` | The page's URL | App Links and the last notification tap |
+| `src/thisDevice` | "This browser" | The phone's model (`expo-device`) |
+| `src/clipboard` | The browser's clipboard | React Native's own clipboard, whose native half the installed APK carries |
+| `src/savedChoice` | The preferences in `localStorage` | The preferences in the platform keystore (`expo-secure-store`, which the installed APK already carries, so they ship over the air) |
+| `src/deviceCheckIn` | A browser: its name and system, and a secret of its own in `localStorage` | A phone: its model, a secret of its own in the platform keystore, and its push token when it may already notify |
+| `src/place` | The page's address (`/`, `/keychain`, `/preferences`, `/organizations`, `/organizations?name=<name>`, `/organizations?name=<name>&tab=workflows`, `/organizations/new`), pushed when a tab or organization is chosen | Kept in memory, starting at Sessions |
+| `src/appUpdate` | Nothing to do: the website runs what it was served | On launch and each return to the front: checks, downloads and restarts into a newer version by itself, once per update, never while a sign-in request, a passkey prompt or a form with text is open (`useHoldRestart`, `withoutRestart`); the version line says which of these it is doing |
+| `src/runningVersion` | This package's version | This package's version, the runtime version, and the running update's id and publish time (`expo-updates`) |
+
+## What a failure reads
+
+Every failure is a label of a few words (`src/problem.ts`): one per refusal of the server's, Offline without a connection,
+Failed for anything else, and nothing at all when the person closed the passkey prompt. No page shows a raw error or the
+server's own sentence.
+
+## Organization reads
+
+The signed-in screen starts fresh for each session. Opening Organizations reads the current membership list. Leaving
+the section discards that list and any pending response. Opening Billing reads its own
+snapshot once. An open page keeps that snapshot until it is reopened or reloaded. The server checks membership again
+on each read.
+
+## End-to-end test
+
+`bun run test:e2e` (`e2e/signIn.test.ts`) drives the web export the deploy uploads (`dist/web/Production`, written by
+`jive:cicd:build`) in headless Chromium with Chrome's virtual passkey authenticator, against `@jive-sh/server` on an
+anonymous local Convex backend. The server is cloned into the gitignored `.e2e/` at the commit the installed
+`@jive-sh/server-client` was generated from (its `deployment.sourceCommitSha`), and the page's calls to the client's
+`convexUrl` are answered by the local backend, so the bundle runs unchanged. It creates an account on `/login`, lands on
+Sessions, shows the key `ssh:publicKey` returns on Keychain, copies it, and approves a program's sign-in request that ends on `/`.
+Its check-in is answered by the local backend too, so nothing reaches production.
+Then it opens requests the way `jive-daemon` does, signed with a test machine key at the backend's
+`POST /sign-in-requests`, and checks each field: the programs, the machine with its key name, ⚠ Not trusted, the place (from a fake location service the local server is pointed at) and the address;
+approving unticked leaves the machine untrusted, and ticking Trust this machine with a new name makes the next request
+show that name, ✓ Trusted machine and no box. Sessions then lists that machine with its key name, trust and
+history, and Untrust, Trust and Rename change it and its next request; this browser's row has the name it checked in with,
+keeps its new one through signing out and in, and a sign-out the server doesn't hear of keeps the session; Keychain
+renames a passkey and refuses a second on this device; Preferences changes how every tab looks, at once and
+after a reload, with every name drawn whole at 360 pixels;
+the selector under Organizations drops a list with an organization seeded on the local backend, and choosing it opens its page, with
+its repositories, at its own address; Billing names a managed and a self-hosted server's hosting, and shows a month's
+figures (answered in the browser, `e2e/support/usage.ts`); each of an organization's tabs has its own address, choosing
+another organization keeps the open one and + New has none; a passkey prompt the person closes shows nothing; + New creates a self-hosted organization and opens its page; Appearance's System follows the browser's
+emulated light or dark setting, Light and Dark override it and the choice survives a reload; and every page ends with
+the version line. It saves what the page looked like at each of those steps to
+`.e2e/screenshots/`. On a laptop run it with `HOME` set to a scratch folder (`.e2e-home` is gitignored).
+
+## Devices
+
+Each phone and browser says which device its session is on (`src/deviceCheckIn`): `POST /device-check-in` on the server's
+site with the session token, the device's kind and name, and a secret only that device holds: 32 random bytes made once
+per install or browser profile, kept through signing out and sent nowhere else. It is sent after a sign-in, at launch and
+on coming to the front, at most once a minute, and a check-in that fails changes nothing on the page. A phone adds its
+push token only when it may already notify; it never asks for that. The device list, history and Remote approval all read
+what the server made of these.
+
+**Log out** ends the device’s sessions and push registration on the server. If the call fails, the app keeps the local session and shows a problem label.
+
+## Phone approval
+
+Alex (2026-11-01): "once an account is registered someone can enable phone approval such that authn requests from cli
+will come to a signed in phone and if i approve on my phone then the session token will be granted to the
+requestor". The person signs in to the app with their `jive.sh` passkey and turns on Remote approval. When a program
+opens a sign-in request naming the account (`signInRequests:open({ previousSessionToken })`), `@jive-sh/server` pushes
+it through Expo's push service; tapping the notification opens the request and asks for the passkey, which approves
+it through `auth:signIn`, as the website does. The passkey works in the app because jive.sh's
+`/.well-known/assetlinks.json`, which the deploy writes from the signing keys EAS holds, grants `sh.jive.app`
+`delegate_permission/common.get_login_creds`; the server accepts the app's `android:apk-key-hash:` origin from the
+same file.
+
+**A phone without the account's passkey.** A passkey in iCloud Keychain does not reach an Android phone. So "Add a phone" on the website asks for one of the
+account's passkeys (`keychain:phoneLinkChallenge`), opens a link with it (`keychain:openPhoneLink`), and shows `/add-phone?request=<id>&claim=<secret>` as a QR code; the phone's camera opens
+it in the app (App Links), which claims that session (`signInRequests:claim`), creates a passkey on the phone with the
+account's own user handle (`auth:addPasskeyOptions`, `auth:addPasskey`) and opens Sessions. When the server
+refuses the passkey, the page shows a short label. To enable Session admin, turn on the switch in Sessions and
+confirm with the account's passkey. The link works once in ten minutes. A phone that already holds the account's
+passkey skips passkey creation.
+
+Push on Android needs Firebase Cloud Messaging: the Firebase project `jive-sh` (owned by alex.l.leung@gmail.com)
+holds Android app `sh.jive.app`, whose client config is `google-services.json` (not a secret, committed so EAS Build
+receives it), and EAS holds the FCM v1 key of the `expo-push@jive-sh.iam.gserviceaccount.com` service account,
+which Expo's push service sends with. iOS comes later; it needs an Apple Developer membership on the EAS project.
+
+## Deploying
+
+The `Production` environment deploys to `https://jive-sh.expo.app/`, and with `domain: "jive.sh"` the
+deploy registers `jive.sh` on the EAS project and logs the DNS records it needs. EAS custom domains need a paid Expo
+plan. The EAS project is `jive-sh/jive-sh`, linked once by `eas init` (its id is in `app.json`). The repository holds
+one secret, `EXPO_TOKEN`, a token of the `jive-ci` robot in the `jive-sh` Expo account. With Android on, a deploy starts an EAS
+Build of the `production` profile when no build exists for the app version (`runtimeVersion` is `appVersion`, so a
+version bump in `app.json` makes a new APK), then publishes the JavaScript as an EAS Update to channel `production`,
+which installed apps pick up. A project's first build generates the Android keystore EAS holds.
+
+The app version, and so the runtime, is 0.5.0, whose APK is the installed app's (EAS build b9715ece), so every deploy reaches
+it over the air. JavaScript that needs native code that APK lacks would crash it, so `package.json` pins every package
+with native code to the exact version it was built with, `src/theme/tamagui.ts` is the only place Tamagui is imported
+from and never imports its Sheet (which loads `react-native-safe-area-context`), and an override keeps
+`react-native-reanimated` and `react-native-worklets` uninstalled. 0.11.0 to 0.13.0 were published for runtime 0.6.0,
+whose APK (EAS build dac8e237) gets no further updates.
+
+Until 0.3.0 this package was also the backend, a Cloudflare Worker with D1 and KV; that code is in git history
+(`a38bd68`).
