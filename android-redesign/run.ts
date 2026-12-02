@@ -48,6 +48,7 @@ async function clear(where: string) {
   const hits: Array<string> = [];
   for (const [i, a] of own.entries()) for (const b of own.slice(i + 1)) if (!inside(a, b) && !inside(b, a) && Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) > 2 && Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1) > 2) hits.push(`${a.words[0]} over ${b.words[0]}`);
   check(`${where}: nothing is drawn over anything else`, own.length > 3 && hits.length === 0, hits.join(" | "));
+  return own;
 }
 function noCrash(where: string) {
   const log = adb("logcat", "-d", "-v", "threadtime").text; writeFileSync(`out/${where}.logcat.txt`, log); adb("logcat", "-c");
@@ -87,7 +88,8 @@ let W = 1080, H = 2400, density = 420;
 const dp = (px: number) => Math.round((px * 160) / density);
 /** Nothing covered, nothing under the bars, no forbidden title, what must be there is; then a picture. */
 async function page(name: string, required: ReadonlyArray<string>, absent: ReadonlyArray<string> = []) {
-  await dismiss(); await pause(1); await clear(name); const all = (await screen()).filter((n) => n.pkg === PACKAGE && n.words.length > 0);
+  await dismiss(); await pause(1);
+  const all = await clear(name);
   for (const w of required) check(`${name}: shows ${w}`, all.some((n) => n.words.some((x) => x === w || x.startsWith(w))));
   for (const w of ["Jive", "Connect your integrations and ship.", "Machines", "Security key", "Phone approval", "Accounts", "Turn it on from that device.", "Try again", "couldn't", "reported near", ...absent]) check(`${name}: doesn't show ${w}`, !all.some((n) => n.words.includes(w)));
   const y = Math.min(...all.filter((n) => n.y2 > n.y1).map((n) => n.y1)); check(`${name}: nothing under the status bar`, y >= 63, String(y));
