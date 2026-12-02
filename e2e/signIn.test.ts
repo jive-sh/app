@@ -162,8 +162,8 @@ const PROGRAMS = ["launchd", "agenticloud-connect", "jive login"];
 let machineKey: MachineKey;
 
 /** Opens a request from the test's machine for the browser's account, as `jive-daemon` would for `PROGRAMS`. */
-const openMachineRequest = Effect.fn(function* () {
-  const token = yield* sessionToken();
+const openMachineRequest = Effect.fn(function* (previousSessionToken?: string) {
+  const token = previousSessionToken ?? (yield* sessionToken());
   return yield* openMachineSignInRequest({ siteUrl, key: machineKey, osName: MACHINE_OS_NAME, previousSessionToken: token!, programs: PROGRAMS });
 });
 
@@ -172,8 +172,9 @@ const expectMachineClaimsSession = Effect.fn(function* (request: MachineSignInRe
   const signature = yield* claimSignatureOf({ key: machineKey, requestId: request.requestId });
   const claimed = yield* Effect.promise(() => server.action(api.signInRequests.claim, { requestId: request.requestId, claimSecret: request.claimSecret, signature }));
   expect(claimed.status).toBe("approved");
-  if (claimed.status !== "approved") return;
+  if (claimed.status !== "approved") throw new Error(claimed.status);
   expect((yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: claimed.sessionToken }))).publicKey).toBe(publicKey);
+  return claimed.sessionToken;
 });
 
 const detailRow = (label: string) => browser.page.getByRole("group", { name: label, exact: true });
@@ -383,18 +384,25 @@ test("only a session admin can log out another device, and its row stays listed"
   yield* inBrowser("keep this one signed in", () => browser.page.getByRole("group", { name: "This device", exact: true }).waitFor());
 }));
 
+let machineSession: string;
+
 test("a session admin approves an in-app request without replacing its own session", Effect.gen(function* () {
+  const first = yield* openMachineRequest();
+  yield* openRequestPage(first);
+  yield* inBrowser("open a current session for the machine", () => browser.page.getByRole("button", { name: "Approve", exact: true }).click());
+  yield* expectHomeSignedIn();
+  const previousMachineSession = yield* expectMachineClaimsSession(first);
   const before = yield* sessionToken();
-  const request = yield* openMachineRequest();
+  const request = yield* openMachineRequest(previousMachineSession);
   yield* openRequestPage(request, false);
   yield* inBrowser("approve with the session admin's passkey", () => browser.page.getByRole("button", { name: "Approve", exact: true }).click());
   yield* expectHomeSignedIn();
   expect(yield* sessionToken()).toBe(before);
-  yield* expectMachineClaimsSession(request);
+  machineSession = yield* expectMachineClaimsSession(request);
 }));
 
 test("Refuse ends a request: the program can't claim it, and nobody can approve it", Effect.gen(function* () {
-  const request = yield* openMachineRequest();
+  const request = yield* openMachineRequest(machineSession);
   yield* openRequestPage(request, false);
   yield* inBrowser("refuse it", () => browser.page.getByRole("button", { name: "Refuse", exact: true }).click());
   yield* inBrowser("say so", () => browser.page.getByText("✕ Refused", { exact: true }).waitFor());
@@ -532,6 +540,7 @@ test("a passkey prompt the person closes shows nothing", Effect.gen(function* ()
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
   yield* openRequestPage(request);
   yield* closed();
+  yield* inBrowser("wait for the existing admin controls before taking the baseline", () => browser.page.getByRole("button", { name: "Refuse", exact: true }).waitFor());
   const before = yield* inBrowser("read the page", () => browser.page.locator("body").innerText());
   yield* inBrowser("approve, and close the prompt", () => browser.page.getByRole("button", { name: "Approve", exact: true }).click());
   yield* Effect.sleep("1500 millis");

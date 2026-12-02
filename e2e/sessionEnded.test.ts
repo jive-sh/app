@@ -104,7 +104,8 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
             value = { role: "owner", users: [{ username: "private-account", role: "owner", you: true }] };
             break;
           case "signInRequests:describe":
-            value = { status: "pending", expiresAt: Date.now() + 60_000, callers: [] };
+            value = { status: "pending", expiresAt: Date.now() + 60_000, callers: [],
+              ...(name === "offline approval" ? { machine: { name: "Fixture laptop", keyName: "fixture-machine-key", trusted: false } } : {}) };
             break;
           case "signInRequests:refuse":
             return await route.fulfill({ status: 200, headers, json: { status: "error", errorData: DEAD_SESSION, errorMessage: DEAD_SESSION, logLines: [] } });
@@ -132,9 +133,21 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
       if (name === "offline form" || name === "offline approval") {
         const readsBefore = accountReads;
         const problem = page.getByText("Offline", { exact: true });
+        if (name === "offline approval") {
+          yield* inBrowser("start editing the machine nickname", async () => {
+            await page.getByRole("checkbox", { name: "Trust this machine" }).click();
+            await page.getByLabel("Nickname", { exact: true }).fill("private-approval-draft");
+          });
+        }
         const stillOpen = () => inBrowser("the page and its draft stay mounted", async () => {
-          if (shown === "Name") expect(await page.getByLabel("Name", { exact: true }).inputValue()).toBe("private-draft");
-          else expect(await page.getByRole("button", { name: "Refuse", exact: true }).isVisible()).toBe(true);
+          if (shown === "Name") {
+            const name = page.getByLabel("Name", { exact: true });
+            await name.waitFor();
+            expect(await name.inputValue()).toBe("private-draft");
+          } else {
+            await page.getByRole("button", { name: "Refuse", exact: true }).waitFor();
+            expect(await page.getByLabel("Nickname", { exact: true }).inputValue()).toBe("private-approval-draft");
+          }
           expect(await page.evaluate(() => sessionStorage.getItem("jive.session.token"))).toBe("dead-session-fixture");
         });
         offline = true;
