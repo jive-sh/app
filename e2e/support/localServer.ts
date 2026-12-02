@@ -1,5 +1,6 @@
 import { deployment } from "@jive-sh/server-client";
-import type { MeasuredUsage, Workflows } from "../../src/organizationReads";
+import type { MeasuredUsage } from "../../src/organizationReads";
+import type { Workflows } from "../../src/organizationWorkflowsData";
 import { Deferred, Effect, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { existsSync, readFileSync } from "node:fs";
