@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { chooseGitHub, fixtureGitHubGroup } from "./support/connectorGroups";
+import { chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
 import { setForeground } from "./support/foreground";
 import { serveWebsite } from "./support/website";
 
@@ -55,7 +55,7 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
         const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
         if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
         if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON() as { path?: string } | null;
+        const body = request.postDataJSON() as { path?: string; args?: Array<{ kind?: string }> } | null;
         let value: unknown;
         switch (body?.path?.replace(".js:", ":")) {
           case "sessions:renew":
@@ -90,10 +90,10 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
           case "organizations:connectorGroups":
             value = fixtureGitHubGroup({ connected: false, owner: true });
             break;
-          case "connections:connectable":
-            value = { organizations: [organization] };
+          case "packageIndex:list":
+            value = publicIndex(body?.args?.[0]?.kind);
             break;
-          case "connections:startGitHub":
+          case "connections:start":
             value = { status: "refused", reason: DEAD_SESSION };
             break;
           case "organizations:workflowsSnapshot":
