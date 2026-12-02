@@ -1,0 +1,86 @@
+import { ConvexError } from "convex/values";
+
+/**
+ * A failure as a person reads it: a label of a few words, never a sentence, a raw error or a name from the server's code
+ * (Alex, 2026-12-01: "I don't want ai slop prose anywhere"). A page shows what `problemOf` answers and nothing else.
+ */
+
+/** Something this app refuses itself; `label` is what is shown. */
+export class Problem extends Error {
+  constructor(readonly label: string) {
+    super(label);
+    this.name = "Problem";
+  }
+}
+
+const NOT_SIGNED_IN = "The session token opens no live session. Sign in again.";
+
+export const isSessionEndedReason = (reason: unknown): boolean =>
+  reason === NOT_SIGNED_IN || reason === "Sign in again: this session has expired or was signed out.";
+
+export const isSessionEnded = (cause: unknown): boolean =>
+  cause instanceof ConvexError && isSessionEndedReason(cause.data);
+
+/** What `@jive-sh/server` refuses with, and what is shown for it. Its own words reach nobody. */
+const REFUSALS: ReadonlyArray<{ readonly says: RegExp; readonly label: string }> = [
+  { says: /^This passkey prompt expired/, label: "Expired" },
+  { says: /^That passkey is not registered with Jive|^That passkey is not one of this account's/, label: "Unknown passkey" },
+  { says: /^That passkey is already registered/, label: "Already registered" },
+  { says: /^The passkey .*could not be (verified|read)|^The passkey came from an Android app/, label: "Passkey not verified" },
+  { says: /^Use a passkey this account already has|^Adding a passkey takes one/, label: "Needs this account's passkey" },
+  { says: /^This is the account's only passkey/, label: "Only passkey" },
+  { says: /^Removing a passkey takes another/, label: "Needs another passkey" },
+  { says: /^That (device|machine) is not one of this account's/, label: "Unknown device" },
+  { says: /^Only a computer that has proved its key/, label: "Computers only" },
+  { says: /^Only the Jive app on a phone/, label: "Phones only" },
+  { says: /^Only a session admin can do that/, label: "Session admin required" },
+  { says: /^Check in this device before changing/, label: "Device not checked in" },
+  { says: /^Update Jive to manage sessions/, label: "Update required" },
+  { says: /^This phone already gets another account's/, label: "On in another account" },
+  { says: /^Requests already go to this phone under another device/, label: "On under another device" },
+  { says: /^This sign-in request has expired/, label: "Expired" },
+  { says: /^A username is 3 to 32/, label: "3–32 letters, digits, hyphens" },
+  { says: /^That username is taken|^The handle .* was taken/, label: "Username taken" },
+  { says: /^An account keeps every username/, label: "10 usernames at most" },
+  { says: /^Enter a valid Git email address/, label: "Invalid Git email" },
+  { says: /^Git username cannot contain/, label: "Invalid Git username" },
+  { says: /^Git email cannot contain/, label: "Invalid Git email" },
+  { says: /^Git username must be at most/, label: "Git username up to 128 characters" },
+  { says: /^Git email must be at most/, label: "Git email up to 254 characters" },
+  { says: /^This account may not create an organization/, label: "Not allowed" },
+  { says: /^An organization name is 3 to 64/, label: "3–64 lowercase letters, digits, hyphens" },
+  { says: /^A self-hosted Convex server's address/, label: "Invalid address" },
+  { says: /^An organization named .* already exists|already has a project "/, label: "Name taken" },
+  { says: /production deployment was not\./, label: "Server not created" },
+  { says: /^This account doesn't own this organization|^Only an owner of this organization/, label: "Owners only" },
+  { says: /^This organization is unavailable to this account/, label: "Not found" },
+  { says: /^No account has the username/, label: "Unknown username" },
+  { says: /is already a user of this organization/, label: "Already a user" },
+  { says: /is not a user of this organization/, label: "Not a user" },
+  { says: /^An organization keeps at least one owner/, label: "Last owner" },
+];
+
+const FAILED = "Failed";
+
+/** A passkey prompt the person closed: a browser's names for it, and Credential Manager's as react-native-passkeys passes them on. */
+const isCancelled = (cause: Error): boolean =>
+  cause.name === "NotAllowedError" || cause.name === "AbortError" || /\b(UserCancelled|Interrupted|DomError: (NotAllowed|Abort)Error)\b/.test(cause.message);
+
+/** The passkey being made is on this device already: the options excluded it. */
+export const isAlreadyHere = (cause: unknown): boolean =>
+  cause instanceof Error && (cause.name === "InvalidStateError" || /\bDomError: InvalidStateError\b/.test(cause.message));
+
+/** What to show for a failure, or nothing when the person closed the passkey prompt. */
+export function problemOf(cause: unknown): string | undefined {
+  if (isSessionEnded(cause)) return undefined;
+  if (cause instanceof Problem) return cause.label;
+  if (cause instanceof ConvexError) return REFUSALS.find(({ says }) => says.test(String(cause.data)))?.label ?? FAILED;
+  if (!(cause instanceof Error)) return FAILED;
+  if (isCancelled(cause)) return undefined;
+  if (/\bNoCredentials\b/.test(cause.message)) return "No passkey";
+  if (/failed to fetch|network request failed|load failed|unable to resolve host|network is unreachable/i.test(cause.message)) return "Offline";
+  return FAILED;
+}
+
+/** What to show for a read that failed, which nobody can cancel. */
+export const failureOf = (cause: unknown): string => problemOf(cause) ?? FAILED;
