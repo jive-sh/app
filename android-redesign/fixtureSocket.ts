@@ -1,0 +1,143 @@
+import { Base64 } from "convex/values";
+
+/** Convex protocol fixture adapted for the offline Android candidate. */
+export function installFixtureSocket({ origin }: { origin: string }) {
+  type Query = { queryId: number; udfPath: string; args: unknown[] };
+  type Message =
+    | { type: "ModifyQuerySet"; newVersion: number; modifications: ({ type: "Add" } & Query | { type: "Remove"; queryId: number })[] }
+    | ({ type: "Mutation"; requestId: number } & Omit<Query, "queryId">);
+  type Response = { status: "success"; value: unknown; logLines?: string[] }
+    | { status: "error"; errorMessage: string; errorData?: unknown; logLines?: string[] };
+
+  const NativeSocket = globalThis.WebSocket;
+  const request = globalThis.fetch.bind(globalThis);
+  const sockets = new Set<FixtureSocket>();
+  const refreshed = () => { for (const socket of sockets) socket.refresh(); };
+  globalThis.fetch = (async (...args: Parameters<typeof request>) => {
+    const answer = await request(...args);
+    const input = args[0];
+    const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url, origin);
+    if (url.origin === origin && /\/api\/(mutation|action)$/.test(url.pathname)) refreshed();
+    return answer;
+  }) as typeof globalThis.fetch;
+
+  function timestamp(value: number): string {
+    const bytes = new Uint8Array(8);
+    new DataView(bytes.buffer).setUint32(0, value, true);
+    return Base64.fromByteArray(bytes);
+  }
+
+  async function call(operation: "query" | "mutation", { udfPath, args }: Omit<Query, "queryId">): Promise<Response> {
+    try {
+      const response = await request(origin + "/api/" + operation, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(operation === "query" ? { "X-Jive-Fixture-Subscription": "true" } : {}) },
+        body: JSON.stringify({ path: udfPath, args, format: "convex_encoded_json" }),
+      });
+      const json = await response.json();
+      if (response.ok) return json as Response;
+    } catch {}
+    return { status: "error", errorMessage: "Failed to fetch" };
+  }
+
+  class FixtureSocket {
+    onopen: (() => void) | null = null;
+    onclose: ((event: { code: number; reason: string; wasClean: boolean }) => void) | null = null;
+    onmessage: ((event: { data: string }) => void) | null = null;
+    readyState: number = NativeSocket.CONNECTING;
+    private queries = new Map<number, Query>();
+    private reads = new Map<number, object>();
+    private version = { querySet: 0, identity: 0, ts: timestamp(0) };
+    private counter = 0;
+    private pendingMutations = Promise.resolve();
+
+    private heartbeat: ReturnType<typeof setInterval>;
+
+    constructor() {
+      this.heartbeat = setInterval(() => this.publish({ type: "Ping" }), 15000);
+      sockets.add(this);
+      queueMicrotask(() => {
+        if (this.readyState !== NativeSocket.CONNECTING) return;
+        this.readyState = NativeSocket.OPEN;
+        this.onopen?.();
+      });
+    }
+
+    close() {
+      this.readyState = NativeSocket.CLOSED;
+      clearInterval(this.heartbeat);
+      sockets.delete(this);
+      queueMicrotask(() => this.onclose?.({ code: 1000, reason: "", wasClean: true }));
+    }
+
+    private publish(message: unknown) {
+      if (this.readyState === NativeSocket.OPEN) this.onmessage?.({ data: JSON.stringify(message) });
+    }
+
+    private async read(query: Query) {
+      const { queryId } = query;
+      const current = {};
+      this.reads.set(queryId, current);
+      const result = await call("query", query);
+      if (this.reads.get(queryId) !== current || this.queries.get(queryId) !== query) return undefined;
+      const metadata = { queryId, logLines: result.logLines ?? [], journal: null };
+      return result.status === "success" ? { type: "QueryUpdated", ...metadata, value: result.value }
+        : { type: "QueryFailed", ...metadata, errorMessage: result.errorMessage, errorData: result.errorData };
+    }
+
+    private transition(modifications: unknown[], querySet = this.version.querySet, mutation?: { requestId: number; value: unknown }) {
+      const startVersion = this.version;
+      const ts = timestamp(++this.counter);
+      this.version = { ...startVersion, ts, querySet };
+      if (mutation !== undefined) this.publish({ type: "MutationResponse", requestId: mutation.requestId, success: true, result: mutation.value, ts, logLines: [] });
+      this.publish({ type: "Transition", startVersion, endVersion: this.version, modifications });
+    }
+
+    private update(query: Query) {
+      void this.read(query).then((change) => { if (change !== undefined) this.transition([change]); });
+    }
+
+    refresh() {
+      for (const query of this.queries.values()) this.update(query);
+    }
+
+    send(data: string) {
+      const message = JSON.parse(data) as Message;
+      if (message.type === "ModifyQuerySet") queueMicrotask(() => {
+        const added: Query[] = [], removed: { type: "QueryRemoved"; queryId: number }[] = [];
+        for (const modification of message.modifications) {
+          const { queryId } = modification;
+          if (modification.type === "Add") {
+            this.queries.set(queryId, modification);
+            added.push(modification);
+          } else {
+            this.queries.delete(queryId);
+            this.reads.delete(queryId);
+            removed.push({ type: "QueryRemoved", queryId });
+          }
+        }
+        this.transition(removed, message.newVersion);
+        for (const query of added) this.update(query);
+      });
+      if (message.type === "Mutation") this.pendingMutations = this.pendingMutations.then(async () => {
+        const result = await call("mutation", message);
+        if (result.status === "success") {
+          const updated = await Promise.all([...this.queries.values()].map((query) => this.read(query)));
+          this.transition(updated.filter((change) => change !== undefined), this.version.querySet,
+            { requestId: message.requestId, value: result.value });
+        } else this.publish({ type: "MutationResponse", requestId: message.requestId, success: false,
+          result: result.errorMessage, errorData: result.errorData, logLines: result.logLines ?? [] });
+      });
+    }
+
+  }
+
+  globalThis.WebSocket = class MockConvexWebSocket extends NativeSocket {
+    constructor(address: string | URL, protocols?: string | string[]) {
+      const httpAddress = address.toString().replace(/^ws(s?):/, "http$1:");
+      if (new URL(httpAddress).origin === origin) return new FixtureSocket() as unknown as WebSocket;
+      super(address, protocols);
+    }
+  };
+  return refreshed;
+}
