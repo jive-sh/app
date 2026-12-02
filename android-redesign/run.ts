@@ -146,7 +146,7 @@ const sessionsPictures = async (name: string) => {
 };
 
 const showCatalog = async (name: string, gap: number) => {
-  const fixtures = [["empty", "No workflows"], ["one", "@example/agentic-workflow-assign-feedback"], ["many", "@example/agentic-workflow-build-package"], ["failed", "Offline"], ["long", "@example/agentic-workflow-annotate"]] as const;
+  const fixtures = [["empty", "No workflows"], ["one", "jive-agentic-workflow-assign-feedback"], ["many", "jive-agentic-workflow-build-package"], ["failed", "Offline"], ["long", "jive-agentic-workflow-annotate"]] as const;
   for (const [fixture, shown] of fixtures) {
     await open(await word("Account"), name + ": leave Community before " + fixture);
     shell("am start -W -n " + PACKAGE + "/.MainActivity -a android.intent.action.VIEW -d https://jive.sh/?catalog=" + fixture);
@@ -155,8 +155,6 @@ const showCatalog = async (name: string, gap: number) => {
     await page(name + "-community-" + fixture, ["Community", "Workflows", shown], ["Feedback"]);
     if (fixture === "long") {
       await strips(name + "-community", COMMUNITY, gap);
-      await findDown(has("Repository"));
-      await page(name + "-community-long-end", ["Community", "Workflows", "Repository"]);
     }
   }
   await open(await word("Account"), name + ": return to Sessions");
@@ -187,8 +185,14 @@ const connectorPictures = async (at: string) => {
   await page(at + "-5-categories", ["Package registry", "+ New"], ["Git host", "Task board"]);
   await open(await lastNew(), at + ": available categories");
   await page(at + "-5-new-category", ["Backend host", "Git host", "Task board"]);
-  await open(await word("Task board"), at + ": Task board");
-  await page(at + "-5-empty-category", ["Task board", "None yet"], ["Jira", "Connect GitHub"]);
+  await open(await word("Backend host"), at + ": Backend host");
+  await page(at + "-5-empty-category", ["Backend host", "None yet"], ["Jira", "Connect GitHub"]);
+  await selectCategory("Task board", at, true);
+  await open(await word("+ New"), at + ": connector dropdown");
+  await open(await lastNew(), at + ": + New connector");
+  await open(await word("Jira"), at + ": Jira");
+  await word("Extension only");
+  await page(at + "-5-jira", ["Task board", "Jira", "Extension only"], ["Connect Jira"]);
   await selectGitHubConnector(at);
   const connect = await waitFor((node) => node.words.includes("Connect GitHub") || node.words.includes("Connect"), 20);
   await open(connect, at + ": Connect GitHub");

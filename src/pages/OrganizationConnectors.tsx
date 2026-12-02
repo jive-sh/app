@@ -38,11 +38,12 @@ function choicesOf(catalog: Catalog, canConnectGitHub: boolean): ReadonlyArray<C
       system: provider.system,
       provider, connection,
     }))),
-    connectable: category.connectors.flatMap((provider) => (
-      provider.system === "github" && canConnectGitHub && provider.connections.length === 0
+    connectable: category.connectors.flatMap((provider) => {
+      const supportsSetup = provider.system === "github" ? canConnectGitHub : provider.connectHosts.includes("extension");
+      return catalog.canConnect && supportsSetup && provider.connections.length === 0
         ? [{ key: JSON.stringify([provider.system]), label: provider.name, system: provider.system, provider }]
-        : []
-    )),
+        : [];
+    }),
   }));
 }
 
@@ -66,6 +67,7 @@ export function OrganizationConnectors({ organization: { name } }: OrganizationP
               <Text fontSize={14}>{choice.connection === undefined ? "○ Not connected" : "● Connected"}</Text>
             </RowTop></DenseRow>
             {choice.connection === undefined ? null : <Fact name="Account"><Value>{choice.connection.accountName ?? "unknown"}</Value></Fact>}
+            {choice.connection === undefined && choice.system !== "github" ? <DenseRow><Dim>Extension only</Dim></DenseRow> : null}
           </>
         )}
         {showGitHub ? (
