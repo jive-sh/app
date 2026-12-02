@@ -49,7 +49,9 @@ test.each(matrix)("Connector groups at $width px in $scheme with $style tabs", a
             { connectionId: "hidden-npm-id", accountName: "fixture-npm", resources: [{ type: "package", id: "hidden-package-id", name: packageName }] },
           ] },
         ] },
-        { kind: "task-board", name: "Task board", packageName: "jive-abstract-connector-task-board", connectors: [] },
+        { kind: "task-board", name: "Task board", packageName: "jive-abstract-connector-task-board", connectors: [
+          { system: "jira", name: "Jira", connectHosts: ["extension"], resourceTypes: ["board", "task"], connections: [] },
+        ] },
       ],
     });
 
@@ -110,9 +112,16 @@ test.each(matrix)("Connector groups at $width px in $scheme with $style tabs", a
       await categoryList.getByRole("button", { name: "+ New", exact: true }).click();
       await categoryList.getByRole("button", { name: "Task board", exact: true }).waitFor();
       await capture("new-category");
-      await categoryList.getByRole("button", { name: "Task board", exact: true }).click();
+      await categoryList.getByRole("button", { name: "Backend host", exact: true }).click();
       await page.getByText("None yet", { exact: true }).waitFor();
       await capture("empty-category");
+      await category("Task board", true);
+      await connectorTab.click();
+      await connectorList.getByRole("button", { name: "+ New", exact: true }).click();
+      await connectorList.getByRole("button", { name: "Jira", exact: true }).click();
+      await page.getByText("Extension only", { exact: true }).waitFor();
+      expect(await page.getByRole("button", { name: "Connect Jira", exact: true }).count()).toBe(0);
+      await capture("jira");
     });
 
     yield* inBrowser("keep a GitHub request while switching categories", async () => {

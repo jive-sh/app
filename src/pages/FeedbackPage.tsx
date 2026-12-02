@@ -93,8 +93,8 @@ export function FeedbackPage({ section }: { readonly section: FeedbackCategory }
     let open = true;
     void (async () => {
       try {
-        const catalog = await server.query(api.workflows.list, { sessionToken: await signedInToken() });
-        if (open && catalog.collectedAt !== null) setPackages(catalog.workflows.map(({ name }) => name));
+        const workflows = await server.query(api.workflows.list, { sessionToken: await signedInToken() });
+        if (open) setPackages(workflows.map(({ name }) => name));
       } catch {
         // The composer can still accept an exact public package name.
       }

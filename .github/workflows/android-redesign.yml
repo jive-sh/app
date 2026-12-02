@@ -24,6 +24,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "web-${{ matrix.time }}", path: .e2e/layout, include-hidden-files: true, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        with: { name: production-web, path: dist/web/Production, include-hidden-files: true, retention-days: 3 }
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 80

@@ -6,7 +6,7 @@ import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { serveWebsite } from "./support/website";
 
 const now = Date.now();
-const workflow = "jive-agentic-skill-refinement";
+const workflow = "jive-agentic-workflow-skill-refinement";
 const first = {
   postId: "first", section: "platform", title: "Test the small-screen layout",
   body: "Plain <b>text</b>. See https://example.com/feedback.",
@@ -69,8 +69,7 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
           case "sessions:renew": value = { username: "fixture-author", sessionExpiresAt: now + 1_200_000 }; break;
           case "accounts:me": value = { username: "fixture-author", createdAt: 0, passkeys: [] }; break;
           case "accounts:preferences": value = { appearance: "system", tabStyle: style }; break;
-          case "workflows:list": value = { collectedAt: now, workflows: [{ name: workflow, description: "", version: "0.1.0",
-            publishedAt: now, npmUrl: "https://example.com/npm", repositoryUrl: null }] }; break;
+          case "workflows:list": value = [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }]; break;
           case "feedback:listPosts": {
             if (input.section === "connectors") return await route.abort();
             const items = posts.filter((item) => item.section === input.section).sort((left, right) => right.score - left.score || right.createdAt - left.createdAt);

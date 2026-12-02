@@ -37,18 +37,16 @@ AppState.addEventListener("change", (state) => {
 });
 
 const now = Date.now();
-const workflow = (name: string, description: string) => ({
-  name: "@example/agentic-workflow-" + name, description, version: "1.2.3", publishedAt: now,
-  repositoryUrl: "https://github.com/example/agentic-workflow-" + name,
-  npmUrl: "https://www.npmjs.com/package/@example/agentic-workflow-" + name,
-});
-const feedback = workflow("assign-feedback", "Assigns new feedback to the right team.");
+const workflow = (slug: string) => {
+  const name = "jive-agentic-workflow-" + slug;
+  return { name, npmUrl: "https://www.npmjs.com/package/" + name };
+};
+const feedback = workflow("assign-feedback");
 const community = {
   empty: [],
   one: [feedback],
-  many: [feedback, workflow("build-package", "Builds a package and records its outputs."), workflow("collect-docs", "Collects documents from published packages."), workflow("write-report", "Writes a report from the results.")],
-  long: [workflow("annotate-" + "workflow-package-name-".repeat(6) + "long",
-    "Collects all published results and prepares them for review. ".repeat(9) + "unbroken".repeat(18) + " End of description.")],
+  many: [feedback, workflow("build-package"), workflow("collect-docs"), workflow("write-report")],
+  long: [workflow("annotate-" + "workflow-package-name-".repeat(6) + "long")],
 };
 const author = { username: "fixture-author" };
 const feedbackPost = {
@@ -129,7 +127,7 @@ function organizationAnswer(path: string, name: string): unknown {
           connections: openEmpires ? [{ connectionId: "hidden-npm-id", accountName: "fixture-npm",
             resources: [{ type: "package", id: "hidden-package-id", name: "@example/one-package" }] }] : [] },
       ] },
-      { kind: "task-board", name: "Task board", packageName: "fixture-task-board", connectors: [] },
+      { kind: "task-board", name: "Task board", packageName: "fixture-task-board", connectors: [{ system: "jira", name: "Jira", connectHosts: ["extension"], resourceTypes: ["board", "task"], connections: [] }] },
     ] };
   }
   if (path === "organizationMemberships:list") return { role: "owner", users: [{ username: "android-simple", role: "owner", you: true }] };
@@ -182,7 +180,7 @@ globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
   if (path === "workflows:list") {
     if (catalogFixture === "failed") throw new Error("Network request failed");
     const workflows = community[catalogFixture as keyof typeof community];
-    return new Response(JSON.stringify({ status: "success", value: { collectedAt: now, workflows }, logLines: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify({ status: "success", value: workflows, logLines: [] }), { status: 200, headers: { "content-type": "application/json" } });
   }
   if (path === "feedback:listPosts" || path === "feedback:listComments") {
     const section = request.args?.[0]?.section;

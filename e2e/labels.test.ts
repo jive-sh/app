@@ -7,6 +7,7 @@ import { inBrowser } from "./support/browser";
 import { serveWebsite } from "./support/website";
 
 const organization = "an-organization-with-a-long-name-that-still-fits-the-selector";
+const workflow = "jive-agentic-workflow-with-a-much-longer-package-name-for-the-small-screen";
 const longMember = "member-with-a-longer-name-that-has-to-wrap-on-a-small-screen";
 const requestPath = "/login?request=layout-approval";
 const widths = [360, 393, 412];
@@ -101,7 +102,7 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
           "organizations:workflows": { status: "read", workflows: [{ name: "An installed workflow", running: 7654, waiting: 12, ends: [{ name: "Completed", count: 72 }] }] },
           "organizations:billing": { hosting: "managed", usage: { status: "measured", complete: true, monthEndsAt: now, lines: [{ label: "Query and mutation compute", unit: "GB-hours", value: 123456 }, { label: "Data egress", unit: "GB", value: 0 }], prices: { plan: "Professional", readOn: "2026-12-02", url: "https://www.convex.dev/pricing" } } },
           "organizationMemberships:list": { role: "owner", users: [{ username: "test-account", role: "owner", you: true }, { username: longMember, role: "member", you: false }] },
-          "workflows:list": { collectedAt: now, workflows: [{ name: "jive-agentic-workflow-with-a-much-longer-package-name-for-the-small-screen", description: "A published workflow that inspects its inputs and prepares a report.", version: "1.2.3", publishedAt: now, repositoryUrl: "https://github.com/jive-sh/app", npmUrl: "https://npmjs.com/package/example" }] },
+          "workflows:list": [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }],
           "feedback:listPosts": { page: [], isDone: true, continueCursor: "" },
           "signInRequests:describe": data?.args?.[0]?.requestId === "expired" ? null : { status: "pending", expiresAt: now + 60_000, callers: [{ programs: ["jive login"] }], machine: { name: "Layout laptop", keyName: "fixture-machine-key", trusted: false } },
           "signInRequests:refuse": null,
@@ -129,7 +130,7 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
         { path: orgPath + "&tab=billing", shown: "Query and mutation compute", label: "billing" },
         { path: orgPath + "&tab=users", shown: "Add", label: "users" },
         { path: "/organizations/new", shown: "Create", label: "new-organization" },
-        { path: "/community", shown: "Repository", label: "community" },
+        { path: "/community", shown: workflow, label: "community" },
         { path: "/community/feedback", shown: "New post", label: "feedback" },
         { path: requestPath, shown: "Refuse", label: "approval" },
         { path: "/login?request=expired", shown: "Expired", label: "expired" },
