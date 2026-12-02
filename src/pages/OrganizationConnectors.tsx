@@ -1,78 +1,86 @@
-import { type ReactNode, useCallback, useState } from "react";
-import { connectorGroup, type ConnectorGroup, type ResourceRow } from "../connectors";
+import { api } from "@jive-sh/server-client";
+import type { FunctionReturnType } from "convex/server";
+import { useCallback, useState } from "react";
 import { GITHUB_DEVICE_FLOW_LIVE } from "../githubDeviceFlow";
 import { mayConnectGitHub } from "../organizationGitHub";
-import { loadUsers } from "../organizationMemberships";
-import { loadConnectors } from "../organizationReads";
-import { serverWithoutRenewal } from "../server";
+import { server, serverWithoutRenewal } from "../server";
+import { signedInToken } from "../session";
 import { ErrorText, Text, Value } from "../theme/components";
-import { DenseRow, Dim, Row, RowName, RowTop } from "../theme/rows";
+import { DenseRow, Dim, Fact, Row, RowName, RowTop } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
+import { ConnectorSelectors, type ConnectorCategory, type ConnectorOption } from "./ConnectorSelectors";
 import { GitHubConnection } from "./GitHubConnection";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { useOrganizationRead } from "./useOrganizationRead";
 
-async function connectionControls(name: string, reads?: typeof serverWithoutRenewal) {
-  const { role } = await loadUsers(name, reads);
-  if (role !== "owner") return { owner: false, connect: false };
-  return { owner: true, connect: GITHUB_DEVICE_FLOW_LIVE && await mayConnectGitHub(name, reads) };
+type Catalog = FunctionReturnType<typeof api.organizations.connectorGroups>;
+type Provider = Catalog["categories"][number]["connectors"][number];
+type Connection = Provider["connections"][number];
+type Choice = ConnectorOption & { readonly provider: Provider; readonly connection?: Connection };
+
+async function catalogOf(name: string, reader = server) {
+  const catalog = await reader.query(api.organizations.connectorGroups, { sessionToken: await signedInToken(), name });
+  const github = catalog.categories.flatMap(({ connectors }) => connectors).find(({ system }) => system === "github");
+  const canConnectGitHub = catalog.canConnect && GITHUB_DEVICE_FLOW_LIVE && github?.connectHosts.includes("app") === true
+    && await mayConnectGitHub(name, reader);
+  return { catalog, github, canConnectGitHub };
 }
 
-// Finishing a GitHub device-flow poll can refresh this tab without any user activity.
-const readConnectorsAfterPoll = (name: string) => loadConnectors(name, serverWithoutRenewal);
-const readControlsAfterPoll = (name: string) => connectionControls(name, serverWithoutRenewal);
+const catalogAfterConnection = (name: string) => catalogOf(name, serverWithoutRenewal);
+
+function choicesOf(catalog: Catalog, canConnectGitHub: boolean): ReadonlyArray<ConnectorCategory<Choice>> {
+  return catalog.categories.map((category) => ({
+    key: category.kind,
+    label: category.name,
+    connected: category.connectors.flatMap((provider) => provider.connections.map((connection) => ({
+      key: JSON.stringify([provider.system, connection.connectionId]),
+      label: provider.connections.length > 1 ? connection.accountName ?? provider.name : provider.name,
+      system: provider.system,
+      provider, connection,
+    }))),
+    connectable: category.connectors.flatMap((provider) => {
+      const supportsSetup = provider.system === "github" ? canConnectGitHub : provider.connectHosts.includes("extension");
+      return catalog.canConnect && supportsSetup && provider.connections.length === 0
+        ? [{ key: JSON.stringify([provider.system]), label: provider.name, system: provider.system, provider }]
+        : [];
+    }),
+  }));
+}
 
 export function OrganizationConnectors({ organization: { name } }: OrganizationPageProps) {
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((current) => current + 1), []);
-  const read = useOrganizationRead({ name, read: revision === 0 ? loadConnectors : readConnectorsAfterPoll, revision });
-  const controls = useOrganizationRead({ name, read: revision === 0 ? connectionControls : readControlsAfterPoll, revision });
+  const read = useOrganizationRead({ name, read: revision === 0 ? catalogOf : catalogAfterConnection, revision });
   if (read.status === "loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
   if (read.status === "failed") return <Row><ErrorText mt="0" text="left">{read.message}</ErrorText></Row>;
-  return <>{read.answer.map((connector) => (
-    <Group key={connector.kind} group={connectorGroup({ connector, now: read.at })} collapsed={connector.kind === "github"}>
-      {connector.kind === "github" && controls.status === "shown" && controls.answer.owner ? (
-        <GitHubConnection name={name} connected={connector.state === "connected"} canConnect={controls.answer.connect} onChanged={refresh} />
-      ) : null}
-    </Group>
-  ))}</>;
-}
-
-function Group({ group: { name, state, rows }, collapsed, children }: {
-  readonly group: ConnectorGroup;
-  readonly collapsed: boolean;
-  readonly children: ReactNode;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const toggle = collapsed && rows.some(({ value }) => value !== undefined);
-  const header = (
-    <>
-      <RowName>{name}</RowName>
-      {toggle ? <Dim aria-hidden>{expanded ? "▴" : "▾"}</Dim> : null}
-      <YStack grow={1} />
-      <Text fontSize={14}>{state}</Text>
-    </>
-  );
+  const { catalog, github, canConnectGitHub } = read.answer;
+  const connectedToGitHub = github !== undefined && github.connections.length > 0;
+  const showGitHub = catalog.canConnect && github !== undefined && (connectedToGitHub || canConnectGitHub);
   return (
-    <YStack role="group" aria-label={name}>
-      <DenseRow pt="4">
-        {toggle ? (
-          <RowTop role="button" tabIndex={0} aria-label={name + " repositories"} aria-expanded={expanded} cursor="pointer" minH={40} onPress={() => setExpanded(!expanded)}>
-            {header}
-          </RowTop>
-        ) : <RowTop>{header}</RowTop>}
-      </DenseRow>
-      {children}
-      {!toggle || expanded ? rows.map((row) => <Resource key={row.key} row={row} />) : null}
-    </YStack>
-  );
-}
-
-function Resource({ row: { value, detail } }: { readonly row: ResourceRow }) {
-  return (
-    <DenseRow>
-      {value === undefined ? null : <Value fontSize={15}>{value}</Value>}
-      {detail === undefined ? null : <Dim fontSize={13}>{detail}</Dim>}
-    </DenseRow>
+    <ConnectorSelectors categories={choicesOf(catalog, canConnectGitHub)} renderConnector={(choice) => (
+      <>
+        {choice === undefined ? null : (
+          <>
+            <DenseRow pt="4"><RowTop>
+              <RowName>{choice.provider.name}</RowName>
+              <YStack grow={1} />
+              <Text fontSize={14}>{choice.connection === undefined ? "○ Not connected" : "● Connected"}</Text>
+            </RowTop></DenseRow>
+            {choice.connection === undefined ? null : <Fact name="Account"><Value>{choice.connection.accountName ?? "unknown"}</Value></Fact>}
+            {choice.connection === undefined && choice.system !== "github" ? <DenseRow><Dim>Extension only</Dim></DenseRow> : null}
+          </>
+        )}
+        {showGitHub ? (
+          <YStack style={{ display: choice?.system === "github" ? "flex" : "none" }}>
+            <GitHubConnection name={name} connected={connectedToGitHub} canConnect={canConnectGitHub} onChanged={refresh} />
+          </YStack>
+        ) : null}
+        {choice?.connection === undefined ? null : choice.connection.resources.length === 0 ? (
+          <DenseRow><Dim>None</Dim></DenseRow>
+        ) : choice.connection.resources.map((resource) => (
+          <DenseRow key={resource.type + ":" + resource.id}><Value>{resource.name}</Value></DenseRow>
+        ))}
+      </>
+    )} />
   );
 }

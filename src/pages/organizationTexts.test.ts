@@ -1,17 +1,5 @@
 import { expect, test } from "bun:test";
-import { billingLineTexts, costText, dayText, monthEndText, packageDetail, repositoryText, workflowText } from "./organizationTexts";
-
-const now = new Date(2026, 10, 30, 12, 0).getTime();
-const codeRepository = { owner: "jive-sh", name: "server" };
-
-test("a repository is its owner and name", () => {
-  expect(repositoryText(codeRepository)).toBe("jive-sh/server");
-});
-
-test("a package shows its repository and when it was last made ready, with the year when that isn't this one, and never as published", () => {
-  expect(packageDetail({ codeRepository, lastProvisionedAt: new Date(2026, 10, 28, 15, 14).getTime(), now })).toBe("jive-sh/server · Ready Nov 28, 3:14 PM");
-  expect(packageDetail({ codeRepository, lastProvisionedAt: new Date(2025, 10, 28, 15, 14).getTime(), now })).toBe("jive-sh/server · Ready Nov 28, 2025");
-});
+import { billingLineTexts, costText, dayText, monthEndText, workflowText } from "./organizationTexts";
 
 test.each([
   { name: "no ends", ends: [], text: "1,200 running · 34 waiting" },

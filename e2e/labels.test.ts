@@ -97,7 +97,6 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
           "linkedDevices:history": [{ at: now, event: "request", outcome: "approved", programs: [["jive login"]], approvedBy: { deviceId: "browser", name: "This browser" } }],
           "keychain:list": { sshPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestingKeyTextForLabelLayout example", passkeys: [passkey, { ...passkey, passkeyId: "second", name: "A second passkey", usedByThisDevice: false }] },
           "organizations:list": [{ name: organization, codeRepositories: [repository] }],
-          "organizations:connectors": [{ kind: "github", state: "connected", account: "test-account", resources: { repositories: [repository] } }],
           "organizations:connectorGroups": { canConnect: true, categories: [{ kind: "git-host", name: "Git host", packageName: "jive-abstract-connector-git-host", connectors: [{ system: "github", name: "GitHub", connectHosts: ["app"], resourceTypes: ["repository"], connections: [{ connectionId: "fixture", accountName: "test-account", resources: [{ type: "repository", id: "fixture", name: "jive-sh/sample-repository" }] }] }] }] },
           "connections:connectable": { organizations: [organization] },
           "organizations:workflows": { status: "read", workflows: [{ name: "An installed workflow", running: 7654, waiting: 12, ends: [{ name: "Completed", count: 72 }] }] },

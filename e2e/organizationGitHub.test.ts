@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { GITHUB_DEVICE_FLOW_LIVE } from "../src/githubDeviceFlow";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { chooseGitHub, fixtureGitHubGroup } from "./support/connectorGroups";
 import { setForeground } from "./support/foreground";
 import { serveWebsite } from "./support/website";
 
@@ -48,8 +49,8 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
         case "organizations:list":
           value = [{ name, codeRepositories: [] }];
           break;
-        case "organizations:connectors":
-          value = [{ kind: "github", state: connected ? "connected" : "notConnected", ...(connected ? { account: "fixture-account" } : {}), resources: { repositories: [] } }];
+        case "organizations:connectorGroups":
+          value = fixtureGitHubGroup({ connected, owner: role === "owner" });
           break;
         case "organizationMemberships:list":
           value = { role, users: [{ username: "test-account", role, you: true }] };
@@ -95,6 +96,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
     const disconnect = page.getByRole("button", { name: "Disconnect GitHub", exact: true });
     yield* inBrowser("open the owner connector", () => page.goto(origin + "/organizations?name=" + name));
     if (GITHUB_DEVICE_FLOW_LIVE) {
+      yield* inBrowser("pick Git host and GitHub", () => chooseGitHub(page));
       yield* inBrowser("start GitHub sign-in", () => connect.click());
       yield* inBrowser("show the GitHub code", () => page.getByText("TEST-CODE", { exact: true }).waitFor());
       expect(yield* inBrowser("keep the request ID off-screen", () => page.getByText("private-device-request", { exact: true }).count())).toBe(0);
@@ -140,7 +142,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
     if (GITHUB_DEVICE_FLOW_LIVE) expect(issued).toBe(1);
     role = "member";
     yield* inBrowser("open the connected row as a member", () => page.reload());
-    yield* inBrowser("read connector membership before checking buttons", () => page.getByText("● Connected · fixture-account", { exact: true }).waitFor());
+    yield* inBrowser("read connector membership before checking buttons", () => page.getByText("fixture-account", { exact: true }).waitFor());
     expect(yield* inBrowser("no member controls", () => connect.or(disconnect).count())).toBe(0);
     role = "owner";
     yield* inBrowser("restore the owner", () => page.reload());

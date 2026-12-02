@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { chooseGitHub, fixtureGitHubGroup } from "./support/connectorGroups";
 import { setForeground } from "./support/foreground";
 import { serveWebsite } from "./support/website";
 
@@ -21,7 +22,7 @@ const paths = [
   { name: "approval", path: "/login?request=fixture-request", shown: "Refuse" },
   { name: "background", path: "/keychain", shown: "Keychain" },
   { name: "request", path: "/login?request=fixture-request", shown: "Refuse" },
-  { name: "connector", path: `/organizations?name=${organization}`, shown: "Connect" },
+  { name: "connector", path: `/organizations?name=${organization}`, shown: "Connectors" },
   { name: "navigate", path: "/preferences", shown: "Preferences" },
   { name: "offline form", path: "/organizations/new", shown: "Name" },
   { name: "offline approval", path: "/login?request=fixture-request", shown: "Refuse" },
@@ -85,8 +86,8 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
           case "organizations:list":
             value = name === "no organizations" ? [] : [{ name: organization, codeRepositories: [] }];
             break;
-          case "organizations:connectors":
-            value = [{ kind: "github", state: "notConnected", resources: { repositories: [] } }];
+          case "organizations:connectorGroups":
+            value = fixtureGitHubGroup({ connected: false, owner: true });
             break;
           case "connections:connectable":
             value = { organizations: [organization] };
@@ -165,6 +166,7 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
       if (name === "request") {
         yield* inBrowser("refuse after the server expires the session", () => page.getByRole("button", { name: "Refuse", exact: true }).click());
       } else if (name === "connector") {
+        yield* inBrowser("choose the GitHub connector", () => chooseGitHub(page));
         yield* inBrowser("start GitHub sign-in after the session expires", () => page.getByRole("button", { name: "Connect GitHub", exact: true }).click());
       } else {
         expired = true;

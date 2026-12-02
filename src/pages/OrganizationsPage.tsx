@@ -1,15 +1,14 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { useWindowDimensions } from "react-native";
 import { FIRST_ORGANIZATION_TAB, ORGANIZATION_TABS, type OrganizationsPlace, type Place } from "../place";
 import { loadOrganizations, type Organization } from "../session";
 import { failureOf } from "../problem";
-import { ErrorText, Text } from "../theme/components";
+import { ErrorText } from "../theme/components";
+import { Dropdown, type DropdownOption } from "../theme/Dropdown";
 import { Dim, PageColumn, Row } from "../theme/rows";
 import { TabStrip } from "../theme/TabStrip";
-import { ScrollView, Spinner, XStack, YStack } from "../theme/tamagui";
+import { Spinner, YStack } from "../theme/tamagui";
 import { NewOrganizationForm } from "./NewOrganizationForm";
 import { ORGANIZATION_TAB_PAGES } from "./organizationTabs";
-import { WEIGHT_STRONG, WEIGHT_TEXT } from "../theme/shape";
 
 type State =
   | { readonly status: "loading" }
@@ -79,7 +78,6 @@ function chosenOf(place: OrganizationsPlace, state: State): OrganizationsPlace {
  * organization's tabs; it isn't drawn while the list is, nor for a new organization or one that isn't there.
  */
 export function OrganizationsStrip({ place: opened, go, organizations }: { readonly place: OrganizationsPlace; readonly go: (place: Place) => void; readonly organizations: Organizations }) {
-  const { height: windowHeight } = useWindowDimensions();
   const place = chosenOf(opened, organizations.state);
   const open = organizations.selecting;
   const choose = (next: Place) => {
@@ -91,18 +89,16 @@ export function OrganizationsStrip({ place: opened, go, organizations }: { reado
   const listed = place.page === "organization" && organizations.state.organizations.some(({ name }) => name === place.name);
   if (place.page === "organization" && !listed && organizations.state.organizations.length === 0) return null;
   const label = place.page === "newOrganization" ? "+ New" : listed ? place.name : "Choose organization";
+  const options: DropdownOption[] = organizations.state.organizations.map(({ name }) => ({
+    key: "organization:" + name,
+    label: name,
+    selected: place.page === "organization" && place.name === name,
+    onPress: () => choose({ page: "organization", name, tab: place.page === "organization" ? place.tab : FIRST_ORGANIZATION_TAB }),
+  }));
+  options.push({ key: "new", label: "+ New", onPress: () => choose({ page: "newOrganization" }) });
   return (
     <YStack>
-      <TabStrip label="Organization" tabs={[{ key: "organization", label, selected: true, expanded: open, onPress: () => organizations.select(!organizations.selecting) }]} />
-      {open && organizations.state.status === "shown" ? (
-        <ScrollView role="list" aria-label="Organizations" bg="strip-background" maxH={Math.max(138, windowHeight / 2)}>
-          {organizations.state.organizations.map(({ name }) => {
-            const chosen = place.page === "organization" && place.name === name;
-            return <SelectorEntry key={name} name={name} chosen={chosen} onPress={() => choose({ page: "organization", name, tab: place.page === "organization" ? place.tab : FIRST_ORGANIZATION_TAB })} />;
-          })}
-          <SelectorEntry name="+ New" chosen={place.page === "newOrganization"} onPress={() => choose({ page: "newOrganization" })} />
-        </ScrollView>
-      ) : null}
+      <Dropdown label="Organization" listLabel="Organizations" shown={label} open={open} onToggle={() => organizations.select(!open)} options={options} />
       {place.page === "organization" && !open && listed ? (
         <TabStrip
           label={`Organization ${place.name}`}
@@ -110,14 +106,6 @@ export function OrganizationsStrip({ place: opened, go, organizations }: { reado
         />
       ) : null}
     </YStack>
-  );
-}
-
-function SelectorEntry({ name, chosen, onPress }: { readonly name: string; readonly chosen: boolean; readonly onPress: () => void }) {
-  return (
-    <XStack role="button" tabIndex={0} aria-label={name} onPress={onPress} cursor="pointer" items="center" minH={46} px="4" borderBottomWidth={1} borderColor="line-color">
-      <Text fontSize={16} fontWeight={chosen ? WEIGHT_STRONG : WEIGHT_TEXT}>{chosen ? `✓ ${name}` : name}</Text>
-    </XStack>
   );
 }
 
