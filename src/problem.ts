@@ -58,6 +58,13 @@ const REFUSALS: ReadonlyArray<{ readonly says: RegExp; readonly label: string }>
   { says: /is already a user of this organization/, label: "Already a user" },
   { says: /is not a user of this organization/, label: "Not a user" },
   { says: /^An organization keeps at least one owner/, label: "Last owner" },
+  { says: /^Title must contain text/, label: "Invalid title" },
+  { says: /^Post must contain text/, label: "Invalid post" },
+  { says: /^Comment must contain text/, label: "Invalid comment" },
+  { says: /^You have reached the hourly limit for new posts/, label: "Posting limit" },
+  { says: /^You have reached the hourly limit for new comments/, label: "Comment limit" },
+  { says: /^That public npm package was not found/, label: "Package not found" },
+  { says: /^npm could not verify that package/, label: "Package unavailable" },
 ];
 
 const FAILED = "Failed";

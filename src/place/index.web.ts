@@ -3,7 +3,7 @@ import type { CurrentPlace, Place } from "./interface";
 import { pathOfPlace, placeOfUrl } from "./parse";
 
 export * from "./interface";
-export { isAccountPlace } from "./parse";
+export { isAccountPlace, isCommunityPlace } from "./parse";
 
 /**
  * On the website the place is the page's address: opening a link to `/organizations?name=jive-sh` opens that

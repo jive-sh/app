@@ -75,7 +75,7 @@ test.each(matrix)("Community on a $width px phone in $scheme with $style tabs", 
       await page.getByText("No workflows", { exact: true }).waitFor();
       await capture("empty");
       expect(await sections.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("aria-label")))).toEqual(["Account", "Organizations", "Community"]);
-      expect(await subsection.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("aria-label")))).toEqual(["Workflows"]);
+      expect(await subsection.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("aria-label")))).toEqual(["Workflows", "Feedback"]);
       expect(await page.getByRole("heading").count()).toBe(0);
       expect(await sections.getByRole("tab").evaluateAll((tabs) => tabs.every((tab) => {
         const label = tab.querySelector("span");

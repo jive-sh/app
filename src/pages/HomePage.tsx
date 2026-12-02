@@ -1,4 +1,4 @@
-import { isAccountPlace, usePlace, type OrganizationsPlace, type Place } from "../place";
+import { isAccountPlace, isCommunityPlace, usePlace, type OrganizationsPlace, type Place } from "../place";
 import { type Account } from "../session";
 import { TabStrip } from "../theme/TabStrip";
 import { KeychainPage } from "./KeychainPage";
@@ -7,7 +7,7 @@ import { SessionsPage } from "./SessionsPage";
 import { OrganizationsPage, OrganizationsStrip, useOrganizations } from "./OrganizationsPage";
 import { PreferencesPage } from "./PreferencesPage";
 import { ProfilePage } from "./ProfilePage";
-import { CommunityWorkflows } from "./CommunityWorkflows";
+import { CommunityHome } from "./CommunityHome";
 import { Page } from "./Screen";
 
 
@@ -18,7 +18,7 @@ export function HomePage({ account, checked, onLogOut }: {
 }) {
   const { place, go } = usePlace();
   const accountPlace = isAccountPlace(place);
-  const communityPlace = place.page === "communityWorkflows";
+  const communityPlace = isCommunityPlace(place);
   const openCommunity = () => { if (!communityPlace) go({ page: "communityWorkflows" }); };
   const sections = (
     <TabStrip
@@ -31,14 +31,7 @@ export function HomePage({ account, checked, onLogOut }: {
       ]}
     />
   );
-  if (communityPlace) return (
-    <Page header={<YStack>
-      {sections}
-      <TabStrip label="Community" tabs={[{ key: "workflows", label: "Workflows", selected: true, onPress: openCommunity }]} />
-    </YStack>}>
-      <CommunityWorkflows />
-    </Page>
-  );
+  if (communityPlace) return <CommunityHome place={place} go={go} sections={sections} />;
   if (!accountPlace) return <OrganizationsHome place={place} go={go} sections={sections} />;
   const header = (
     <YStack>
