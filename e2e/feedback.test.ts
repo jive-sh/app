@@ -38,7 +38,7 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
       origin, productionServerUrl: convexUrl, localServerUrl: origin,
       productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
     });
-    let posts = [first, second, longPost].map((entry) => ({ ...entry }));
+    let posts: Array<Omit<typeof first, "packageName"> & { packageName: string | null }> = [first, second, longPost].map((entry) => ({ ...entry }));
     let replies = comments.map((entry) => ({ ...entry }));
     const mutations: string[] = [];
     const packageEdits: Array<string | null | undefined> = [];
