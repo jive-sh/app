@@ -8,6 +8,7 @@ describe("the place an address names", () => {
     { name: "Preferences", place: { page: "preferences" }, path: "/preferences" },
     { name: "Profile", place: { page: "profile" }, path: "/profile" },
     { name: "Organizations", place: { page: "organizations" }, path: "/organizations" },
+    { name: "Community Workflows", place: { page: "communityWorkflows" }, path: "/community" },
     { name: "one organization", place: { page: "organization", name: "open-empires", tab: "connectors" }, path: "/organizations?name=open-empires" },
     { name: "its billing", place: { page: "organization", name: "open-empires", tab: "billing" }, path: "/organizations?name=open-empires&tab=billing" },
     { name: "an organization named new", place: { page: "organization", name: "new", tab: "connectors" }, path: "/organizations?name=new" },

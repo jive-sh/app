@@ -10,6 +10,7 @@
  * - `/organizations?name=<name>` is that organization's first tab;
  * - `/organizations?name=<name>&tab=<tab>` is another of its tabs (`ORGANIZATION_TABS`);
  * - `/organizations/new` is the new-organization form.
+ * - `/community` is Community, Workflows.
  *
  * The name is a query value, never a path segment, so an organization named "new" still has an address of its own.
  */
@@ -25,7 +26,7 @@ export type OrganizationsPlace =
   | { readonly page: "organization"; readonly name: string; readonly tab: OrganizationTab }
   | { readonly page: "newOrganization" };
 
-export type Place = AccountPlace | OrganizationsPlace;
+export type Place = AccountPlace | OrganizationsPlace | { readonly page: "communityWorkflows" };
 
 export const isAccountPlace = (place: Place): place is AccountPlace => place.page === "linkedDevices" || place.page === "keychain" || place.page === "preferences" || place.page === "profile";
 
@@ -34,6 +35,7 @@ const PREFERENCES_PATH = "/preferences";
 const PROFILE_PATH = "/profile";
 const ORGANIZATIONS_PATH = "/organizations";
 const NEW_ORGANIZATION_PATH = "/organizations/new";
+const COMMUNITY_PATH = "/community";
 
 function queryValue({ query, key: wanted }: { readonly query: string; readonly key: string }): string | undefined {
   return query.split("&").flatMap((pair) => {
@@ -49,6 +51,7 @@ export function placeOfUrl(href: string): Place {
   if (path === KEYCHAIN_PATH) return { page: "keychain" };
   if (path === PREFERENCES_PATH) return { page: "preferences" };
   if (path === PROFILE_PATH) return { page: "profile" };
+  if (path === COMMUNITY_PATH) return { page: "communityWorkflows" };
   if (path === NEW_ORGANIZATION_PATH) return { page: "newOrganization" };
   if (path !== ORGANIZATIONS_PATH) return { page: "linkedDevices" };
   const name = queryValue({ query: match?.[2] ?? "", key: "name" });
@@ -63,6 +66,7 @@ export function pathOfPlace(place: Place): string {
     case "keychain": return KEYCHAIN_PATH;
     case "preferences": return PREFERENCES_PATH;
     case "profile": return PROFILE_PATH;
+    case "communityWorkflows": return COMMUNITY_PATH;
     case "organizations": return ORGANIZATIONS_PATH;
     case "organization": return `${ORGANIZATIONS_PATH}?name=${encodeURIComponent(place.name)}${place.tab === FIRST_ORGANIZATION_TAB ? "" : `&tab=${place.tab}`}`;
     case "newOrganization": return NEW_ORGANIZATION_PATH;

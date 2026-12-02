@@ -603,7 +603,7 @@ test("Preferences: Tab style is Flat until Boxed is chosen, changes every strip 
   yield* inBrowser("show the choice", () => radio("Flat").waitFor());
   expect(yield* inBrowser("read Flat", () => radio("Flat").getAttribute("aria-checked"))).toBe("true");
   const flat = yield* looks();
-  expect(flat.map(({ name }) => name)).toEqual(["Account", "Organizations", "Sessions", "Keychain", "Preferences", "Profile"]);
+  expect(flat.map(({ name }) => name)).toEqual(["Account", "Organizations", "Community", "Sessions", "Keychain", "Preferences", "Profile"]);
   expect(flat.every(({ bar, round }) => bar === "3px" && round === "0px")).toBe(true);
   expect(flat.map(({ selected, weight }) => ({ selected, weight }))).toEqual(flat.map(({ selected }) => ({ selected, weight: selected ? "700" : "400" })));
   yield* screenshot("preferences-flat");
