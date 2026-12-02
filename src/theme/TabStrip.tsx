@@ -53,7 +53,6 @@ export function TabStrip({ label, tabs, first, compact }: {
           <Text
             flex={1}
             text="center"
-            numberOfLines={compact ? undefined : 1}
             fontSize={compact ? 13 : 14}
             fontWeight={tab.selected ? WEIGHT_STRONG : WEIGHT_TEXT}
             color={boxed ? (tab.selected ? "primary-color" : "color") : (tab.selected ? "color" : "muted-color")}
