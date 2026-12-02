@@ -12,6 +12,7 @@ export function fixtureGitHubGroup({ connected, owner, account = "fixture-accoun
       kind: "git-host", name: "Git host", packageName: "jive-abstract-connector-git-host",
       connectors: [{
         system: "github", name: "GitHub", connectHosts: ["app"], resourceTypes: ["repository"],
+        connect: { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] },
         connections: connected ? [{
           connectionId: "fixture-connection", accountName: account,
           resources: repositories.map((name) => ({ type: "repository", id: "repo:" + name, name })),
@@ -21,24 +22,14 @@ export function fixtureGitHubGroup({ connected, owner, account = "fixture-accoun
   };
 }
 
+export function publicIndex(kind: unknown, names: ReadonlyArray<string> = ["jive-abstract-connector-git-host", "jive-connector-git-host-github"]) {
+  const prefix = kind === "abstraction" ? "jive-abstract-" : "jive-connector-";
+  return names.filter((name) => name.startsWith(prefix)).map((name) => ({ name, kind, firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + name }));
+}
+
 export async function chooseGitHub(page: Page): Promise<void> {
-  const category = page.getByRole("tablist", { name: "Connector category", exact: true }).getByRole("tab");
-  await category.waitFor();
-  if (await category.getAttribute("aria-label") !== "Git host") {
-    await category.click();
-    const categories = page.getByRole("list", { name: "Connector categories", exact: true });
-    await categories.waitFor();
-    const git = categories.getByRole("button", { name: "Git host", exact: true });
-    if (await git.count() === 0) await categories.getByRole("button", { name: "+ New", exact: true }).click();
-    await git.click();
-  }
-  const connector = page.getByRole("tablist", { name: "Connector", exact: true }).getByRole("tab");
-  await connector.waitFor();
-  if (await connector.getAttribute("aria-label") === "GitHub") return;
-  await connector.click();
-  const connectors = page.getByRole("list", { name: "Connectors", exact: true });
-  await connectors.waitFor();
-  const github = connectors.getByRole("button", { name: "GitHub", exact: true });
-  if (await github.count() === 0) await connectors.getByRole("button", { name: "+ New", exact: true }).click();
-  await github.click();
+  await page.getByRole("tablist", { name: "Connector category", exact: true }).getByRole("tab").click();
+  await page.getByRole("list", { name: "Connector categories", exact: true }).getByRole("button", { name: "+ Add connector", exact: true }).click();
+  await page.getByRole("button", { name: "Kind", exact: true }).click();
+  await page.getByRole("list", { name: "Kind options", exact: true }).getByRole("button", { name: "Git host", exact: true }).click();
 }

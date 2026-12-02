@@ -468,10 +468,10 @@ test("the selector under Organizations drops the organizations on Jive; choosing
   yield* inBrowser("show the connector category selector", () => connectorCategory().waitFor());
   yield* inBrowser("open the installed category list", () => connectorCategory().click());
   const connectorOptions = browser.page.getByRole("list", { name: "Connector categories", exact: true });
-  expect(yield* inBrowser("offer + New last", () => connectorOptions.getByRole("button").allTextContents())).toEqual(["+ New"]);
-  yield* inBrowser("open the available categories", () => connectorOptions.getByRole("button", { name: "+ New", exact: true }).click());
-  yield* inBrowser("include the server's Git host category", () => connectorOptions.getByRole("button", { name: "Git host", exact: true }).waitFor());
-  yield* inBrowser("close the category list", () => connectorCategory().click());
+  expect(yield* inBrowser("offer Add connector last", () => connectorOptions.getByRole("button").allTextContents())).toEqual(["+ Add connector"]);
+  yield* inBrowser("open Add connector", () => connectorOptions.getByRole("button", { name: "+ Add connector", exact: true }).click());
+  yield* inBrowser("show its Kind field", () => browser.page.getByRole("button", { name: "Kind", exact: true }).waitFor());
+  yield* inBrowser("leave the connector form", () => browser.page.getByRole("button", { name: "Cancel", exact: true }).click());
   expect(yield* inBrowser("read the selector", () => tab("e2e-organization").textContent())).toBe("e2e-organization ▾");
   yield* inBrowser("drop the list", () => tab("e2e-organization").click());
   expect(yield* inBrowser("read the open selector", () => tab("e2e-organization").textContent())).toBe("e2e-organization ▴");
