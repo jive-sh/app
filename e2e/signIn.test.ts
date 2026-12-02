@@ -57,11 +57,11 @@ const shownPublicKey = () => inBrowser("read the shown key", () => browser.page.
 const sessionToken = () => inBrowser("read the session token", () =>
   browser.page.evaluate((key) => sessionStorage.getItem(key), SESSION_TOKEN_KEY));
 
-/** The home page, signed in: at `/`, on Linked Devices, with the account's handle in this device's row. */
+/** The home page, signed in: at `/`, on Sessions, with the account's handle in this device's row. */
 const expectHomeSignedIn = Effect.fn(function* () {
   yield* inBrowser("land on the home page", () => browser.page.waitForURL(`${website.origin}/`));
   yield* inBrowser("show who is signed in", () => browser.page.getByRole("group", { name: "This device", exact: true }).waitFor());
-  expect(yield* inBrowser("read the Linked Devices tab", () => browser.page.getByRole("tab", { name: "Linked Devices", exact: true }).getAttribute("aria-selected"))).toBe("true");
+  expect(yield* inBrowser("read the Sessions tab", () => browser.page.getByRole("tab", { name: "Sessions", exact: true }).getAttribute("aria-selected"))).toBe("true");
 });
 
 /** Account, Keychain, reached by its tab, once it shows the key. */
@@ -72,8 +72,15 @@ const openKeychain = Effect.fn(function* () {
 });
 
 /** A request's login page, once it shows the request (its Sign in button). */
-const openRequestPage = Effect.fn(function* (requestId: string) {
-  yield* inBrowser("open the request's login page", () => browser.page.goto(`${website.origin}/login?request=${encodeURIComponent(requestId)}`));
+const requestPageUrl = (request: { readonly requestId: string; readonly loginUrl: string }, direct: boolean) => {
+  if (!direct) return `${website.origin}/login?request=${encodeURIComponent(request.requestId)}`;
+  const login = new URL(request.loginUrl);
+  expect(login.searchParams.get("request")).toBe(request.requestId);
+  expect(login.searchParams.get("approval")).toBeTruthy();
+  return website.origin + login.pathname + login.search;
+};
+const openRequestPage = Effect.fn(function* (request: { readonly requestId: string; readonly loginUrl: string }, direct = true) {
+  yield* inBrowser("open the request's login page", () => browser.page.goto(requestPageUrl(request, direct)));
   yield* inBrowser("show the request", () => browser.page.getByRole("button", { name: "Approve", exact: true }).waitFor());
 });
 
@@ -133,7 +140,7 @@ test("Copy puts the whole key line on the clipboard", Effect.gen(function* () {
 
 test("approving a program's sign-in request on the login page ends on the home page, and the program gets the account's session", Effect.gen(function* () {
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
-  yield* openRequestPage(request.requestId);
+  yield* openRequestPage(request);
   // A request opened without a machine (the Jive app, jive 0.12 or older) names none, so there is nothing to trust.
   expect(yield* inBrowser("read the time", () => detailRow("time").textContent())).toMatch(/^time[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M$/);
   for (const label of ["jive version", "device", "trust", "asked by"]) expect(yield* inBrowser(`read ${label}`, () => detailRow(label).textContent())).toBe(`${label}unknown`);
@@ -155,8 +162,8 @@ const PROGRAMS = ["launchd", "agenticloud-connect", "jive login"];
 let machineKey: MachineKey;
 
 /** Opens a request from the test's machine for the browser's account, as `jive-daemon` would for `PROGRAMS`. */
-const openMachineRequest = Effect.fn(function* () {
-  const token = yield* sessionToken();
+const openMachineRequest = Effect.fn(function* (previousSessionToken?: string) {
+  const token = previousSessionToken ?? (yield* sessionToken());
   return yield* openMachineSignInRequest({ siteUrl, key: machineKey, osName: MACHINE_OS_NAME, previousSessionToken: token!, programs: PROGRAMS });
 });
 
@@ -165,8 +172,9 @@ const expectMachineClaimsSession = Effect.fn(function* (request: MachineSignInRe
   const signature = yield* claimSignatureOf({ key: machineKey, requestId: request.requestId });
   const claimed = yield* Effect.promise(() => server.action(api.signInRequests.claim, { requestId: request.requestId, claimSecret: request.claimSecret, signature }));
   expect(claimed.status).toBe("approved");
-  if (claimed.status !== "approved") return;
+  if (claimed.status !== "approved") throw new Error(claimed.status);
   expect((yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: claimed.sessionToken }))).publicKey).toBe(publicKey);
+  return claimed.sessionToken;
 });
 
 const detailRow = (label: string) => browser.page.getByRole("group", { name: label, exact: true });
@@ -176,7 +184,7 @@ const machineNameField = () => browser.page.getByLabel("Nickname", { exact: true
 test("a machine's request shows the programs, the machine, its trust and its address; approving it unticked leaves the machine untrusted", Effect.gen(function* () {
   machineKey = yield* createMachineKey();
   const request = yield* openMachineRequest();
-  yield* openRequestPage(request.requestId);
+  yield* openRequestPage(request);
 
   expect(yield* inBrowser("read Asked by", () => detailRow("asked by").textContent())).toBe("asked bylaunchd › agenticloud-connect › jive login");
   const keyName = (yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: request.requestId })))?.machine?.keyName;
@@ -203,7 +211,7 @@ test("a machine's request shows the programs, the machine, its trust and its add
 
 test("ticking Trust this machine with a new name trusts the machine under that name; its next request shows it trusted, with no box", Effect.gen(function* () {
   const request = yield* openMachineRequest();
-  yield* openRequestPage(request.requestId);
+  yield* openRequestPage(request);
   yield* inBrowser("tick Trust this machine", () => trustBox().click());
   expect(yield* inBrowser("read the trust box", () => trustBox().isChecked())).toBe(true);
   yield* inBrowser("name the machine", () => machineNameField().fill("E2E work laptop"));
@@ -215,7 +223,7 @@ test("ticking Trust this machine with a new name trusts the machine under that n
   const next = yield* openMachineRequest();
   expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
     .toMatchObject({ name: "E2E work laptop", osName: MACHINE_OS_NAME, trusted: true, keyStorage: "file" });
-  yield* openRequestPage(next.requestId);
+  yield* openRequestPage(next);
   expect(yield* inBrowser("read Device", () => detailRow("device").textContent())).toMatch(/^deviceE2E work laptop · key [a-z]+-[a-z]+-[a-z]+$/);
   expect(yield* inBrowser("read Trust", () => detailRow("trust").textContent())).toBe("trust✓ Trusted");
   expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
@@ -226,7 +234,7 @@ test("ticking Trust this machine with a new name trusts the machine under that n
 test("a request from jive 0.12 or older, which names no machine, is shown as an unknown machine with no trust box", Effect.gen(function* () {
   const token = yield* sessionToken();
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, { previousSessionToken: token! }));
-  yield* openRequestPage(request.requestId);
+  yield* openRequestPage(request);
   expect(yield* inBrowser("read Device", () => detailRow("device").textContent())).toBe("device⚠ unknown");
   expect(yield* inBrowser("read Trust", () => detailRow("trust").textContent())).toBe("trust⚠ Not trusted");
   expect(yield* inBrowser("read jive version", () => detailRow("jive version").textContent())).toBe("jive version0.12 or older");
@@ -250,7 +258,7 @@ test("the home page lists the machine with its key name, trust, place and last s
   const listed = devices.find(({ name }) => name === "E2E work laptop");
   yield* inBrowser("read Trust", () => machineCard("E2E work laptop").getByText("✓ Trusted", { exact: true }).waitFor());
   yield* inBrowser("read its key", () => machineCard("E2E work laptop").getByText(new RegExp(` · key ${listed!.keyName}$`)).waitFor());
-  yield* inBrowser("read whether it is in use", () => machineCard("E2E work laptop").getByText(/^(● Active now|○ (just now|\d+ minutes? ago))$/).waitFor());
+  yield* inBrowser("read whether it is in use", () => machineCard("E2E work laptop").getByText(/^(● Online now|○ Last seen (just now|\d+ minutes? ago))$/).waitFor());
   yield* inBrowser("open its history", () => browser.page.getByRole("button", { name: "History of E2E work laptop" }).click());
   const history = machineCard("E2E work laptop").getByRole("list", { name: "Login history" });
   yield* inBrowser("read an approval", () => history.getByText(/^✓ Approved/).first().waitFor());
@@ -286,7 +294,7 @@ test("this browser checks in, names itself, and can be renamed; its secret stays
   yield* openHomeWithMachine("E2E studio");
   const here = browser.page.getByRole("group", { name: "This device", exact: true });
   yield* inBrowser("read its own name", () => here.getByText("Chrome on Linux", { exact: true }).waitFor());
-  yield* inBrowser("read that it is in use", () => here.getByText("● Active now", { exact: true }).waitFor());
+  yield* inBrowser("read that it is in use", () => here.getByText("● Online now", { exact: true }).waitFor());
   const secret = () => inBrowser("read the device secret", () => browser.page.evaluate(() => localStorage.getItem("jive.device.secret")));
   const before = yield* secret();
   expect(before).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -294,7 +302,7 @@ test("this browser checks in, names itself, and can be renamed; its secret stays
   yield* inBrowser("rename it", () => here.getByLabel("Name for Chrome on Linux").fill("E2E browser"));
   yield* inBrowser("save", () => here.getByRole("button", { name: "Save", exact: true }).click());
   yield* inBrowser("show its new name", () => here.getByText("E2E browser", { exact: true }).waitFor());
-  yield* inBrowser("sign out", () => here.getByRole("button", { name: "Sign out", exact: true }).click());
+  yield* inBrowser("sign out", () => here.getByRole("button", { name: "Log out", exact: true }).click());
   yield* inBrowser("offer Sign in", () => browser.page.getByRole("button", { name: "Sign in", exact: true }).waitFor());
   expect(yield* inBrowser("count the tabs signed out", () => browser.page.getByRole("tab").count())).toBe(0);
   yield* inBrowser("sign in again", () => browser.page.getByRole("button", { name: "Sign in", exact: true }).click());
@@ -310,8 +318,8 @@ test("a sign-out the server doesn't hear of keeps the session, says so, and work
   const here = browser.page.getByRole("group", { name: "This device", exact: true });
   const before = yield* sessionToken();
   yield* inBrowser("cut the server off", () => browser.page.route("**/api/mutation", (route) => route.abort()));
-  yield* inBrowser("try to sign out", () => here.getByRole("button", { name: "Sign out", exact: true }).click());
-  yield* inBrowser("say it failed", () => browser.page.getByText(/^Sign out: /).waitFor());
+  yield* inBrowser("try to sign out", () => here.getByRole("button", { name: "Log out", exact: true }).click());
+  yield* inBrowser("say it failed", () => browser.page.getByText(/^Log out: /).waitFor());
   yield* inBrowser("stay signed in", () => here.waitFor());
   expect(yield* sessionToken()).toBe(before);
   yield* inBrowser("bring the server back", () => browser.page.unroute("**/api/mutation"));
@@ -352,25 +360,50 @@ test("Profile: the username changes to what the server stores, and its refusals 
   yield* expectAddress("/profile");
 }));
 
-test("another device signed out from its row loses its session at once, and stays listed without Sign out", Effect.gen(function* () {
+test("only a session admin can log out another device, and its row stays listed", Effect.gen(function* () {
   const request = yield* openMachineRequest();
-  yield* openRequestPage(request.requestId);
+  yield* openRequestPage(request);
   yield* inBrowser("sign in", () => browser.page.getByRole("button", { name: "Approve", exact: true }).click());
   yield* expectHomeSignedIn();
   const signature = yield* claimSignatureOf({ key: machineKey, requestId: request.requestId });
   const claimed = yield* Effect.promise(() => server.action(api.signInRequests.claim, { requestId: request.requestId, claimSecret: request.claimSecret, signature }));
   if (claimed.status !== "approved") throw new Error(claimed.status);
   yield* openHomeWithMachine("E2E studio");
-  yield* inBrowser("sign it out", () => browser.page.getByRole("button", { name: "Sign out E2E studio" }).click());
-  yield* inBrowser("show it signed out", () => browser.page.getByRole("button", { name: "Sign out E2E studio" }).waitFor({ state: "detached" }));
+  const adminSwitch = browser.page.getByRole("switch", { name: "Session admin", exact: true });
+  yield* inBrowser("check that the machine has a session", () => machineCard("E2E studio").getByText(/^Started /).waitFor());
+  expect(yield* inBrowser("hide Log out for a plain device", () => browser.page.getByRole("button", { name: "Log out E2E studio" }).count())).toBe(0);
+  expect(yield* inBrowser("hide Forget for a plain device", () => browser.page.getByRole("button", { name: "Forget E2E studio" }).count())).toBe(0);
+  yield* screenshot("sessions-real-plain");
+  yield* inBrowser("turn on Session admin with the browser passkey", () => adminSwitch.click());
+  yield* inBrowser("wait for the server to grant Session admin", () => browser.page.getByRole("switch", { name: "Session admin", checked: true }).waitFor());
+  yield* screenshot("sessions-real-admin");
+  yield* inBrowser("log it out", () => browser.page.getByRole("button", { name: "Log out E2E studio" }).click());
+  yield* inBrowser("clear its start time", () => machineCard("E2E studio").getByText(/^Started /).waitFor({ state: "detached" }));
   expect(yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: claimed.sessionToken }))).toBe(null);
   yield* inBrowser("keep its row", () => machineCard("E2E studio").waitFor());
   yield* inBrowser("keep this one signed in", () => browser.page.getByRole("group", { name: "This device", exact: true }).waitFor());
 }));
 
+let machineSession: string;
+
+test("a session admin approves an in-app request without replacing its own session", Effect.gen(function* () {
+  const first = yield* openMachineRequest();
+  yield* openRequestPage(first);
+  yield* inBrowser("open a current session for the machine", () => browser.page.getByRole("button", { name: "Approve", exact: true }).click());
+  yield* expectHomeSignedIn();
+  const previousMachineSession = yield* expectMachineClaimsSession(first);
+  const before = yield* sessionToken();
+  const request = yield* openMachineRequest(previousMachineSession);
+  yield* openRequestPage(request, false);
+  yield* inBrowser("approve with the session admin's passkey", () => browser.page.getByRole("button", { name: "Approve", exact: true }).click());
+  yield* expectHomeSignedIn();
+  expect(yield* sessionToken()).toBe(before);
+  machineSession = yield* expectMachineClaimsSession(request);
+}));
+
 test("Refuse ends a request: the program can't claim it, and nobody can approve it", Effect.gen(function* () {
-  const request = yield* openMachineRequest();
-  yield* openRequestPage(request.requestId);
+  const request = yield* openMachineRequest(machineSession);
+  yield* openRequestPage(request, false);
   yield* inBrowser("refuse it", () => browser.page.getByRole("button", { name: "Refuse", exact: true }).click());
   yield* inBrowser("say so", () => browser.page.getByText("✕ Refused", { exact: true }).waitFor());
   const signature = yield* claimSignatureOf({ key: machineKey, requestId: request.requestId });
@@ -505,8 +538,9 @@ test("a passkey prompt the person closes shows nothing", Effect.gen(function* ()
     navigator.credentials.get = () => Promise.reject(new DOMException("The operation either timed out or was not allowed.", "NotAllowedError"));
   }));
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
-  yield* openRequestPage(request.requestId);
+  yield* openRequestPage(request);
   yield* closed();
+  yield* inBrowser("wait for the existing admin controls before taking the baseline", () => browser.page.getByRole("button", { name: "Refuse", exact: true }).waitFor());
   const before = yield* inBrowser("read the page", () => browser.page.locator("body").innerText());
   yield* inBrowser("approve, and close the prompt", () => browser.page.getByRole("button", { name: "Approve", exact: true }).click());
   yield* Effect.sleep("1500 millis");
@@ -548,7 +582,7 @@ test("+ New shows the server's refusal to another account, and creates a self-ho
 /** Every tab's name is drawn whole on a 360-wide phone, whichever tab is open (the open one is bold, so wider). */
 const expectTabsFit = Effect.fn(function* (where: string) {
   yield* inBrowser("make the window a small phone's", () => browser.page.setViewportSize({ width: 360, height: 640 }));
-  for (const name of ["Linked Devices", "Keychain", "Preferences"]) {
+  for (const name of ["Sessions", "Keychain", "Preferences"]) {
     yield* inBrowser(`open ${name}`, () => tab(name).click());
     const cut = yield* inBrowser("measure the tabs", () => browser.page.evaluate(() => [...document.querySelectorAll("[role=tab]")].flatMap((element) => {
       const text = element.querySelector("span");
@@ -569,7 +603,7 @@ test("Preferences: Tab style is Flat until Boxed is chosen, changes every strip 
   yield* inBrowser("show the choice", () => radio("Flat").waitFor());
   expect(yield* inBrowser("read Flat", () => radio("Flat").getAttribute("aria-checked"))).toBe("true");
   const flat = yield* looks();
-  expect(flat.map(({ name }) => name)).toEqual(["Account", "Organizations", "Linked Devices", "Keychain", "Preferences", "Profile"]);
+  expect(flat.map(({ name }) => name)).toEqual(["Account", "Organizations", "Sessions", "Keychain", "Preferences", "Profile"]);
   expect(flat.every(({ bar, round }) => bar === "3px" && round === "0px")).toBe(true);
   expect(flat.map(({ selected, weight }) => ({ selected, weight }))).toEqual(flat.map(({ selected }) => ({ selected, weight: selected ? "700" : "400" })));
   yield* screenshot("preferences-flat");
@@ -705,7 +739,7 @@ test("every page ends with the version line naming this release", Effect.gen(fun
   const { version } = yield* Effect.promise(() => Bun.file(resolve(import.meta.dir, "../package.json")).json() as Promise<{ version: string }>);
   expect(yield* inBrowser("read the version on the home page", () => browser.page.getByLabel("Version", { exact: true }).textContent())).toBe(version);
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
-  yield* openRequestPage(request.requestId);
+  yield* openRequestPage(request);
   expect(yield* inBrowser("read the version on the request page", () => browser.page.getByLabel("Version", { exact: true }).textContent())).toBe(version);
 }));
 
@@ -725,6 +759,32 @@ test("Add a phone's code lets the phone that scans it sign in and add a passkey;
   const token = yield* sessionToken();
   const refused = yield* Effect.promise(() => server.action(api.auth.addPasskeyOptions, { sessionToken: token! }).then(() => "allowed", (cause: unknown) => String((cause as { data?: unknown }).data)));
   expect(refused).toBe("Adding a passkey takes one this account already has. On a computer that has one, show a new code with Add a phone, and scan it.");
+}));
+
+test("Forget removes another device after confirming and requires Session admin", Effect.gen(function* () {
+  yield* openHomeWithMachine("E2E studio");
+  const before = (yield* sessionToken())!;
+  const original = yield* Effect.promise(() => server.query(api.linkedDevices.list, { sessionToken: before }));
+  const machine = original.devices.find(({ name }) => name === "E2E studio")!;
+  const adminSwitch = browser.page.getByRole("switch", { name: "Session admin", exact: true });
+  if (!original.devices.some(({ thisDevice, sessionAdmin }) => thisDevice && sessionAdmin)) {
+    yield* inBrowser("enable Session admin with the browser passkey", () => adminSwitch.click());
+    yield* inBrowser("see the switch on", () => browser.page.getByRole("switch", { name: "Session admin", checked: true }).waitFor());
+  }
+  const forget = () => browser.page.getByRole("button", { name: "Forget E2E studio", exact: true });
+  yield* inBrowser("open Forget", () => forget().click());
+  yield* inBrowser("cancel Forget", () => machineCard("E2E studio").getByRole("button", { name: "Cancel", exact: true }).click());
+  yield* inBrowser("verify the device is still there", () => machineCard("E2E studio").waitFor());
+  yield* inBrowser("open Forget again", () => forget().click());
+  yield* screenshot("sessions-real-confirm-forget");
+  yield* inBrowser("confirm the removal", () => browser.page.getByRole("button", { name: "Confirm forget E2E studio", exact: true }).click());
+  yield* inBrowser("wait for the list to remove the row", () => machineCard("E2E studio").waitFor({ state: "detached" }));
+  const remaining = yield* Effect.promise(() => server.query(api.linkedDevices.list, { sessionToken: before }));
+  expect(remaining.devices.some(({ deviceId }) => deviceId === machine.deviceId)).toBe(false);
+  yield* inBrowser("turn off Session admin", () => adminSwitch.click());
+  yield* inBrowser("see the switch off", () => browser.page.getByRole("switch", { name: "Session admin", checked: false }).waitFor());
+  expect(yield* inBrowser("hide other device actions", () => browser.page.getByRole("button", { name: /^Forget / }).count())).toBe(0);
+  expect(yield* sessionToken()).toBe(before);
 }));
 
 test("the pages threw no errors", Effect.gen(function* () {

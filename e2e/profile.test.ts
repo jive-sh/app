@@ -33,6 +33,9 @@ test("Profile saves both private Git fields together, clears one, and fits all f
       const args = body?.args?.[0];
       let value: unknown;
       switch (body?.path?.replace(".js:", ":")) {
+        case "sessions:renew":
+          value = { username: "fixture-account", sessionExpiresAt: Date.now() + 60_000 };
+          break;
         case "accounts:me":
           value = { username: "jive-account", createdAt: 0, passkeys: [] };
           break;
@@ -119,7 +122,7 @@ test("Profile saves both private Git fields together, clears one, and fits all f
         }, style === "boxed");
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         expect(await page.getByText(longIdentity.gitEmail, { exact: true }).evaluate((value) => value.scrollWidth <= value.clientWidth)).toBe(true);
-        const labels = ["Linked Devices", "Keychain", "Preferences", "Profile"];
+        const labels = ["Sessions", "Keychain", "Preferences", "Profile"];
         const clipped = [];
         for (const selected of labels) {
           await navigation(selected).click();

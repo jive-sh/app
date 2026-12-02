@@ -1,6 +1,6 @@
 import { convexSiteUrl } from "@jive-sh/server-client";
 import { useEffect } from "react";
-import { AppState } from "react-native";
+import { isVisible, onForeground } from "../foreground";
 import { isSessionEndedReason } from "../problem";
 import { endSession, readSessionToken } from "../sessionState";
 import { thisDevice } from ".";
@@ -16,13 +16,13 @@ export const checkIns = createCheckIns({
     if (reply?.status === "refused" && isSessionEndedReason(reply.reason)) await endSession(body.sessionToken);
   },
   now: Date.now,
+  isVisible,
 });
 
 /** Reports this device at launch and whenever the app or the page comes to the front. Used once, at the root. */
 export function useDeviceCheckIn(): void {
   useEffect(() => {
     void checkIns.seen();
-    const listening = AppState.addEventListener("change", (state) => { if (state === "active") void checkIns.seen(); });
-    return () => listening.remove();
+    return onForeground(() => void checkIns.seen());
   }, []);
 }

@@ -3,6 +3,7 @@ import * as Passkeys from "react-native-passkeys";
 import type { DeviceCredentials } from "./interface";
 
 const TOKEN_KEY = "jive.session.token";
+const EXPIRY_KEY = "jive.session.expiresAt";
 
 /** The platform cancelled or produced nothing: what the page shows as "cancelled". */
 function cancelled(): Error {
@@ -21,6 +22,9 @@ export const deviceCredentials: DeviceCredentials = {
   readStoredToken: async () => (await SecureStore.getItemAsync(TOKEN_KEY)) ?? undefined,
   storeToken: (token) => SecureStore.setItemAsync(TOKEN_KEY, token),
   forgetToken: () => SecureStore.deleteItemAsync(TOKEN_KEY),
+  storeSessionExpiry: (expiresAt) => expiresAt === undefined
+    ? SecureStore.deleteItemAsync(EXPIRY_KEY)
+    : SecureStore.setItemAsync(EXPIRY_KEY, String(expiresAt)),
   async createPasskey(optionsJSON) {
     const response = await Passkeys.create(optionsJSON);
     if (response === null) throw cancelled();

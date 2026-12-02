@@ -9,6 +9,7 @@ export interface ApprovalVisit {
   readonly kind: "approve";
   readonly requestId: SignInRequestId;
   readonly openedFrom: "link" | "notification";
+  readonly approvalLinkSecret?: string;
 }
 
 /** The phone scanned the "Add a phone" QR code a signed-in computer shows on jive.sh. */

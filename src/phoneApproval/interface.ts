@@ -1,13 +1,11 @@
 /**
  * Phone approval: this phone receives the account's program sign-in requests as notifications
- * (`@jive-sh/server`'s `linkedDevices:turnOnRemoteApproval`). Only the app on a phone can turn it on; the website says so instead.
+ * for a device with Session admin enabled.
  */
 export interface PhoneApproval {
   readonly supported: boolean;
-  /** Whether this phone may show a request it receives. */
-  mayNotify(): Promise<boolean>;
-  /** Asks for permission to notify, then registers this phone's Expo push token with the account. */
-  turnOn(sessionToken: string): Promise<void>;
+  /** Asks for permission as part of enabling Session admin. Permission denial leaves push disabled. */
+  requestPushToken(): Promise<string | undefined>;
   /** This phone's Expo push token when it may already notify; undefined otherwise. Never asks for permission. */
   pushTokenIfAllowed(): Promise<string | undefined>;
 }

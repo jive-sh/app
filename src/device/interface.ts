@@ -9,6 +9,7 @@ export interface DeviceCredentials {
   readStoredToken(): Promise<string | undefined>;
   storeToken(token: string): Promise<void>;
   forgetToken(): Promise<void>;
+  storeSessionExpiry(expiresAt: number | undefined): Promise<void>;
   /** Creates a passkey from `PublicKeyCredentialCreationOptionsJSON` and returns the registration response JSON. */
   createPasskey(optionsJSON: any): Promise<unknown>;
   /** Asks for a passkey assertion from `PublicKeyCredentialRequestOptionsJSON` and returns the response JSON. */

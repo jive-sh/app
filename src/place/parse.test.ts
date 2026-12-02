@@ -3,7 +3,7 @@ import { pathOfPlace, placeOfUrl, type Place } from "./parse";
 
 describe("the place an address names", () => {
   test.each<{ readonly name: string; readonly place: Place; readonly path: string }>([
-    { name: "Linked Devices", place: { page: "linkedDevices" }, path: "/" },
+    { name: "Sessions", place: { page: "linkedDevices" }, path: "/" },
     { name: "Keychain", place: { page: "keychain" }, path: "/keychain" },
     { name: "Preferences", place: { page: "preferences" }, path: "/preferences" },
     { name: "Profile", place: { page: "profile" }, path: "/profile" },

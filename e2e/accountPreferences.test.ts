@@ -51,6 +51,8 @@ test("account preferences follow the account, roll back failures, and migrate th
           const token = `preferences-fixture-${++sequence}`;
           sessions.set(token, signInAs);
           value = { sessionToken: token };
+        } else if (path === "sessions:renew") {
+          value = { username: "fixture-account", sessionExpiresAt: Date.now() + 60_000 };
         } else if (path === "accounts:me") {
           value = account === undefined ? null : { username: account, createdAt: account.length, passkeys: [] };
         } else if (account === undefined) {
@@ -103,8 +105,8 @@ test("account preferences follow the account, roll back failures, and migrate th
       await page.waitForFunction(({ key, value, cacheKey }) => JSON.parse(sessionStorage.getItem(cacheKey) ?? "{}").values?.[key] === value, { key, value, cacheKey: CACHE_KEY });
     };
     const signOut = async (page: Page) => {
-      await page.getByRole("tab", { name: "Linked Devices", exact: true }).click();
-      await page.getByRole("button", { name: "Sign out", exact: true }).click();
+      await page.getByRole("tab", { name: "Sessions", exact: true }).click();
+      await page.getByRole("button", { name: "Log out", exact: true }).click();
       await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
       await page.waitForFunction((key) => sessionStorage.getItem(key) === null, CACHE_KEY);
       expect(await page.getByRole("radiogroup").count()).toBe(0);

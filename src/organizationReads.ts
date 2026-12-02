@@ -11,7 +11,7 @@ export type MeasuredUsage = Extract<Extract<Billing, { hosting: "managed" }>["us
 export type BillingLine = MeasuredUsage["lines"][number];
 
 /** The organization's connectors, always GitHub, npm and Convex, and the resources each one holds. */
-export const loadConnectors = async (name: string): Promise<ReadonlyArray<Connector>> => await server.query(api.organizations.connectors, { sessionToken: await signedInToken(), name });
+export const loadConnectors = async (name: string, reads = server): Promise<ReadonlyArray<Connector>> => await reads.query(api.organizations.connectors, { sessionToken: await signedInToken(), name });
 
 /** The workflows installed on the organization's server and what each one's tasks are doing. */
 export const loadWorkflows = async (name: string): Promise<Workflows> => await server.action(api.organizations.workflows, { sessionToken: await signedInToken(), name });

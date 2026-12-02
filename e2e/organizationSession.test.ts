@@ -34,6 +34,9 @@ test("signing out discards the owner's organization list and its pending refresh
         const token = body.args[0]?.sessionToken;
         let value: unknown;
         switch (body.path.replace(".js:", ":")) {
+          case "sessions:renew":
+            value = { username: "fixture-account", sessionExpiresAt: Date.now() + 60_000 };
+            break;
           case "accounts:me":
             value = { username: token === ownerToken ? "owner" : "nonmember", createdAt: 0, passkeys: [] };
             break;
@@ -102,7 +105,7 @@ test("signing out discards the owner's organization list and its pending refresh
       yield* inBrowser("wait for the pending owner refresh", () => ownerRefresh.promise);
       yield* inBrowser("sign out while the owner's refresh is pending", async () => {
         await tab("Account").click();
-        await page.getByRole("button", { name: "Sign out", exact: true }).click();
+        await page.getByRole("button", { name: "Log out", exact: true }).click();
         await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
       });
       yield* inBrowser("watch for private data on every DOM update", () => page.evaluate((privateNames) => {

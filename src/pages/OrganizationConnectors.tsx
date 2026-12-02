@@ -4,6 +4,7 @@ import { GITHUB_DEVICE_FLOW_LIVE } from "../githubDeviceFlow";
 import { mayConnectGitHub } from "../organizationGitHub";
 import { loadUsers } from "../organizationMemberships";
 import { loadConnectors } from "../organizationReads";
+import { serverWithoutRenewal } from "../server";
 import { ErrorText, Text, Value } from "../theme/components";
 import { DenseRow, Dim, Row, RowName, RowTop } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
@@ -11,17 +12,21 @@ import { GitHubConnection } from "./GitHubConnection";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { useOrganizationRead } from "./useOrganizationRead";
 
-async function connectionControls(name: string) {
-  const { role } = await loadUsers(name);
+async function connectionControls(name: string, reads?: typeof serverWithoutRenewal) {
+  const { role } = await loadUsers(name, reads);
   if (role !== "owner") return { owner: false, connect: false };
-  return { owner: true, connect: GITHUB_DEVICE_FLOW_LIVE && await mayConnectGitHub(name) };
+  return { owner: true, connect: GITHUB_DEVICE_FLOW_LIVE && await mayConnectGitHub(name, reads) };
 }
+
+// Finishing a GitHub device-flow poll can refresh this tab without any user activity.
+const readConnectorsAfterPoll = (name: string) => loadConnectors(name, serverWithoutRenewal);
+const readControlsAfterPoll = (name: string) => connectionControls(name, serverWithoutRenewal);
 
 export function OrganizationConnectors({ organization: { name } }: OrganizationPageProps) {
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((current) => current + 1), []);
-  const read = useOrganizationRead({ name, read: loadConnectors, revision });
-  const controls = useOrganizationRead({ name, read: connectionControls, revision });
+  const read = useOrganizationRead({ name, read: revision === 0 ? loadConnectors : readConnectorsAfterPoll, revision });
+  const controls = useOrganizationRead({ name, read: revision === 0 ? connectionControls : readControlsAfterPoll, revision });
   if (read.status === "loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
   if (read.status === "failed") return <Row><ErrorText mt="0" text="left">{read.message}</ErrorText></Row>;
   return <>{read.answer.map((connector) => (

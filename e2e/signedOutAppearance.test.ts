@@ -9,7 +9,7 @@ import { serveWebsite } from "./support/website";
 const routes = [
   { path: "/", label: "Sign in" },
   { path: "/login", label: "Sign in" },
-  { path: "/login?request=fixture", label: "Approve" },
+  { path: "/login?request=fixture&approval=fixture-secret", label: "Approve" },
   { path: "/add-phone?request=fixture&claim=fixture", label: "Phones only" },
   { path: "/preferences", label: "Sign in" },
   { path: "/organizations", label: "Sign in" },
@@ -38,6 +38,7 @@ test("every signed-out route uses the system palette and leaves preferences insi
         preferences = { ...preferences, ...changes };
       }
       const value = path === "signInRequests:describe" ? { status: "pending", expiresAt: Date.now() + 60_000, callers: [] }
+        : path === "sessions:renew" ? { username: "fixture-account", sessionExpiresAt: Date.now() + 60_000 }
         : path === "accounts:me" ? { username: "fixture-account", createdAt: 0, passkeys: [] }
           : path === "accounts:preferences" || path === "accounts:setPreferences" ? preferences : undefined;
       if (value === undefined) return await route.abort();

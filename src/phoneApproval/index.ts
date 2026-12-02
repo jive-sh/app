@@ -1,9 +1,6 @@
-import { api } from "@jive-sh/server-client";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
-import { Problem } from "../problem";
-import { server } from "../server";
 import type { PhoneApproval } from "./interface";
 
 /** The channel `@jive-sh/server` pushes sign-in requests on; Android drops a push naming a channel that does not exist. */
@@ -35,14 +32,10 @@ async function expoPushToken(): Promise<string> {
 
 export const phoneApproval: PhoneApproval = {
   supported: true,
-  async mayNotify() {
-    return (await Notifications.getPermissionsAsync()).granted;
-  },
-  async turnOn(sessionToken) {
+  async requestPushToken() {
     await ensureChannel();
     const permission = await Notifications.requestPermissionsAsync();
-    if (!permission.granted) throw new Problem("Notifications off");
-    await server.mutation(api.linkedDevices.turnOnRemoteApproval, { sessionToken, expoPushToken: await expoPushToken() });
+    return permission.granted ? await expoPushToken() : undefined;
   },
   async pushTokenIfAllowed() {
     return (await Notifications.getPermissionsAsync()).granted ? await expoPushToken() : undefined;

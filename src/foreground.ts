@@ -1,9 +1,14 @@
 import { AppState, Platform } from "react-native";
 
+/** Renewal runs on a visible tab or an active native app. */
+export function isVisible(): boolean {
+  return Platform.OS === "web" ? document.visibilityState === "visible" : AppState.currentState === "active";
+}
+
 /** Focus and visibility can both change as a browser tab returns. Notify once when it is visible and focused. */
 export function onForeground(comeToFront: () => void): () => void {
   if (Platform.OS !== "web") {
-    let foreground = AppState.currentState !== "background" && AppState.currentState !== "inactive";
+    let foreground = isVisible();
     const listening = AppState.addEventListener("change", (state) => {
       const active = state === "active";
       if (active && !foreground) comeToFront();

@@ -17,19 +17,26 @@ export interface PhoneLink {
 function queryOf(href: string, path: string): ReadonlyMap<string, string> | undefined {
   const match = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(\/[^?#]*)\?([^#]*)/i.exec(href);
   if (match === null || match[1] !== path) return undefined;
-  return new Map(match[2]!.split("&").map((pair) => {
-    const [name = "", value = ""] = pair.split("=");
-    return [decodeURIComponent(name), decodeURIComponent(value)] as const;
-  }));
+  try {
+    return new Map(match[2]!.split("&").map((pair) => {
+      const equals = pair.indexOf("=");
+      return equals === -1 ? [decodeURIComponent(pair), ""] : [decodeURIComponent(pair.slice(0, equals)), decodeURIComponent(pair.slice(equals + 1))];
+    }));
+  } catch {
+    return undefined;
+  }
 }
 
 /**
  * The request a `/login?request=<id>` link names, whether the website was opened at it or Android handed the link
  * to the app (App Links).
  */
-export function signInRequestOfUrl(href: string): SignInRequestId | undefined {
-  const requestId = queryOf(href, "/login")?.get("request");
-  return requestId === undefined || requestId === "" ? undefined : requestId as SignInRequestId;
+export function signInRequestOfUrl(href: string): { readonly requestId: SignInRequestId; readonly approvalLinkSecret?: string } | undefined {
+  const query = queryOf(href, "/login");
+  const requestId = query?.get("request");
+  if (requestId === undefined || requestId === "") return undefined;
+  const approvalLinkSecret = query?.get("approval");
+  return { requestId: requestId as SignInRequestId, ...(approvalLinkSecret ? { approvalLinkSecret } : {}) };
 }
 
 export function phoneLinkOfUrl(href: string): PhoneLink | undefined {

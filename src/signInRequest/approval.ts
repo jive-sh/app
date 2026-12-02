@@ -11,12 +11,15 @@ export interface SignInRequestApproval {
   readonly trustedMachineName?: string;
 }
 
+export interface DirectSignInRequestApproval extends SignInRequestApproval {
+  readonly approvalLinkSecret: string;
+}
+
 /** The arguments a ceremony adds to `auth:signIn` or `auth:register`; none when it approves no request. */
-export function approvalArgumentsOf(approval: SignInRequestApproval | undefined): { readonly signInRequestId?: string; readonly trustedMachineName?: string } {
+export function approvalArgumentsOf(approval: DirectSignInRequestApproval | undefined): { readonly signInRequestId?: string; readonly approvalLinkSecret?: string; readonly trustedMachineName?: string } {
   if (approval === undefined) return {};
-  return approval.trustedMachineName === undefined
-    ? { signInRequestId: approval.requestId }
-    : { signInRequestId: approval.requestId, trustedMachineName: approval.trustedMachineName };
+  const { requestId, approvalLinkSecret, trustedMachineName } = approval;
+  return { signInRequestId: requestId, approvalLinkSecret, ...(trustedMachineName === undefined ? {} : { trustedMachineName }) };
 }
 
 /**

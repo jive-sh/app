@@ -17,8 +17,8 @@ export function useVisit(): CurrentVisit {
 
   useEffect(() => {
     if (url === null) return;
-    const requestId = signInRequestOfUrl(url);
-    if (requestId !== undefined) return setVisit({ kind: "approve", requestId, openedFrom: "link" });
+    const request = signInRequestOfUrl(url);
+    if (request !== undefined) return setVisit({ kind: "approve", ...request, openedFrom: "link" });
     const link = phoneLinkOfUrl(url);
     if (link !== undefined) setVisit({ kind: "addPhone", link });
   }, [url]);

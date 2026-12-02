@@ -1,8 +1,8 @@
 /**
- * Which page of the home screen is open: under Account, Linked Devices, Keychain, Preferences or Profile; under Organizations, the first
+ * Which page of the home screen is open: under Account, Sessions, Keychain, Preferences or Profile; under Organizations, the first
  * organization, a named one, or the form for a new one. On the website it is the address, so a link opens it:
  *
- * - `/` is Account, Linked Devices;
+ * - `/` is Account, Sessions;
  * - `/keychain` is Account, Keychain;
  * - `/preferences` is Account, Preferences;
  * - `/profile` is Account, Profile;
@@ -42,7 +42,7 @@ function queryValue({ query, key: wanted }: { readonly query: string; readonly k
   })[0];
 }
 
-/** The place an address names; any other path (`/`, `/login`) is Linked Devices. Parsed by hand, as `signInRequestLink/parse.ts` explains. */
+/** The place an address names; any other path (`/`, `/login`) is Sessions. Parsed by hand, as `signInRequestLink/parse.ts` explains. */
 export function placeOfUrl(href: string): Place {
   const match = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(\/[^?#]*)?(?:\?([^#]*))?/i.exec(href);
   const path = match?.[1] ?? "/";

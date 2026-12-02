@@ -35,6 +35,9 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
       const args = body?.args?.[0];
       let value: unknown;
       switch (body?.path?.replace(".js:", ":")) {
+        case "sessions:renew":
+          value = { username: "fixture-account", sessionExpiresAt: Date.now() + 60_000 };
+          break;
         case "accounts:me":
           if (accountOffline) return await route.abort();
           value = { username: "test-account", createdAt: 0, passkeys: [] };

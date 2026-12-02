@@ -30,6 +30,7 @@ export const MACHINE_IP_ADDRESS = "203.0.113.7";
 export interface MachineSignInRequest {
   readonly requestId: string;
   readonly claimSecret: string;
+  readonly loginUrl: string;
 }
 
 /**
@@ -66,7 +67,7 @@ export const openMachineSignInRequest = Effect.fn(function* (input: {
 
 const decodeOpened = Schema.decodeUnknownEffect(Schema.Struct({
   status: Schema.Literal("opened"),
-  request: Schema.Struct({ requestId: Schema.String, claimSecret: Schema.String }),
+  request: Schema.Struct({ requestId: Schema.String, claimSecret: Schema.String, loginUrl: Schema.String }),
 }));
 
 /** The claim signature only the machine that opened the request can make. */

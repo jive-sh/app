@@ -14,8 +14,8 @@ test.each([
 });
 
 test.each([
-  { name: "in use", activeNow: true, lastActiveAt: now, text: "● Active now" },
-  { name: "not in use", activeNow: false, lastActiveAt: now - 2 * 24 * 60 * MINUTE, text: "○ 2 days ago" },
+  { name: "in use", activeNow: true, lastActiveAt: now, text: "● Online now" },
+  { name: "not in use", activeNow: false, lastActiveAt: now - 2 * 24 * 60 * MINUTE, text: "○ Last seen 2 days ago" },
   { name: "not known", activeNow: false, lastActiveAt: undefined, text: undefined },
 ])("$name: $text", ({ activeNow, lastActiveAt, text }) => {
   expect(activeText({ activeNow, lastActiveAt, now })).toBe(text as string);

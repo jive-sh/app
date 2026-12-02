@@ -16,10 +16,10 @@ export function agoText({ at, now }: { readonly at: number; readonly now: number
   return count(Math.floor(passed / DAY), "day");
 }
 
-/** Whether a device is in use, in a shape and in words: `● Active now` or `○ 2 days ago`; nothing when no one knows. */
+/** Whether a device is in use, in a shape and in words: `● Online now` or `○ Last seen 2 days ago`; nothing when no one knows. */
 export function activeText({ activeNow, lastActiveAt, now }: { readonly activeNow: boolean; readonly lastActiveAt?: number | undefined; readonly now: number }): string | undefined {
-  if (activeNow) return "● Active now";
-  return lastActiveAt === undefined ? undefined : `○ ${agoText({ at: lastActiveAt, now })}`;
+  if (activeNow) return "● Online now";
+  return lastActiveAt === undefined ? undefined : `○ Last seen ${agoText({ at: lastActiveAt, now })}`;
 }
 
 /** What a device is called: the name it was given or reports, "unknown" while it has reported nothing. */

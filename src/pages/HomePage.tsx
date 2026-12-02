@@ -3,16 +3,17 @@ import { type Account } from "../session";
 import { TabStrip } from "../theme/TabStrip";
 import { KeychainPage } from "./KeychainPage";
 import { YStack } from "../theme/tamagui";
-import { LinkedDevicesPage } from "./LinkedDevicesPage";
+import { SessionsPage } from "./SessionsPage";
 import { OrganizationsPage, OrganizationsStrip, useOrganizations } from "./OrganizationsPage";
 import { PreferencesPage } from "./PreferencesPage";
 import { ProfilePage } from "./ProfilePage";
 import { Page } from "./Screen";
 
 
-export function HomePage({ account, onSignOut }: {
+export function HomePage({ account, checked, onLogOut }: {
   readonly account: Account;
-  readonly onSignOut: () => void;
+  readonly checked: number;
+  readonly onLogOut: () => void;
 }) {
   const { place, go } = usePlace();
   const accountPlace = isAccountPlace(place);
@@ -34,7 +35,7 @@ export function HomePage({ account, onSignOut }: {
         label="Account"
         compact
         tabs={[
-          { key: "linkedDevices", label: "Linked Devices", selected: place.page === "linkedDevices", onPress: () => go({ page: "linkedDevices" }) },
+          { key: "linkedDevices", label: "Sessions", selected: place.page === "linkedDevices", onPress: () => go({ page: "linkedDevices" }) },
           { key: "keychain", label: "Keychain", selected: place.page === "keychain", onPress: () => go({ page: "keychain" }) },
           { key: "preferences", label: "Preferences", selected: place.page === "preferences", onPress: () => go({ page: "preferences" }) },
           { key: "profile", label: "Profile", selected: place.page === "profile", onPress: () => go({ page: "profile" }) },
@@ -45,7 +46,7 @@ export function HomePage({ account, onSignOut }: {
 
   return (
     <Page header={header}>
-      {place.page === "linkedDevices" ? <LinkedDevicesPage onSignOut={onSignOut} />
+      {place.page === "linkedDevices" ? <SessionsPage checked={checked} onLogOut={onLogOut} />
         : place.page === "keychain" ? <KeychainPage />
           : place.page === "profile" ? <ProfilePage account={account} />
             : <PreferencesPage />}

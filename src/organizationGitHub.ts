@@ -1,6 +1,7 @@
 import { api } from "@jive-sh/server-client";
 import { makeFunctionReference } from "convex/server";
 import { Problem } from "./problem";
+import { serverWithoutRenewal } from "./server";
 import { server, signedInToken } from "./session";
 
 export type GitHubDeviceRequest = {
@@ -24,8 +25,8 @@ type Update =
 const start = makeFunctionReference<"action", { sessionToken: string; organizationName: string }, Started>("connections:startGitHub");
 const poll = makeFunctionReference<"action", { sessionToken: string; requestId: string }, Update>("connections:pollGitHub");
 
-export async function mayConnectGitHub(organizationName: string): Promise<boolean> {
-  const { organizations } = await server.query(api.connections.connectable, { sessionToken: await signedInToken(), system: "github" });
+export async function mayConnectGitHub(organizationName: string, reads = server): Promise<boolean> {
+  const { organizations } = await reads.query(api.connections.connectable, { sessionToken: await signedInToken(), system: "github" });
   return organizations.includes(organizationName);
 }
 
@@ -38,7 +39,7 @@ export async function startGitHub(organizationName: string): Promise<GitHubDevic
 }
 
 export const pollGitHub = async (requestId: string): Promise<Update> =>
-  await server.action(poll, { sessionToken: await signedInToken(), requestId });
+  await serverWithoutRenewal.action(poll, { sessionToken: await signedInToken(), requestId });
 
 export async function disconnectGitHub(organizationName: string): Promise<void> {
   const reply = await server.action(api.connections.disconnect, { sessionToken: await signedInToken(), system: "github", organizationName });

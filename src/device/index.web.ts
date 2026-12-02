@@ -2,6 +2,7 @@ import { startAuthentication, startRegistration } from "@simplewebauthn/browser"
 import type { DeviceCredentials } from "./interface";
 
 const TOKEN_KEY = "jive.session.token";
+const EXPIRY_KEY = "jive.session.expiresAt";
 
 /**
  * The website's credentials. The session token is kept in `sessionStorage`: it is a bearer credential, so it must
@@ -28,6 +29,14 @@ export const deviceCredentials: DeviceCredentials = {
       sessionStorage.removeItem(TOKEN_KEY);
     } catch {
       // Nothing stored.
+    }
+  },
+  async storeSessionExpiry(expiresAt) {
+    try {
+      if (expiresAt === undefined) sessionStorage.removeItem(EXPIRY_KEY);
+      else sessionStorage.setItem(EXPIRY_KEY, String(expiresAt));
+    } catch {
+      // An unavailable session store is already treated as signed out.
     }
   },
   createPasskey: (optionsJSON) => startRegistration({ optionsJSON }),

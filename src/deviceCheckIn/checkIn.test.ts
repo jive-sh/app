@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createCheckIns } from "./checkIn";
 import type { ThisDevice } from "./interface";
 
-const world = (change: { readonly token?: string | undefined; readonly push?: () => Promise<string | undefined>; readonly fails?: boolean } = {}) => {
+const world = (change: { readonly token?: string | undefined; readonly push?: () => Promise<string | undefined>; readonly fails?: boolean; readonly visible?: () => boolean } = {}) => {
   const posted: Array<Readonly<Record<string, string>>> = [];
   const state = { now: 1_000_000, token: "token" in change ? change.token : "jive_session" };
   const device: ThisDevice = { kind: "phone", osName: "Pixel 10 Pro", readSecret: async () => "s".repeat(43), readPushToken: change.push ?? (async () => undefined) };
@@ -11,6 +11,7 @@ const world = (change: { readonly token?: string | undefined; readonly push?: ()
     readSessionToken: async () => state.token,
     post: async (body) => { posted.push(body); if (change.fails === true) throw new Error("no network"); },
     now: () => state.now,
+    ...(change.visible === undefined ? {} : { isVisible: change.visible }),
   });
   return { posted, state, checkIns };
 };
@@ -46,6 +47,27 @@ describe("a device's check-in", () => {
     state.now += 1;
     await checkIns.seen();
     expect(posted.length).toBe(3);
+  });
+
+  test("goes through neither a hidden launch nor a check-in hidden while reading the device", async () => {
+    let visible = false;
+    const prepared = Promise.withResolvers<void>();
+    const push = Promise.withResolvers<string>();
+    const { posted, checkIns } = world({
+      visible: () => visible,
+      push: () => { prepared.resolve(); return push.promise; },
+    });
+    await checkIns.seen();
+    visible = true;
+    const check = checkIns.seen();
+    await prepared.promise;
+    visible = false;
+    push.resolve("ExponentPushToken[x]");
+    await check;
+    expect(posted).toEqual([]);
+    visible = true;
+    await checkIns.seen();
+    expect(posted).toEqual([{ ...BODY, expoPushToken: "ExponentPushToken[x]" }]);
   });
 
   test("is not made signed out, and that doesn't count as one", async () => {

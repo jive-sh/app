@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
-import { describeSignInRequest, refuseSignInRequest, signIn, type SignInRequestApproval } from "../session";
+import { approveSignInRequest, describeSignInRequest, loadDevices, refuseSignInRequest, signIn, type SignInRequestApproval } from "../session";
+import { serverWithoutRenewal } from "../server";
 import { failureOf, problemOf } from "../problem";
 import { trustOfferOf } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";
@@ -18,23 +19,17 @@ type State =
   | { readonly status: "refused" }
   | { readonly status: "failed"; readonly message: string };
 
-/**
- * `/login?request=<id>`: a program on this person's machine (a CLI or the Jive daemon) is waiting to be signed
- * in. The page shows which programs ask, from which machine, whether the account trusts it and the address the request
- * came from (`SignInRequestDetails`), and offers "Trust this machine" for a machine the account doesn't trust yet. The
- * person approves it with a passkey, which signs in with that request (and trusts the machine, if ticked); the
- * program then claims a session of its own from the server, and this page goes home, signed in with the session the
- * ceremony opened. No code to compare (Alex, 2026-11-01: "a human just signs in with the passkey. none of this code
- * bullshit"). A fresh passkey ceremony every time, even if this tab holds a session already, and whatever the trust.
- *
- * Opened from the app's sign-in notification, the page asks for the passkey at once: the tap was the person's yes,
- * and the passkey prompt is the only step left (Jive's one consent tap). The notification itself names the programs,
- * the machine, its trust and the address. That approval leaves the machine's trust as it was; cancelling the prompt
- * leaves the page, with Trust this machine, for a second try. If the platform refuses a prompt nobody pressed a button
- * for, the Approve button is there as from a link.
- */
-export function ApproveSignInRequestPage({ visit, signedIn, onApproved }: { readonly visit: ApprovalVisit; readonly signedIn: boolean; readonly onApproved: () => void }) {
-  const { requestId, openedFrom } = visit;
+/** A requester's link authorizes a direct sign-in ceremony. A notification uses the current session admin. */
+export function ApproveSignInRequestPage({ visit, sessionToken, checked, onApproved }: {
+  readonly visit: ApprovalVisit;
+  readonly sessionToken: string | undefined;
+  readonly checked: number;
+  readonly onApproved: (keptSession: boolean) => void;
+}) {
+  const { requestId, openedFrom, approvalLinkSecret } = visit;
+  const [access, setAccess] = useState<{ token: string; admin: boolean }>();
+  const signedIn = sessionToken !== undefined;
+  const admin = access?.token === sessionToken ? access?.admin : undefined;
   const [state, setState] = useState<State>({ status: "starting" });
   const [trustChoice, setTrustChoice] = useState<TrustChoice>({ trusted: false, machineName: "" });
   useHoldRestart(state.status !== "failed" && state.status !== "refused");
@@ -55,19 +50,32 @@ export function ApproveSignInRequestPage({ visit, signedIn, onApproved }: { read
     );
   }, [requestId]);
 
-  const approve = useCallback(async (input: { readonly request: SignInRequestShown; readonly ceremony: (approval: SignInRequestApproval) => Promise<void>; readonly approval: SignInRequestApproval }) => {
-    setState({ status: "working", request: input.request });
+  useEffect(() => {
+    if (sessionToken === undefined) return;
+    let open = true;
+    void loadDevices(serverWithoutRenewal).then(
+      (devices) => {
+        if (open) setAccess({ token: sessionToken, admin: devices.some((device) => device.thisDevice && device.sessionAdmin) });
+      },
+      () => { if (open) setAccess((previous) => previous?.token === sessionToken ? previous : { token: sessionToken, admin: false }); },
+    );
+    return () => { open = false; };
+  }, [checked, sessionToken]);
+
+  const approve = useCallback(async (request: SignInRequestShown, trustedMachineName?: string) => {
+    setState({ status: "working", request });
+    const approval: SignInRequestApproval = { requestId, ...(trustedMachineName === undefined ? {} : { trustedMachineName }) };
     try {
-      await input.ceremony(input.approval);
+      if (approvalLinkSecret === undefined) await approveSignInRequest(approval);
+      else await signIn({ ...approval, approvalLinkSecret });
     } catch (cause) {
-      setState({ status: "ready", request: input.request, problem: problemOf(cause) });
+      setState({ status: "ready", request, problem: problemOf(cause) });
       return;
     }
-    onApproved();
-  }, [onApproved]);
+    onApproved(approvalLinkSecret === undefined);
+  }, [approvalLinkSecret, onApproved, requestId]);
 
-  // Only an account signed in here can refuse: the request was opened for it.
-  const refuse = useCallback(async (request: SignInRequestShown) => {
+  const refuse = async (request: SignInRequestShown) => {
     setState({ status: "working", request });
     try {
       await refuseSignInRequest(requestId);
@@ -75,20 +83,19 @@ export function ApproveSignInRequestPage({ visit, signedIn, onApproved }: { read
     } catch (cause) {
       setState({ status: "ready", request, problem: problemOf(cause) });
     }
-  }, [requestId]);
+  };
 
   const [autoStarted, setAutoStarted] = useState(false);
   useEffect(() => {
-    if (openedFrom !== "notification" || state.status !== "ready" || autoStarted) return;
+    if (openedFrom !== "notification" || !admin || state.status !== "ready" || autoStarted) return;
     setAutoStarted(true);
-    void approve({ request: state.request, ceremony: signIn, approval: { requestId } });
-  }, [openedFrom, state, autoStarted, approve, requestId]);
+    void approve(state.request);
+  }, [admin, openedFrom, state, autoStarted, approve]);
 
   const shownRequest = state.status === "ready" || state.status === "working" ? state.request : undefined;
   const trustOffer = shownRequest === undefined ? undefined : trustOfferOf(shownRequest.machine);
-  const approvalChosen: SignInRequestApproval = trustOffer !== undefined && trustChoice.trusted
-    ? { requestId, trustedMachineName: trustChoice.machineName }
-    : { requestId };
+  const canApprove = admin || approvalLinkSecret !== undefined;
+  const trustedMachineName = trustOffer !== undefined && trustChoice.trusted ? trustChoice.machineName : undefined;
 
   return (
     <Page><PageContent>
@@ -99,11 +106,12 @@ export function ApproveSignInRequestPage({ visit, signedIn, onApproved }: { read
       {shownRequest !== undefined ? (
         <Panel>
           <SignInRequestDetails request={shownRequest} />
-          {trustOffer !== undefined ? <TrustThisMachine choice={trustChoice} onChange={setTrustChoice} /> : null}
+          {canApprove && trustOffer !== undefined ? <TrustThisMachine choice={trustChoice} onChange={setTrustChoice} /> : null}
           {state.status === "working" ? <Spinner color="color" /> : (
             <>
-              <ActionButton emphasis="primary" onPress={() => void approve({ request: shownRequest, ceremony: signIn, approval: approvalChosen })}>Approve</ActionButton>
-              {signedIn ? <ActionButton emphasis="secondary" onPress={() => void refuse(shownRequest)}>Refuse</ActionButton> : null}
+              {canApprove ? <ActionButton emphasis="primary" onPress={() => void approve(shownRequest, trustedMachineName)}>Approve</ActionButton> : null}
+              {admin ? <ActionButton emphasis="secondary" onPress={() => void refuse(shownRequest)}>Refuse</ActionButton> : null}
+              {!canApprove ? signedIn && admin === undefined ? <Spinner color="color" /> : <Note>{signedIn ? "Session admin required" : "Sign in required"}</Note> : null}
             </>
           )}
         </Panel>

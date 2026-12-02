@@ -15,8 +15,8 @@ export function useVisit(): CurrentVisit {
     setHref(window.location.href);
   }, []);
   if (href === undefined) return { visit: undefined, goHome };
-  const requestId = signInRequestOfUrl(href);
-  if (requestId !== undefined) return { visit: { kind: "approve", requestId, openedFrom: "link" }, goHome };
+  const request = signInRequestOfUrl(href);
+  if (request !== undefined) return { visit: { kind: "approve", ...request, openedFrom: "link" }, goHome };
   const link = phoneLinkOfUrl(href);
   return { visit: link === undefined ? undefined : { kind: "addPhone", link }, goHome };
 }

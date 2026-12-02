@@ -21,8 +21,9 @@ export function createCheckIns(input: {
   readonly readSessionToken: () => Promise<string | undefined>;
   readonly post: (body: Readonly<Record<string, string>>) => Promise<unknown>;
   readonly now: () => number;
+  readonly isVisible?: () => boolean;
 }): CheckIns {
-  const { device, readSessionToken, post, now } = input;
+  const { device, readSessionToken, post, now, isVisible = () => true } = input;
   let last = Number.NEGATIVE_INFINITY;
   let making: Promise<void> | undefined;
 
@@ -33,7 +34,7 @@ export function createCheckIns(input: {
   };
 
   const make = async (): Promise<void> => {
-    last = now();
+    if (!isVisible()) return;
     try {
       const sessionToken = await readSessionToken();
       if (sessionToken === undefined) {
@@ -42,6 +43,8 @@ export function createCheckIns(input: {
       }
       const deviceSecret = await device.readSecret();
       const expoPushToken = await device.readPushToken().catch(() => undefined);
+      if (await readSessionToken() !== sessionToken || !isVisible()) return;
+      last = now();
       await post({ sessionToken, deviceSecret, kind: device.kind, osName: device.osName, ...(expoPushToken === undefined ? {} : { expoPushToken }) });
     } catch {
       // Nothing to show: the pages work without it.
@@ -51,6 +54,7 @@ export function createCheckIns(input: {
   return {
     signedIn: report,
     async seen() {
+      if (making !== undefined) return making;
       if (now() - last < AT_MOST_EVERY_MS) return;
       await report();
     },

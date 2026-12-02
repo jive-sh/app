@@ -2,13 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
-import { phoneApproval } from "../phoneApproval";
-import { addPasskeyHere, claimPhoneLink, loadAccount, storedToken, type PhoneLink } from "../session";
+import { addPasskeyHere, claimPhoneLink, loadAccount, type PhoneLink } from "../session";
 import { problemOf, Problem } from "../problem";
 import { ActionButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle } from "../theme/components";
 import { Page } from "./Screen";
 
-type Step = "claim" | "passkey" | "phoneApproval";
+type Step = "claim" | "passkey";
 
 type State =
   | { readonly status: "working"; readonly step: Step }
@@ -19,23 +18,16 @@ type State =
 const LABELS: Readonly<Record<Step, string>> = {
   claim: "Signing in",
   passkey: "Creating passkey",
-  phoneApproval: "Remote approval",
 };
 
-/**
- * `/add-phone?request=<id>&claim=<secret>`, opened in the app by scanning the QR code a signed-in computer shows. The
- * steps run on their own, since scanning was the person's yes: claim the session the computer approved, create a
- * passkey here for the account (the platform asks for the screen lock), and turn on phone approval (Android asks
- * to allow notifications). A step that fails stops with a button to retry from it. When the server refuses the passkey,
- * why is shown and phone approval is still turned on.
- */
-export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
+/** A phone link opens a session and then adds a passkey. Session admin is chosen separately in Sessions. */
+export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; readonly onDone: () => void }) {
   const [state, setState] = useState<State>({ status: "working", step: "claim" });
   useHoldRestart(state.status !== "done");
 
   const runFrom = useCallback(async (first: Step) => {
     let passkeyRefused: string | undefined;
-    const steps: ReadonlyArray<Step> = ["claim", "passkey", "phoneApproval"];
+    const steps: ReadonlyArray<Step> = ["claim", "passkey"];
     for (const step of steps.slice(steps.indexOf(first))) {
       setState({ status: "working", step });
       try {
@@ -43,11 +35,6 @@ export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
         if (step === "passkey") {
           const passkey = await addPasskeyHere();
           if (passkey.kind === "refused") passkeyRefused = passkey.problem;
-        }
-        if (step === "phoneApproval") {
-          const token = await storedToken();
-          if (token === undefined) throw new Problem("Sign in");
-          await phoneApproval.turnOn(token);
         }
       } catch (cause) {
         setState({ status: "stuck", step, problem: problemOf(cause) });
@@ -87,7 +74,7 @@ export function AddThisPhonePage({ link }: { readonly link: PhoneLink }) {
       {state.status === "done" ? (
         <Panel>
           <Heading>{state.username}</Heading>
-          <Note>✓ Remote approval on</Note>
+          <ActionButton emphasis="primary" onPress={onDone}>Done</ActionButton>
           {state.passkeyRefused !== undefined ? <ErrorText>{state.passkeyRefused}</ErrorText> : null}
         </Panel>
       ) : null}
