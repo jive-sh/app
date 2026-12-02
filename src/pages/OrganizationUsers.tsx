@@ -1,8 +1,6 @@
-import { api } from "@jive-sh/server-client";
 import { useState } from "react";
-import { useLiveQuery, useLiveSession } from "../liveQueries";
 import { useHoldRestart } from "../appUpdate";
-import { addUser, removeUser, setUserRole, type OrganizationUser, type Role } from "../organizationMemberships";
+import { addUser, removeUser, setUserRole, useOrganizationUsers, type OrganizationUser, type Role } from "../organizationUsersData";
 import { failureOf, problemOf } from "../problem";
 import { ActionButton, ErrorText, Text, TextField } from "../theme/components";
 import { Field, Row, RowAction, RowActions, RowName, RowTop, Segmented, Tag } from "../theme/rows";
@@ -15,8 +13,7 @@ const otherOf = (role: Role): Role => role === "owner" ? "member" : "owner";
 
 /** Users: who is in the organization and as what. Only an owner sees a role's change, Remove and Add. */
 export function OrganizationUsers({ organization: { name }, onLeft }: OrganizationPageProps) {
-  const token = useLiveSession();
-  const query = useLiveQuery(api.organizationMemberships.list, token === undefined ? "skip" : { sessionToken: token, name });
+  const query = useOrganizationUsers(name);
   const [problem, setProblem] = useState<{ username: string; label: string }>();
   const [working, setWorking] = useState<string>();
   const [removing, setRemoving] = useState<string>();

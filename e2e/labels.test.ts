@@ -128,7 +128,7 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
         { path: "/preferences", shown: "Appearance", label: "preferences" },
         { path: "/profile", shown: "Git email", label: "profile" },
         { path: orgPath, shown: "Disconnect", label: "connectors" },
-        { path: orgPath + "&tab=workflows", shown: "An installed workflow", label: "workflows" },
+        { path: orgPath + "&tab=workflows", shown: "Tasks", label: "workflows" },
         { path: orgPath + "&tab=billing", shown: "Query and mutation compute", label: "billing" },
         { path: orgPath + "&tab=users", shown: "Add", label: "users" },
         { path: "/organizations/new", shown: "Create", label: "new-organization" },

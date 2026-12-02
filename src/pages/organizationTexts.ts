@@ -1,11 +1,5 @@
-import type { BillingLine, WorkflowSummary } from "../organizationReads";
+import type { BillingLine } from "../organizationReads";
 import { isCurrencyUnit, usageFigure } from "../usageFigure/format";
-
-const count = (n: number): string => n.toLocaleString("en-US");
-
-/** A workflow's second line: what its tasks are doing, then where the others rest. */
-export const workflowText = ({ running, waiting, ends }: WorkflowSummary): string =>
-  [`${count(running)} running`, `${count(waiting)} waiting`, ...ends.map((end) => `${count(end.count)} ${end.name}`)].join(" · ");
 
 export const UNKNOWN = "unknown";
 

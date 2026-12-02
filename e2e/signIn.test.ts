@@ -519,7 +519,9 @@ test("Organization Billing and Workflows update open pages as new managed server
   ] } } });
   const workflow = organizationCard(MANAGED).getByRole("group", { name: "Workflow Live workflow sample", exact: true });
   yield* inBrowser("show the next workflow sample without reloading", () =>
-    workflow.getByText("2 running · 1 waiting · 3 Completed", { exact: true }).waitFor());
+    workflow.getByText("Completed · 3", { exact: true }).waitFor());
+  expect(yield* inBrowser("read running and waiting counts", () => workflow.innerText())).toContain("2 running");
+  expect(yield* inBrowser("read waiting tasks", () => workflow.innerText())).toContain("1 waiting");
 }));
 
 test("the third level is Connectors and Billing: each has its own address, and + New has neither", Effect.gen(function* () {
@@ -723,13 +725,25 @@ test("Appearance: System follows the browser, Light and Dark override it, and th
   yield* openHomeWithMachine("E2E studio");
   yield* inBrowser("open Preferences", () => tab("Preferences").click());
   yield* expectAddress("/preferences");
+  const token = yield* sessionToken();
+  expect(token).not.toBeNull();
+  const chooseAppearance = (label: "System" | "Light" | "Dark", appearance: "system" | "light" | "dark") => Effect.gen(function* () {
+    yield* inBrowser("choose " + label, () => appearanceOption(label).click());
+    const stored = () => Effect.promise(() => server.query(api.accounts.preferences, { sessionToken: token! }));
+    let saved = yield* stored();
+    for (let attempt = 0; attempt < 100 && saved.appearance !== appearance; attempt++) {
+      yield* Effect.sleep("50 millis");
+      saved = yield* stored();
+    }
+    expect(saved.appearance).toBe(appearance);
+  });
   expect(yield* inBrowser("read System", () => appearanceOption("System").getAttribute("aria-checked"))).toBe("true");
   yield* expectBackground("rgb(255, 255, 255)");
   yield* inBrowser("make the browser dark", () => browser.page.emulateMedia({ colorScheme: "dark" }));
   yield* expectBackground("rgb(18, 18, 18)");
   yield* screenshot("home-dark");
 
-  yield* inBrowser("choose Light", () => appearanceOption("Light").click());
+  yield* chooseAppearance("Light", "light");
   yield* expectBackground("rgb(255, 255, 255)");
   expect(yield* inBrowser("read the chosen label", () => appearanceOption("Light").textContent())).toBe("✓ Light");
   yield* screenshot("home-light");
@@ -738,10 +752,10 @@ test("Appearance: System follows the browser, Light and Dark override it, and th
   expect(yield* inBrowser("read Light", () => appearanceOption("Light").getAttribute("aria-checked"))).toBe("true");
   yield* expectBackground("rgb(255, 255, 255)");
 
-  yield* inBrowser("choose Dark", () => appearanceOption("Dark").click());
+  yield* chooseAppearance("Dark", "dark");
   yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
   yield* expectBackground("rgb(18, 18, 18)");
-  yield* inBrowser("choose System", () => appearanceOption("System").click());
+  yield* chooseAppearance("System", "system");
   yield* expectBackground("rgb(255, 255, 255)");
 }));
 
