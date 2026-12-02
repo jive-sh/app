@@ -6,9 +6,9 @@ import { ConvexHttpClient } from "convex/browser";
 import { Effect, Exit, Scope } from "effect";
 import { resolve } from "node:path";
 import { inBrowser, openWebsiteInBrowser, type WebsiteInBrowser } from "./support/browser";
-import { FAKE_TEAM, addPasskeyRow, fakeProjects, renameAccount, seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
+import { FAKE_TEAM, addPasskeyRow, fakeProjects, publishOrganizationSample, renameAccount, seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
 import { MACHINE_IP_ADDRESS, claimSignatureOf, createMachineKey, openMachineSignInRequest, type MachineKey, type MachineSignInRequest } from "./support/machine";
-import { answerUsage } from "./support/usage";
+import { publishUsage } from "./support/usage";
 import { serveWebsite } from "./support/website";
 
 /**
@@ -485,18 +485,18 @@ test("the selector under Organizations drops the organizations on Jive; choosing
   yield* inBrowser("show the account again", () => machineCard("E2E studio").waitFor());
 }));
 
-test("Billing says where an organization's server is hosted and, when Jive hosts it, what it used this month, in Convex's own names", Effect.gen(function* () {
+test("Organization Billing and Workflows update open pages as new managed server samples arrive", Effect.gen(function* () {
   yield* seedOrganizationWithServer({ username: yield* currentUsername(), name: MANAGED, convexServer: { hosting: "managed", url: "https://e2e-managed-123.convex.cloud", team: 4242 } });
   yield* seedOrganizationWithServer({ username: yield* currentUsername(), name: SELF_HOSTED, convexServer: { hosting: "selfHosted", url: "http://127.0.0.1:3299" } });
+  yield* publishOrganizationSample({ name: MANAGED, sample: { kind: "billing", value: { status: "unavailable" } } });
   yield* inBrowser("open the managed organization's billing", () => browser.page.goto(`${website.origin}/organizations?name=${MANAGED}&tab=billing`));
   yield* inBrowser("wait for Billing to load", () => hosting(MANAGED).waitFor());
   expect(yield* inBrowser("read its hosting", () => hosting(MANAGED).textContent())).toBe("HostingManaged");
-  yield* inBrowser("read that this account doesn't own it, or that its server doesn't answer", () => organizationCard(MANAGED).getByText(/^(Owners only|unknown)$/).waitFor());
-  yield* answerUsage({ page: browser.page, usage: [{ name: MANAGED, usage: { status: "measured", seedStatus: "partial", metrics: [
+  yield* inBrowser("show usage as unknown before a measured sample arrives", () => organizationCard(MANAGED).getByText("unknown", { exact: true }).waitFor());
+  yield* publishUsage({ name: MANAGED, usage: { status: "measured", seedStatus: "partial", metrics: [
     { metric: "actionComputeConvexGbHours", unit: "GB-hours", currentMonth: 0.4 }, { metric: "databaseIoGb", unit: "GB", currentMonth: 12.5 }, { metric: "functionCalls", unit: "calls", currentMonth: 1234567 }, { metric: "dataEgressGb", unit: "GB", currentMonth: 0 },
-  ] } }] });
-  yield* inBrowser("read it again", () => browser.page.reload());
-  yield* inBrowser("show the month", () => thisMonth(MANAGED).getByText("1,234,567", { exact: true }).waitFor());
+  ] } });
+  yield* inBrowser("show the next billing sample without reloading", () => thisMonth(MANAGED).getByText("1,234,567", { exact: true }).waitFor());
   expect(yield* inBrowser("read the month", () => thisMonth(MANAGED).textContent())).toContain("Function calls1,234,567");
   const zero = thisMonth(MANAGED).getByRole("button", { name: "Zero usage", exact: true });
   const egress = thisMonth(MANAGED).getByRole("group", { name: "Data egress", exact: true });
@@ -511,6 +511,15 @@ test("Billing says where an organization's server is hosted and, when Jive hosts
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=billing`);
   yield* inBrowser("wait for Billing to load", () => hosting(SELF_HOSTED).waitFor());
   expect(yield* inBrowser("read the self-hosted hosting", () => organizationCard(SELF_HOSTED).textContent())).toBe("HostingSelf-hosted");
+  yield* publishOrganizationSample({ name: MANAGED, sample: { kind: "workflows", value: { status: "read", workflows: [] } } });
+  yield* inBrowser("open the managed organization's workflows", () => browser.page.goto(`${website.origin}/organizations?name=${MANAGED}&tab=workflows`));
+  yield* inBrowser("show the known empty workflow list", () => organizationCard(MANAGED).getByText("None", { exact: true }).waitFor());
+  yield* publishOrganizationSample({ name: MANAGED, sample: { kind: "workflows", value: { status: "read", workflows: [
+    { name: "Live workflow sample", running: 2, waiting: 1, ends: [{ name: "Completed", count: 3 }] },
+  ] } } });
+  const workflow = organizationCard(MANAGED).getByRole("group", { name: "Workflow Live workflow sample", exact: true });
+  yield* inBrowser("show the next workflow sample without reloading", () =>
+    workflow.getByText("2 running · 1 waiting · 3 Completed", { exact: true }).waitFor());
 }));
 
 test("the third level is Connectors and Billing: each has its own address, and + New has neither", Effect.gen(function* () {

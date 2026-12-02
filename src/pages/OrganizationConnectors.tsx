@@ -1,32 +1,19 @@
 import { api } from "@jive-sh/server-client";
 import type { FunctionReturnType } from "convex/server";
-import { useCallback, useState } from "react";
 import { GITHUB_DEVICE_FLOW_LIVE } from "../githubDeviceFlow";
-import { mayConnectGitHub } from "../organizationGitHub";
-import { server, serverWithoutRenewal } from "../server";
-import { signedInToken } from "../session";
+import { useLiveQuery, useLiveSession } from "../liveQueries";
+import { failureOf } from "../problem";
 import { ErrorText, Text, Value } from "../theme/components";
 import { DenseRow, Dim, Fact, Row, RowName, RowTop } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
 import { ConnectorSelectors, type ConnectorCategory, type ConnectorOption } from "./ConnectorSelectors";
 import { GitHubConnection } from "./GitHubConnection";
 import type { OrganizationPageProps } from "./organizationTabs";
-import { useOrganizationRead } from "./useOrganizationRead";
 
 type Catalog = FunctionReturnType<typeof api.organizations.connectorGroups>;
 type Provider = Catalog["categories"][number]["connectors"][number];
 type Connection = Provider["connections"][number];
 type Choice = ConnectorOption & { readonly provider: Provider; readonly connection?: Connection };
-
-async function catalogOf(name: string, reader = server) {
-  const catalog = await reader.query(api.organizations.connectorGroups, { sessionToken: await signedInToken(), name });
-  const github = catalog.categories.flatMap(({ connectors }) => connectors).find(({ system }) => system === "github");
-  const canConnectGitHub = catalog.canConnect && GITHUB_DEVICE_FLOW_LIVE && github?.connectHosts.includes("app") === true
-    && await mayConnectGitHub(name, reader);
-  return { catalog, github, canConnectGitHub };
-}
-
-const catalogAfterConnection = (name: string) => catalogOf(name, serverWithoutRenewal);
 
 function choicesOf(catalog: Catalog, canConnectGitHub: boolean): ReadonlyArray<ConnectorCategory<Choice>> {
   return catalog.categories.map((category) => ({
@@ -48,12 +35,17 @@ function choicesOf(catalog: Catalog, canConnectGitHub: boolean): ReadonlyArray<C
 }
 
 export function OrganizationConnectors({ organization: { name } }: OrganizationPageProps) {
-  const [revision, setRevision] = useState(0);
-  const refresh = useCallback(() => setRevision((current) => current + 1), []);
-  const read = useOrganizationRead({ name, read: revision === 0 ? catalogOf : catalogAfterConnection, revision });
-  if (read.status === "loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
-  if (read.status === "failed") return <Row><ErrorText mt="0" text="left">{read.message}</ErrorText></Row>;
-  const { catalog, github, canConnectGitHub } = read.answer;
+  const token = useLiveSession();
+  const read = useLiveQuery(api.organizations.connectorGroups, token === undefined ? "skip" : { sessionToken: token, name });
+  const catalog = read.status === "success" ? read.data : undefined;
+  const github = catalog?.categories.flatMap(({ connectors }) => connectors).find(({ system }) => system === "github");
+  const mayConnect = catalog?.canConnect && GITHUB_DEVICE_FLOW_LIVE && github?.connectHosts.includes("app") === true;
+  const eligible = useLiveQuery(api.connections.connectable,
+    token !== undefined && mayConnect ? { sessionToken: token, system: "github" } : "skip");
+  if (read.status === "error") return <Row><ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText></Row>;
+  if (eligible.status === "error") return <Row><ErrorText mt="0" text="left">{failureOf(eligible.error)}</ErrorText></Row>;
+  if (catalog === undefined || (mayConnect && eligible.status === "pending")) return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
+  const canConnectGitHub = eligible.status === "success" && eligible.data.organizations.includes(name);
   const connectedToGitHub = github !== undefined && github.connections.length > 0;
   const showGitHub = catalog.canConnect && github !== undefined && (connectedToGitHub || canConnectGitHub);
   return (
@@ -72,7 +64,7 @@ export function OrganizationConnectors({ organization: { name } }: OrganizationP
         )}
         {showGitHub ? (
           <YStack style={{ display: choice?.system === "github" ? "flex" : "none" }}>
-            <GitHubConnection name={name} connected={connectedToGitHub} canConnect={canConnectGitHub} onChanged={refresh} />
+            <GitHubConnection name={name} connected={connectedToGitHub} canConnect={canConnectGitHub} />
           </YStack>
         ) : null}
         {choice?.connection === undefined ? null : choice.connection.resources.length === 0 ? (

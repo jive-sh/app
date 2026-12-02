@@ -1,11 +1,12 @@
 import { api } from "@jive-sh/server-client";
+import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
 import { checkIns } from "./deviceCheckIn/checkIns";
 import { phoneApproval } from "./phoneApproval";
 import { failureOf, isAlreadyHere, Problem } from "./problem";
-import { server, serverWithoutRenewal, sessionRenewal } from "./server";
+import { server, serverWithoutRenewal, sessionRenewal, validateSessionAccount } from "./server";
 import { clearPreferencesIfSignedOut, endSession, readSessionToken, rememberSession, sessionIsCurrent } from "./sessionState";
 
 /**
@@ -106,7 +107,7 @@ export async function loadSession(renewOnForeground = false): Promise<Session | 
       await sessionRenewal.renew(token, "foreground");
       if (!await sessionIsCurrent(token)) continue;
     }
-    const account = await serverWithoutRenewal.query(api.accounts.me, { sessionToken: token });
+    const account = await validateSessionAccount(token);
     if (account === null) await endSession(token);
     else if (await sessionIsCurrent(token)) return { token, account };
   }
@@ -142,14 +143,6 @@ export async function approveSignInRequest({ requestId, trustedMachineName }: Si
 }
 
 /**
- * What the approval page shows of a request: the programs asking, the machine (absent for the Jive app and jive 0.12
- * or older) and the address it came from; null once it is unknown, expired or claimed.
- */
-export async function describeSignInRequest(requestId: SignInRequestId) {
-  return await server.query(api.signInRequests.describe, { requestId });
-}
-
-/**
  * "Add a phone", on the computer: asks for one of the account's passkeys and opens a link for the phone with it
  * (`keychain:openPhoneLink`), returning what the QR code carries. The phone claims a session with it, once, within ten
  * minutes, and may then create a passkey of its own.
@@ -160,11 +153,6 @@ export async function openPhoneLink(): Promise<PhoneLink & { readonly expiresAt:
   const response = await withoutRestart(() => deviceCredentials.usePasskey(options));
   const link = await server.action(api.keychain.openPhoneLink, { sessionToken, challenge: options.challenge, response });
   return { requestId: link.requestId as SignInRequestId, claimSecret: link.claimSecret, expiresAt: link.expiresAt };
-}
-
-/** Whether the phone has claimed the link yet: the request reads as gone once claimed (or expired). */
-export async function phoneLinkClaimed(link: PhoneLink): Promise<boolean> {
-  return await server.query(api.signInRequests.describe, { requestId: link.requestId }) === null;
 }
 
 /** On the phone: claims the session the computer approved and keeps it here. */
@@ -201,20 +189,8 @@ export async function addPasskeyHere(): Promise<PasskeyAdded> {
   return { kind: "added" };
 }
 
-/** The account's devices, this one first, then the last active (`linkedDevices:list`). */
-export async function loadDevices(reader = server) {
-  await checkIns.settled();
-  return (await reader.query(api.linkedDevices.list, { sessionToken: await signedInToken() })).devices;
-}
-
-export type Device = Awaited<ReturnType<typeof loadDevices>>[number];
-
-/** A device's sign-ins and requests, the newest first (`linkedDevices:history`, kept 90 days). */
-export async function loadHistory(deviceId: string) {
-  return await server.query(api.linkedDevices.history, { sessionToken: await signedInToken(), deviceId });
-}
-
-export type HistoryEntry = Awaited<ReturnType<typeof loadHistory>>[number];
+export type Device = FunctionReturnType<typeof api.linkedDevices.list>["devices"][number];
+export type HistoryEntry = FunctionReturnType<typeof api.linkedDevices.history>[number];
 
 /** Gives the device a name; a blank one goes back to the name it reports. */
 export async function renameDevice(input: { readonly deviceId: string; readonly name: string }): Promise<void> {
@@ -230,15 +206,7 @@ export async function untrustDevice(deviceId: string): Promise<void> {
   await server.mutation(api.linkedDevices.untrust, { sessionToken: await signedInToken(), deviceId });
 }
 
-/**
- * The account's SSH public key, one OpenSSH line (`ssh-ed25519 … <handle>@jive.sh`), which the server holds and signs
- * with, and its passkeys, the oldest first (`keychain:list`).
- */
-export async function loadKeychain() {
-  return await server.query(api.keychain.list, { sessionToken: await signedInToken() });
-}
-
-export type Passkey = Awaited<ReturnType<typeof loadKeychain>>["passkeys"][number];
+export type Passkey = FunctionReturnType<typeof api.keychain.list>["passkeys"][number];
 
 /** Names a passkey; a blank name leaves it without one. */
 export async function renamePasskey(input: { readonly passkeyId: string; readonly name: string }): Promise<void> {
@@ -279,14 +247,7 @@ export async function addPasskey(): Promise<void> {
   await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response });
 }
 
-/**
- * The signed-in account's organizations, with their repositories and recorded Convex servers (`organizations:list`).
- */
-export async function loadOrganizations() {
-  return await server.query(api.organizations.list, { sessionToken: await signedInToken() });
-}
-
-export type Organization = Awaited<ReturnType<typeof loadOrganizations>>[number];
+export type Organization = FunctionReturnType<typeof api.organizations.list>[number];
 
 /**
  * What creating an organization asks for its Convex server: `managed`, a server Jive creates in its own Convex team, or

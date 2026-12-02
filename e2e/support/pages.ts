@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import type { Page } from "playwright";
 import { inBrowser } from "./browser";
 import { seedOrganization, seedOrganizationWithServer } from "./localServer";
-import { answerUsage } from "./usage";
+import { publishUsage, serveBillingFixture } from "./usage";
 import { createMachineKey, openMachineSignInRequest } from "./machine";
 
 /** Every metric Convex names, each with a figure as long as one gets. */
@@ -146,9 +146,11 @@ export const walkPages = Effect.fn(function* <R>(input: {
   const username = organizationAccount!.username;
   const names = { plain: `l-plain-${run}`, managed: `l-managed-${run}`, hosted: `l-hosted-${run}` };
   yield* seedOrganization({ username, organizationName: names.plain, repository: { repositoryId: `${Date.now()}`, repositoryOwnerId: "920000", owner: "e2e-owner", name: "e2e-repository" } });
-  yield* seedOrganizationWithServer({ username, name: names.managed, convexServer: { hosting: "managed", url: "https://l-managed-123.convex.cloud", team: 4242 } });
+  const billingFixture = { status: "measured", seedStatus: "complete", metrics: EVERY_METRIC } as const;
+  const billingUrl = yield* serveBillingFixture(billingFixture);
+  yield* seedOrganizationWithServer({ username, name: names.managed, convexServer: { hosting: "managed", url: billingUrl, team: 4242 } });
   yield* seedOrganizationWithServer({ username, name: names.hosted, convexServer: { hosting: "selfHosted", url: "http://127.0.0.1:3299" } });
-  yield* answerUsage({ page, usage: [{ name: names.managed, usage: { status: "measured", seedStatus: "complete", metrics: EVERY_METRIC } }] });
+  yield* publishUsage({ name: names.managed, usage: billingFixture });
   yield* goto("/organizations");
   yield* inBrowser("drop the list", () => page.getByRole("tablist", { name: "Organization", exact: true }).getByRole("tab").click());
   yield* inBrowser("list the organizations", () => button(names.plain).waitFor());
@@ -160,10 +162,14 @@ export const walkPages = Effect.fn(function* <R>(input: {
   ]) {
     yield* goto(`/organizations?name=${name}`);
     yield* inBrowser("show the organization", () => page.getByRole("group", { name: `Organization ${name}`, exact: true }).waitFor());
+    yield* inBrowser("show the connector categories", () => page.getByRole("tablist", { name: "Connector category", exact: true }).waitFor());
     yield* settle;
     yield* each({ name: `organization ${name.slice(0, -9)}`, required: ["Connectors", "Billing", "+ New"] });
     yield* goto(`/organizations?name=${name}&tab=billing`);
     yield* inBrowser("show the billing", () => page.getByRole("group", { name: "Hosting", exact: true }).waitFor());
+    if (name === names.managed) {
+      yield* inBrowser("show the measured month", () => page.getByRole("group", { name: "This month", exact: true }).waitFor());
+    }
     yield* settle;
     yield* each({ name: `organization ${name.slice(0, -9)}, billing`, required: ["Connectors", "Billing", ...required] });
     yield* inBrowser("open the dropdown", () => page.getByRole("tab", { name, exact: true }).click());

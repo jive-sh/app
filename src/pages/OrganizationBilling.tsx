@@ -1,25 +1,30 @@
+import { api } from "@jive-sh/server-client";
+import { useLiveQuery, useLiveSession } from "../liveQueries";
+import { failureOf } from "../problem";
 import { useState } from "react";
 import { Linking } from "react-native";
-import { loadBilling, type BillingLine, type MeasuredUsage } from "../organizationReads";
+import type { BillingLine, MeasuredUsage } from "../organizationReads";
 import { ErrorText, Text, Value } from "../theme/components";
 import { DenseRow, Dim, Fact, Row, RowAction, RowLabel } from "../theme/rows";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { billingLineTexts, costText, dayText, monthEndText, UNKNOWN, hasZeroUsage } from "./organizationTexts";
-import { useOrganizationRead } from "./useOrganizationRead";
 
 const HOSTINGS = { none: "None", selfHosted: "Self-hosted", managed: "Managed" } as const;
 
 /** Billing: where the organization's server is hosted and, when Jive hosts it, what it used this month and what that comes to. */
-export function OrganizationBilling({ organization: { name } }: OrganizationPageProps) {
-  const read = useOrganizationRead({ name, read: loadBilling });
-  if (read.status === "loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
-  if (read.status === "failed") return <Row><ErrorText mt="0" text="left">{read.message}</ErrorText></Row>;
-  const billing = read.answer;
+export function OrganizationBilling({ organization: { name, convexServer } }: OrganizationPageProps) {
+  const sessionToken = useLiveSession();
+  const read = useLiveQuery(api.organizations.billingSnapshot, sessionToken === undefined ? "skip" : { sessionToken, name });
+  if (read.status === "error") return <Row><ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText></Row>;
+  if (read.status === "pending") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
+  const billing = read.data;
+  const hosting = billing?.hosting ?? convexServer?.hosting ?? "none";
   return (
     <>
-      <Fact name="Hosting"><Value fontSize={15}>{HOSTINGS[billing.hosting]}</Value></Fact>
-      {billing.hosting !== "managed" ? null
+      <Fact name="Hosting"><Value fontSize={15}>{HOSTINGS[hosting]}</Value></Fact>
+      {billing === null ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
+        : billing.hosting !== "managed" ? null
         : billing.usage.status === "ownersOnly" ? <Fact name="Usage"><Value fontSize={15}>Owners only</Value></Fact>
           : billing.usage.status === "unavailable" ? <Fact name="Usage"><Value fontSize={15}>{UNKNOWN}</Value></Fact>
             : <Month usage={billing.usage} />}

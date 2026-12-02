@@ -1,4 +1,5 @@
 import { deployment } from "@jive-sh/server-client";
+import type { MeasuredUsage, Workflows } from "../../src/organizationReads";
 import { Deferred, Effect, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { existsSync, readFileSync } from "node:fs";
@@ -204,4 +205,34 @@ export const renameAccount = Effect.fn(function* (input: { readonly from: string
   const file = resolve(SCRATCH_DIR, "accounts.jsonl");
   yield* Effect.promise(() => Bun.write(file, rows.map((row) => JSON.stringify(shownAs(row) === input.from ? { ...row, username: input.to } : row)).join("\n")));
   yield* runToCompletion({ command: "bunx", args: ["convex", "import", "--table", "accounts", "--replace", "--yes", "--format", "jsonLines", file], cwd: SERVER_DIR });
+});
+
+type OrganizationSample =
+  | { readonly kind: "billing"; readonly value: MeasuredUsage | { readonly status: "unavailable" } }
+  | { readonly kind: "workflows"; readonly value: Workflows };
+
+/** Deliver a provider sample to the same anonymous backend the browser subscribes to. */
+export const publishOrganizationSample = Effect.fn(function* ({ name, sample }: {
+  readonly name: string;
+  readonly sample: OrganizationSample;
+}) {
+  yield* localDeploymentUrls();
+  const printed = yield* runToCompletion({ command: "bunx", args: ["convex", "data", "organizations", "--format", "jsonArray", "--limit", "1000"], cwd: SERVER_DIR });
+  const rows = JSON.parse(printed.slice(printed.indexOf("["), printed.lastIndexOf("]") + 1)) as ReadonlyArray<{
+    readonly _id: string;
+    readonly name: string;
+    readonly convexServer?: { readonly hosting: string; readonly url: string; readonly team?: number };
+  }>;
+  const organization = rows.find((row) => row.name === name);
+  const target = organization?.convexServer;
+  if (organization === undefined || target?.hosting !== "managed" || target.team === undefined) {
+    return yield* Effect.fail("Managed snapshot fixture missing for " + name);
+  }
+
+  const sampledAt = Date.now();
+  const date = new Date(sampledAt);
+  const month = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+  const reading = { ...sample, organizationId: organization._id, target: { url: target.url, team: target.team }, sampledAt,
+    ...(sample.kind === "billing" ? { month } : {}) };
+  yield* runToCompletion({ command: "bunx", args: ["convex", "run", "organizationSnapshots:publish", JSON.stringify({ reading })], cwd: SERVER_DIR });
 });

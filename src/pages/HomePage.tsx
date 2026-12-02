@@ -11,9 +11,8 @@ import { CommunityHome } from "./CommunityHome";
 import { Page } from "./Screen";
 
 
-export function HomePage({ account, checked, onLogOut }: {
+export function HomePage({ account, onLogOut }: {
   readonly account: Account;
-  readonly checked: number;
   readonly onLogOut: () => void;
 }) {
   const { place, go } = usePlace();
@@ -51,7 +50,7 @@ export function HomePage({ account, checked, onLogOut }: {
 
   return (
     <Page header={header}>
-      {place.page === "linkedDevices" ? <SessionsPage checked={checked} onLogOut={onLogOut} />
+      {place.page === "linkedDevices" ? <SessionsPage onLogOut={onLogOut} />
         : place.page === "keychain" ? <KeychainPage />
           : place.page === "profile" ? <ProfilePage account={account} />
             : <PreferencesPage />}

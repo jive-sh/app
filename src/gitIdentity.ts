@@ -6,10 +6,8 @@ export type GitIdentity = {
   readonly gitEmail: string | null;
 };
 
-const gitIdentity = makeFunctionReference<"query", { sessionToken: string }, GitIdentity>("accounts:gitIdentity");
+export const gitIdentity = makeFunctionReference<"query", { sessionToken: string }, GitIdentity>("accounts:gitIdentity");
 const setGitIdentity = makeFunctionReference<"mutation", { sessionToken: string } & Partial<GitIdentity>, GitIdentity>("accounts:setGitIdentity");
-
-export const loadGitIdentity = async () => await server.query(gitIdentity, { sessionToken: await signedInToken() });
 
 export const saveGitIdentity = async (changes: Partial<GitIdentity>) =>
   await server.mutation(setGitIdentity, { sessionToken: await signedInToken(), ...changes });

@@ -1,21 +1,14 @@
 import { api } from "@jive-sh/server-client";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { liveClient, useLiveQuery } from "./liveQueries";
 import { preferenceStorage, withLegacyMigration } from "./preferenceStorage";
 import { preferenceValues, type Preferences } from "./preferences";
 import { failureOf, isSessionEnded } from "./problem";
 import { server } from "./server";
 import type { Session } from "./session";
-import { readSessionPreferences, sessionIsCurrent, writeSessionPreferences } from "./sessionState";
+import { endSession, readSessionPreferences, sessionIsCurrent, writeSessionPreferences } from "./sessionState";
 
-interface View {
-  readonly ready: boolean;
-  readonly values: Preferences;
-  readonly problem?: string | undefined;
-}
-
-const signedOut: View = { ready: true, values: {} };
-const emptySubscription = () => () => {};
-const signedOutView = () => signedOut;
+const signedOut = { ready: true, values: {} };
 const ignore = () => {};
 let migrating = Promise.resolve();
 
@@ -31,19 +24,18 @@ function cachedValues(contents: string | undefined, owner: string): Preferences 
   }
 }
 
-async function carryOver(sessionToken: string, saved: Preferences): Promise<Preferences> {
+async function carryOver(sessionToken: string, saved: Preferences): Promise<void> {
   const raw = await preferenceStorage.readLegacy();
-  if (Object.values(raw).every((value) => value === null)) return saved;
+  if (Object.values(raw).every((value) => value === null)) return;
   const legacy = preferenceValues(raw);
   const changes = {
     ...(saved.appearance === undefined && legacy.appearance !== undefined ? { appearance: legacy.appearance } : {}),
     ...(saved.theme === undefined && legacy.theme !== undefined ? { theme: legacy.theme } : {}),
     ...(saved.tabStyle === undefined && legacy.tabStyle !== undefined ? { tabStyle: legacy.tabStyle } : {}),
   };
-  if (!await sessionIsCurrent(sessionToken)) return saved;
-  const values = Object.keys(changes).length === 0 ? saved : await server.mutation(api.accounts.setPreferences, { sessionToken, ...changes });
+  if (!await sessionIsCurrent(sessionToken)) return;
+  if (Object.keys(changes).length !== 0) await server.mutation(api.accounts.setPreferences, { sessionToken, ...changes });
   await preferenceStorage.forgetLegacy();
-  return values;
 }
 
 function migrateOnce(read: () => Promise<void>): Promise<void> {
@@ -52,94 +44,71 @@ function migrateOnce(read: () => Promise<void>): Promise<void> {
   return next;
 }
 
-/** Owns one session's confirmed values and optimistic edits. Reads and writes are processed in their requested order. */
-function preferenceSession(sessionToken: string, owner: string) {
-  let view: View = { ready: false, values: {} };
-  let saved: Preferences = {};
-  let problem: string | undefined;
-  let ready = false;
-  let migrated = false;
-  let refreshQueued = false;
-  let pending = Promise.resolve();
-  const edits = new Set<Preferences>();
-  const listeners = new Set<() => void>();
+type PreferenceSnapshot = { token: string; owner: string; values: Preferences };
 
-  const publish = () => {
-    const values = Object.assign({}, saved, ...edits);
-    view = { ready, values, problem };
-    for (const listener of listeners) listener();
-  };
-  const cache = async () => {
-    await writeSessionPreferences(sessionToken, JSON.stringify({ owner, values: saved })).catch(ignore);
-  };
-
-  function refresh() {
-    if (refreshQueued) return;
-    refreshQueued = true;
-    pending = pending.then(async () => {
-      try {
-        if (!ready) {
-          const cached = cachedValues(await readSessionPreferences(sessionToken).catch(() => undefined), owner);
-          if (cached !== undefined) {
-            saved = cached;
-            ready = true;
-            publish();
-          }
-        }
-        const read = async () => {
-          if (!await sessionIsCurrent(sessionToken)) return;
-          saved = await server.query(api.accounts.preferences, { sessionToken });
-          if (!migrated) {
-            saved = await carryOver(sessionToken, saved);
-            migrated = true;
-          }
-        };
-        if (migrated) await read(); else await migrateOnce(read);
-        problem = undefined;
-        await cache();
-      } catch (cause) {
-        if (!isSessionEnded(cause)) problem = failureOf(cause);
-      } finally {
-        ready = true;
-        refreshQueued = false;
-        publish();
-      }
-    });
-  }
-
-  function choose(changes: Preferences) {
-    edits.add(changes);
-    problem = undefined;
-    publish();
-    pending = pending.then(async () => {
-      try {
-        if (!await sessionIsCurrent(sessionToken)) return;
-        saved = await server.mutation(api.accounts.setPreferences, { sessionToken, ...changes });
-        problem = undefined;
-        await cache();
-      } catch (cause) {
-        if (!isSessionEnded(cause)) problem = "Preferences not saved";
-      } finally {
-        edits.delete(changes);
-        publish();
-      }
-    });
-  }
-
-  return {
-    refresh, choose, snapshot: () => view,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
-  };
-}
-
-export function useAccountPreferences(session: Session | undefined, checked: number) {
+export function useAccountPreferences(session: Session | undefined) {
   const token = session?.token;
   const owner = session === undefined ? undefined : JSON.stringify([session.account.createdAt, session.account.username]);
-  const controller = useMemo(() => token === undefined || owner === undefined ? undefined : preferenceSession(token, owner), [token, owner]);
-  const view = useSyncExternalStore(controller?.subscribe ?? emptySubscription, controller?.snapshot ?? signedOutView);
-  useEffect(() => { controller?.refresh(); }, [controller, checked]);
-  return { ...view, choose: controller?.choose ?? ignore };
+  const args = token === undefined ? "skip" : { sessionToken: token };
+  const query = useLiveQuery(api.accounts.preferences, args);
+  const saved = query.status === "success" ? query.data : undefined;
+  const [cache, setCache] = useState<PreferenceSnapshot>();
+  const [confirmed, setConfirmed] = useState<PreferenceSnapshot>();
+  const [problem, setProblem] = useState<{ token: string; message?: string }>();
+  const [pending, setPending] = useState<{ token: string; count: number }>();
+  const hasPendingWrites = pending !== undefined && pending.token === token && pending.count > 0;
+  const migration = useMemo(() => ({ started: false }), [token, owner]);
+
+  useEffect(() => {
+    if (token === undefined || owner === undefined) return;
+    let current = true;
+    void readSessionPreferences(token).then((contents) => {
+      const values = cachedValues(contents, owner);
+      if (current && values !== undefined) setCache({ token, owner, values });
+    }).catch(ignore);
+    return () => { current = false; };
+  }, [token, owner]);
+
+  useEffect(() => {
+    if (token === undefined || owner === undefined || saved === undefined || hasPendingWrites) return;
+    setConfirmed({ token, owner, values: saved });
+    void writeSessionPreferences(token, JSON.stringify({ owner, values: saved })).catch(ignore);
+    if (!migration.started) {
+      migration.started = true;
+      void migrateOnce(async () => {
+        if (await sessionIsCurrent(token)) await carryOver(token, saved);
+      }).catch((cause) => {
+        if (!isSessionEnded(cause)) setProblem({ token, message: failureOf(cause) });
+      });
+    }
+  }, [token, owner, saved, hasPendingWrites, migration]);
+
+  const choose = useMemo(() => {
+    if (token === undefined) return ignore;
+    return (changes: Preferences) => {
+      setProblem({ token });
+      setPending((current) => ({ token, count: current?.token === token ? current.count + 1 : 1 }));
+      const input = { sessionToken: token };
+      void liveClient.mutation(api.accounts.setPreferences, { ...input, ...changes }, {
+        optimisticUpdate(store) {
+          const previous = store.getQuery(api.accounts.preferences, input);
+          if (previous !== undefined) store.setQuery(api.accounts.preferences, input, { ...previous, ...changes });
+        },
+      }).catch((cause) => {
+        if (isSessionEnded(cause)) void endSession(token);
+        else setProblem({ token, message: "Preferences not saved" });
+      }).finally(() => setPending((current) => current?.token === token ? { token, count: current.count - 1 } : current));
+    };
+  }, [token]);
+
+  if (token === undefined) return { ...signedOut, choose };
+  const snapshot = confirmed?.token === token && confirmed.owner === owner ? confirmed : cache;
+  const previousValues = snapshot?.token === token && snapshot.owner === owner ? snapshot.values : undefined;
+  return {
+    ready: saved !== undefined || previousValues !== undefined || query.status === "error",
+    values: saved ?? previousValues ?? {},
+    problem: (problem?.token === token ? problem.message : undefined)
+      ?? (query.status === "error" && !isSessionEnded(query.error) ? failureOf(query.error) : undefined),
+    choose,
+  };
 }

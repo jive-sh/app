@@ -1,8 +1,9 @@
+import { api } from "@jive-sh/server-client";
+import { useLiveQuery } from "../liveQueries";
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
-import { approveSignInRequest, describeSignInRequest, loadDevices, refuseSignInRequest, signIn, type SignInRequestApproval } from "../session";
-import { serverWithoutRenewal } from "../server";
+import { approveSignInRequest, refuseSignInRequest, signIn, type SignInRequestApproval } from "../session";
 import { failureOf, problemOf } from "../problem";
 import { trustOfferOf } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";
@@ -20,47 +21,38 @@ type State =
   | { readonly status: "failed"; readonly message: string };
 
 /** A requester's link authorizes a direct sign-in ceremony. A notification uses the current session admin. */
-export function ApproveSignInRequestPage({ visit, sessionToken, checked, onApproved }: {
+export function ApproveSignInRequestPage({ visit, sessionToken, onApproved }: {
   readonly visit: ApprovalVisit;
   readonly sessionToken: string | undefined;
-  readonly checked: number;
   readonly onApproved: (keptSession: boolean) => void;
 }) {
   const { requestId, openedFrom, approvalLinkSecret } = visit;
-  const [access, setAccess] = useState<{ token: string; admin: boolean }>();
   const signedIn = sessionToken !== undefined;
-  const admin = access?.token === sessionToken ? access?.admin : undefined;
+  const requestRead = useLiveQuery(api.signInRequests.describe, { requestId });
+  const devices = useLiveQuery(api.linkedDevices.list, sessionToken === undefined ? "skip" : { sessionToken });
+  const admin = devices.status === "success" ? devices.data.devices.some((device) => device.thisDevice && device.sessionAdmin)
+    : devices.status === "error" ? false : undefined;
   const [state, setState] = useState<State>({ status: "starting" });
   const [trustChoice, setTrustChoice] = useState<TrustChoice>({ trusted: false, machineName: "" });
   useHoldRestart(state.status !== "failed" && state.status !== "refused");
 
+  const request = requestRead.status === "success" ? requestRead.data : undefined;
+  const requestError = requestRead.status === "error" ? requestRead.error : undefined;
   useEffect(() => {
-    describeSignInRequest(requestId).then(
-      (request) => {
-        if (request === null) {
-          setState({ status: "failed", message: "Expired" });
-        } else if (request.status !== "pending") {
-          setState({ status: "failed", message: "✓ Already approved" });
-        } else {
-          setTrustChoice({ trusted: false, machineName: request.machine === undefined ? "" : request.machine.name });
-          setState({ status: "ready", request });
-        }
-      },
-      (cause: unknown) => setState({ status: "failed", message: failureOf(cause) }),
-    );
-  }, [requestId]);
+    setState((current) => {
+      if (current.status === "working" || current.status === "refused") return current;
+      if (requestError !== undefined) return { status: "failed", message: failureOf(requestError) };
+      if (request === undefined) return current;
+      if (request === null) return { status: "failed", message: "Expired" };
+      if (request.status !== "pending") return { status: "failed", message: "✓ Already approved" };
+      return { status: "ready", request, ...(current.status === "ready" ? { problem: current.problem } : {}) };
+    });
+  }, [request, requestError]);
 
+  const machineName = request?.machine?.name ?? "";
   useEffect(() => {
-    if (sessionToken === undefined) return;
-    let open = true;
-    void loadDevices(serverWithoutRenewal).then(
-      (devices) => {
-        if (open) setAccess({ token: sessionToken, admin: devices.some((device) => device.thisDevice && device.sessionAdmin) });
-      },
-      () => { if (open) setAccess((previous) => previous?.token === sessionToken ? previous : { token: sessionToken, admin: false }); },
-    );
-    return () => { open = false; };
-  }, [checked, sessionToken]);
+    setTrustChoice((current) => current.trusted ? current : { ...current, machineName });
+  }, [machineName]);
 
   const approve = useCallback(async (request: SignInRequestShown, trustedMachineName?: string) => {
     setState({ status: "working", request });

@@ -1,5 +1,6 @@
 import { Effect } from "effect";
-import { chromium, type Page } from "playwright";
+import { chromium, type CDPSession, type Page } from "playwright";
+import { installFixtureSocket } from "./fixtureSocket";
 
 /**
  * The website in headless Chromium, with a software passkey: Chrome's virtual WebAuthn authenticator (CTAP2,
@@ -9,6 +10,8 @@ import { chromium, type Page } from "playwright";
  */
 export interface WebsiteInBrowser {
   readonly page: Page;
+  copyPasskeyTo(target: WebsiteInBrowser): Promise<void>;
+  readonly authenticator: { readonly id: string; readonly devtools: CDPSession };
   /** Uncaught errors the page threw, in order. */
   readonly pageErrors: ReadonlyArray<string>;
 }
@@ -40,10 +43,26 @@ export const openWebsiteInBrowser = Effect.fn(function* (input: {
     }));
   }
 
+  if (input.localServerUrl === input.origin) {
+    yield* inBrowser("use the test backend fixture for Convex subscriptions", () => page.addInitScript(installFixtureSocket, { origin: input.productionServerUrl }));
+  } else yield* inBrowser("route Convex subscriptions to the local backend", () => page.addInitScript(({ production, local }) => {
+    const Socket = globalThis.WebSocket;
+    globalThis.WebSocket = class LocalWebSocket extends Socket {
+      constructor(input: string | URL, protocols?: string | string[]) {
+        const url = new URL(input);
+        if (url.host === new URL(production).host) {
+          const backend = new URL(local);
+          url.host = backend.host;
+          url.protocol = backend.protocol === "https:" ? "wss:" : "ws:";
+        }
+        super(url, protocols);
+      }
+    };
+  }, { production: input.productionServerUrl, local: input.localServerUrl }));
   const devtools = yield* inBrowser("open DevTools", () => context.newCDPSession(page));
-  yield* inBrowser("add a virtual authenticator", async () => {
+  const { authenticatorId } = yield* inBrowser("add a virtual authenticator", async () => {
     await devtools.send("WebAuthn.enable");
-    await devtools.send("WebAuthn.addVirtualAuthenticator", {
+    return await devtools.send("WebAuthn.addVirtualAuthenticator", {
       options: {
         protocol: "ctap2",
         transport: "internal",
@@ -54,6 +73,13 @@ export const openWebsiteInBrowser = Effect.fn(function* (input: {
       },
     });
   });
-  return { page, pageErrors } satisfies WebsiteInBrowser;
+  return { page, pageErrors, authenticator: { devtools, id: authenticatorId }, async copyPasskeyTo(target) {
+    const { credentials } = await devtools.send("WebAuthn.getCredentials", { authenticatorId });
+    if (credentials.length !== 1) throw new Error("Expected one test passkey");
+    await target.authenticator.devtools.send("WebAuthn.addCredential", {
+      authenticatorId: target.authenticator.id,
+      credential: credentials[0]!,
+    });
+  } } satisfies WebsiteInBrowser;
 });
 
