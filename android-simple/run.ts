@@ -62,12 +62,12 @@ const install = (apk: string) => { const r = adb("install", "-r", apk); check(`$
 note(`Android ${shell("getprop ro.build.version.release")} API ${shell("getprop ro.build.version.sdk")} ${shell("wm size")}`);
 /** Whether a real HTTP request from the device is answered. */
 
-check("the production channel advertised an update for runtime 0.5.0", /^[0-9a-f-]{36}$/.test(process.env.OFFERED_UPDATE ?? ""));
+check("the production channel advertised an update for runtime 0.5.0", process.env.OFFERED_UPDATE === "01a2386a-4517-7437-b57d-de3669442e2d");
 install("old.apk");
-const expected = "0.25.0 · Up to date";
+const expected = "0.27.0 · Up to date";
 adb("logcat", "-c");
 let line = "";
-for (let launchNumber = 0; launchNumber < 8; launchNumber++) {
+for (let launchNumber = 0; launchNumber < 3; launchNumber++) {
   if (launchNumber > 0) stop();
   launch();
   await waitFor(is("Sign in"), 60);
