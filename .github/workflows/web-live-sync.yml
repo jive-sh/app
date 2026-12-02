@@ -1,0 +1,30 @@
+name: Live sync web verification
+on:
+  push:
+    branches: [web-live-sync]
+permissions:
+  contents: read
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix: { time: [1] }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: node node_modules/jive-abstract-app-expo/postinstall.cjs || true
+      - run: bun run jive:cicd:build
+      - run: bun run jive:cicd:audit
+      - run: npx playwright install-deps chromium
+      - name: Supply measured data to the Billing layout fixture
+        run: git apply android-redesign/billing-fixture.patch
+      - run: bun run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "web-${{ matrix.time }}", path: .e2e/layout, include-hidden-files: true, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        with: { name: production-web, path: dist/web/Production, include-hidden-files: true, retention-days: 3 }
