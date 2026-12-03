@@ -1,9 +1,12 @@
 import { api, convexUrl } from "@jive-sh/server-client";
 import { ConvexHttpClient } from "convex/browser";
+import { makeFunctionReference } from "convex/server";
+import { Effect, Option } from "effect";
 import { isVisible } from "./foreground";
+import { AccessTokenRefused, createOrganizationServers } from "./organizationServer";
 import { isSessionEnded, isSessionEndedReason } from "./problem";
 import { createSessionRenewal } from "./sessionRenewal";
-import { endSession, sessionIsCurrent, writeSessionExpiry } from "./sessionState";
+import { endSession, onSessionEnded, readSessionToken, sessionIsCurrent, writeSessionExpiry } from "./sessionState";
 
 const client = new ConvexHttpClient(convexUrl);
 export const sessionRenewal = createSessionRenewal({
@@ -52,3 +55,19 @@ export const validateSessionAccount = (sessionToken: string) => query(api.accoun
 export const server = observedServer(true);
 /** Actions used by polls and by sign-out observe refusals without requesting session renewal. */
 export const serverWithoutRenewal = observedServer(false);
+
+const organizationAccessToken = makeFunctionReference<"action", { sessionToken: string; organization: string }, { token: string; expiresAt: number }>("organizations:accessToken");
+
+/** Clients for organizations' own servers, signed in with the account's session (`organizationServer.ts`); a token fetch, like a poll, is not a use of the session. */
+export const organizationServers = createOrganizationServers({
+  readSessionToken: function* () {
+    return Option.fromUndefinedOr(yield* Effect.promise(() => readSessionToken()));
+  },
+  requestAccessToken: function* (input) {
+    return yield* Effect.tryPromise({
+      try: () => serverWithoutRenewal.action(organizationAccessToken, input),
+      catch: (cause) => new AccessTokenRefused({ cause }),
+    });
+  },
+  onSessionEnded,
+});

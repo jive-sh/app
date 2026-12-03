@@ -1,0 +1,4 @@
+# The local backend convex dev writes on each test run
+.env.local
+.convex
+_generated

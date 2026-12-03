@@ -2,6 +2,7 @@ import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
+import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../src/organizationDependencyAdd";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
 import { serveWebsite } from "./support/website";
@@ -14,7 +15,7 @@ const snapshot = { status: "read", resourceBindings: [], workflows: [
 ] };
 const views = [{ width: 360, scheme: "dark", style: "flat" }, { width: 412, scheme: "light", style: "boxed" }] as const;
 
-test.each(views)("workflow picker and connector handoff on a $width px phone", async ({ width, scheme, style }) => {
+test.each(views)("workflow picker on a $width px phone", async ({ width, scheme, style }) => {
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { origin } = yield* serveWebsite();
     const { page, pageErrors } = yield* openWebsiteInBrowser({
@@ -86,7 +87,7 @@ test.each(views)("workflow picker and connector handoff on a $width px phone", a
       });
     });
 
-    yield* inBrowser("select an installed workflow, then open Add workflow", async () => {
+    yield* inBrowser("select an installed workflow", async () => {
       const button = (name: string) => page.getByRole("button", { name, exact: true });
       const dropdown = page.getByRole("tablist", { name: "Organization workflow", exact: true }).getByRole("tab");
       const list = page.getByRole("list", { name: "Organization workflows", exact: true });
@@ -95,11 +96,12 @@ test.each(views)("workflow picker and connector handoff on a $width px phone", a
       await page.getByText("No connectors", { exact: true }).waitFor();
       await shot("installed");
       await dropdown.click();
-      expect(await list.getByRole("button").allTextContents()).toEqual(["✓ Skill refinement", "Another workflow", "+ Add workflow"]);
+      expect(await list.getByRole("button").allTextContents()).toEqual(["✓ Skill refinement", "Another workflow", ...(ORGANIZATION_DEPENDENCY_ADD_ENABLED ? ["+ Add workflow"] : [])]);
       await shot("installed-list");
       await list.getByRole("button", { name: "Another workflow", exact: true }).click();
       await page.getByText("5 running", { exact: true }).waitFor();
       await page.getByText("Rejected · 12", { exact: true }).waitFor();
+      if (!ORGANIZATION_DEPENDENCY_ADD_ENABLED) return;
       await dropdown.click();
       await list.getByRole("button", { name: "+ Add workflow", exact: true }).click();
       await button("Workflow").click();

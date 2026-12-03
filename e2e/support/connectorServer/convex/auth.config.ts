@@ -1,0 +1,16 @@
+/**
+ * An organization's own server as `organizationServer.test.ts` stands one up: it trusts access tokens through
+ * `customJwt` with the values @jive-sh/server's README gives an organization's `auth.config.ts`, except that the key
+ * set is the test's own, so the test signs tokens in place of @jive-sh/server.
+ */
+export default {
+  providers: [
+    {
+      type: "customJwt",
+      issuer: "https://api.jive.sh",
+      jwks: process.env.JIVE_JWKS_URL!,
+      algorithm: "ES256",
+      applicationID: process.env.ACCEPTED_AUDIENCE!,
+    },
+  ],
+};

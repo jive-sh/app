@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useOrganizationConnectorGroups, type ConnectorGroups } from "../organizationConnectorsData";
+import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../organizationDependencyAdd";
 import { useInstalledWorkflows, useWorkflowCatalog, workflowPrefix, type InstalledWorkflowBinding, type WorkflowSummary } from "../organizationWorkflowsData";
 import { failureOf } from "../problem";
 import { ActionButton, ErrorText, Value } from "../theme/components";
@@ -13,45 +14,47 @@ import { WorkflowSetup } from "./WorkflowSetup";
 
 const addLabel = "+ Add workflow";
 
-export function OrganizationWorkflows({ organization: { name } }: OrganizationPageProps) {
+export function OrganizationWorkflows({ organization }: OrganizationPageProps) {
+  const { name } = organization;
   const read = useInstalledWorkflows(name);
   const [selected, setSelected] = useState<string>();
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [connector, setConnector] = useState<{ readonly kind: string; readonly workflowLabel: string }>();
-  const catalog = useWorkflowCatalog({ name, enabled: adding });
+  const showAdd = ORGANIZATION_DEPENDENCY_ADD_ENABLED && adding;
+  const catalog = useWorkflowCatalog({ name, enabled: showAdd });
   const snapshot = read.status === "success" && read.data?.status === "read" ? read.data : undefined;
   const workflows = snapshot?.workflows ?? [];
   const chosen = workflows.find(({ name }) => name === selected) ?? workflows[0];
   const bindings = snapshot?.resourceBindings?.filter(({ workflow }) => workflow === chosen?.name);
-  const connectors = useOrganizationConnectorGroups({ name, enabled: adding || (bindings?.length ?? 0) > 0 });
+  const connectors = useOrganizationConnectorGroups({ organization, enabled: showAdd || (bindings?.length ?? 0) > 0 });
   const groups = connectors.status === "success" ? connectors.data : undefined;
 
   const options: DropdownOption[] = workflows.map((workflow) => ({
     key: "workflow:" + workflow.name,
     label: workflow.name,
-    selected: !adding && workflow.name === chosen?.name,
+    selected: !showAdd && workflow.name === chosen?.name,
     onPress: () => { setSelected(workflow.name); setOpen(false); setAdding(false); },
   }));
-  options.push({
-    key: "add-workflow", label: addLabel, selected: adding,
+  if (ORGANIZATION_DEPENDENCY_ADD_ENABLED) options.push({
+    key: "add-workflow", label: addLabel, selected: showAdd,
     onPress: () => { setAdding(true); setOpen(false); },
   });
 
   const back = () => setConnector(undefined);
   const packages = catalog.status === "success" ? catalog.data.packages.filter(({ name }) => name.startsWith(workflowPrefix)) : undefined;
   return <>
-    <Dropdown label="Organization workflow" listLabel="Organization workflows"
-      shown={connector !== undefined ? "+ Add connector" : adding ? addLabel : chosen?.name ?? addLabel}
-      open={open} onToggle={() => { if (connector === undefined) setOpen(!open); }} options={options} />
-    {adding ? <>
+    {options.length > 0 ? <Dropdown label="Organization workflow" listLabel="Organization workflows"
+      shown={showAdd && connector !== undefined ? "+ Add connector" : showAdd ? addLabel : chosen?.name ?? "Workflows"}
+      open={open} onToggle={() => { if (connector === undefined) setOpen(!open); }} options={options} /> : null}
+    {showAdd ? <>
       <YStack display={!open && connector === undefined ? "flex" : "none"}>
         <WorkflowSetup packages={packages} canManage={catalog.status === "success" && catalog.data.canManage} groups={groups}
           catalogProblem={catalog.status === "error" ? failureOf(catalog.error) : connectors.status === "error" ? failureOf(connectors.error) : undefined}
           onConnector={setConnector} onCancel={() => setAdding(false)} />
       </YStack>
       {connector !== undefined ? groups?.canConnect === true ?
-        <AddConnector organization={name} groups={groups.categories} initialKind={connector.kind}
+        <AddConnector organization={organization} groups={groups.categories} initialKind={connector.kind}
           cancelLabel={"Back to " + connector.workflowLabel} onCancel={back} onConnected={back} /> : <Row>
           <Dim>{groups === undefined ? "Connectors unavailable" : "Owners only"}</Dim>
           <ActionButton emphasis="secondary" size="small" onPress={back}>{"Back to " + connector.workflowLabel}</ActionButton>

@@ -1,38 +1,125 @@
 import { api } from "@jive-sh/server-client";
-import { makeFunctionReference, type FunctionReturnType } from "convex/server";
+import type { ConvexReactClient } from "convex/react";
+import { makeFunctionReference, type FunctionReference } from "convex/server";
+import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import type { ConnectorConnectDeclaration, ConnectorSignInResult, WaitingForConnector } from "./connectorSignIn";
-import { useLiveQuery, useLiveSession } from "./liveQueries";
+import { useLiveQuery } from "./liveQueries";
 import { Problem } from "./problem";
-import { serverWithoutRenewal } from "./server";
-import { server, signedInToken } from "./session";
+import { organizationServers } from "./server";
+import type { Organization } from "./session";
 
-export type ConnectorGroups = FunctionReturnType<typeof api.organizations.connectorGroups>;
-type Group = ConnectorGroups["categories"][number];
-export type Connector = Group["connectors"][number] & { readonly connect?: ConnectorConnectDeclaration | null };
+/**
+ * An organization's connectors, read from and signed in on the organization's own server, which installs them
+ * (`connectors:groups`, `connectors:startSignIn`, `connectors:pollSignIn` there), with the token Jive's server signs
+ * for the signed-in account (`organizationServers`). Jive's own server keeps no connector data.
+ */
 
-export function useOrganizationConnectorGroups({ name, enabled = true }: { readonly name: string; readonly enabled?: boolean }) {
-  const sessionToken = useLiveSession();
-  return useLiveQuery(api.organizations.connectorGroups, enabled && sessionToken !== undefined ? { sessionToken, name } : "skip");
+export type ConnectorResource = { readonly type: string; readonly id: string; readonly name: string; readonly url?: string };
+export type ConnectorAccount = { readonly connectionId: string; readonly accountName: string | null; readonly resources: ReadonlyArray<ConnectorResource> };
+export type Connector = {
+  /** The name the organization's server mounts the connector's component under, which its sign-in calls name. */
+  readonly mount: string;
+  readonly system: string;
+  readonly name: string;
+  readonly connectHosts: ReadonlyArray<"app" | "extension">;
+  readonly connect: ConnectorConnectDeclaration | null;
+  readonly resourceTypes: ReadonlyArray<string>;
+  readonly connections: ReadonlyArray<ConnectorAccount>;
+};
+export type ConnectorGroups = {
+  /** Whether the signed-in account may connect and add connectors: an owner of the organization. */
+  readonly canConnect: boolean;
+  readonly categories: ReadonlyArray<{ readonly kind: string; readonly name: string; readonly connectors: ReadonlyArray<Connector> }>;
+};
+
+/**
+ * Whether the app can run this connector's sign-in: in the app, by a device code, the one kind the organization's server
+ * signs in today. A redirect (oauth-pkce) sign-in waits for the shared callback's design; when the server signs those
+ * in, this admits them and `ConnectorConnection` already shows their step.
+ */
+export const signsInHere = (connector: Connector): connector is Connector & { readonly connect: ConnectorConnectDeclaration } =>
+  connector.connect !== null && connector.connect.steps[0].kind === "device-code" && connector.connectHosts.includes("app");
+
+const groups = makeFunctionReference<"query", Record<string, never>, ConnectorGroups>("connectors:groups");
+const startSignIn = makeFunctionReference<"action", { mount: string; inputs: Record<string, string> }, ConnectorSignInResult>("connectors:startSignIn");
+const pollSignIn = makeFunctionReference<"action", { mount: string; requestId: string }, ConnectorSignInResult>("connectors:pollSignIn");
+const disconnect = makeFunctionReference<"action", { connectionId: string }, { status: "disconnected" } | { status: "refused"; reason: string }>("connectors:disconnect");
+
+export type OrganizationServerRead<T> =
+  | { readonly status: "pending" }
+  | { readonly status: "success"; readonly data: T }
+  | { readonly status: "error"; readonly error: Error };
+
+const PENDING = { status: "pending" } as const;
+
+/** The client for the organization's own server, or undefined when Jive records no server for it. */
+export function organizationServerOf(organization: Pick<Organization, "name" | "convexServer">): ConvexReactClient | undefined {
+  const url = organization.convexServer?.url;
+  return url === undefined ? undefined : organizationServers.clientFor({ organization: organization.name, url });
 }
 
+/**
+ * A live query of the organization's own server, one that takes no arguments, as `useLiveQuery` answers one of Jive's.
+ * Convex's hooks read the client of the nearest provider, which is Jive's, so this watches the organization's client
+ * itself. A snapshot is the same object until the query's result changes, as React requires.
+ */
+export function useOrganizationServerQuery<Result>(input: {
+  readonly client: ConvexReactClient | undefined;
+  readonly query: FunctionReference<"query", "public", Record<string, never>, Result>;
+  readonly enabled: boolean;
+}): OrganizationServerRead<Result> {
+  const { client, query, enabled } = input;
+  const watch = useMemo(() => client === undefined || !enabled ? undefined : client.watchQuery(query, {}), [client, query, enabled]);
+  const last = useRef<{ readonly raw: unknown; readonly read: OrganizationServerRead<Result> }>(undefined);
+  const subscribe = useCallback((changed: () => void) => watch === undefined ? () => undefined : watch.onUpdate(changed), [watch]);
+  const snapshot = (): OrganizationServerRead<Result> => {
+    if (watch === undefined) return PENDING;
+    let read: OrganizationServerRead<Result>;
+    let raw: unknown;
+    try {
+      const result = watch.localQueryResult();
+      raw = result;
+      read = result === undefined ? PENDING : { status: "success", data: result };
+    } catch (cause) {
+      raw = cause;
+      read = { status: "error", error: cause instanceof Error ? cause : new Error(String(cause)) };
+    }
+    if (last.current !== undefined && last.current.raw === raw) return last.current.read;
+    last.current = { raw, read };
+    return read;
+  };
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
+export function useOrganizationConnectorGroups({ organization, enabled = true }: { readonly organization: Pick<Organization, "name" | "convexServer">; readonly enabled?: boolean }): OrganizationServerRead<ConnectorGroups> {
+  const client = organizationServerOf(organization);
+  const read = useOrganizationServerQuery({ client, query: groups, enabled });
+  return client === undefined && enabled ? { status: "error", error: new Problem("Connectors unavailable") } : read;
+}
+
+/** Jive's public package index: the connector kinds (their provider abstracts) and the connector packages. */
 export function useConnectorIndex(kind: string | undefined) {
   const abstracts = useLiveQuery(api.packageIndex.list, { kind: "abstraction" });
   const packages = useLiveQuery(api.packageIndex.list, kind === undefined ? "skip" : { kind: "connector" });
   return { abstracts, packages };
 }
 
-type Target = { readonly organizationName: string; readonly system: string };
-const start = makeFunctionReference<"action", Target & { sessionToken: string; inputs: Record<string, string> }, ConnectorSignInResult>("connections:start");
-const poll = makeFunctionReference<"action", Target & { sessionToken: string; requestId: string }, ConnectorSignInResult>("connections:poll");
-
-export function connectorSignIn(target: Target) {
+/** One connector's sign-in on the organization's own server: a device code to approve at the outside system, polled until done. */
+export function connectorSignIn(input: { readonly organization: Pick<Organization, "name" | "convexServer">; readonly mount: string }) {
+  const client = () => {
+    const found = organizationServerOf(input.organization);
+    if (found === undefined) throw new Problem("Connectors unavailable");
+    return found;
+  };
   return {
-    start: async (inputs: Record<string, string>) => server.action(start, { ...target, sessionToken: await signedInToken(), inputs }),
-    poll: async ({ requestId }: WaitingForConnector) => serverWithoutRenewal.action(poll, { ...target, sessionToken: await signedInToken(), requestId }),
+    start: (inputs: Record<string, string>) => client().action(startSignIn, { mount: input.mount, inputs }),
+    poll: ({ requestId }: WaitingForConnector) => client().action(pollSignIn, { mount: input.mount, requestId }),
   };
 }
 
-export async function disconnectGitHub(organizationName: string): Promise<void> {
-  const reply = await server.action(api.connections.disconnect, { sessionToken: await signedInToken(), system: "github", organizationName });
+export async function disconnectConnection(input: { readonly organization: Pick<Organization, "name" | "convexServer">; readonly connectionId: string }): Promise<void> {
+  const client = organizationServerOf(input.organization);
+  if (client === undefined) throw new Problem("Connectors unavailable");
+  const reply = await client.action(disconnect, { connectionId: input.connectionId });
   if (reply.status === "refused") throw new Problem("Not allowed");
 }

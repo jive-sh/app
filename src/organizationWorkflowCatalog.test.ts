@@ -6,13 +6,13 @@ const repository = { type: "repository", id: "repo", name: "org/source" };
 const unrelated = { type: "board", id: "board", name: "Tickets" };
 const groups: ConnectorGroups = { canConnect: true, categories: [
   { kind: "git-host", name: "Git host", connectors: [
-    { system: "github", name: "GitHub", connectHosts: ["app"], resourceTypes: ["repository", "board"], connections: [
+    { mount: "gitHostGithub", system: "github", name: "GitHub", connect: null, connectHosts: ["app"], resourceTypes: ["repository", "board"], connections: [
       { connectionId: "github:private", accountName: "Org", resources: [repository, unrelated] },
     ] },
-    { system: "another", name: "Another host", connectHosts: [], resourceTypes: ["repository"], connections: [] },
+    { mount: "gitHostAnother", system: "another", name: "Another host", connect: null, connectHosts: [], resourceTypes: ["repository"], connections: [] },
   ] },
   { kind: "task-board", name: "Task board", connectors: [
-    { system: "jira", name: "Jira", connectHosts: [], resourceTypes: ["repository"], connections: [
+    { mount: "taskBoardJira", system: "jira", name: "Jira", connect: null, connectHosts: [], resourceTypes: ["repository"], connections: [
       { connectionId: "jira:private", accountName: "Org", resources: [repository] },
     ] },
   ] },

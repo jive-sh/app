@@ -5,6 +5,7 @@ import { clipboard } from "../clipboard";
 import { connectorApprovalUrl, connectorInputs, connectorLabel, type ConnectorConnectDeclaration, type ConnectorSignInResult, type WaitingForConnector } from "../connectorSignIn";
 import { connectorSignIn } from "../organizationConnectorsData";
 import { onForeground } from "../foreground";
+import type { Organization } from "../session";
 import { Problem, failureOf } from "../problem";
 import { ActionButton, Actions, ErrorText, TextField, Value } from "../theme/components";
 import { Dim, RowName } from "../theme/rows";
@@ -17,9 +18,12 @@ type State =
   | { readonly status: "starting" }
   | { readonly status: "waiting"; readonly request: WaitingForConnector };
 
-export function ConnectorConnection({ organization, system, name, declaration, fields, cancelLabel, onConnected, onProgress, onCancel }: {
-  readonly organization: string;
-  readonly system: string;
+/** Where a connector stands in a chain of sign-ins run one after another on one screen. */
+export type ChainedSignIn = { readonly name: string; readonly state: "connected" | "waiting" | "next" };
+
+export function ConnectorConnection({ organization, mount, name, declaration, fields, cancelLabel, onConnected, onProgress, onCancel, chain, startAtOnce = false }: {
+  readonly organization: Pick<Organization, "name" | "convexServer">;
+  readonly mount: string;
   readonly name: string;
   readonly declaration: ConnectorConnectDeclaration;
   readonly fields: ReactNode;
@@ -27,6 +31,10 @@ export function ConnectorConnection({ organization, system, name, declaration, f
   readonly cancelLabel: string;
   readonly onProgress?: (inProgress: boolean) => void;
   readonly onCancel: () => void;
+  /** Every connector of the chain this sign-in is one of, this one included, in order; each shows its state here. */
+  readonly chain?: ReadonlyArray<ChainedSignIn>;
+  /** Starts the sign-in when shown, with no tap, for a connector whose sign-in asks nothing. */
+  readonly startAtOnce?: boolean;
 }) {
   const [state, setState] = useState<State>({ status: "form" });
   const [values, setValues] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -34,7 +42,7 @@ export function ConnectorConnection({ organization, system, name, declaration, f
   const [problem, setProblem] = useState<string>();
   useHoldRestart(state.status !== "form" || [...values.values()].some((value) => value !== ""));
   const request = state.status === "waiting" ? state.request : undefined;
-  const signIn = useMemo(() => connectorSignIn({ organizationName: organization, system }), [organization, system]);
+  const signIn = useMemo(() => connectorSignIn({ organization, mount }), [organization, mount]);
 
   const fail = (message: string) => {
     setProblem(message);
@@ -107,15 +115,24 @@ export function ConnectorConnection({ organization, system, name, declaration, f
     onProgress?.(true);
     try { applyReply(await signIn.start(inputs)); } catch (cause) { fail(failureOf(cause)); }
   };
+  useEffect(() => {
+    if (startAtOnce && declaration.inputs.length === 0) void connect();
+    // Once, when shown: a chain moves to its next connector by showing a new one.
+  }, []);
   const error = problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>;
+  const chained = chain === undefined || chain.length < 2 ? null : chain.map((entry) => <YStack key={entry.name} gap="1">
+    <Dim>{entry.name}</Dim>
+    <Value>{entry.state === "connected" ? "✓ Connected" : entry.state === "waiting" ? "Waiting for you to approve…" : "Next"}</Value>
+  </YStack>);
   const cancel = <ActionButton emphasis="secondary" size="small" onPress={onCancel}>{cancelLabel}</ActionButton>;
   const title = `Connect ${name}`;
-  if (state.status === "starting") return <><RowName>{title}</RowName><Spinner color="color" self="flex-start" /></>;
+  if (state.status === "starting") return <><RowName>{title}</RowName>{chained}<Spinner color="color" self="flex-start" /></>;
   if (state.status === "waiting") {
     const { step } = state.request;
     const code = step.kind === "device-code" && step.userCode !== "" ? step.userCode : undefined;
     return <>
       <RowName>{title}</RowName>
+      {chained}
       {code === undefined ? null : <YStack borderWidth={BORDER_WIDTH} rounded={RADIUS_CONTROL} borderStyle="dashed" borderColor="border-color" items="center" p="3">
         <Value fontSize={24} letterSpacing={3}>{code}</Value>
       </YStack>}
@@ -127,7 +144,7 @@ export function ConnectorConnection({ organization, system, name, declaration, f
           void clipboard.write(code).then(() => { setCopied(true); setProblem(undefined); }, () => setProblem("Copy failed"));
         }}>{copied ? "Copied" : "Copy code"}</ActionButton>}
       </Actions>
-      <YStack gap="1"><Dim>Status</Dim><Value>Waiting for you to approve…</Value></YStack>
+      {chained === null ? <YStack gap="1"><Dim>Status</Dim><Value>Waiting for you to approve…</Value></YStack> : null}
       <Actions>{cancel}</Actions>
       {error}
     </>;

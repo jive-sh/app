@@ -1,0 +1,67 @@
+import { ConvexReactClient } from "convex/react";
+import { Data, Effect, Option, Result } from "effect";
+
+/**
+ * A Convex client for an organization's own server, which keeps that organization's connectors and workflows. Each
+ * call to it carries a token @jive-sh/server signs for the signed-in account (`organizations:accessToken`), naming the
+ * account, the organization and the account's role in it; the organization's server trusts it through `customJwt`.
+ * The token lasts ten minutes, and Convex's client asks for a new one before it runs out and whenever the server
+ * refuses one, so every token it sends was signed with the membership as it was at most ten minutes earlier.
+ */
+
+/** Where an organization's server is, from `organizations:list`'s `convexServer`. */
+export interface OrganizationServerAddress {
+  readonly organization: string;
+  readonly url: string;
+}
+
+/** @jive-sh/server gave no token: the account isn't a member, the session ended, or the server couldn't be reached. */
+export class AccessTokenRefused extends Data.TaggedError("AccessTokenRefused")<{ readonly cause: unknown }> {}
+
+export interface AccessToken {
+  readonly token: string;
+  readonly expiresAt: number;
+}
+
+/** What the clients need from the app: the stored session, a token for it, and word when the session ends. */
+export interface OrganizationServerAccess {
+  readonly readSessionToken: () => Effect.fn.Return<Option.Option<string>>;
+  readonly requestAccessToken: (input: { readonly sessionToken: string; readonly organization: string }) => Effect.fn.Return<AccessToken, AccessTokenRefused>;
+  readonly onSessionEnded: (listener: () => void) => () => void;
+}
+
+export interface OrganizationServers {
+  /** The one client for the organization's server at `url`; a new address replaces the organization's old client. */
+  clientFor(address: OrganizationServerAddress): ConvexReactClient;
+}
+
+export function createOrganizationServers(access: OrganizationServerAccess): OrganizationServers {
+  const clients = new Map<string, { readonly url: string; readonly client: ConvexReactClient }>();
+
+  // Signed out or refused, the client calls unauthenticated, and the organization's server sees no one.
+  const accessTokenFor = Effect.fn(function* (organization: string) {
+    const maybeSessionToken = yield* access.readSessionToken();
+    if (Option.isNone(maybeSessionToken)) return null;
+    const answer = yield* Effect.result(Effect.gen(() => access.requestAccessToken({ sessionToken: maybeSessionToken.value, organization })));
+    return Result.isSuccess(answer) ? answer.success.token : null;
+  });
+
+  // A client keeps the account it was signed in as, so none outlives the session.
+  access.onSessionEnded(() => {
+    for (const { client } of clients.values()) void client.close();
+    clients.clear();
+  });
+
+  return {
+    clientFor({ organization, url }) {
+      const existing = clients.get(organization);
+      if (existing !== undefined && existing.url === url) return existing.client;
+      if (existing !== undefined) void existing.client.close();
+      const client = new ConvexReactClient(url);
+      // Convex's client calls this whenever it needs a token: the runtime boundary.
+      client.setAuth(() => Effect.runPromise(accessTokenFor(organization)));
+      clients.set(organization, { url, client });
+      return client;
+    },
+  };
+}
