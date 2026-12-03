@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DropdownSelectionMark } from "../theme/Dropdown";
 import { Text } from "../theme/components";
 import { Dim } from "../theme/rows";
 import { BORDER_WIDTH, RADIUS_CONTROL } from "../theme/shape";
@@ -24,9 +25,10 @@ export function ConnectorField({ name, showLabel = true, value, options, selecte
         {options.length === 0 ? null : <Text aria-hidden>{expanded ? "▴" : "▾"}</Text>}
       </XStack>
       {expanded ? <YStack role="list" aria-label={name + " options"}>
-        {options.map(({ key, label }) => <XStack key={key} role="button" tabIndex={0} aria-label={label} onPress={() => { setOpen(false); onChoose(key); }}
-          cursor="pointer" items="center" px="3" minH={42} borderTopWidth={1} borderColor="line-color">
-          <Text shrink={1}>{key === selected ? "✓ " + label : label}</Text>
+        {options.map(({ key, label }) => <XStack key={key} role="button" tabIndex={0} aria-label={label} aria-pressed={key === selected} onPress={() => { setOpen(false); onChoose(key); }}
+          cursor="pointer" items="center" gap="2" px="3" minH={42} borderTopWidth={1} borderColor="line-color">
+          <DropdownSelectionMark selected={key === selected} />
+          <Text shrink={1}>{label}</Text>
         </XStack>)}
       </YStack> : null}
     </YStack>

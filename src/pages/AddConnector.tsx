@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Linking } from "react-native";
 import { withoutRestart } from "../appUpdate";
-import { connectorLabel } from "../connectorSignIn";
-import { signsInHere, useConnectorIndex, type Connector } from "../organizationConnectorsData";
-import { addDependency, useDependencyAdditions, type DependencyCommit } from "../organizationDependenciesData";
+import { connectorKinds, signsInHere, useConnectorIndex, type Connector } from "../organizationConnectorsData";
+import { addDependency, useDependencyAdditions, type DependencyCommit, type InstallAvailability } from "../organizationDependenciesData";
 import { failureOf } from "../problem";
 import type { Organization } from "../session";
 import { ActionButton, Actions, ErrorText, Value } from "../theme/components";
@@ -12,11 +11,10 @@ import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { ConnectorConnection } from "./ConnectorConnection";
 import { ConnectorField } from "./ConnectorField";
 
-const abstractPrefix = "jive-abstract-connector-";
 const connectorPrefix = (kind: string) => `jive-connector-${kind}-`;
 
 /** An indexed connector goes straight to sign-in if installed, or through a commit and deployment first. */
-export function AddConnector({ organization, groups, initialKind, cancelLabel = "Cancel", onConnected, onProgress, onCancel }: {
+export function AddConnector({ organization, groups, initialKind, cancelLabel = "Cancel", onConnected, onProgress, onCancel, availability }: {
   readonly organization: Pick<Organization, "name" | "convexServer">;
   readonly groups: ReadonlyArray<{ readonly kind: string; readonly connectors: ReadonlyArray<Connector> }>;
   readonly initialKind?: string;
@@ -24,7 +22,9 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel = 
   readonly cancelLabel?: string;
   readonly onProgress?: (inProgress: boolean) => void;
   readonly onCancel: () => void;
+  readonly availability: InstallAvailability;
 }) {
+  const installBlocked = availability.available ? undefined : availability.reason;
   const [kind, setKind] = useState(initialKind);
   const [chosenPackage, setChosenPackage] = useState<string>();
   const [adding, setAdding] = useState(false);
@@ -33,28 +33,25 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel = 
   const committed = receipt?.commit;
   const [problem, setProblem] = useState<string>();
   const { abstracts, packages } = useConnectorIndex(kind);
-  const kinds = abstracts.status === "success" ? abstracts.data.flatMap(({ name }) => {
-    const key = name.slice(abstractPrefix.length);
-    return name.startsWith(abstractPrefix) && key !== "" ? [{ key, label: connectorLabel(key) }] : [];
-  }) : [];
+  const kinds = abstracts.status === "success" ? connectorKinds(abstracts.data).map((key) => ({ key, label: key })) : [];
   const installed = groups.find((group) => group.kind === kind)?.connectors ?? [];
   const prefix = kind === undefined ? undefined : connectorPrefix(kind);
   const offered = prefix === undefined || packages.status !== "success" ? [] : packages.data.flatMap(({ name }) => {
     if (!name.startsWith(prefix) || name.length === prefix.length) return [];
     const system = name.slice(prefix.length);
     const connector = installed.find((one) => one.system === system);
-    return [{ name, connector, label: connector?.name ?? connectorLabel(system) }];
-  });
+    return [{ name, connector, label: system }];
+  }).sort((a, b) => a.label.localeCompare(b.label));
   const chosen = offered.find(({ name }) => name === (committed?.package ?? chosenPackage)) ?? (offered.length === 1 ? offered[0] : undefined);
   const additions = useDependencyAdditions({
-    organization, enabled: chosen !== undefined && chosen.connector === undefined,
+    organization, enabled: installBlocked === undefined && chosen !== undefined && chosen.connector === undefined,
   });
   const addition = chosen === undefined || additions.status !== "success" ? undefined : additions.data.get(chosen.name);
   // A commit can arrive before the subscription update. Keep its receipt until the corresponding row arrives.
   const commit = committed !== undefined && committed.commit !== addition?.commit ? committed : addition;
 
   const add = async ({ name, label }: { readonly name: string; readonly label: string }) => {
-    if (submitting.current) return;
+    if (submitting.current || installBlocked !== undefined) return;
     submitting.current = true;
     setAdding(true);
     setProblem(undefined);
@@ -74,7 +71,7 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel = 
   const fields = <>
     <RowName>Add connector</RowName>
     {abstracts.status === "error" ? <ErrorText mt="0" text="left">Unavailable</ErrorText> : null}
-    <ConnectorField name="Kind" value={kind === undefined ? (abstracts.status === "pending" ? "Loading…" : "Choose a kind") : connectorLabel(kind)}
+    <ConnectorField name="Kind" value={kind === undefined ? (abstracts.status === "pending" ? "Loading…" : "Choose a kind") : kind}
       options={adding ? [] : kinds} selected={kind} onChoose={(next) => { setKind(next); setChosenPackage(undefined); setProblem(undefined); }} />
     {kind === undefined ? null : <>
       <ConnectorField name="Connector" value={chosen?.label ?? (packages.status === "pending" ? "Loading…" : offered.length === 0 ? "None yet" : "Choose a connector")}
@@ -89,7 +86,7 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel = 
     const connector = chosen.connector;
     return <YStack px="4" py="3" gap="3">
       {signsInHere(connector) ? <ConnectorConnection key={connector.mount}
-        organization={organization} mount={connector.mount} name={connector.name} declaration={connector.connect}
+        organization={organization} mount={connector.mount} name={connector.system} declaration={connector.connect}
         fields={fields} cancelLabel={cancelLabel} onProgress={onProgress} onCancel={onCancel} onConnected={(connectionId) => onConnected(kind, connectionId)} /> : <>
         {fields}
         <Dim>{connector.connectHosts.includes("extension") && !connector.connectHosts.includes("app") ? "Extension only" : "Sign-in unavailable"}</Dim>
@@ -112,10 +109,13 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel = 
     {fields}
     {chosen === undefined ? null : <ConnectorVersion key={chosen.name} name={chosen.name} />}
     <Actions>
-      {chosen === undefined ? null : adding || additions.status === "pending" ? <Spinner color="color" />
-        : additions.status === "success" ? <ActionButton emphasis="primary" size="small" onPress={() => void add(chosen)}>Add</ActionButton> : null}
+      {chosen === undefined ? null : installBlocked !== undefined
+        ? <ActionButton emphasis="primary" size="small" disabled onPress={() => void add(chosen)}>+ Install connector</ActionButton>
+        : adding || additions.status === "pending" ? <Spinner color="color" />
+        : additions.status === "success" ? <ActionButton emphasis="primary" size="small" onPress={() => void add(chosen)}>+ Install connector</ActionButton> : null}
       {cancel}
     </Actions>
+    {chosen !== undefined && installBlocked !== undefined ? <Dim>{installBlocked}</Dim> : null}
     {chosen !== undefined && additions.status === "error" ? <ErrorText mt="0" text="left">Add unavailable</ErrorText> : null}
     {problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>}
   </YStack>;
@@ -148,7 +148,7 @@ function ConnectorVersion({ name }: { readonly name: string }) {
   return <YStack gap="1"><Dim>Version</Dim><Value>{version}</Value></YStack>;
 }
 
-function CommitLink({ commit }: { readonly commit: DependencyCommit }) {
+export function CommitLink({ commit }: { readonly commit: DependencyCommit }) {
   const [problem, setProblem] = useState<string>();
   // GitHub repository IDs use owner/name, and a commit is a hexadecimal object ID.
   const href = /^[\w-]+\/[\w.-]+$/.test(commit.repository) && ![".", ".."].includes(commit.repository.split("/")[1]!) &&

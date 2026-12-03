@@ -16,6 +16,7 @@ import type { Organization } from "./session";
 
 export type ConnectorResource = { readonly type: string; readonly id: string; readonly name: string; readonly url?: string };
 export type ConnectorAccount = { readonly connectionId: string; readonly accountName: string | null; readonly resources: ReadonlyArray<ConnectorResource> };
+export type RepositoryAccount = { readonly id: string; readonly name: string; readonly connectionId: string | null };
 export type Connector = {
   /** The name the organization's server mounts the connector's component under, which its sign-in calls name. */
   readonly mount: string;
@@ -25,10 +26,12 @@ export type Connector = {
   readonly connect: ConnectorConnectDeclaration | null;
   readonly resourceTypes: ReadonlyArray<string>;
   readonly connections: ReadonlyArray<ConnectorAccount>;
+  readonly repositories?: ReadonlyArray<RepositoryAccount>;
 };
 export type ConnectorGroups = {
   /** Whether the signed-in account may connect and add connectors: an owner of the organization. */
   readonly canConnect: boolean;
+  readonly installBlocked?: string;
   readonly categories: ReadonlyArray<{ readonly kind: string; readonly name: string; readonly connectors: ReadonlyArray<Connector> }>;
 };
 
@@ -43,6 +46,7 @@ export const signsInHere = (connector: Connector): connector is Connector & { re
 const groups = makeFunctionReference<"query", Record<string, never>, ConnectorGroups>("connectors:groups");
 const startSignIn = makeFunctionReference<"action", { mount: string; inputs: Record<string, string> }, ConnectorSignInResult>("connectors:startSignIn");
 const pollSignIn = makeFunctionReference<"action", { mount: string; requestId: string }, ConnectorSignInResult>("connectors:pollSignIn");
+const reassign = makeFunctionReference<"mutation", { mount: string; repositoryId: string; connectionId: string }, boolean>("repositoryAccounts:reassign");
 const disconnect = makeFunctionReference<"action", { connectionId: string }, { status: "disconnected" } | { status: "refused"; reason: string }>("connectors:disconnect");
 
 export type OrganizationServerRead<T> =
@@ -97,10 +101,23 @@ export function useOrganizationConnectorGroups({ organization, enabled = true }:
   return client === undefined && enabled ? { status: "error", error: new Problem("Connectors unavailable") } : read;
 }
 
+const abstractConnectorPrefix = "jive-abstract-connector-";
+
+export function connectorKinds(packages: ReadonlyArray<{ readonly name: string }>): string[] {
+  return [...new Set(packages.flatMap(({ name }) =>
+    name.startsWith(abstractConnectorPrefix) && name.length > abstractConnectorPrefix.length
+      ? [name.slice(abstractConnectorPrefix.length)] : []))].sort();
+}
+
+export const useConnectorKinds = () => useLiveQuery(api.packageIndex.list, { kind: "abstraction" });
+
+export const useConnectorPackages = (kind: string | undefined) =>
+  useLiveQuery(api.packageIndex.list, kind === undefined ? "skip" : { kind: "connector" });
+
 /** Jive's public package index: the connector kinds (their provider abstracts) and the connector packages. */
 export function useConnectorIndex(kind: string | undefined) {
-  const abstracts = useLiveQuery(api.packageIndex.list, { kind: "abstraction" });
-  const packages = useLiveQuery(api.packageIndex.list, kind === undefined ? "skip" : { kind: "connector" });
+  const abstracts = useConnectorKinds();
+  const packages = useConnectorPackages(kind);
   return { abstracts, packages };
 }
 
@@ -122,4 +139,16 @@ export async function disconnectConnection(input: { readonly organization: Pick<
   if (client === undefined) throw new Problem("Connectors unavailable");
   const reply = await client.action(disconnect, { connectionId: input.connectionId });
   if (reply.status === "refused") throw new Problem("Not allowed");
+}
+
+export async function reassignRepositoryAccount(input: {
+  readonly organization: Pick<Organization, "name" | "convexServer">;
+  readonly mount: string;
+  readonly repositoryId: string;
+  readonly connectionId: string;
+}): Promise<void> {
+  const { organization, ...args } = input;
+  const client = organizationServerOf(organization);
+  if (client === undefined) throw new Problem("Connectors unavailable");
+  if (!await client.mutation(reassign, args)) throw new Problem("Couldn’t change the repository’s account");
 }

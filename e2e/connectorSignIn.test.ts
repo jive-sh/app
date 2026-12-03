@@ -22,7 +22,15 @@ const TIMEOUT = 5 * 60 * 1000;
 const organization = "fixture-org";
 const sessionToken = "connector-sign-in-fixture";
 const reset = makeFunctionReference<"mutation", Record<string, never>, null>("connectors:reset");
-const publish = makeFunctionReference<"mutation", { deployed: boolean }, null>("dependencies:publish");
+const publish = makeFunctionReference<"mutation", { deployed: boolean; installBlocked?: string }, null>("dependencies:publish");
+const lockBlocked = "This organization’s lockfile requires lockfile preparation.";
+const indexedProviders = new Map([
+  ["jive-connector-compute-digitalocean", "DigitalOcean"],
+  ["jive-connector-git-host-github", "GitHub"],
+  ["jive-connector-git-host-acme", "Other Provider"],
+  ["jive-connector-static-site-host-github-pages", "GitHub Pages"],
+  ["jive-connector-task-board-jira", "Jira Cloud"],
+]);
 const jira = "jive-connector-task-board-jira";
 const approve = makeFunctionReference<"mutation", { mount: string }, null>("connectors:approve");
 
@@ -98,7 +106,7 @@ afterAll(async () => {
   await stopServer?.();
 });
 
-const visitConnectors = (scenario: "member" | "add" | "sign-in") => Effect.scoped(Effect.gen(function* () {
+const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-blocked") => Effect.scoped(Effect.gen(function* () {
   const role = scenario === "member" ? "member" : "owner";
   const { origin } = yield* serveWebsite();
   const { page, pageErrors } = yield* openWebsiteInBrowser({
@@ -113,6 +121,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in") => Effect.scope
 
   yield* inBrowser("open the Connectors tab", async () => {
     await page.setViewportSize({ width: 412, height: 915 });
+    if (scenario === "install-blocked") await new ConvexHttpClient(serverUrl).mutation(publish, { deployed: false, installBlocked: lockBlocked });
     await page.route("**/*", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
@@ -138,8 +147,9 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in") => Effect.scope
           break;
         case "packageIndex:list": {
           const kind = args?.kind;
-          const name = kind === "abstraction" ? "jive-abstract-connector-task-board" : jira;
-          value = [{ name, kind, firstSeenAt: 0, npmUrl: `https://www.npmjs.com/package/${name}` }];
+          const names = kind === "abstraction" ? ["task-board", "static-site-host", "compute", "git-host"].map((suffix) =>
+            "jive-abstract-connector-" + suffix).concat("jive-abstract-connector") : kind === "workflow" ? ["jive-agentic-workflow-example"] : [...indexedProviders.keys()];
+          value = names.map((name) => ({ name, kind, displayName: indexedProviders.get(name), firstSeenAt: 0, npmUrl: `https://www.npmjs.com/package/${name}` }));
           break;
         }
         default: return await route.abort();
@@ -159,38 +169,55 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in") => Effect.scope
 
   if (role === "member") {
     yield* inBrowser("a member sees no Connect button", async () => {
-      expect(await button("Connect GitHub").count()).toBe(0);
+      expect(await button("Connect github").count()).toBe(0);
       await category.click();
-      expect(await button("+ Add connector").count()).toBe(0);
+      await page.getByRole("button", { name: "task-board (0 installed)", exact: true }).click();
+      await page.getByText(`jira isn’t installed in ${organization}.`, { exact: true }).waitFor();
+      expect(await button("+ Install connector").count()).toBe(0);
       expect(pageErrors).toEqual([]);
     });
     return;
   }
 
-  if (scenario === "add") {
-    yield* inBrowser("add an indexed connector and wait for the organization to install it", async () => {
+  if (scenario === "add" || scenario === "install-blocked") {
+    yield* inBrowser("select an indexed but uninstalled connector", async () => {
       const client = new ConvexHttpClient(serverUrl);
+      const categories = page.getByRole("list", { name: "Connector categories", exact: true });
+      const providers = page.getByRole("list", { name: "Connectors", exact: true });
+      const connector = page.getByRole("tablist", { name: "Connector", exact: true }).getByRole("tab");
+      const install = button("+ Install connector");
       const chooseJira = async () => {
         await category.click();
-        await button("+ Add connector").click();
-        await button("Kind").click();
-        await button("Task board").click();
+        await categories.getByRole("button", { name: "task-board (0 installed)", exact: true }).click();
+        await connector.click();
+        expect(await providers.getByRole("button").count()).toBe(1);
+        await providers.getByRole("button", { name: "jira (not installed)", exact: true }).click();
+        await page.getByText(`jira isn’t installed in ${organization}.`, { exact: true }).waitFor();
       };
       await chooseJira();
-      await page.getByText("0.2.1", { exact: true }).waitFor();
-      await button("Add").click();
-      await page.getByText("◌ Deploying", { exact: true }).waitFor();
-      await page.getByText("0.2.2", { exact: true }).waitFor();
-      await page.getByRole("link", { name: "a1b2c3d", exact: true }).waitFor();
-      expect(await button("Add").count()).toBe(0);
-
-      await client.mutation(publish, { deployed: false });
-      await button("Close").click();
+      await page.getByText("Needs a git-host account that can write to fixture-org/fixture-org-organization", { exact: true }).waitFor();
+      expect(await install.isDisabled()).toBe(true);
+      expect(await button("Connect GitHub").count()).toBe(0);
+      await category.click();
+      await categories.getByRole("button", { name: "git-host (1 installed)", exact: true }).click();
+      await button("Connect github").click();
+      await page.getByText("GHUB-1111", { exact: true }).waitFor();
+      await client.mutation(approve, { mount: "gitHostGithub" });
+      await page.getByText("PAGE-2222", { exact: true }).waitFor();
+      await client.mutation(approve, { mount: "staticSiteHostGithubPages" });
+      await page.getByText("fixture-org-bot · ✓ Connected", { exact: true }).waitFor();
       await chooseJira();
-      await page.getByText("◌ Deploying", { exact: true }).waitFor();
-      expect(await button("Add").count()).toBe(0);
+      if (scenario === "install-blocked") {
+        await page.getByText(lockBlocked, { exact: true }).waitFor();
+        expect(await install.isDisabled()).toBe(true);
+        return;
+      }
+      await install.click();
+      await page.getByText("Deploying", { exact: true }).waitFor();
+      await page.getByRole("link", { name: "a1b2c3d", exact: true }).waitFor();
+      expect(await install.count()).toBe(0);
       await client.mutation(publish, { deployed: true });
-      await button("Connect Jira").click();
+      await button("Connect jira").click();
       await page.getByText("JIRA-3333", { exact: true }).waitFor();
       expect(pageErrors).toEqual([]);
     });
@@ -199,16 +226,21 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in") => Effect.scope
 
   yield* inBrowser("connect GitHub, then GitHub Pages on the same screen", async () => {
     const client = new ConvexHttpClient(serverUrl);
-    if (!ORGANIZATION_DEPENDENCY_ADD_ENABLED) {
-      const connector = page.getByRole("tablist", { name: "Connector", exact: true }).getByRole("tab");
-      await category.click();
-      expect(await page.getByRole("list", { name: "Connector categories", exact: true }).getByRole("button").allTextContents()).toEqual(["✓ Git host", "Static site host", "Compute"]);
-      await category.click();
-      await connector.click();
-      expect(await page.getByRole("list", { name: "Connectors", exact: true }).getByRole("button").allTextContents()).toEqual(["✓ GitHub"]);
-      await connector.click();
-    }
-    await button("Connect GitHub").click();
+    const connector = page.getByRole("tablist", { name: "Connector", exact: true }).getByRole("tab");
+    await category.click();
+    const categoryRows = page.getByRole("list", { name: "Connector categories", exact: true }).getByRole("button");
+    expect(await categoryRows.nth(1).getAttribute("aria-pressed")).toBe("true");
+    const labelLeft = async (label: string) => (await categoryRows.getByText(label, { exact: true }).boundingBox())?.x;
+    expect(await labelLeft("compute")).toBe(await labelLeft("git-host"));
+    expect(await categoryRows.allTextContents())
+      .toEqual(["compute(1 installed)", "git-host(1 installed)", "static-site-host(1 installed)", "task-board(0 installed)"]);
+    await category.click();
+    await connector.click();
+    const providers = page.getByRole("list", { name: "Connectors", exact: true });
+    await providers.getByRole("button", { name: "github (0 connected)", exact: true }).waitFor();
+    expect(await providers.getByRole("button").allTextContents()).toEqual(["acme(not installed)", "github(0 connected)"]);
+    await connector.click();
+    await button("Connect github").click();
     await page.getByText("GHUB-1111", { exact: true }).waitFor();
     expect(await page.getByText("Next", { exact: true }).count()).toBe(1);
     await capture("2-github-code");
@@ -221,6 +253,12 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in") => Effect.scope
     await page.getByText("fixture-org-bot · ✓ Connected", { exact: true }).waitFor();
     await page.getByText("fixture-org/fixture-org-organization", { exact: true }).waitFor();
     await capture("4-connected");
+    await button("+ Connect another account").click();
+    await page.getByText("GHUB-1111", { exact: true }).waitFor();
+    await client.mutation(approve, { mount: "gitHostGithub" });
+    await page.getByText("fixture-org-alternate · ✓ Connected", { exact: true }).waitFor();
+    await connector.click();
+    await providers.getByRole("button", { name: "github (2 connected)", exact: true }).waitFor();
     expect(pageErrors).toEqual([]);
   });
 }));
@@ -235,4 +273,8 @@ test("an owner connects GitHub and GitHub Pages one after another on one screen,
 
 test.skipIf(!ORGANIZATION_DEPENDENCY_ADD_ENABLED)("an owner adds an indexed connector and reaches its sign-in after deployment", async () => {
   await Effect.runPromise(visitConnectors("add"));
+}, TIMEOUT);
+
+test("an owner sees the lockfile blocker without being offered an installation", async () => {
+  await Effect.runPromise(visitConnectors("install-blocked"));
 }, TIMEOUT);

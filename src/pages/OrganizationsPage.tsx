@@ -89,7 +89,7 @@ export function OrganizationsStrip({ place: opened, go, organizations }: { reado
       {place.page === "organization" && !open && listed ? (
         <TabStrip
           label={`Organization ${place.name}`}
-          tabs={ORGANIZATION_TABS.map((tab) => ({ key: tab, label: ORGANIZATION_TAB_PAGES[tab].label, selected: place.tab === tab, onPress: () => go({ ...place, tab }) }))}
+          tabs={ORGANIZATION_TABS.map((tab) => ({ key: tab, label: ORGANIZATION_TAB_PAGES[tab].label, selected: place.tab === tab, onPress: () => go({ page: "organization", name: place.name, tab }) }))}
         />
       ) : null}
     </YStack>

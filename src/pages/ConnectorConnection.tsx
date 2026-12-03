@@ -60,7 +60,11 @@ export function ConnectorConnection({ organization, mount, name, declaration, fi
         onConnected(reply.step.connectionId);
         break;
       case "refused":
-        fail(reply.reason === "expired" ? "Expired" : reply.reason === "denied" ? "Denied" : "Not allowed");
+        fail(reply.reason === "expired" ? "Expired"
+          : reply.reason === "denied" ? "Denied"
+            : reply.reason === "additional accounts are unavailable until activated for this organization" ? "Additional accounts aren’t enabled for this organization"
+              : reply.reason.includes("couldn't start authorization") ? `Couldn’t start ${name} sign-in. Try again.`
+                : "Not allowed");
         break;
     }
   };

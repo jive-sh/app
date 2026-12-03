@@ -35,6 +35,7 @@ export const groups = queryGeneric({
     const available = deployment?.deployed ? devices : installed;
     return {
       canConnect: role === "owner",
+      ...(deployment?.installBlocked === undefined ? {} : { installBlocked: deployment.installBlocked }),
       categories: available.map(({ kind, name, mount, system, connectorName, resourceTypes, connect }) => ({
         kind, name,
         connectors: [{
@@ -65,9 +66,10 @@ export const finishSignIn = internalMutationGeneric({
   handler: async (ctx, args) => {
     const row = await ctx.db.query("signIns").filter((q) => q.eq(q.field("requestId"), args.requestId)).unique();
     if (row === null || row.mount !== args.mount || !row.approved) return null;
-    const connectionId = `${args.mount}:connection-1`;
+    const existing = (await ctx.db.query("connections").collect()).filter(({ mount }) => mount === args.mount);
+    const connectionId = `${args.mount}:connection-${existing.length + 1}`;
     await ctx.db.delete(row._id);
-    await ctx.db.insert("connections", { mount: args.mount, connectionId, accountName: "fixture-org-bot" });
+    await ctx.db.insert("connections", { mount: args.mount, connectionId, accountName: existing.length === 0 ? "fixture-org-bot" : "fixture-org-alternate" });
     return { connectionId };
   },
 });

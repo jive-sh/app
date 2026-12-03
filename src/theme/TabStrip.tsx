@@ -7,13 +7,14 @@ import { RADIUS_SMALL, WEIGHT_STRONG, WEIGHT_TEXT } from "./shape";
 export interface StripTab {
   readonly key: string;
   readonly label: string;
+  readonly detail?: string;
   readonly selected: boolean;
   /** Set on a tab that drops a list: whether the list is open. */
   readonly expanded?: boolean;
   readonly onPress: () => void;
 }
 
-const textOf = (tab: StripTab): string => tab.expanded === undefined ? tab.label : `${tab.label} ${tab.expanded ? "▴" : "▾"}`;
+
 
 /**
  * One level of tabs: a strip across the whole screen that its tabs fill edge to edge, in the style chosen in Preferences.
@@ -38,7 +39,7 @@ export function TabStrip({ label, tabs, first, compact }: {
           key={tab.key}
           role="tab"
           tabIndex={0}
-          aria-label={tab.label}
+          aria-label={tab.detail === undefined ? tab.label : tab.label + " " + tab.detail}
           aria-selected={tab.selected}
           {...(tab.expanded === undefined ? {} : { "aria-expanded": tab.expanded })}
           onPress={tab.onPress}
@@ -57,7 +58,10 @@ export function TabStrip({ label, tabs, first, compact }: {
             fontWeight={tab.selected ? WEIGHT_STRONG : WEIGHT_TEXT}
             color={boxed ? (tab.selected ? "primary-color" : "color") : (tab.selected ? "color" : "muted-color")}
           >
-            {textOf(tab)}
+            {tab.label}
+            {tab.detail === undefined ? null : <Text color={boxed && tab.selected ? "primary-color" : "muted-color"}
+              opacity={boxed && tab.selected ? 0.72 : 1} fontWeight={WEIGHT_TEXT}>{` ${tab.detail}`}</Text>}
+            {tab.expanded === undefined ? null : tab.expanded ? " ▴" : " ▾"}
           </Text>
         </XStack>
       ))}

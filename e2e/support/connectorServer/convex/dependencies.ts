@@ -1,4 +1,4 @@
-import { actionGeneric, mutationGeneric, queryGeneric } from "convex/server";
+import { actionGeneric, internalQueryGeneric, makeFunctionReference, mutationGeneric, queryGeneric } from "convex/server";
 import { v } from "convex/values";
 
 const receipt = {
@@ -33,9 +33,31 @@ export const additions = queryGeneric({
   },
 });
 
+export const writeAccessFixture = internalQueryGeneric({
+  args: {},
+  handler: async (ctx) => {
+    const settings = await ctx.db.query("dependencyDeployments").unique();
+    const connected = (await ctx.db.query("connections").collect()).some(({ mount }) => mount === "gitHostGithub");
+    return { connected, blocked: settings?.installBlocked };
+  },
+});
+
+export const installAvailability = actionGeneric({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (identity?.["role"] !== "owner") return { available: false, reason: "Owners only" };
+    const { connected, blocked } = await ctx.runQuery(makeFunctionReference<"query", {}, {
+      connected: boolean; blocked?: string;
+    }>("dependencies:writeAccessFixture"), {});
+    if (!connected) return { available: false, reason: "Needs a git-host account that can write to fixture-org/fixture-org-organization" };
+    return blocked === undefined ? { available: true } : { available: false, reason: blocked };
+  },
+});
+
 /** Test control for the addition appearing in the live query and the pipeline installing the connector. */
 export const publish = mutationGeneric({
-  args: { deployed: v.boolean() },
+  args: { deployed: v.boolean(), installBlocked: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const row = await ctx.db.query("dependencyDeployments").unique();
     if (row === null) await ctx.db.insert("dependencyDeployments", args);

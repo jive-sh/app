@@ -7,14 +7,20 @@ import { ScrollView, XStack } from "./tamagui";
 export interface DropdownOption {
   readonly key: string;
   readonly label: string;
+  readonly detail?: string;
   readonly selected?: boolean;
   readonly onPress: () => void;
 }
 
-export function Dropdown({ label, listLabel, shown, open, onToggle, options }: {
+export function DropdownSelectionMark({ selected }: { readonly selected: boolean }) {
+  return <XStack aria-hidden w={8} h={8} shrink={0} bg={selected ? "primary-background" : "transparent"} />;
+}
+
+export function Dropdown({ label, listLabel, shown, shownDetail, open, onToggle, options }: {
   readonly label: string;
   readonly listLabel: string;
   readonly shown: string;
+  readonly shownDetail?: string;
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly options: ReadonlyArray<DropdownOption>;
@@ -22,12 +28,14 @@ export function Dropdown({ label, listLabel, shown, open, onToggle, options }: {
   const { height } = useWindowDimensions();
   return (
     <>
-      <TabStrip label={label} tabs={[{ key: label, label: shown, selected: true, expanded: open, onPress: onToggle }]} />
+      <TabStrip label={label} tabs={[{ key: label, label: shown, detail: shownDetail, selected: true, expanded: open, onPress: onToggle }]} />
       {open ? (
         <ScrollView role="list" aria-label={listLabel} bg="strip-background" maxH={Math.max(138, height / 2)}>
-          {options.map(({ key, label, selected, onPress }) => (
-            <XStack key={key} role="button" tabIndex={0} aria-label={label} onPress={onPress} cursor="pointer" items="center" minH={46} px="4" borderBottomWidth={1} borderColor="line-color">
-              <Text shrink={1} fontSize={16} fontWeight={selected ? WEIGHT_STRONG : WEIGHT_TEXT}>{selected ? "✓ " + label : label}</Text>
+          {options.map(({ key, label, detail, selected, onPress }) => (
+            <XStack key={key} role="button" tabIndex={0} aria-pressed={selected === true} aria-label={detail === undefined ? label : label + " " + detail} onPress={onPress} cursor="pointer" items="center" gap="2" minH={46} px="4" borderBottomWidth={1} borderColor="line-color">
+              <DropdownSelectionMark selected={selected === true} />
+              <Text shrink={1} fontSize={16} fontWeight={selected ? WEIGHT_STRONG : WEIGHT_TEXT}>{label}</Text>
+              {detail === undefined ? null : <Text color="muted-color" fontSize={14}>{detail}</Text>}
             </XStack>
           ))}
         </ScrollView>
