@@ -1,4 +1,5 @@
-import { isAccountPlace, isCommunityPlace, usePlace, type OrganizationsPlace, type Place } from "../place";
+import { useEffect, useRef, useState } from "react";
+import { isAccountPlace, isCommunityPlace, usePlace, type AccountPlace, type CommunityPlace, type OrganizationsPlace, type Place } from "../place";
 import { type Account } from "../session";
 import { TabStrip } from "../theme/TabStrip";
 import { KeychainPage } from "./KeychainPage";
@@ -8,6 +9,7 @@ import { OrganizationsPage, OrganizationsStrip, useOrganizations } from "./Organ
 import { PreferencesPage } from "./PreferencesPage";
 import { ProfilePage } from "./ProfilePage";
 import { CommunityHome } from "./CommunityHome";
+import type { ConnectorSelection } from "./OrganizationConnectors";
 import { Page } from "./Screen";
 
 
@@ -18,20 +20,36 @@ export function HomePage({ account, onLogOut }: {
   const { place, go } = usePlace();
   const accountPlace = isAccountPlace(place);
   const communityPlace = isCommunityPlace(place);
-  const openCommunity = () => { if (!communityPlace) go({ page: "communityWorkflows" }); };
+  const lastPlace = useRef<{ account: AccountPlace; organizations: OrganizationsPlace; community: CommunityPlace }>({
+    account: { page: "linkedDevices" },
+    organizations: { page: "organizations" },
+    community: { page: "communityWorkflows" },
+  });
+  const [connectorSelections, setConnectorSelections] = useState<ReadonlyMap<string, ConnectorSelection>>(() => new Map());
+
+  useEffect(() => {
+    if (isAccountPlace(place)) lastPlace.current.account = place;
+    else if (isCommunityPlace(place)) lastPlace.current.community = place;
+    else lastPlace.current.organizations = place;
+  }, [place]);
+
+  const rememberConnector = (name: string, selection: ConnectorSelection) =>
+    setConnectorSelections((previous) => new Map(previous).set(name, selection));
   const sections = (
     <TabStrip
       label="Sections"
       first
       tabs={[
-        { key: "account", label: "Account", selected: accountPlace, onPress: () => go({ page: "linkedDevices" }) },
-        { key: "organizations", label: "Organizations", selected: !accountPlace && !communityPlace, onPress: () => go({ page: "organizations" }) },
-        { key: "community", label: "Community", selected: communityPlace, onPress: openCommunity },
+        { key: "account", label: "Account", selected: accountPlace, onPress: () => { if (!accountPlace) go(lastPlace.current.account); } },
+        { key: "organizations", label: "Organizations", selected: !accountPlace && !communityPlace,
+          onPress: () => { if (accountPlace || communityPlace) go(lastPlace.current.organizations); } },
+        { key: "community", label: "Community", selected: communityPlace, onPress: () => { if (!communityPlace) go(lastPlace.current.community); } },
       ]}
     />
   );
   if (communityPlace) return <CommunityHome place={place} go={go} sections={sections} />;
-  if (!accountPlace) return <OrganizationsHome place={place} go={go} sections={sections} />;
+  if (!accountPlace) return <OrganizationsHome place={place} go={go} sections={sections}
+    connectorSelections={connectorSelections} onConnectorSelectionChange={rememberConnector} />;
   const header = (
     <YStack>
       {sections}
@@ -59,15 +77,18 @@ export function HomePage({ account, onLogOut }: {
 }
 
 /** Leaving Organizations discards its snapshot. Reopening the section reads the current memberships. */
-function OrganizationsHome({ place, go, sections }: {
+function OrganizationsHome({ place, go, sections, connectorSelections, onConnectorSelectionChange }: {
   readonly place: OrganizationsPlace;
   readonly go: (place: Place) => void;
   readonly sections: React.ReactNode;
+  readonly connectorSelections: ReadonlyMap<string, ConnectorSelection>;
+  readonly onConnectorSelectionChange: (name: string, selection: ConnectorSelection) => void;
 }) {
   const organizations = useOrganizations({ go });
   return (
     <Page header={<YStack>{sections}<OrganizationsStrip place={place} go={go} organizations={organizations} /></YStack>}>
-      <OrganizationsPage place={place} organizations={organizations} />
+      <OrganizationsPage place={place} organizations={organizations}
+        connectorSelections={connectorSelections} onConnectorSelectionChange={onConnectorSelectionChange} />
     </Page>
   );
 }

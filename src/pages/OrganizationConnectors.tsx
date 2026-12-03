@@ -5,32 +5,35 @@ import { addDependency, useDependencyAdditions, useInstallAvailability, type Dep
 import { failureOf } from "../problem";
 import type { Organization } from "../session";
 import { Dropdown, type DropdownOption } from "../theme/Dropdown";
-import { ActionButton, Actions, ErrorText, Value } from "../theme/components";
+import { ActionButton, Actions, ErrorText, Text, TextField, Value } from "../theme/components";
 import { DenseRow, Dim, Row } from "../theme/rows";
-import { Spinner, YStack } from "../theme/tamagui";
+import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { CommitLink } from "./AddConnector";
 import { ConnectorField } from "./ConnectorField";
 import { ConnectorConnection } from "./ConnectorConnection";
 import type { OrganizationPageProps } from "./organizationTabs";
 
-type Selection = { readonly kind: string; readonly provider?: string; readonly account?: string };
+export type ConnectorSelection = { readonly kind: string; readonly provider?: string; readonly account?: string };
+const CREATE_NEW = "create new";
 
-export function OrganizationConnectors({ organization }: OrganizationPageProps) {
+export function OrganizationConnectors({ organization, connectorSelection, onConnectorSelectionChange }: OrganizationPageProps) {
   const read = useOrganizationConnectorGroups({ organization });
   const index = useConnectorKinds();
   const error = read.status === "error" ? read.error : index.status === "error" ? index.error : undefined;
   if (error !== undefined) return <Row><ErrorText mt="0" text="left">{failureOf(error)}</ErrorText></Row>;
   if (read.status !== "success" || index.status !== "success") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
-  return <ConnectorCatalog organization={organization} catalog={read.data} kinds={connectorKinds(index.data)} />;
+  return <ConnectorCatalog organization={organization} catalog={read.data} kinds={connectorKinds(index.data)}
+    selection={connectorSelection} setSelection={onConnectorSelectionChange} />;
 }
 
-function ConnectorCatalog({ organization, catalog, kinds: indexedKinds }: {
+function ConnectorCatalog({ organization, catalog, kinds: indexedKinds, selection, setSelection }: {
   readonly organization: Organization;
   readonly catalog: ConnectorGroups;
   readonly kinds: readonly string[];
+  readonly selection?: ConnectorSelection;
+  readonly setSelection: (selection: ConnectorSelection) => void;
 }) {
   const [menu, setMenu] = useState<"kinds" | "connectors">();
-  const [selection, setSelection] = useState<Selection>();
   const [pendingConnection, setPendingConnection] = useState<string>();
   const [signingIn, setSigningIn] = useState<{ readonly kind: string; readonly connectors: ReadonlyArray<Connector> }>();
   useHoldRestart(signingIn !== undefined);
@@ -41,6 +44,7 @@ function ConnectorCatalog({ organization, catalog, kinds: indexedKinds }: {
   }));
   const firstInstalledKind = catalog.categories.find(({ kind, connectors }) => connectors.length > 0 && indexedKinds.includes(kind))?.kind;
   const group = groups.find(({ kind }) => kind === (selection?.kind ?? firstInstalledKind)) ?? groups[0];
+  const creating = selection?.provider === CREATE_NEW && group?.kind === selection.kind;
   const index = useConnectorPackages(group?.kind);
   const prefix = group === undefined ? undefined : `jive-connector-${group.kind}-`;
   const providers = index.status !== "success" || prefix === undefined ? [] : index.data.flatMap(({ name }) => {
@@ -56,7 +60,7 @@ function ConnectorCatalog({ organization, catalog, kinds: indexedKinds }: {
   const waiting = pendingConnection !== undefined && !catalog.categories.some(({ connectors }) =>
     connectors.some(({ connections }) => connections.some(({ connectionId }) => connectionId === pendingConnection)));
   useEffect(() => { if (!waiting) setPendingConnection(undefined); }, [waiting]);
-  const choose = (next: Selection) => {
+  const choose = (next: ConnectorSelection) => {
     setMenu(undefined);
     setPendingConnection(undefined);
     setSelection(next);
@@ -74,17 +78,24 @@ function ConnectorCatalog({ organization, catalog, kinds: indexedKinds }: {
   }));
   const options: DropdownOption[] = providers.map((entry) => ({
     key: entry.name, label: entry.system, detail: entry.connector === undefined ? "(not installed)" : `(${entry.connector.connections.length} connected)`,
-    selected: provider === entry,
+    selected: !creating && provider === entry,
     onPress: () => { if (group !== undefined) choose({ kind: group.kind, provider: entry.name }); },
   }));
+  if (group !== undefined && index.status === "success") {
+    options.push({
+      key: CREATE_NEW, label: CREATE_NEW, accent: true, selected: creating,
+      onPress: () => choose({ kind: group.kind, provider: CREATE_NEW }),
+    });
+  }
 
   return <>
     {kinds.length > 0 ? <Dropdown label="Connector category" listLabel="Connector categories" shown={group?.kind ?? "Connectors"}
       shownDetail={group === undefined ? undefined : `(${group.connectors.length} installed)`} open={menu === "kinds"}
       onToggle={() => setMenu(menu === "kinds" ? undefined : "kinds")} options={kinds} /> : null}
     {!waiting && menu !== "kinds" && options.length > 0 ? <Dropdown label="Connector" listLabel="Connectors"
-      shown={provider?.system ?? "Connectors"}
-      shownDetail={chosen === undefined ? "(not installed)" : `(${chosen.connections.length} connected)`} open={menu === "connectors"}
+      shown={creating ? CREATE_NEW : provider?.system ?? "Connectors"}
+      shownDetail={creating || provider === undefined ? undefined : chosen === undefined ? "(not installed)" : `(${chosen.connections.length} connected)`}
+      open={menu === "connectors"}
       onToggle={() => setMenu(menu === "connectors" ? undefined : "connectors")} options={options} /> : null}
     {menu === undefined && signingIn !== undefined ? <YStack px="4" py="3" gap="3">
       <SignInChain organization={organization} connectors={signingIn.connectors} onCancel={() => setSigningIn(undefined)}
@@ -93,6 +104,15 @@ function ConnectorCatalog({ organization, catalog, kinds: indexedKinds }: {
       : menu === undefined ? waiting ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
       : index.status === "error" ? <Row><ErrorText mt="0" text="left">{failureOf(index.error)}</ErrorText></Row>
       : index.status !== "success" && group !== undefined ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
+      : creating && group !== undefined ? <YStack px="4" py="3" gap="2">
+        <XStack items="baseline" flexWrap="wrap" gap="2">
+          <Value>Describe the connector you want</Value>
+          <Text color="muted-color" fontSize={12} fontStyle="italic">Coming soon</Text>
+        </XStack>
+        <TextField aria-label="Describe the connector you want" render="textarea" multiline minH={90}
+          disabled editable={false} opacity={0.55} textAlignVertical="top"
+          placeholder={`e.g. a ${group.kind} connector for …`} />
+      </YStack>
       : provider === undefined || group === undefined ? <Row><Dim>None</Dim></Row>
       : chosen === undefined ? <InstallConnector key={provider.name} organization={organization} label={provider.system} name={provider.name}
         catalog={catalog} />

@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import type { OrganizationTab } from "../place";
 import type { Organization } from "../session";
 import { OrganizationBilling } from "./OrganizationBilling";
-import { OrganizationConnectors } from "./OrganizationConnectors";
+import { OrganizationConnectors, type ConnectorSelection } from "./OrganizationConnectors";
 import { OrganizationUsers } from "./OrganizationUsers";
 import { OrganizationWorkflows } from "./OrganizationWorkflows";
 
@@ -10,6 +10,8 @@ import { OrganizationWorkflows } from "./OrganizationWorkflows";
 export interface OrganizationPageProps {
   readonly organization: Organization;
   readonly onLeft: () => Promise<void>;
+  readonly connectorSelection?: ConnectorSelection;
+  readonly onConnectorSelectionChange: (selection: ConnectorSelection) => void;
 }
 
 /** What each tab under an organization is called and shows. A tab is added here and to `ORGANIZATION_TABS`, once the server has its call. */

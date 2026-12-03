@@ -10,6 +10,7 @@ import { Dim, PageColumn, Row } from "../theme/rows";
 import { TabStrip } from "../theme/TabStrip";
 import { Spinner, YStack } from "../theme/tamagui";
 import { NewOrganizationForm } from "./NewOrganizationForm";
+import type { ConnectorSelection } from "./OrganizationConnectors";
 import { ORGANIZATION_TAB_PAGES } from "./organizationTabs";
 
 type State =
@@ -97,27 +98,41 @@ export function OrganizationsStrip({ place: opened, go, organizations }: { reado
 }
 
 /** What is chosen in the selector: one organization, or the form that creates one. */
-export function OrganizationsPage({ place: opened, organizations }: { readonly place: OrganizationsPlace; readonly organizations: Organizations }) {
+export function OrganizationsPage({ place: opened, organizations, connectorSelections, onConnectorSelectionChange }: {
+  readonly place: OrganizationsPlace;
+  readonly organizations: Organizations;
+  readonly connectorSelections: ReadonlyMap<string, ConnectorSelection>;
+  readonly onConnectorSelectionChange: (name: string, selection: ConnectorSelection) => void;
+}) {
   const { state, onCreated, onLeft, selecting } = organizations;
   const place = chosenOf(opened, state);
   return (
     <PageColumn dimmed={selecting}>
       {state.status === "loading" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row> : null}
       {state.status === "failed" ? <Row><ErrorText mt="0">{state.message}</ErrorText></Row> : null}
-      {state.status === "shown" && place.page === "organization" ? <OrganizationDetails place={place} organizations={state.organizations} onLeft={onLeft} /> : null}
+      {state.status === "shown" && place.page === "organization" ? <OrganizationDetails place={place}
+        organizations={state.organizations} onLeft={onLeft} connectorSelection={connectorSelections.get(place.name)}
+        onConnectorSelectionChange={(selection) => onConnectorSelectionChange(place.name, selection)} /> : null}
       {place.page === "newOrganization" ? <NewOrganizationForm onCreated={onCreated} /> : null}
     </PageColumn>
   );
 }
 
-function OrganizationDetails({ place, organizations, onLeft }: { readonly place: Extract<OrganizationsPlace, { page: "organization" }>; readonly organizations: ReadonlyArray<Organization>; readonly onLeft: () => Promise<void> }) {
+function OrganizationDetails({ place, organizations, onLeft, connectorSelection, onConnectorSelectionChange }: {
+  readonly place: Extract<OrganizationsPlace, { page: "organization" }>;
+  readonly organizations: ReadonlyArray<Organization>;
+  readonly onLeft: () => Promise<void>;
+  readonly connectorSelection?: ConnectorSelection;
+  readonly onConnectorSelectionChange: (selection: ConnectorSelection) => void;
+}) {
   const { name, tab } = place;
   const organization = organizations.find((listed) => listed.name === name);
   if (organization === undefined) return <Row><Dim>Not found</Dim></Row>;
   const { Page } = ORGANIZATION_TAB_PAGES[tab];
   return (
     <YStack role="group" aria-label={`Organization ${name}`}>
-      <Page key={`${tab} ${name}`} organization={organization} onLeft={onLeft} />
+      <Page key={`${tab} ${name}`} organization={organization} onLeft={onLeft}
+        connectorSelection={connectorSelection} onConnectorSelectionChange={onConnectorSelectionChange} />
     </YStack>
   );
 }
