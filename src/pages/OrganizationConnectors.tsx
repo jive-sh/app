@@ -110,7 +110,7 @@ function ConnectorCatalog({ organization, catalog, kinds: indexedKinds, selectio
           <Text color="muted-color" fontSize={12} fontStyle="italic">Coming soon</Text>
         </XStack>
         <TextField aria-label="Describe the connector you want" render="textarea" multiline minH={90}
-          disabled editable={false} opacity={0.55} textAlignVertical="top"
+          disabled opacity={0.55}
           placeholder={`e.g. a ${group.kind} connector for …`} />
       </YStack>
       : provider === undefined || group === undefined ? <Row><Dim>None</Dim></Row>

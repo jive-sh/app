@@ -190,7 +190,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await category.click();
         await categories.getByRole("button", { name: "task-board (0 installed)", exact: true }).click();
         await connector.click();
-        expect(await providers.getByRole("button").count()).toBe(1);
+        expect(await providers.getByRole("button").allTextContents()).toEqual(["jira(not installed)", "create new"]);
         await providers.getByRole("button", { name: "jira (not installed)", exact: true }).click();
         await page.getByText(`jira isn’t installed in ${organization}.`, { exact: true }).waitFor();
       };
@@ -238,8 +238,17 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
     await connector.click();
     const providers = page.getByRole("list", { name: "Connectors", exact: true });
     await providers.getByRole("button", { name: "github (0 connected)", exact: true }).waitFor();
-    expect(await providers.getByRole("button").allTextContents()).toEqual(["acme(not installed)", "github(0 connected)"]);
+    expect(await providers.getByRole("button").allTextContents()).toEqual(["acme(not installed)", "github(0 connected)", "create new"]);
+    const createNew = providers.getByRole("button", { name: "create new", exact: true });
+    expect(await createNew.getAttribute("aria-pressed")).toBe("false");
+    await createNew.click();
+    const description = page.getByRole("textbox", { name: "Describe the connector you want" });
+    await description.waitFor();
+    expect(await description.isDisabled()).toBe(true);
+    expect(await description.getAttribute("placeholder")).toBe("e.g. a git-host connector for …");
     await connector.click();
+    expect(await createNew.getAttribute("aria-pressed")).toBe("true");
+    await providers.getByRole("button", { name: "github (0 connected)", exact: true }).click();
     await button("Connect github").click();
     await page.getByText("GHUB-1111", { exact: true }).waitFor();
     expect(await page.getByText("Next", { exact: true }).count()).toBe(1);
