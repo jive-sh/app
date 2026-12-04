@@ -246,6 +246,8 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
     await description.waitFor();
     expect(await description.isDisabled()).toBe(true);
     expect(await description.getAttribute("placeholder")).toBe("e.g. a git-host connector for …");
+    expect(await button("Build with agent").isDisabled()).toBe(true);
+    expect(await page.getByText("Coming soon", { exact: true }).isVisible()).toBe(true);
     await connector.click();
     expect(await createNew.getAttribute("aria-pressed")).toBe("true");
     await providers.getByRole("button", { name: "github (0 connected)", exact: true }).click();

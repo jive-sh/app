@@ -105,13 +105,14 @@ function ConnectorCatalog({ organization, catalog, kinds: indexedKinds, selectio
       : index.status === "error" ? <Row><ErrorText mt="0" text="left">{failureOf(index.error)}</ErrorText></Row>
       : index.status !== "success" && group !== undefined ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
       : creating && group !== undefined ? <YStack px="4" py="3" gap="2">
-        <XStack items="baseline" flexWrap="wrap" gap="2">
-          <Value>Describe the connector you want</Value>
-          <Text color="muted-color" fontSize={12} fontStyle="italic">Coming soon</Text>
-        </XStack>
+        <Value>Describe the connector you want</Value>
         <TextField aria-label="Describe the connector you want" render="textarea" multiline minH={90}
           disabled opacity={0.55}
           placeholder={`e.g. a ${group.kind} connector for …`} />
+        <XStack items="center" gap="2">
+          <ActionButton emphasis="primary" size="small" disabled onPress={() => {}}>Build with agent</ActionButton>
+          <Text color="muted-color" fontSize={12} fontStyle="italic">Coming soon</Text>
+        </XStack>
       </YStack>
       : provider === undefined || group === undefined ? <Row><Dim>None</Dim></Row>
       : chosen === undefined ? <InstallConnector key={provider.name} organization={organization} label={provider.system} name={provider.name}
