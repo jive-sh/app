@@ -11,6 +11,7 @@ import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { CommitLink } from "./AddConnector";
 import { ConnectorField } from "./ConnectorField";
 import { ConnectorConnection } from "./ConnectorConnection";
+import { NpmTrustedPublishing } from "./NpmTrustedPublishing";
 import type { OrganizationPageProps } from "./organizationTabs";
 
 export type ConnectorSelection = { readonly kind: string; readonly provider?: string; readonly account?: string };
@@ -57,6 +58,8 @@ function ConnectorCatalog({ organization, catalog, kinds: indexedKinds, selectio
     ?? providers.find(({ connector }) => connector !== undefined) ?? providers[0];
   const chosen = provider?.connector;
   const account = chosen?.connections.find(({ connectionId }) => connectionId === selection?.account) ?? chosen?.connections[0];
+  const npmTrust = catalog.canConnect && organization.name === "jive-sh" && chosen?.system === "npm";
+  const AccountSection = npmTrust ? NpmTrustedPublishing : PlainAccountSection;
   const waiting = pendingConnection !== undefined && !catalog.categories.some(({ connectors }) =>
     connectors.some(({ connections }) => connections.some(({ connectionId }) => connectionId === pendingConnection)));
   useEffect(() => { if (!waiting) setPendingConnection(undefined); }, [waiting]);
@@ -123,7 +126,7 @@ function ConnectorCatalog({ organization, catalog, kinds: indexedKinds, selectio
               connector.mount !== chosen.mount && connector.connections.length === 0 && signsInHere(connector)));
             setSigningIn({ kind: group.kind, connectors: [chosen, ...others] });
           }} />
-          : <>
+          : <AccountSection key={account.connectionId} organization={organization} connectionId={account.connectionId}>
             <YStack px="4" pt="3" gap="2">
               <Dim>Accounts</Dim>
               {chosen.connections.map((connection) => {
@@ -144,9 +147,11 @@ function ConnectorCatalog({ organization, catalog, kinds: indexedKinds, selectio
             <ConnectedConnector key={account.connectionId} connector={chosen} connection={account}
               disconnect={catalog.canConnect ? () => disconnectConnection({ organization, connectionId: account.connectionId }) : undefined}
               reassign={catalog.canConnect ? (repositoryId) => reassignRepositoryAccount({ organization, mount: chosen.mount, connectionId: account.connectionId, repositoryId }) : undefined} />
-          </> : null}
+          </AccountSection> : null}
   </>;
 }
+
+function PlainAccountSection({ children }: Parameters<typeof NpmTrustedPublishing>[0]) { return <>{children}</>; }
 
 function InstallConnector({ organization, label, name, catalog }: {
   readonly organization: Organization;
