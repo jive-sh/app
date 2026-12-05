@@ -40,7 +40,7 @@ const refusals = [
   { says: "This sign-in request has expired or was already used. Start again from the program that opened it.", label: "Expired" },
   { says: "A username is 3 to 32 letters, digits and hyphens, and starts and ends with a letter or digit.", label: "3–32 letters, digits, hyphens" },
   { says: "That username is taken.", label: "Username taken" },
-  { says: "The handle fir-brick-lens was taken meanwhile. Try again.", label: "Username taken" },
+  { says: "The handle amber-river-stone was taken meanwhile. Try again.", label: "Username taken" },
   { says: "An account keeps every username it had, and holds ten at most. Choose one it had before.", label: "10 usernames at most" },
   { says: "This account may not create an organization.", label: "Not allowed" },
   { says: "An organization name is 3 to 64 lowercase letters, digits and inner hyphens.", label: "3–64 lowercase letters, digits, hyphens" },

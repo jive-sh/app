@@ -200,11 +200,15 @@ export const addPasskeyRow = Effect.fn(function* (input: { readonly username: st
   yield* runToCompletion({ command: "bunx", args: ["convex", "import", "--table", "passkeys", "--append", "--yes", "--format", "jsonLines", file], cwd: SERVER_DIR });
 });
 
-/** Gives an account on the local backend another username: handles are derived at sign-up, so none can be asked for. */
-export const renameAccount = Effect.fn(function* (input: { readonly from: string; readonly to: string }) {
+/**
+ * Gives an account on the local backend the `admin` platform role, which lets it create organizations. No function
+ * grants it (a deploy gives it once on production), so the test writes the row as a deployment admin.
+ */
+export const grantPlatformAdmin = Effect.fn(function* (input: { readonly username: string }) {
   const rows = yield* accountRows();
+  if (!rows.some((row) => shownAs(row) === input.username)) return yield* Effect.fail(`no account named ${input.username}`);
   const file = resolve(SCRATCH_DIR, "accounts.jsonl");
-  yield* Effect.promise(() => Bun.write(file, rows.map((row) => JSON.stringify(shownAs(row) === input.from ? { ...row, username: input.to } : row)).join("\n")));
+  yield* Effect.promise(() => Bun.write(file, rows.map((row) => JSON.stringify(shownAs(row) === input.username ? { ...row, platformRole: "admin" } : row)).join("\n")));
   yield* runToCompletion({ command: "bunx", args: ["convex", "import", "--table", "accounts", "--replace", "--yes", "--format", "jsonLines", file], cwd: SERVER_DIR });
 });
 

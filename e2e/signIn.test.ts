@@ -6,7 +6,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { Effect, Exit, Scope } from "effect";
 import { resolve } from "node:path";
 import { inBrowser, openWebsiteInBrowser, type WebsiteInBrowser } from "./support/browser";
-import { FAKE_TEAM, addPasskeyRow, fakeProjects, publishOrganizationSample, renameAccount, seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
+import { FAKE_TEAM, addPasskeyRow, fakeProjects, grantPlatformAdmin, publishOrganizationSample, seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
 import { MACHINE_IP_ADDRESS, claimSignatureOf, createMachineKey, openMachineSignInRequest, type MachineKey, type MachineSignInRequest } from "./support/machine";
 import { publishUsage } from "./support/usage";
 import { serveWebsite } from "./support/website";
@@ -560,10 +560,7 @@ test("a passkey prompt the person closes shows nothing", Effect.gen(function* ()
   expect(yield* inBrowser("read the page again", () => browser.page.locator("body").innerText())).toBe(before);
 }));
 
-/** The one account the server lets create an organization (`model/organizationOwner.ts`). */
-const OWNER_USERNAME = "fir-brick-lens";
-
-test("+ New shows the server's refusal to another account, and creates a self-hosted organization for the owner, then opens its page", Effect.gen(function* () {
+test("+ New shows the server's refusal to an account without the admin platform role, and creates a self-hosted organization once it has the role, then opens its page", Effect.gen(function* () {
   yield* inBrowser("open Organizations", () => browser.page.goto(`${website.origin}/organizations`));
   yield* inBrowser("drop the list", () => selector().click());
   yield* inBrowser("choose + New", () => browser.page.getByRole("button", { name: "+ New", exact: true }).click());
@@ -581,7 +578,7 @@ test("+ New shows the server's refusal to another account, and creates a self-ho
   expect(yield* inBrowser("read the name still typed", () => form.getByLabel("Name", { exact: true }).inputValue())).toBe(CREATED);
   const token = yield* sessionToken();
   const account = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: token! }));
-  yield* renameAccount({ from: account!.username, to: OWNER_USERNAME });
+  yield* grantPlatformAdmin({ username: account!.username });
   yield* inBrowser("create it", () => form.getByRole("button", { name: "Create", exact: true }).click());
   yield* expectAddress(`/organizations?name=${CREATED}`);
   yield* inBrowser("open its billing", () => tab("Billing").click());
