@@ -19,6 +19,9 @@ describe("a closed passkey prompt shows nothing", () => {
 
 /** Every sentence server 0.31.1 refuses these pages with, read from its source, and the ones agreed for the Users calls. */
 const refusals = [
+  { says: "Add billing details to create a managed organization.", label: "Add a card first" },
+  { says: "Your last payment failed. Update your billing details to create a managed organization.", label: "Payment failed" },
+  { says: "Billing details aren't available yet.", label: "Billing unavailable" },
   { says: "This passkey prompt expired. Try again.", label: "Expired" },
   { says: "That passkey is not registered with Jive.", label: "Unknown passkey" },
   { says: "That passkey is not one of this account's passkeys.", label: "Unknown passkey" },
