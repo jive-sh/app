@@ -126,7 +126,7 @@ test("creating an account on the login page lands on the home page, which shows 
 
   const fromServer = yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: token! }));
   publicKey = fromServer.publicKey;
-  expect(publicKey).toMatch(/^ssh-ed25519 [A-Za-z0-9+/]+=* \S+@jive\.sh$/);
+  expect(publicKey).toMatch(/^ssh-ed25519 [A-Za-z0-9+/]+=* jive\.sh$/);
   yield* openKeychain();
   expect(yield* shownPublicKey()).toBe(publicKey);
 }));
