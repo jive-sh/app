@@ -42,7 +42,7 @@ const refusals = [
   { says: "That username is taken.", label: "Username taken" },
   { says: "The handle amber-river-stone was taken meanwhile. Try again.", label: "Username taken" },
   { says: "An account keeps every username it had, and holds ten at most. Choose one it had before.", label: "10 usernames at most" },
-  { says: "This account may not create an organization.", label: "Not allowed" },
+  { says: "Managed organizations need billing details, which are coming soon. Create a self-hosted organization meanwhile.", label: "Billing coming soon" },
   { says: "An organization name is 3 to 64 lowercase letters, digits and inner hyphens.", label: "3–64 lowercase letters, digits, hyphens" },
   { says: "A self-hosted Convex server's address is an http or https URL.", label: "Invalid address" },
   { says: "An organization named jive-sh already exists.", label: "Name taken" },

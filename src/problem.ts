@@ -47,7 +47,7 @@ const REFUSALS: ReadonlyArray<{ readonly says: RegExp; readonly label: string }>
   { says: /^Git email cannot contain/, label: "Invalid Git email" },
   { says: /^Git username must be at most/, label: "Git username up to 128 characters" },
   { says: /^Git email must be at most/, label: "Git email up to 254 characters" },
-  { says: /^This account may not create an organization/, label: "Not allowed" },
+  { says: /^Managed organizations need billing details/, label: "Billing coming soon" },
   { says: /^An organization name is 3 to 64/, label: "3–64 lowercase letters, digits, hyphens" },
   { says: /^A self-hosted Convex server's address/, label: "Invalid address" },
   { says: /^An organization named .* already exists|already has a project "/, label: "Name taken" },

@@ -560,25 +560,24 @@ test("a passkey prompt the person closes shows nothing", Effect.gen(function* ()
   expect(yield* inBrowser("read the page again", () => browser.page.locator("body").innerText())).toBe(before);
 }));
 
-test("+ New shows the server's refusal to an account without the admin platform role, and creates a self-hosted organization once it has the role, then opens its page", Effect.gen(function* () {
+test("+ New refuses a managed organization until billing exists, and creates a self-hosted one for any account, then opens its page", Effect.gen(function* () {
   yield* inBrowser("open Organizations", () => browser.page.goto(`${website.origin}/organizations`));
   yield* inBrowser("drop the list", () => selector().click());
   yield* inBrowser("choose + New", () => browser.page.getByRole("button", { name: "+ New", exact: true }).click());
   yield* expectAddress("/organizations/new");
   const form = browser.page.getByRole("group", { name: "New organization", exact: true });
   yield* inBrowser("name it", () => form.getByLabel("Name", { exact: true }).fill(CREATED));
+  expect(yield* inBrowser("read Managed", () => form.getByRole("radio", { name: "Managed", exact: true }).getAttribute("aria-checked"))).toBe("true");
+  yield* inBrowser("try to create it managed", () => form.getByRole("button", { name: "Create", exact: true }).click());
+  yield* inBrowser("show the refusal", () => form.getByText("Billing coming soon", { exact: true }).waitFor());
+  expect(yield* inBrowser("read the name still typed", () => form.getByLabel("Name", { exact: true }).inputValue())).toBe(CREATED);
   yield* inBrowser("choose Self-hosted", () => form.getByRole("radio", { name: "Self-hosted", exact: true }).click());
   yield* inBrowser("give its address", () => form.getByLabel("Server address", { exact: true }).fill("http://127.0.0.1:3298"));
   yield* inBrowser("give its admin key", () => form.getByLabel("Admin key", { exact: true }).fill("e2e-admin-key"));
   expect(yield* inBrowser("read the admin key field's kind", () => form.getByLabel("Admin key", { exact: true }).getAttribute("type"))).toBe("password");
   yield* expectNothingOverlaps("the new-organization form");
   yield* screenshot("new-organization");
-  yield* inBrowser("try to create it", () => form.getByRole("button", { name: "Create", exact: true }).click());
-  yield* inBrowser("show the refusal", () => form.getByText("Not allowed", { exact: true }).waitFor());
-  expect(yield* inBrowser("read the name still typed", () => form.getByLabel("Name", { exact: true }).inputValue())).toBe(CREATED);
   const token = yield* sessionToken();
-  const account = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: token! }));
-  yield* grantPlatformAdmin({ username: account!.username });
   yield* inBrowser("create it", () => form.getByRole("button", { name: "Create", exact: true }).click());
   yield* expectAddress(`/organizations?name=${CREATED}`);
   yield* inBrowser("open its billing", () => tab("Billing").click());
@@ -669,8 +668,11 @@ test("Preferences: every theme applies at once, survives a reload, fits a small 
   yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
 }), 180_000);
 
-test("+ New creates a managed organization: a project of its name with a production deployment in Jive's team, then opens its page; a retry reuses the deployment", Effect.gen(function* () {
+test("+ New creates a managed organization for a platform admin: a project of its name with a production deployment in Jive's team, then opens its page; a retry reuses the deployment", Effect.gen(function* () {
   const name = `e2e-new-managed-${RUN}`;
+  const adminToken = yield* sessionToken();
+  const admin = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: adminToken! }));
+  yield* grantPlatformAdmin({ username: admin!.username });
   const openForm = Effect.gen(function* () {
     yield* inBrowser("open + New", () => browser.page.goto(`${website.origin}/organizations/new`));
     yield* inBrowser("show the form", () => browser.page.getByRole("group", { name: "New organization", exact: true }).waitFor());
