@@ -30,6 +30,9 @@ import { WorkflowSetup } from "./WorkflowSetup";
 
 const addLabel = "+ Add workflow";
 
+/** The ref of a workflow package's main branch, the version that stands for today's when the workflow isn't installed. */
+const MAIN_BRANCH = "main";
+
 /** Wide enough to draw the current and proposed versions side by side, and the comments beside the diagram. */
 const WIDE = 1000;
 
@@ -48,6 +51,8 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
   const catalog = useWorkflowCatalog({ name, enabled: showAdd });
   const workflows = read.status === "success" ? read.data : [];
   const chosen = workflows.find((workflow) => workflow.name === workflowFocus?.workflow) ?? workflows[0];
+  // A workflow the address names that this organization doesn't install, shown from its proposals.
+  const notInstalled = workflowFocus !== undefined && read.status === "success" && !workflows.some((workflow) => workflow.name === workflowFocus.workflow) ? workflowFocus.workflow : undefined;
   const inFlight = useRef(false);
   const [receipt, setReceipt] = useState<DependencyCommit>();
   const additions = useDependencyAdditions({ organization, enabled: showAdd && receipt !== undefined });
@@ -70,7 +75,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
   const options: DropdownOption[] = workflows.map((workflow) => ({
     key: "workflow:" + workflow.name,
     label: workflow.name,
-    selected: !showAdd && workflow.name === chosen?.name,
+    selected: !showAdd && notInstalled === undefined && workflow.name === chosen?.name,
     onPress: () => { onWorkflowFocusChange({ workflow: workflow.name, version: CURRENT_VERSION }); setOpen(false); close(); },
   }));
   if (canAdd) options.push({
@@ -84,7 +89,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
     { name, npmUrl, version: null, status: "pending" as const, workflows: [] }) : undefined;
   return <>
     {options.length > 0 ? <Dropdown label="Organization workflow" listLabel="Organization workflows"
-      shown={showAdd && connector !== undefined ? "+ Add connector" : showAdd || (canAdd && chosen === undefined) ? addLabel : chosen?.name ?? "Workflows"}
+      shown={showAdd && connector !== undefined ? "+ Add connector" : notInstalled ?? (showAdd || (canAdd && chosen === undefined) ? addLabel : chosen?.name ?? "Workflows")}
       open={open} onToggle={() => {
         if (connector !== undefined || inFlight.current) return;
         if (canAdd && chosen === undefined && !showAdd) setAdding(true);
@@ -109,8 +114,10 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
         </Row> : null}
     </> : open ? null : read.status === "error" ? <Row><ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText></Row>
       : read.status === "pending" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
+        : workflowFocus !== undefined && !workflows.some((workflow) => workflow.name === workflowFocus.workflow)
+          ? <OpenWorkflow key={workflowFocus.workflow} organization={organization} name={workflowFocus.workflow} groups={groups} focus={workflowFocus} onFocus={onWorkflowFocusChange} />
         : chosen === undefined ? <Row><Dim>None</Dim></Row>
-          : <OpenWorkflow key={chosen.name} organization={organization} workflow={chosen} groups={groups}
+          : <OpenWorkflow key={chosen.name} organization={organization} name={chosen.name} workflow={chosen} groups={groups}
             focus={workflowFocus?.workflow === chosen.name ? workflowFocus : { workflow: chosen.name, version: CURRENT_VERSION }}
             onFocus={onWorkflowFocusChange} />}
   </>;
@@ -119,10 +126,15 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
 /** What the version switch shows: the version running, a proposal, or both beside each other. */
 type Showing = "current" | "proposed" | "both";
 
-/** One installed workflow: its tasks now, what it uses, and its diagram, current or proposed, with comments on its elements. */
-function OpenWorkflow({ organization, workflow, groups, focus, onFocus }: {
+/**
+ * One workflow: its tasks now and what it uses, then its diagram, current or proposed, with comments on its elements.
+ * A workflow the organization doesn't install (`workflow` absent) has no tasks; its proposal under `main`, the workflow
+ * package's main branch, stands for today's version, and the others are compared with it.
+ */
+function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: {
   readonly organization: Organization;
-  readonly workflow: InstalledWorkflow;
+  readonly name: string;
+  readonly workflow?: InstalledWorkflow;
   readonly groups?: ConnectorGroups;
   readonly focus: WorkflowFocus;
   readonly onFocus: (focus: WorkflowFocus) => void;
@@ -130,50 +142,59 @@ function OpenWorkflow({ organization, workflow, groups, focus, onFocus }: {
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
   const { scheme } = useAppearance();
-  const requirements = useWorkflowRequirements(organization, workflow.name);
-  const proposalsRead = useWorkflowProposals(organization, workflow.name);
-  const proposals = proposalsRead.status === "success" ? proposalsRead.data : [];
+  const installed = workflow !== undefined;
+  const requirements = useWorkflowRequirements(organization, installed ? name : undefined);
+  const proposalsRead = useWorkflowProposals(organization, name);
+  const allProposals = proposalsRead.status === "success" ? proposalsRead.data : [];
+  /** Today's version: the running one, or for a workflow not installed here, its package's main branch. */
+  const currentVersion = installed ? CURRENT_VERSION : MAIN_BRANCH;
+  const proposals = allProposals.filter((one) => one.ref !== currentVersion);
   const proposal = proposals.find((one) => one.ref === focus.version);
-  const [showing, setShowing] = useState<Showing>(focus.version === CURRENT_VERSION ? "current" : "proposed");
+  const [showing, setShowing] = useState<Showing>(focus.version === currentVersion ? "current" : "proposed");
   // The proposal compared: the one the address names, else the newest.
   const compared: ProposalSummary | undefined = proposal ?? proposals[0];
-  const proposed = useProposal(organization, compared === undefined ? undefined : { workflow: workflow.name, ref: compared.ref });
-  const running = useRegisteredGraph(organization, workflow.name);
+  const proposed = useProposal(organization, compared === undefined ? undefined : { workflow: name, ref: compared.ref });
+  const running = useRegisteredGraph(organization, installed ? name : undefined);
+  const main = useProposal(organization, installed ? undefined : { workflow: name, ref: MAIN_BRANCH });
   const proposedGraph = proposed.status === "success" && proposed.data !== null ? proposed.data.graph as WorkflowGraph : undefined;
-  const runningGraph = running.status === "success" && running.data !== null ? running.data.graph as WorkflowGraph : undefined;
+  const runningGraph = installed
+    ? running.status === "success" && running.data !== null ? running.data.graph as WorkflowGraph : undefined
+    : main.status === "success" && main.data !== null ? main.data.graph as WorkflowGraph : undefined;
   const innerGraphs = useProposedSubWorkflows(organization, proposedGraph, compared?.ref);
   const [pickingProposal, setPickingProposal] = useState(false);
 
   // The address names one version; the switch follows it, and "both" keeps the proposal it compares.
   useEffect(() => {
-    if (focus.version === CURRENT_VERSION && showing === "proposed") setShowing("current");
-    if (focus.version !== CURRENT_VERSION && showing === "current") setShowing("proposed");
+    if (focus.version === currentVersion && showing === "proposed") setShowing("current");
+    if (focus.version !== currentVersion && showing === "current") setShowing("proposed");
   }, [focus.version]);
   useEffect(() => {
-    if (!wide && showing === "both") setShowing(focus.version === CURRENT_VERSION ? "current" : "proposed");
+    if (!wide && showing === "both") setShowing(focus.version === currentVersion ? "current" : "proposed");
   }, [wide]);
 
   const choose = (next: Showing) => {
     setShowing(next);
-    const version = next === "current" ? CURRENT_VERSION : compared?.ref ?? CURRENT_VERSION;
-    onFocus({ workflow: workflow.name, version });
+    const version = next === "current" ? currentVersion : compared?.ref ?? currentVersion;
+    onFocus({ workflow: name, version });
   };
-  const versionOfSide = (side: "current" | "proposed") => (side === "current" ? CURRENT_VERSION : compared?.ref ?? CURRENT_VERSION);
+  const versionOfSide = (side: "current" | "proposed") => (side === "current" ? currentVersion : compared?.ref ?? currentVersion);
   const open = (side: "current" | "proposed") => (element: TappedElement) => {
-    if (element.workflow !== workflow.name) return;
-    onFocus({ workflow: workflow.name, version: versionOfSide(side), element: element.key });
+    if (element.workflow !== name) return;
+    onFocus({ workflow: name, version: versionOfSide(side), element: element.key });
   };
   const sides: ReadonlyArray<"current" | "proposed"> = showing === "both" ? ["current", "proposed"] : [showing === "proposed" && compared !== undefined ? "proposed" : "current"];
   const versionOptions = [
-    { option: "current" as const, label: "Current" },
+    { option: "current" as const, label: installed ? "Current" : "Today (main)" },
     ...(compared === undefined ? [] : [{ option: "proposed" as const, label: "Proposed" }]),
     ...(compared !== undefined && wide ? [{ option: "both" as const, label: "Side by side" }] : []),
   ];
   const address = `https://jive.sh${pathOfPlace({ page: "organization", name: organization.name, tab: "workflows", workflow: focus })}`;
 
   return (
-    <YStack role="group" aria-label={"Workflow " + workflow.name}>
-      <WorkflowFigures workflow={workflow} requirements={requirements.status === "success" ? requirements.data : undefined} groups={groups} />
+    <YStack role="group" aria-label={"Workflow " + name}>
+      {workflow !== undefined ? <WorkflowFigures workflow={workflow} requirements={requirements.status === "success" ? requirements.data : undefined} groups={groups} />
+        : <Row><Value>Not installed in this organization</Value>
+          <Dim>{allProposals.some((one) => one.ref === MAIN_BRANCH) ? "Today’s version is its package’s main branch. It has no tasks here." : proposalsRead.status === "pending" ? "Looking for its versions" : "No version of it is kept here."}</Dim></Row>}
       <YStack px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
         <Dim>Version</Dim>
         <Segmented name="Version" options={versionOptions} chosen={showing === "proposed" && compared === undefined ? "current" : showing} onChoose={choose} />
@@ -181,28 +202,28 @@ function OpenWorkflow({ organization, workflow, groups, focus, onFocus }: {
           <Value>{"Proposed: " + compared.title}</Value>
           {proposals.length > 1 ? <ActionButton emphasis="secondary" size="small" onPress={() => setPickingProposal(!pickingProposal)}>{pickingProposal ? "Close" : "Other proposals"}</ActionButton> : null}
           {pickingProposal ? proposals.map((one) => <ActionButton key={one.ref} emphasis={one.ref === compared.ref ? "primary" : "secondary"} size="small" role="radio" checked={one.ref === compared.ref}
-            onPress={() => { setPickingProposal(false); setShowing(showing === "both" ? "both" : "proposed"); onFocus({ workflow: workflow.name, version: one.ref }); }}>{one.title}</ActionButton>) : null}
+            onPress={() => { setPickingProposal(false); setShowing(showing === "both" ? "both" : "proposed"); onFocus({ workflow: name, version: one.ref }); }}>{one.title}</ActionButton>) : null}
           {showing !== "current" ? <Dim>Marked on the diagram: NEW (dashed outline), REMOVED (dotted, struck through) and CHANGED (thick outline).</Dim> : null}
         </>}
       </YStack>
       <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
         {sides.map((side) => {
           return <YStack key={side} flex={1} minW={wide ? 0 : "100%"} borderRightWidth={sides.length > 1 && side === "current" ? 1 : 0} borderColor="line-color">
-            {sides.length > 1 ? <Row><RowName>{side === "current" ? "Current" : "Proposed"}</RowName></Row> : null}
-            <SideDiagram organization={organization} workflow={workflow.name} side={side} dark={scheme === "dark"} address={address}
+            {sides.length > 1 ? <Row><RowName>{side === "current" ? installed ? "Current" : "Today (main)" : "Proposed"}</RowName></Row> : null}
+            <SideDiagram organization={organization} workflow={name} live={installed} side={side} dark={scheme === "dark"} address={address}
               runningGraph={runningGraph} proposedGraph={proposedGraph} innerGraphs={innerGraphs} marked={showing !== "current"}
               version={versionOfSide(side)} onElement={open(side)} />
           </YStack>;
         })}
         {focus.element !== undefined && wide ? <YStack w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">
-          <CommentSheet organization={organization} workflow={workflow.name} version={commentVersionOf(focus.version)} element={focus.element}
+          <CommentSheet organization={organization} workflow={name} version={commentVersionOf(focus.version)} element={focus.element}
             label={elementWords(focus.element)} focusComment={focus.comment} placement="side"
-            onClose={() => onFocus({ workflow: workflow.name, version: focus.version })} />
+            onClose={() => onFocus({ workflow: name, version: focus.version })} />
         </YStack> : null}
       </XStack>
-      {focus.element !== undefined && !wide ? <CommentSheet organization={organization} workflow={workflow.name} version={commentVersionOf(focus.version)}
+      {focus.element !== undefined && !wide ? <CommentSheet organization={organization} workflow={name} version={commentVersionOf(focus.version)}
         element={focus.element} label={elementWords(focus.element)} focusComment={focus.comment} placement="sheet"
-        onClose={() => onFocus({ workflow: workflow.name, version: focus.version })} /> : null}
+        onClose={() => onFocus({ workflow: name, version: focus.version })} /> : null}
     </YStack>
   );
 }
@@ -211,6 +232,8 @@ function OpenWorkflow({ organization, workflow, groups, focus, onFocus }: {
 function SideDiagram(props: {
   readonly organization: Organization;
   readonly workflow: string;
+  /** Whether today's version runs here, so it is drawn live; otherwise it is drawn from its graph. */
+  readonly live: boolean;
   readonly side: "current" | "proposed";
   readonly version: string;
   readonly dark: boolean;
@@ -225,9 +248,10 @@ function SideDiagram(props: {
   const counts = useMemo(() => (comments.status === "success" ? commentCountsOf(comments.data) : new Map<string, number>()), [comments]);
   const compare = props.marked && props.runningGraph !== undefined && props.proposedGraph !== undefined
     ? { current: props.runningGraph, proposed: props.proposedGraph, side: props.side } : undefined;
-  if (props.side === "proposed" && props.proposedGraph === undefined) return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
-  const source = props.side === "current" ? { kind: "live" as const }
-    : { kind: "static" as const, graphs: { ...props.innerGraphs, [props.workflow]: props.proposedGraph! } };
+  const graph = props.side === "proposed" ? props.proposedGraph : props.runningGraph;
+  if ((props.side === "proposed" || !props.live) && graph === undefined) return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
+  const source = props.side === "current" && props.live ? { kind: "live" as const }
+    : { kind: "static" as const, graphs: { ...(props.side === "proposed" ? props.innerGraphs : {}), [props.workflow]: graph! } };
   return <WorkflowDiagram organization={props.organization} workflow={props.workflow} source={source}
     {...(compare === undefined ? {} : { compare })} commentCounts={counts} onElement={props.onElement} dark={props.dark} address={props.address} />;
 }

@@ -15,12 +15,14 @@ const name = "jive-sh";
 const ref = "mock/skill-refinement-proposed";
 const counts = { lines: [], steps: [{ step: "judge", tasks: 2 }], ends: [{ end: "installed", tasks: 8 }], budgets: [] };
 const views = [
-  { width: 390, height: 844, scheme: "light" },
-  { width: 390, height: 844, scheme: "dark" },
-  { width: 1280, height: 800, scheme: "light" },
+  { width: 390, height: 844, scheme: "light", installed: true },
+  { width: 390, height: 844, scheme: "dark", installed: true },
+  { width: 1280, height: 800, scheme: "light", installed: true },
+  { width: 390, height: 844, scheme: "light", installed: false },
+  { width: 1280, height: 800, scheme: "dark", installed: false },
 ] as const;
 
-test.each(views)("workflow page at $width px, $scheme", async ({ width, height, scheme }) => {
+test.each(views)("workflow page at $width px, $scheme, installed: $installed", async ({ width, height, scheme, installed }) => {
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { origin } = yield* serveWebsite();
     const { page, pageErrors } = yield* openWebsiteInBrowser({
@@ -29,7 +31,7 @@ test.each(views)("workflow page at $width px, $scheme", async ({ width, height, 
     const deadline = Date.now() + 90_000;
     const folder = `.e2e/workflow-page`;
     mkdirSync(folder, { recursive: true });
-    const shot = (frame: string) => page.screenshot({ path: `${folder}/${width}-${scheme}-${frame}.png` });
+    const shot = (frame: string) => page.screenshot({ path: `${folder}/${width}-${scheme}-${installed ? "" : "not-installed-"}${frame}.png` });
     const comments: Array<{ element: string; version: string; id: string; text: string; author: object; createdAt: number; conversation: string | null }> = [];
     const listed = (version: string) => {
       const mine = comments.filter((one) => one.version === version);
@@ -65,7 +67,8 @@ test.each(views)("workflow page at $width px, $scheme", async ({ width, height, 
           case "organizations:list": value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
           case "connectors:groups": value = { canConnect: false, categories: [] }; break;
           case "workflowView:list":
-            value = [{ name: "skillRefinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: counts.ends, budgets: [] } }];
+            value = installed ? [{ name: "skillRefinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: counts.ends, budgets: [] } }]
+              : [{ name: "computeCheck", usesAgents: false, usesCode: true, registered: { version: "v1", queued: 0, inSteps: 0, ends: [], budgets: [] } }];
             break;
           case "workflows:requirements": value = []; break;
           case "workflowView:workflow": value = args.workflow === "skillRefinement" ? { graph: graphs.today, version: "v1" } : null; break;
@@ -75,9 +78,15 @@ test.each(views)("workflow page at $width px, $scheme", async ({ width, height, 
             value = { calls: 0, running: 0, endStates: [], spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, wallSeconds: 0, perTask: { wallSeconds: { median: 0, p90: 0 } } };
             break;
           case "workflowView:task": value = null; break;
-          case "proposals:list": value = args.workflow === "skillRefinement" ? [{ workflow: "skillRefinement", ref, title: "Proposed skill refinement (mock)", source: "mock", updatedAt: 1 }] : []; break;
+          case "proposals:list":
+            value = args.workflow !== "skillRefinement" ? [] : [
+              { workflow: "skillRefinement", ref, title: "Proposed skill refinement (mock)", source: "mock", updatedAt: 2 },
+              ...(installed ? [] : [{ workflow: "skillRefinement", ref: "main", title: "Skill refinement today", source: "main", updatedAt: 1 }]),
+            ];
+            break;
           case "proposals:get":
-            value = args.ref !== ref ? null : args.workflow === "skillRefinement" ? { workflow: "skillRefinement", ref, title: "Proposed skill refinement (mock)", source: "mock", graph: graphs.proposed, updatedAt: 1 }
+            value = args.ref === "main" && args.workflow === "skillRefinement" && !installed ? { workflow: "skillRefinement", ref: "main", title: "Skill refinement today", source: "main", graph: graphs.today, updatedAt: 1 }
+              : args.ref !== ref ? null : args.workflow === "skillRefinement" ? { workflow: "skillRefinement", ref, title: "Proposed skill refinement (mock)", source: "mock", graph: graphs.proposed, updatedAt: 1 }
               : args.workflow === "draft" ? { workflow: "draft", ref, title: "Draft (mock)", source: "mock", graph: graphs.draft, updatedAt: 1 } : null;
             break;
           case "workflowComments:list": value = listed(args.version.kind === "current" ? "current" : args.version.ref); break;
@@ -95,7 +104,24 @@ test.each(views)("workflow page at $width px, $scheme", async ({ width, height, 
       });
     });
 
-    yield* inBrowser("read the workflow, switch to the proposal, and comment on a step", async () => {
+    if (!installed) yield* inBrowser("open skill refinement, which isn't installed, from its link", async () => {
+      await page.goto(origin + "/organizations?name=" + name + "&tab=workflows&workflow=skillRefinement&version=" + encodeURIComponent(ref));
+      await page.getByText("Not installed in this organization", { exact: true }).waitFor();
+      await page.locator(".jive-added-tag").first().waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(800);
+      await shot("proposed");
+      await page.getByRole("radio", { name: "Today (main)", exact: true }).click();
+      await page.waitForURL(/version=main/);
+      await page.locator(".djs-element").first().waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(800);
+      await shot("today");
+      if (width >= 1000) {
+        await page.getByRole("radio", { name: "Side by side", exact: true }).click();
+        await page.waitForTimeout(1500);
+        await shot("side-by-side");
+      }
+    });
+    if (installed) yield* inBrowser("read the workflow, switch to the proposal, and comment on a step", async () => {
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows");
       await page.getByText("2 running", { exact: true }).waitFor();
       await page.getByText("installed · 8", { exact: true }).waitFor();
