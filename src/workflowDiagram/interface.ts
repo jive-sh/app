@@ -16,7 +16,8 @@ export interface TappedElement {
  * a platform that can't draw the diagram opens it.
  */
 export interface WorkflowDiagramProps {
-  readonly organization: Pick<Organization, "name" | "convexServer">;
+  /** The organization whose server draws a `live` source; a `static` one needs none. */
+  readonly organization?: Pick<Organization, "name" | "convexServer">;
   readonly workflow: string;
   readonly source: { readonly kind: "live" } | { readonly kind: "static"; readonly graphs: Readonly<Record<string, WorkflowGraph>> };
   readonly compare?: { readonly current: WorkflowGraph; readonly proposed: WorkflowGraph; readonly side: "current" | "proposed" };

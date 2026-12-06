@@ -3,7 +3,9 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import graphs from "./support/skillRefinementGraphs.json";
+import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
+
+const graphs = { today, proposed, draft: proposedDraft };
 import { serveWebsite } from "./support/website";
 
 /**

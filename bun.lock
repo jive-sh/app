@@ -7,7 +7,7 @@
       "dependencies": {
         "@expo/metro-runtime": "58.0.16",
         "@jive-sh/server-client": "0.65.0",
-        "@jive-sh/workflow-platform": "1.10.1",
+        "@jive-sh/workflow-platform": "1.10.2",
         "@simplewebauthn/browser": "^14.0.0",
         "@tamagui/config": "3.3.3",
         "@tamagui/core": "3.3.3",
@@ -381,7 +381,7 @@
 
     "@jive-sh/server-client": ["@jive-sh/server-client@0.65.0", "", { "peerDependencies": { "convex": "^1.48.0" } }, "sha512-GBlVwbnPdSle3qvqofq/wrIAwV4ksALQRLDN3T0rGkoJ+X8J/1VNhiWNu8Gw8fu6HrfiCEjFksOL9lMwy+3crA=="],
 
-    "@jive-sh/workflow-platform": ["@jive-sh/workflow-platform@1.10.1", "", { "peerDependencies": { "bpmn-js": "^18.33.1", "bpmn-moddle": "^10.3.1", "convex": "^1.51.0", "diagram-js": "^15.30.1", "effect": "^4.1.7", "elkjs": "^0.12.2", "tiny-svg": "^4.1.4" }, "optionalPeers": ["bpmn-js", "bpmn-moddle", "diagram-js", "elkjs", "tiny-svg"] }, "sha512-czBjt8laa0C1dWD8pJ9W3GuP18fz6EnR1ttJDBN+mqYbcuX+hGhDAVkIQv7rbayZUFVfOI73E93mxxvrpjmaDg=="],
+    "@jive-sh/workflow-platform": ["@jive-sh/workflow-platform@1.10.2", "", { "peerDependencies": { "bpmn-js": "^18.33.1", "bpmn-moddle": "^10.3.1", "convex": "^1.51.0", "diagram-js": "^15.30.1", "effect": "^4.1.7", "elkjs": "^0.12.2", "tiny-svg": "^4.1.4" }, "optionalPeers": ["bpmn-js", "bpmn-moddle", "diagram-js", "elkjs", "tiny-svg"] }, "sha512-wVT6sZ7VTh2v2F8huo0ii3BnmYv9yiMEEJbLOgiww2/f7/BMrLtVrvbjN0g02adR2pnny56wu2s+VSqPQJUE5w=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 

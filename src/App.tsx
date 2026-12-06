@@ -12,6 +12,7 @@ import { ApproveSignInRequestPage } from "./pages/ApproveSignInRequestPage";
 import { HomePage } from "./pages/HomePage";
 import { Page, Screen } from "./pages/Screen";
 import { SignInPage } from "./pages/SignInPage";
+import { usePublicReview } from "./publicReview";
 import { failureOf, isSessionEnded } from "./problem";
 import { recordSessionActivity } from "./server";
 import { loadSession, signOut, type Session } from "./session";
@@ -126,7 +127,9 @@ function AppContent() {
   }, [activity, token]);
   const preferences = useAccountPreferences(session);
   const pending = state.status === "signedIn" && state.checking === true;
-  const page = visit?.kind === "approve"
+  const review = usePublicReview();
+  const page = review !== null ? <Page>{review}</Page>
+    : visit?.kind === "approve"
     ? <ApproveSignInRequestPage key={visit.requestId} visit={visit} sessionToken={token} onApproved={approved} />
     : visit?.kind === "addPhone"
       ? <AddThisPhonePage key={visit.link.requestId} link={visit.link} onDone={signedIn} />

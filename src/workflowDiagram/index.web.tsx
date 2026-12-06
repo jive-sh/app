@@ -37,15 +37,17 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
   const counts = useRef(props.commentCounts);
   counts.current = props.commentCounts;
   const [problem, setProblem] = useState<string>();
-  const url = props.organization.convexServer?.url;
+  const url = props.organization?.convexServer?.url;
+  const organizationName = props.organization?.name;
   const sourceKey = JSON.stringify(props.source);
   const compareKey = JSON.stringify(props.compare ?? null);
 
   useEffect(() => {
-    if (canvas.current === null || panel.current === null || picker.current === null || pie.current === null || url === undefined) return;
+    if (canvas.current === null || panel.current === null || picker.current === null || pie.current === null) return;
+    if (props.source.kind === "live" && (url === undefined || organizationName === undefined)) return;
     const elements = { canvas: canvas.current, panel: panel.current, picker: picker.current, pie: pie.current };
     let cancelled = false;
-    const client = props.source.kind === "live" ? organizationServers.browserClientFor({ organization: props.organization.name, url }) : undefined;
+    const client = props.source.kind === "live" && url !== undefined && organizationName !== undefined ? organizationServers.browserClientFor({ organization: organizationName, url }) : undefined;
     const common = {
       workflow: props.workflow,
       elements,
@@ -74,7 +76,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
       for (const element of Object.values(elements)) element.replaceChildren();
     };
     // The source and comparison are compared by value, so a new object with the same graphs draws nothing again.
-  }, [props.workflow, props.dark, sourceKey, compareKey, url, props.organization.name]);
+  }, [props.workflow, props.dark, sourceKey, compareKey, url, organizationName]);
 
   useEffect(() => {
     view.current?.setCommentCounts({ workflow: props.workflow, counts: props.commentCounts as ReadonlyMap<never, number> });
