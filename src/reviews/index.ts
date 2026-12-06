@@ -11,6 +11,11 @@ export interface PublicReview {
   readonly workflow: string;
   readonly today: Readonly<Record<string, WorkflowGraph>>;
   readonly proposed: Readonly<Record<string, WorkflowGraph>>;
+  /**
+   * Where each version's comments are kept: the organization whose server keeps these versions as proposals, and each
+   * version's ref there. Tapping an element offers its comment thread on that organization's Workflows tab.
+   */
+  readonly comments: { readonly organization: string; readonly today: string; readonly proposed: string };
 }
 
 export const PUBLIC_REVIEWS: Readonly<Record<string, PublicReview>> = {
@@ -19,5 +24,6 @@ export const PUBLIC_REVIEWS: Readonly<Record<string, PublicReview>> = {
     workflow: "skillRefinement",
     today: { skillRefinement: skillRefinement.today },
     proposed: { skillRefinement: skillRefinement.proposed, draft: skillRefinement.proposedDraft },
+    comments: { organization: "jive-sh", today: "main", proposed: "mock/skill-refinement-proposed" },
   },
 };

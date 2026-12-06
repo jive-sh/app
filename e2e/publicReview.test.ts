@@ -31,6 +31,14 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.waitForTimeout(800);
       await shot("proposed");
+      await page.evaluate(() => {
+        const judge = [...document.querySelectorAll(".djs-shape")].find((node) => (node.textContent ?? "").trim() === "Judge");
+        judge?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      const bar = page.getByRole("region", { name: "Tapped element" });
+      await bar.getByText("Step: Judge", { exact: true }).waitFor();
+      await shot("tapped");
+      await bar.getByRole("button", { name: "Close", exact: true }).click();
       await page.getByRole("radio", { name: "Today", exact: true }).click();
       await page.locator(".jive-removed-tag").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
@@ -41,6 +49,13 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         expect(await page.locator(".jive-canvas").count()).toBe(2);
         await shot("side-by-side");
       }
+      // Comment opens the element's thread on jive-sh's Workflows tab, which asks a signed-out visitor to sign in first.
+      await page.evaluate(() => {
+        const judge = [...document.querySelectorAll(".djs-shape")].find((node) => (node.textContent ?? "").trim() === "Judge");
+        judge?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await page.getByRole("region", { name: "Tapped element" }).getByRole("link", { name: "Comment on Judge" }).click();
+      await page.waitForURL(/\/organizations\?name=jive-sh&tab=workflows&workflow=skillRefinement&version=main&element=step%3Ajudge$/);
     });
     expect(pageErrors).toEqual([]);
   })));

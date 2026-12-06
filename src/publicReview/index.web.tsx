@@ -2,7 +2,9 @@ import { useState, type ReactElement } from "react";
 import { useWindowDimensions } from "react-native";
 import { PUBLIC_REVIEWS, type PublicReview } from "../reviews";
 import { useAppearance } from "../theme";
-import { Value } from "../theme/components";
+import { pathOfPlace } from "../place/parse";
+import { ActionButton, Value } from "../theme/components";
+import { elementWords } from "../pages/CommentSheet";
 import { Dim, PageColumn, Row, RowName, Segmented } from "../theme/rows";
 import { XStack, YStack } from "../theme/tamagui";
 import { WorkflowDiagram } from "../workflowDiagram";
@@ -31,6 +33,7 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
   const wide = width >= WIDE;
   const { scheme } = useAppearance();
   const [chosen, setChosen] = useState<Showing>("proposed");
+  const [tapped, setTapped] = useState<{ readonly key: string; readonly label: string; readonly side: "today" | "proposed" }>();
   const showing: Showing = chosen === "both" && !wide ? "proposed" : chosen;
   const current = review.today[review.workflow]!;
   const proposed = review.proposed[review.workflow]!;
@@ -49,12 +52,40 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
             {sides.length > 1 ? <Row><Value>{side === "today" ? "Today" : "Proposed"}</Value></Row> : null}
             <WorkflowDiagram workflow={review.workflow} source={{ kind: "static", graphs: side === "today" ? review.today : review.proposed }}
               compare={{ current, proposed, side: side === "today" ? "current" : "proposed" }}
-              commentCounts={NO_COMMENTS} onElement={() => undefined} dark={scheme === "dark"} address={window.location.href} />
+              commentCounts={NO_COMMENTS} dark={scheme === "dark"} address={window.location.href}
+              onElement={(element) => { if (element.workflow === review.workflow) setTapped({ key: element.key, label: element.label, side }); }} />
           </YStack>
         ))}
       </XStack>
+      {tapped === undefined ? null : <CommentBar review={review} tapped={tapped} onClose={() => setTapped(undefined)} />}
     </PageColumn>
   );
 }
 
 const NO_COMMENTS: ReadonlyMap<string, number> = new Map();
+
+/**
+ * The element tapped, at the foot of the screen, with Comment: its comment thread on the organization's Workflows tab,
+ * where a member of the organization reads and writes comments and each one goes to the comment-answering workflow.
+ */
+function CommentBar({ review, tapped, onClose }: {
+  readonly review: PublicReview;
+  readonly tapped: { readonly key: string; readonly label: string; readonly side: "today" | "proposed" };
+  readonly onClose: () => void;
+}) {
+  const address = pathOfPlace({
+    page: "organization", name: review.comments.organization, tab: "workflows",
+    workflow: { workflow: review.workflow, version: tapped.side === "today" ? review.comments.today : review.comments.proposed, element: tapped.key },
+  });
+  return (
+    <XStack role="region" aria-label="Tapped element" style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20 }}
+      bg="background" borderTopWidth={2} borderColor="border-color" px="4" py="3" gap="3" items="center">
+      <YStack flex={1}>
+        <Value>{elementWords(tapped.key)}</Value>
+        <Dim>{tapped.side === "today" ? "Today" : "Proposed"}</Dim>
+      </YStack>
+      <ActionButton emphasis="primary" size="small" role="link" label={`Comment on ${tapped.label}`} onPress={() => { window.location.href = address; }}>Comment</ActionButton>
+      <ActionButton emphasis="secondary" size="small" label="Close" onPress={onClose}>Close</ActionButton>
+    </XStack>
+  );
+}
