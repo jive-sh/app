@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { holds } from "./holds";
 
+export { finishedChecks } from "./finishedChecks";
 export { withoutRestart } from "./holds";
 export { updateStatusText, type UpdateStatus } from "./updater";
 

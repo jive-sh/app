@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { createHolds, holds as appHolds, withoutRestart } from "./holds";
-import { createUpdater, saysNoConnection, updateStatusText, type UpdateStatus, type UpdateSource } from "./updater";
+import { createUpdater, finishedCheckOf, saysNoConnection, updateStatusText, type NotOffered, type UpdateStatus, type UpdateSource } from "./updater";
 
 /** A phone whose server offers `offered`, and what a restart does to it. Restarting makes a new updater, as a real one does. */
-function phone(start: { readonly offered: string | undefined; readonly restarted?: ReadonlyArray<string> }) {
+function phone(start: { readonly offered: string | undefined; readonly refused?: NotOffered; readonly restarted?: ReadonlyArray<string> }) {
   const world = {
-    offered: start.offered, running: "old", restarted: [...(start.restarted ?? [])] as ReadonlyArray<string>, downloads: 0, reloads: [] as Array<string>, statuses: [] as Array<UpdateStatus>,
+    offered: start.offered, refused: start.refused ?? "nothingNewer", running: "old", restarted: [...(start.restarted ?? [])] as ReadonlyArray<string>, downloads: 0, reloads: [] as Array<string>, statuses: [] as Array<UpdateStatus>,
     checkFails: undefined as string | undefined, fetchFails: undefined as string | undefined, saveFails: false, reloadFails: false, downloads_ok: true, holds: createHolds(), duringSave: () => undefined as void,
   };
   const source = (): UpdateSource => ({
     runningUpdateId: world.running,
-    async check() { if (world.checkFails !== undefined) throw new Error(world.checkFails); return world.offered === undefined ? { available: false } : { available: true, updateId: world.offered }; },
+    async check() { if (world.checkFails !== undefined) throw new Error(world.checkFails); return world.offered === undefined ? { available: false, why: world.refused } : { available: true, updateId: world.offered }; },
     async fetch() { if (world.fetchFails !== undefined) throw new Error(world.fetchFails); world.downloads++; return { downloaded: world.downloads_ok }; },
     async reload() { world.reloads.push(world.offered!); if (world.reloadFails) throw new Error("Could not reload application"); },
     readRestarted: async () => world.restarted,
@@ -36,6 +36,16 @@ describe("the app updates itself", () => {
     await boot().run();
     expect(kinds()).toEqual(["checking", "upToDate", "checking", "upToDate"]);
     expect(world.reloads).toEqual([]);
+  });
+
+  test.each([
+    { refused: "failedHereBefore", says: "Update failed" },
+    { refused: "refusedByThisBuild", says: "Update refused" },
+    { refused: "rollBack", says: "Rollback ready" },
+  ] as const)("it is up to date only when the server has nothing newer, never when $refused", async ({ refused, says }) => {
+    const { world, boot } = phone({ offered: undefined, refused });
+    await boot().run();
+    expect({ last: updateStatusText(world.statuses.at(-1)!), reloads: world.reloads }).toEqual({ last: says, reloads: [] });
   });
 
   test("each return to the front checks again, and finds a version published meanwhile", async () => {
@@ -190,10 +200,20 @@ describe("whether a failure says there is no connection", () => {
   });
 });
 
+test("a finished check is named for the check-in, and one still going is not", () => {
+  expect([
+    { kind: "notChecked" }, { kind: "checking" }, { kind: "downloading" }, { kind: "restarting" }, { kind: "waiting" }, { kind: "upToDate" },
+    { kind: "triedBefore" }, { kind: "notTaken", why: "failedHereBefore" }, { kind: "failed", step: "check", noConnection: false }, { kind: "failed", step: "download", noConnection: true },
+  ].map((status) => finishedCheckOf(status as UpdateStatus))).toEqual([
+    undefined, undefined, undefined, undefined, "waiting", "upToDate", "triedBefore", "failedHereBefore", "checkFailed", "offline",
+  ]);
+});
+
 test("the line says each state in words", () => {
   expect([
-    { kind: "notChecked" }, { kind: "checking" }, { kind: "downloading" }, { kind: "waiting" }, { kind: "restarting" }, { kind: "upToDate" }, { kind: "triedBefore" }, { kind: "failed", step: "restart", noConnection: false },
+    { kind: "notChecked" }, { kind: "checking" }, { kind: "downloading" }, { kind: "waiting" }, { kind: "restarting" }, { kind: "upToDate" }, { kind: "triedBefore" },
+    { kind: "notTaken", why: "failedHereBefore" }, { kind: "notTaken", why: "refusedByThisBuild" }, { kind: "notTaken", why: "rollBack" }, { kind: "failed", step: "restart", noConnection: false },
   ].map((status) => updateStatusText(status as UpdateStatus))).toEqual([
-    undefined, "Checking", "Downloading", "Update ready", "Restarting", "Up to date", "Update failed", "Restart failed",
+    undefined, "Checking", "Downloading", "Update ready", "Restarting", "Up to date", "Update failed", "Update failed", "Update refused", "Rollback ready", "Restart failed",
   ]);
 });

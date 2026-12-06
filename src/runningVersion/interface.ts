@@ -11,6 +11,8 @@ export interface RunningVersion {
   readonly release: string;
   readonly app?: {
     readonly runtime: string;
+    /** The EAS Update channel the APK was built to listen on; undefined when the build names none. */
+    readonly channel: string | undefined;
     readonly update: { readonly kind: "update"; readonly updateId: string; readonly publishedAt: Date } | { readonly kind: "built-in" };
   };
 }

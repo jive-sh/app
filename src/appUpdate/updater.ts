@@ -8,10 +8,26 @@ export type UpdateStatus =
   /** Downloaded; something must not be interrupted, so the restart waits for it. */
   | { readonly kind: "waiting" }
   | { readonly kind: "restarting" }
+  /** The update server has nothing newer for this build than what it runs. */
   | { readonly kind: "upToDate" }
   /** Downloaded, and a restart into it was already made once: the next launch decides. */
   | { readonly kind: "triedBefore" }
+  /** The update server offered a version this build won't take, for the reason given. */
+  | { readonly kind: "notTaken"; readonly why: Exclude<NotOffered, "nothingNewer"> }
   | { readonly kind: "failed"; readonly step: UpdateStep; readonly noConnection: boolean };
+
+/**
+ * Why a check found no version to take, from expo-updates' reason: the server has nothing newer for this build; the
+ * newest one already failed to start here; this build refuses what the server sent; or the server asks this build to go
+ * back to the code its APK was built with, which expo-updates does on the next launch.
+ */
+export type NotOffered = "nothingNewer" | "failedHereBefore" | "refusedByThisBuild" | "rollBack";
+
+const NOT_TAKEN: Readonly<Record<Exclude<NotOffered, "nothingNewer">, string>> = {
+  failedHereBefore: "Update failed",
+  refusedByThisBuild: "Update refused",
+  rollBack: "Rollback ready",
+};
 
 /** What was being done when it failed. */
 export type UpdateStep = "check" | "download" | "restart";
@@ -31,14 +47,28 @@ export function updateStatusText(status: UpdateStatus): string | undefined {
     case "restarting": return "Restarting";
     case "upToDate": return "Up to date";
     case "triedBefore": return "Update failed";
+    case "notTaken": return NOT_TAKEN[status.why];
     case "failed": return status.noConnection ? "Offline" : FAILED[status.step];
+  }
+}
+
+/**
+ * What a check ended in, for the device's check-in, so the server records what the line said; undefined while it is
+ * still going (checking, downloading, restarting) or has not started.
+ */
+export function finishedCheckOf(status: UpdateStatus): string | undefined {
+  switch (status.kind) {
+    case "notChecked": case "checking": case "downloading": case "restarting": return undefined;
+    case "notTaken": return status.why;
+    case "failed": return status.noConnection ? "offline" : `${status.step}Failed`;
+    case "waiting": case "upToDate": case "triedBefore": return status.kind;
   }
 }
 
 /** expo-updates, as far as the rules below need it, and where the restarts already made are kept. */
 export interface UpdateSource {
   readonly runningUpdateId: string | undefined;
-  check(): Promise<{ readonly available: false } | { readonly available: true; readonly updateId: string }>;
+  check(): Promise<{ readonly available: false; readonly why: NotOffered } | { readonly available: true; readonly updateId: string }>;
   fetch(): Promise<{ readonly downloaded: boolean }>;
   reload(): Promise<void>;
   /** The update ids a restart was made into, kept across restarts. */
@@ -120,8 +150,9 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
       onStatus({ kind: "checking" });
       const found = await source.check();
       if (!found.available || found.updateId === source.runningUpdateId) {
-        if (ready === undefined) onStatus({ kind: "upToDate" });
-        else await restartWhenFree();
+        if (ready !== undefined) await restartWhenFree();
+        else if (found.available || found.why === "nothingNewer") onStatus({ kind: "upToDate" });
+        else onStatus({ kind: "notTaken", why: found.why });
         return;
       }
       if (found.updateId !== ready) {
