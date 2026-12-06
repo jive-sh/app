@@ -1,0 +1,27 @@
+import type { WorkflowGraph } from "@jive-sh/workflow-platform";
+import type { Organization } from "../session";
+
+/** What tapping an element of the diagram reports: its workflow, its graph key (`step:judge`) and its drawn name. */
+export interface TappedElement {
+  readonly workflow: string;
+  readonly key: string;
+  readonly label: string;
+}
+
+/**
+ * One workflow's diagram. `live` draws the version the organization's server runs, with its tasks; `graphs` draws a
+ * version that isn't running, such as a proposal, from its graphs by workflow name. `compare` marks what one version
+ * lacks or has differently from the other, by shape and label. Tapping an element calls `onElement`, and `commentCounts`
+ * (by element key) puts a count beside each commented element. `address` is the page's own address on jive.sh, where
+ * a platform that can't draw the diagram opens it.
+ */
+export interface WorkflowDiagramProps {
+  readonly organization: Pick<Organization, "name" | "convexServer">;
+  readonly workflow: string;
+  readonly source: { readonly kind: "live" } | { readonly kind: "static"; readonly graphs: Readonly<Record<string, WorkflowGraph>> };
+  readonly compare?: { readonly current: WorkflowGraph; readonly proposed: WorkflowGraph; readonly side: "current" | "proposed" };
+  readonly commentCounts: ReadonlyMap<string, number>;
+  readonly onElement: (element: TappedElement) => void;
+  readonly dark: boolean;
+  readonly address: string;
+}

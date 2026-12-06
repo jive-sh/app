@@ -11,6 +11,9 @@ import { defaultFeedbackCategory, feedbackCategoryOf, type FeedbackCategory } fr
  * - `/organizations` is Organizations, showing the first one;
  * - `/organizations?name=<name>` is that organization's first tab;
  * - `/organizations?name=<name>&tab=<tab>` is another of its tabs (`ORGANIZATION_TABS`);
+ * - `/organizations?name=<name>&tab=workflows&workflow=<workflow>` opens one of its workflows, adding
+ *   `&version=<ref>` for a proposal (current without it), `&element=<key>` for an element's comments and
+ *   `&comment=<id>` for one comment in them;
  * - `/organizations/new` is the new-organization form.
  * - `/community` is Community, Workflows.
  * - `/community/feedback` is Community, Feedback, Platform. The other sections have their own path.
@@ -24,9 +27,23 @@ export const ORGANIZATION_TABS = ["connectors", "workflows", "billing", "users"]
 export type OrganizationTab = (typeof ORGANIZATION_TABS)[number];
 export const FIRST_ORGANIZATION_TAB: OrganizationTab = ORGANIZATION_TABS[0];
 
+/**
+ * One workflow open on the Workflows tab: the version shown (`current`, or a proposal's ref), and the element whose
+ * comments are open, with the comment a link points at.
+ */
+export interface WorkflowFocus {
+  readonly workflow: string;
+  readonly version: string;
+  readonly element?: string;
+  readonly comment?: string;
+}
+
+/** The version a workflow address names when it names none. */
+export const CURRENT_VERSION = "current";
+
 export type OrganizationsPlace =
   | { readonly page: "organizations" }
-  | { readonly page: "organization"; readonly name: string; readonly tab: OrganizationTab }
+  | { readonly page: "organization"; readonly name: string; readonly tab: OrganizationTab; readonly workflow?: WorkflowFocus }
   | { readonly page: "newOrganization" };
 
 export type CommunityPlace =
@@ -67,8 +84,29 @@ export function placeOfUrl(href: string): Place {
   if (path !== ORGANIZATIONS_PATH) return { page: "linkedDevices" };
   const name = queryValue({ query: match?.[2] ?? "", key: "name" });
   if (name === undefined || name === "") return { page: "organizations" };
-  const asked = queryValue({ query: match?.[2] ?? "", key: "tab" });
-  return { page: "organization", name, tab: ORGANIZATION_TABS.find((tab) => tab === asked) ?? FIRST_ORGANIZATION_TAB };
+  const query = match?.[2] ?? "";
+  const asked = queryValue({ query, key: "tab" });
+  const tab = ORGANIZATION_TABS.find((one) => one === asked) ?? FIRST_ORGANIZATION_TAB;
+  const workflow = queryValue({ query, key: "workflow" });
+  if (tab !== "workflows" || workflow === undefined || workflow === "") return { page: "organization", name, tab };
+  const element = queryValue({ query, key: "element" });
+  const comment = queryValue({ query, key: "comment" });
+  const focus: WorkflowFocus = {
+    workflow,
+    version: queryValue({ query, key: "version" }) || CURRENT_VERSION,
+    ...(element === undefined || element === "" ? {} : { element }),
+    ...(element === undefined || element === "" || comment === undefined || comment === "" ? {} : { comment }),
+  };
+  return { page: "organization", name, tab, workflow: focus };
+}
+
+function workflowQuery(focus: WorkflowFocus | undefined): string {
+  if (focus === undefined) return "";
+  const pairs: Array<[string, string]> = [["workflow", focus.workflow]];
+  if (focus.version !== CURRENT_VERSION) pairs.push(["version", focus.version]);
+  if (focus.element !== undefined) pairs.push(["element", focus.element]);
+  if (focus.element !== undefined && focus.comment !== undefined) pairs.push(["comment", focus.comment]);
+  return pairs.map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join("");
 }
 
 export function pathOfPlace(place: Place): string {
@@ -80,7 +118,7 @@ export function pathOfPlace(place: Place): string {
     case "communityWorkflows": return COMMUNITY_PATH;
     case "communityFeedback": return place.section === defaultFeedbackCategory ? FEEDBACK_PATH : FEEDBACK_PATH + "/" + place.section;
     case "organizations": return ORGANIZATIONS_PATH;
-    case "organization": return `${ORGANIZATIONS_PATH}?name=${encodeURIComponent(place.name)}${place.tab === FIRST_ORGANIZATION_TAB ? "" : `&tab=${place.tab}`}`;
+    case "organization": return `${ORGANIZATIONS_PATH}?name=${encodeURIComponent(place.name)}${place.tab === FIRST_ORGANIZATION_TAB ? "" : `&tab=${place.tab}`}${workflowQuery(place.workflow)}`;
     case "newOrganization": return NEW_ORGANIZATION_PATH;
   }
 }

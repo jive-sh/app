@@ -1,9 +1,7 @@
-import { api } from "@jive-sh/server-client";
-import { makeFunctionReference, type FunctionReturnType } from "convex/server";
+/** Jive's catalog of workflow packages an organization may add, from Jive's own server. */
+import { makeFunctionReference } from "convex/server";
 import { useLiveQuery, useLiveSession } from "./liveQueries";
 
-export type Workflows = NonNullable<FunctionReturnType<typeof api.organizations.workflowsSnapshot>>;
-export type WorkflowSummary = Extract<Workflows, { status: "read" }>["workflows"][number];
 
 export interface WorkflowBinding {
   readonly connectionId: string;
@@ -34,24 +32,6 @@ export interface WorkflowPackage {
 
 const workflowCatalog = makeFunctionReference<"query", { sessionToken: string; name: string },
   { canManage: boolean; packages: readonly WorkflowPackage[] }>("organizations:workflowCatalog");
-
-export interface InstalledWorkflowBinding {
-  readonly workflow: string;
-  readonly resource: string;
-  readonly provider: string;
-  readonly type: string;
-  readonly connection: string;
-  readonly instance: string;
-}
-
-type InstalledWorkflows = Extract<Workflows, { status: "read" }> & { readonly resourceBindings?: readonly InstalledWorkflowBinding[] };
-const workflowSnapshot = makeFunctionReference<"query", { sessionToken: string; name: string },
-  InstalledWorkflows | Extract<Workflows, { status: "unreadable" }> | null>("organizations:workflowsSnapshot");
-
-export function useInstalledWorkflows(name: string) {
-  const sessionToken = useLiveSession();
-  return useLiveQuery(workflowSnapshot, sessionToken === undefined ? "skip" : { sessionToken, name });
-}
 
 export function useWorkflowCatalog({ name, enabled }: { readonly name: string; readonly enabled: boolean }) {
   const sessionToken = useLiveSession();

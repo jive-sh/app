@@ -1,0 +1,145 @@
+import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
+import { expect, test } from "bun:test";
+import { Effect } from "effect";
+import { mkdirSync } from "node:fs";
+import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import graphs from "./support/skillRefinementGraphs.json";
+import { serveWebsite } from "./support/website";
+
+/**
+ * The Workflows tab against a fixture organization whose own server (here the same fixture as Jive's, since the page
+ * reaches both by address) installs skill refinement as it runs today and keeps the proposed version beside it: the list
+ * with its counts, the live diagram, the proposed one with its differences marked, and a comment posted on a step.
+ */
+const name = "jive-sh";
+const ref = "mock/skill-refinement-proposed";
+const counts = { lines: [], steps: [{ step: "judge", tasks: 2 }], ends: [{ end: "installed", tasks: 8 }], budgets: [] };
+const views = [
+  { width: 390, height: 844, scheme: "light" },
+  { width: 390, height: 844, scheme: "dark" },
+  { width: 1280, height: 800, scheme: "light" },
+] as const;
+
+test.each(views)("workflow page at $width px, $scheme", async ({ width, height, scheme }) => {
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { origin } = yield* serveWebsite();
+    const { page, pageErrors } = yield* openWebsiteInBrowser({
+      origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
+    });
+    const deadline = Date.now() + 90_000;
+    const folder = `.e2e/workflow-page`;
+    mkdirSync(folder, { recursive: true });
+    const shot = (frame: string) => page.screenshot({ path: `${folder}/${width}-${scheme}-${frame}.png` });
+    const comments: Array<{ element: string; version: string; id: string; text: string; author: object; createdAt: number; conversation: string | null }> = [];
+    const listed = (version: string) => {
+      const mine = comments.filter((one) => one.version === version);
+      const elements = [...new Set(mine.map((one) => one.element))];
+      return elements.map((element) => ({
+        element,
+        conversations: mine.filter((one) => one.element === element && one.conversation === null).map((root) => ({
+          conversation: root.id,
+          comments: mine.filter((one) => one.id === root.id || one.conversation === root.id).map(({ id, text, author, createdAt }) => ({ id, text, author, createdAt, reactions: [] })),
+        })),
+      }));
+    };
+
+    yield* inBrowser("answer Jive's and the organization's server", async () => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.addInitScript(() => sessionStorage.setItem("jive.session.token", "workflow-page-fixture"));
+      await page.route("**/*", async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.origin === origin) return await route.continue();
+        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
+        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
+        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
+        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
+        const body = request.postDataJSON();
+        const args = body?.args?.[0];
+        let value: unknown;
+        switch (body?.path?.replace(".js:", ":")) {
+          case "sessions:renew": value = { username: "fixture-user", sessionExpiresAt: deadline }; break;
+          case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
+          case "accounts:preferences": value = { appearance: "system", tabStyle: "flat" }; break;
+          case "organizations:list": value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
+          case "connectors:groups": value = { canConnect: false, categories: [] }; break;
+          case "workflowView:list":
+            value = [{ name: "skillRefinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: counts.ends, budgets: [] } }];
+            break;
+          case "workflows:requirements": value = []; break;
+          case "workflowView:workflow": value = args.workflow === "skillRefinement" ? { graph: graphs.today, version: "v1" } : null; break;
+          case "workflowView:counts": value = counts; break;
+          case "workflowView:tasksAt": case "workflowView:stepRuns": value = { page: [], isDone: true, continueCursor: "" }; break;
+          case "workflowView:stepStats":
+            value = { calls: 0, running: 0, endStates: [], spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, wallSeconds: 0, perTask: { wallSeconds: { median: 0, p90: 0 } } };
+            break;
+          case "workflowView:task": value = null; break;
+          case "proposals:list": value = args.workflow === "skillRefinement" ? [{ workflow: "skillRefinement", ref, title: "Proposed skill refinement (mock)", source: "mock", updatedAt: 1 }] : []; break;
+          case "proposals:get":
+            value = args.ref !== ref ? null : args.workflow === "skillRefinement" ? { workflow: "skillRefinement", ref, title: "Proposed skill refinement (mock)", source: "mock", graph: graphs.proposed, updatedAt: 1 }
+              : args.workflow === "draft" ? { workflow: "draft", ref, title: "Draft (mock)", source: "mock", graph: graphs.draft, updatedAt: 1 } : null;
+            break;
+          case "workflowComments:list": value = listed(args.version.kind === "current" ? "current" : args.version.ref); break;
+          case "workflowComments:add": {
+            const id = `comment-${comments.length + 1}`;
+            comments.push({ id, element: args.element, version: args.version.kind === "current" ? "current" : args.version.ref, text: args.text, author: { kind: "person", account: "fixture" }, createdAt: Date.now(), conversation: args.conversation ?? null });
+            if (args.conversation === undefined)
+              comments.push({ id: `${id}-reply`, element: args.element, version: args.version.kind === "current" ? "current" : args.version.ref, text: "🤖: Seen. The judge decides whether a candidate wins.", author: { kind: "agent", agent: "clanker" }, createdAt: Date.now() + 1, conversation: id });
+            value = { comment: id };
+            break;
+          }
+          default: return await route.abort();
+        }
+        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
+      });
+    });
+
+    yield* inBrowser("read the workflow, switch to the proposal, and comment on a step", async () => {
+      await page.goto(origin + "/organizations?name=" + name + "&tab=workflows");
+      await page.getByText("2 running", { exact: true }).waitFor();
+      await page.getByText("installed · 8", { exact: true }).waitFor();
+      await page.locator(".djs-element").first().waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(800);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await shot("current");
+
+      await page.getByRole("radio", { name: "Proposed", exact: true }).click();
+      await page.waitForURL(/version=mock%2Fskill-refinement-proposed/);
+      await page.locator(".jive-mark-tag").first().waitFor({ timeout: 30_000 });
+      expect(await page.locator(".jive-added-tag").count()).toBeGreaterThan(0);
+      await page.waitForTimeout(500);
+      await shot("proposed");
+      if (width >= 1000) {
+        await page.getByRole("radio", { name: "Side by side", exact: true }).click();
+        await page.getByText("Current", { exact: true }).last().waitFor();
+        await page.waitForTimeout(1500);
+        await shot("side-by-side");
+        await page.getByRole("radio", { name: "Proposed", exact: true }).click();
+        await page.waitForTimeout(1000);
+      }
+
+      // Tap the Judge step, as a finger would, by the shape's own element.
+      await page.evaluate(() => {
+        const judge = [...document.querySelectorAll(".djs-shape")].find((node) => (node.textContent ?? "").trim() === "Judge");
+        judge?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await page.waitForURL(/element=step%3Ajudge/);
+      const sheet = page.getByRole("dialog", { name: "Comments on Step: Judge" });
+      await sheet.getByText("No comments yet.", { exact: true }).waitFor();
+      await sheet.getByRole("textbox", { name: "New comment" }).fill("Why does Judge loop back to Draft? @");
+      await sheet.getByRole("button", { name: "Tag clanker" }).click();
+      expect(await sheet.getByRole("textbox", { name: "New comment" }).inputValue()).toBe("Why does Judge loop back to Draft? @clanker ");
+      await shot("tag-picker");
+      await sheet.getByRole("button", { name: "Send", exact: true }).click();
+      await sheet.getByText("Agent · clanker", { exact: true }).waitFor();
+      await sheet.getByText("🤖: Seen. The judge decides whether a candidate wins.", { exact: true }).waitFor();
+      await page.waitForTimeout(500);
+      await shot("comments");
+      await sheet.getByRole("button", { name: "Close comments" }).click();
+      await page.locator(".jive-comment-badge[aria-label='2 comments']").waitFor({ timeout: 10_000 });
+      await shot("comment-badge");
+    });
+    expect(pageErrors).toEqual([]);
+  })));
+}, 120_000);

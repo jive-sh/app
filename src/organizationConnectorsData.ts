@@ -67,13 +67,20 @@ export function organizationServerOf(organization: Pick<Organization, "name" | "
  * Convex's hooks read the client of the nearest provider, which is Jive's, so this watches the organization's client
  * itself. A snapshot is the same object until the query's result changes, as React requires.
  */
-export function useOrganizationServerQuery<Result>(input: {
+export function useOrganizationServerQuery<Args extends Record<string, unknown>, Result>(input: {
   readonly client: ConvexReactClient | undefined;
-  readonly query: FunctionReference<"query", "public", Record<string, never>, Result>;
+  readonly query: FunctionReference<"query", "public", Args, Result>;
   readonly enabled: boolean;
+  /** The query's arguments; none for a query that takes none. A change of their value, not of the object, reads again. */
+  readonly args?: Args;
 }): OrganizationServerRead<Result> {
   const { client, query, enabled } = input;
-  const watch = useMemo(() => client === undefined || !enabled ? undefined : client.watchQuery(query, {}), [client, query, enabled]);
+  const argsKey = JSON.stringify(input.args ?? {});
+  const watch = useMemo(
+    // Convex types arguments through a conditional TypeScript can't resolve for a generic query; the query's own type fixed them already.
+    () => client === undefined || !enabled ? undefined : client.watchQuery(query as FunctionReference<"query", "public", Record<string, unknown>, Result>, JSON.parse(argsKey) as Record<string, unknown>),
+    [client, query, enabled, argsKey],
+  );
   const last = useRef<{ readonly raw: unknown; readonly read: OrganizationServerRead<Result> }>(undefined);
   const subscribe = useCallback((changed: () => void) => watch === undefined ? () => undefined : watch.onUpdate(changed), [watch]);
   const snapshot = (): OrganizationServerRead<Result> => {

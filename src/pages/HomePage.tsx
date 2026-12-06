@@ -87,7 +87,7 @@ function OrganizationsHome({ place, go, sections, connectorSelections, onConnect
   const organizations = useOrganizations({ go });
   return (
     <Page header={<YStack>{sections}<OrganizationsStrip place={place} go={go} organizations={organizations} /></YStack>}>
-      <OrganizationsPage place={place} organizations={organizations}
+      <OrganizationsPage place={place} go={go} organizations={organizations}
         connectorSelections={connectorSelections} onConnectorSelectionChange={onConnectorSelectionChange} />
     </Page>
   );

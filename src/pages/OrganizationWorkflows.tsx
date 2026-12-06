@@ -1,41 +1,53 @@
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useWindowDimensions } from "react-native";
 import { api } from "@jive-sh/server-client";
+import type { WorkflowGraph } from "@jive-sh/workflow-platform";
 import { withoutRestart } from "../appUpdate";
 import { useLiveQuery } from "../liveQueries";
 import { addDependency, useDependencyAdditions, useInstallAvailability, type DependencyCommit } from "../organizationDependenciesData";
 import { useOrganizationConnectorGroups, type ConnectorGroups } from "../organizationConnectorsData";
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../organizationDependencyAdd";
-import { useInstalledWorkflows, useWorkflowCatalog, workflowPrefix, type InstalledWorkflowBinding, type WorkflowSummary } from "../organizationWorkflowsData";
+import {
+  commentCountsOf, commentVersionOf, readProposalGraph, useInstalledWorkflows, useProposal, useRegisteredGraph, useWorkflowComments,
+  useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement,
+} from "../organizationWorkflowView";
+import { useWorkflowCatalog, workflowPrefix } from "../organizationWorkflowsData";
+import { CURRENT_VERSION, type WorkflowFocus } from "../place";
+import { pathOfPlace } from "../place/parse";
 import { failureOf } from "../problem";
+import type { Organization } from "../session";
+import { useAppearance } from "../theme";
 import { ActionButton, ErrorText, Value } from "../theme/components";
 import { Dropdown, type DropdownOption } from "../theme/Dropdown";
-import { Dim, Row, RowName } from "../theme/rows";
+import { Dim, Row, RowName, Segmented } from "../theme/rows";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
+import { WorkflowDiagram, type TappedElement } from "../workflowDiagram";
 import { AddConnector, CommitLink } from "./AddConnector";
+import { CommentSheet, elementWords } from "./CommentSheet";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { UNKNOWN } from "./organizationTexts";
 import { WorkflowSetup } from "./WorkflowSetup";
 
 const addLabel = "+ Add workflow";
 
-export function OrganizationWorkflows({ organization }: OrganizationPageProps) {
+/** Wide enough to draw the current and proposed versions side by side, and the comments beside the diagram. */
+const WIDE = 1000;
+
+export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowFocusChange }: OrganizationPageProps) {
   const { name } = organization;
-  const read = useInstalledWorkflows(name);
-  const [selected, setSelected] = useState<string>();
+  const read = useInstalledWorkflows(organization);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [connector, setConnector] = useState<{ readonly kind: string; readonly workflowLabel: string }>();
-  const connectors = useOrganizationConnectorGroups({ organization, enabled: ORGANIZATION_DEPENDENCY_ADD_ENABLED });
+  const connectors = useOrganizationConnectorGroups({ organization, enabled: true });
   const groups = connectors.status === "success" ? connectors.data : undefined;
   const canAdd = ORGANIZATION_DEPENDENCY_ADD_ENABLED && groups?.canConnect === true;
   const showAdd = canAdd && adding;
   const availability = useInstallAvailability(organization, groups, showAdd);
   const publicIndex = useLiveQuery(api.packageIndex.list, showAdd ? { kind: "workflow" } : "skip");
   const catalog = useWorkflowCatalog({ name, enabled: showAdd });
-  const snapshot = read.status === "success" && read.data?.status === "read" ? read.data : undefined;
-  const workflows = snapshot?.workflows ?? [];
-  const chosen = workflows.find(({ name }) => name === selected) ?? workflows[0];
-  const bindings = snapshot?.resourceBindings?.filter(({ workflow }) => workflow === chosen?.name);
+  const workflows = read.status === "success" ? read.data : [];
+  const chosen = workflows.find((workflow) => workflow.name === workflowFocus?.workflow) ?? workflows[0];
   const inFlight = useRef(false);
   const [receipt, setReceipt] = useState<DependencyCommit>();
   const additions = useDependencyAdditions({ organization, enabled: showAdd && receipt !== undefined });
@@ -59,7 +71,7 @@ export function OrganizationWorkflows({ organization }: OrganizationPageProps) {
     key: "workflow:" + workflow.name,
     label: workflow.name,
     selected: !showAdd && workflow.name === chosen?.name,
-    onPress: () => { setSelected(workflow.name); setOpen(false); close(); },
+    onPress: () => { onWorkflowFocusChange({ workflow: workflow.name, version: CURRENT_VERSION }); setOpen(false); close(); },
   }));
   if (canAdd) options.push({
     key: "add-workflow", label: addLabel, selected: showAdd,
@@ -96,36 +108,175 @@ export function OrganizationWorkflows({ organization }: OrganizationPageProps) {
           <ActionButton emphasis="secondary" size="small" onPress={back}>{"Back to " + connector.workflowLabel}</ActionButton>
         </Row> : null}
     </> : open ? null : read.status === "error" ? <Row><ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText></Row>
-      : read.status === "pending" || read.data === null ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
-        : read.data.status === "unreadable" ? <Row><Dim>{UNKNOWN}</Dim></Row>
-          : chosen === undefined ? <Row><Dim>None</Dim></Row>
-            : <InstalledWorkflow workflow={chosen} bindings={bindings} groups={groups} />}
+      : read.status === "pending" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
+        : chosen === undefined ? <Row><Dim>None</Dim></Row>
+          : <OpenWorkflow key={chosen.name} organization={organization} workflow={chosen} groups={groups}
+            focus={workflowFocus?.workflow === chosen.name ? workflowFocus : { workflow: chosen.name, version: CURRENT_VERSION }}
+            onFocus={onWorkflowFocusChange} />}
   </>;
 }
 
-function InstalledWorkflow({ workflow, bindings, groups }: {
-  readonly workflow: WorkflowSummary;
-  readonly bindings?: readonly InstalledWorkflowBinding[];
+/** What the version switch shows: the version running, a proposal, or both beside each other. */
+type Showing = "current" | "proposed" | "both";
+
+/** One installed workflow: its tasks now, what it uses, and its diagram, current or proposed, with comments on its elements. */
+function OpenWorkflow({ organization, workflow, groups, focus, onFocus }: {
+  readonly organization: Organization;
+  readonly workflow: InstalledWorkflow;
+  readonly groups?: ConnectorGroups;
+  readonly focus: WorkflowFocus;
+  readonly onFocus: (focus: WorkflowFocus) => void;
+}) {
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE;
+  const { scheme } = useAppearance();
+  const requirements = useWorkflowRequirements(organization, workflow.name);
+  const proposalsRead = useWorkflowProposals(organization, workflow.name);
+  const proposals = proposalsRead.status === "success" ? proposalsRead.data : [];
+  const proposal = proposals.find((one) => one.ref === focus.version);
+  const [showing, setShowing] = useState<Showing>(focus.version === CURRENT_VERSION ? "current" : "proposed");
+  // The proposal compared: the one the address names, else the newest.
+  const compared: ProposalSummary | undefined = proposal ?? proposals[0];
+  const proposed = useProposal(organization, compared === undefined ? undefined : { workflow: workflow.name, ref: compared.ref });
+  const running = useRegisteredGraph(organization, workflow.name);
+  const proposedGraph = proposed.status === "success" && proposed.data !== null ? proposed.data.graph as WorkflowGraph : undefined;
+  const runningGraph = running.status === "success" && running.data !== null ? running.data.graph as WorkflowGraph : undefined;
+  const innerGraphs = useProposedSubWorkflows(organization, proposedGraph, compared?.ref);
+  const [pickingProposal, setPickingProposal] = useState(false);
+
+  // The address names one version; the switch follows it, and "both" keeps the proposal it compares.
+  useEffect(() => {
+    if (focus.version === CURRENT_VERSION && showing === "proposed") setShowing("current");
+    if (focus.version !== CURRENT_VERSION && showing === "current") setShowing("proposed");
+  }, [focus.version]);
+  useEffect(() => {
+    if (!wide && showing === "both") setShowing(focus.version === CURRENT_VERSION ? "current" : "proposed");
+  }, [wide]);
+
+  const choose = (next: Showing) => {
+    setShowing(next);
+    const version = next === "current" ? CURRENT_VERSION : compared?.ref ?? CURRENT_VERSION;
+    onFocus({ workflow: workflow.name, version });
+  };
+  const versionOfSide = (side: "current" | "proposed") => (side === "current" ? CURRENT_VERSION : compared?.ref ?? CURRENT_VERSION);
+  const open = (side: "current" | "proposed") => (element: TappedElement) => {
+    if (element.workflow !== workflow.name) return;
+    onFocus({ workflow: workflow.name, version: versionOfSide(side), element: element.key });
+  };
+  const sides: ReadonlyArray<"current" | "proposed"> = showing === "both" ? ["current", "proposed"] : [showing === "proposed" && compared !== undefined ? "proposed" : "current"];
+  const versionOptions = [
+    { option: "current" as const, label: "Current" },
+    ...(compared === undefined ? [] : [{ option: "proposed" as const, label: "Proposed" }]),
+    ...(compared !== undefined && wide ? [{ option: "both" as const, label: "Side by side" }] : []),
+  ];
+  const address = `https://jive.sh${pathOfPlace({ page: "organization", name: organization.name, tab: "workflows", workflow: focus })}`;
+
+  return (
+    <YStack role="group" aria-label={"Workflow " + workflow.name}>
+      <WorkflowFigures workflow={workflow} requirements={requirements.status === "success" ? requirements.data : undefined} groups={groups} />
+      <YStack px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
+        <Dim>Version</Dim>
+        <Segmented name="Version" options={versionOptions} chosen={showing === "proposed" && compared === undefined ? "current" : showing} onChoose={choose} />
+        {compared === undefined ? <Dim>{proposalsRead.status === "pending" ? "Looking for proposals" : "No proposed version yet."}</Dim> : <>
+          <Value>{"Proposed: " + compared.title}</Value>
+          {proposals.length > 1 ? <ActionButton emphasis="secondary" size="small" onPress={() => setPickingProposal(!pickingProposal)}>{pickingProposal ? "Close" : "Other proposals"}</ActionButton> : null}
+          {pickingProposal ? proposals.map((one) => <ActionButton key={one.ref} emphasis={one.ref === compared.ref ? "primary" : "secondary"} size="small" role="radio" checked={one.ref === compared.ref}
+            onPress={() => { setPickingProposal(false); setShowing(showing === "both" ? "both" : "proposed"); onFocus({ workflow: workflow.name, version: one.ref }); }}>{one.title}</ActionButton>) : null}
+          {showing !== "current" ? <Dim>Marked on the diagram: NEW (dashed outline), REMOVED (dotted, struck through) and CHANGED (thick outline).</Dim> : null}
+        </>}
+      </YStack>
+      <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
+        {sides.map((side) => {
+          return <YStack key={side} flex={1} minW={wide ? 0 : "100%"} borderRightWidth={sides.length > 1 && side === "current" ? 1 : 0} borderColor="line-color">
+            {sides.length > 1 ? <Row><RowName>{side === "current" ? "Current" : "Proposed"}</RowName></Row> : null}
+            <SideDiagram organization={organization} workflow={workflow.name} side={side} dark={scheme === "dark"} address={address}
+              runningGraph={runningGraph} proposedGraph={proposedGraph} innerGraphs={innerGraphs} marked={showing !== "current"}
+              version={versionOfSide(side)} onElement={open(side)} />
+          </YStack>;
+        })}
+        {focus.element !== undefined && wide ? <YStack w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">
+          <CommentSheet organization={organization} workflow={workflow.name} version={commentVersionOf(focus.version)} element={focus.element}
+            label={elementWords(focus.element)} focusComment={focus.comment} placement="side"
+            onClose={() => onFocus({ workflow: workflow.name, version: focus.version })} />
+        </YStack> : null}
+      </XStack>
+      {focus.element !== undefined && !wide ? <CommentSheet organization={organization} workflow={workflow.name} version={commentVersionOf(focus.version)}
+        element={focus.element} label={elementWords(focus.element)} focusComment={focus.comment} placement="sheet"
+        onClose={() => onFocus({ workflow: workflow.name, version: focus.version })} /> : null}
+    </YStack>
+  );
+}
+
+/** One version's diagram: the running one live, or the proposal from its graphs, with its comment counts. */
+function SideDiagram(props: {
+  readonly organization: Organization;
+  readonly workflow: string;
+  readonly side: "current" | "proposed";
+  readonly version: string;
+  readonly dark: boolean;
+  readonly address: string;
+  readonly runningGraph?: WorkflowGraph;
+  readonly proposedGraph?: WorkflowGraph;
+  readonly innerGraphs: Readonly<Record<string, WorkflowGraph>>;
+  readonly marked: boolean;
+  readonly onElement: (element: TappedElement) => void;
+}) {
+  const comments = useWorkflowComments(props.organization, { workflow: props.workflow, version: commentVersionOf(props.version) });
+  const counts = useMemo(() => (comments.status === "success" ? commentCountsOf(comments.data) : new Map<string, number>()), [comments]);
+  const compare = props.marked && props.runningGraph !== undefined && props.proposedGraph !== undefined
+    ? { current: props.runningGraph, proposed: props.proposedGraph, side: props.side } : undefined;
+  if (props.side === "proposed" && props.proposedGraph === undefined) return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
+  const source = props.side === "current" ? { kind: "live" as const }
+    : { kind: "static" as const, graphs: { ...props.innerGraphs, [props.workflow]: props.proposedGraph! } };
+  return <WorkflowDiagram organization={props.organization} workflow={props.workflow} source={source}
+    {...(compare === undefined ? {} : { compare })} commentCounts={counts} onElement={props.onElement} dark={props.dark} address={props.address} />;
+}
+
+/** The graphs of the workflows a proposal's sub-workflow steps run, under the same ref, so the diagram opens them too. */
+function useProposedSubWorkflows(organization: Organization, graph: WorkflowGraph | undefined, ref: string | undefined): Readonly<Record<string, WorkflowGraph>> {
+  const [graphs, setGraphs] = useState<Readonly<Record<string, WorkflowGraph>>>({});
+  const names = graph === undefined ? [] : [...new Set(graph.steps.flatMap((step) => (step.workflow === undefined ? [] : [step.workflow.name])))];
+  const key = `${ref ?? ""} ${names.join(" ")}`;
+  useEffect(() => {
+    if (ref === undefined || names.length === 0) return setGraphs({});
+    let current = true;
+    void Promise.all(names.map(async (name) => [name, await readProposalGraph(organization, { workflow: name, ref }).catch(() => null)] as const)).then((found) => {
+      if (!current) return;
+      setGraphs(Object.fromEntries(found.flatMap(([name, inner]) => (inner === null ? [] : [[name, inner as WorkflowGraph]]))));
+    });
+    return () => { current = false; };
+  }, [key, organization.name]);
+  return graphs;
+}
+
+/** A workflow's tasks now (in steps, waiting, and at each end state) and the connections its resources are bound to. */
+function WorkflowFigures({ workflow, requirements, groups }: {
+  readonly workflow: InstalledWorkflow;
+  readonly requirements?: ReadonlyArray<ResourceRequirement>;
   readonly groups?: ConnectorGroups;
 }) {
-  return <YStack role="group" aria-label={"Workflow " + workflow.name} px="4" py="3" gap="2">
+  const figures = workflow.registered;
+  return <YStack px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
     <Dim>Tasks</Dim>
-    <XStack gap="4" flexWrap="wrap">
-      <Value>{workflow.running.toLocaleString("en-US")} running</Value>
-      <Value>{workflow.waiting.toLocaleString("en-US")} waiting</Value>
-    </XStack>
-    <Dim>Ended</Dim>
-    {workflow.ends.length === 0 ? <Value>None</Value> : workflow.ends.map(({ name, count }) =>
-      <Value key={name}>{name} · {count.toLocaleString("en-US")}</Value>)}
+    {figures === null ? <Value>Not registered yet</Value> : <>
+      <XStack gap="4" flexWrap="wrap">
+        <Value>{figures.inSteps.toLocaleString("en-US")} running</Value>
+        <Value>{figures.queued.toLocaleString("en-US")} waiting</Value>
+      </XStack>
+      <Dim>Ended</Dim>
+      {figures.ends.filter(({ tasks }) => tasks > 0).length === 0 ? <Value>None</Value>
+        : figures.ends.filter(({ tasks }) => tasks > 0).map(({ end, tasks }) => <Value key={end}>{end} · {tasks.toLocaleString("en-US")}</Value>)}
+    </>}
     <Dim>Uses</Dim>
-    {bindings === undefined ? <Value>{UNKNOWN}</Value> : bindings.length === 0 ? <Value>No connectors</Value>
-      : bindings.map((binding) => {
-        const candidates = groups?.categories.find(({ kind }) => kind === binding.provider)?.connectors ?? [];
-        const connector = candidates.find(({ connections }) => connections.some(({ connectionId }) => connectionId === binding.connection));
-        const account = connector?.connections.find(({ connectionId }) => connectionId === binding.connection);
-        const resource = account?.resources.find(({ type, id }) => type === binding.type && id === binding.instance);
+    {requirements === undefined ? <Value>{UNKNOWN}</Value> : requirements.length === 0 ? <Value>No connectors</Value>
+      : requirements.map((requirement) => {
+        if (requirement.status === "unbound") return <Value key={requirement.name}>{`⚠ ${requirement.provider} ${requirement.type} · Not bound`}</Value>;
+        const candidates = groups?.categories.find(({ kind }) => kind === requirement.provider)?.connectors ?? [];
+        const connector = candidates.find(({ connections }) => connections.some(({ connectionId }) => connectionId === requirement.binding.connection));
+        const account = connector?.connections.find(({ connectionId }) => connectionId === requirement.binding.connection);
+        const resource = account?.resources.find(({ type, id }) => type === requirement.type && id === requirement.binding.instance);
         const accountLabel = (connector?.connections.length ?? 0) > 1 && account?.accountName ? " · " + account.accountName : "";
-        return <Value key={binding.resource}>{connector === undefined ? UNKNOWN
+        return <Value key={requirement.name}>{connector === undefined ? UNKNOWN
           : "✓ " + connector.name + accountLabel + (resource === undefined ? " · Resource unavailable" : " · " + resource.name)}</Value>;
       })}
   </YStack>;

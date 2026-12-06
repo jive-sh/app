@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { OrganizationTab } from "../place";
+import type { OrganizationTab, WorkflowFocus } from "../place";
 import type { Organization } from "../session";
 import { OrganizationBilling } from "./OrganizationBilling";
 import { OrganizationConnectors, type ConnectorSelection } from "./OrganizationConnectors";
@@ -12,6 +12,9 @@ export interface OrganizationPageProps {
   readonly onLeft: () => Promise<void>;
   readonly connectorSelection?: ConnectorSelection;
   readonly onConnectorSelectionChange: (selection: ConnectorSelection) => void;
+  /** The workflow open on the Workflows tab, from the page's address, and how a page opens another (undefined: none). */
+  readonly workflowFocus?: WorkflowFocus;
+  readonly onWorkflowFocusChange: (focus: WorkflowFocus | undefined) => void;
 }
 
 /** What each tab under an organization is called and shows. A tab is added here and to `ORGANIZATION_TABS`, once the server has its call. */

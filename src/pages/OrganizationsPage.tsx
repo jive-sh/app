@@ -1,7 +1,7 @@
 import { api } from "@jive-sh/server-client";
 import { useEffect, useState } from "react";
 import { useLiveQuery, useLiveSession } from "../liveQueries";
-import { FIRST_ORGANIZATION_TAB, ORGANIZATION_TABS, type OrganizationsPlace, type Place } from "../place";
+import { FIRST_ORGANIZATION_TAB, ORGANIZATION_TABS, type OrganizationsPlace, type Place, type WorkflowFocus } from "../place";
 import type { Organization } from "../session";
 import { failureOf } from "../problem";
 import { ErrorText } from "../theme/components";
@@ -98,8 +98,9 @@ export function OrganizationsStrip({ place: opened, go, organizations }: { reado
 }
 
 /** What is chosen in the selector: one organization, or the form that creates one. */
-export function OrganizationsPage({ place: opened, organizations, connectorSelections, onConnectorSelectionChange }: {
+export function OrganizationsPage({ place: opened, go, organizations, connectorSelections, onConnectorSelectionChange }: {
   readonly place: OrganizationsPlace;
+  readonly go: (place: Place) => void;
   readonly organizations: Organizations;
   readonly connectorSelections: ReadonlyMap<string, ConnectorSelection>;
   readonly onConnectorSelectionChange: (name: string, selection: ConnectorSelection) => void;
@@ -107,23 +108,25 @@ export function OrganizationsPage({ place: opened, organizations, connectorSelec
   const { state, onCreated, onLeft, selecting } = organizations;
   const place = chosenOf(opened, state);
   return (
-    <PageColumn dimmed={selecting}>
+    <PageColumn dimmed={selecting} wide={place.page === "organization" && place.tab === "workflows"}>
       {state.status === "loading" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row> : null}
       {state.status === "failed" ? <Row><ErrorText mt="0">{state.message}</ErrorText></Row> : null}
       {state.status === "shown" && place.page === "organization" ? <OrganizationDetails place={place}
         organizations={state.organizations} onLeft={onLeft} connectorSelection={connectorSelections.get(place.name)}
-        onConnectorSelectionChange={(selection) => onConnectorSelectionChange(place.name, selection)} /> : null}
+        onConnectorSelectionChange={(selection) => onConnectorSelectionChange(place.name, selection)}
+        onWorkflowFocusChange={(workflow) => go({ page: "organization", name: place.name, tab: place.tab, ...(workflow === undefined ? {} : { workflow }) })} /> : null}
       {place.page === "newOrganization" ? <NewOrganizationForm onCreated={onCreated} /> : null}
     </PageColumn>
   );
 }
 
-function OrganizationDetails({ place, organizations, onLeft, connectorSelection, onConnectorSelectionChange }: {
+function OrganizationDetails({ place, organizations, onLeft, connectorSelection, onConnectorSelectionChange, onWorkflowFocusChange }: {
   readonly place: Extract<OrganizationsPlace, { page: "organization" }>;
   readonly organizations: ReadonlyArray<Organization>;
   readonly onLeft: () => Promise<void>;
   readonly connectorSelection?: ConnectorSelection;
   readonly onConnectorSelectionChange: (selection: ConnectorSelection) => void;
+  readonly onWorkflowFocusChange: (focus: WorkflowFocus | undefined) => void;
 }) {
   const { name, tab } = place;
   const organization = organizations.find((listed) => listed.name === name);
@@ -132,7 +135,8 @@ function OrganizationDetails({ place, organizations, onLeft, connectorSelection,
   return (
     <YStack role="group" aria-label={`Organization ${name}`}>
       <Page key={`${tab} ${name}`} organization={organization} onLeft={onLeft}
-        connectorSelection={connectorSelection} onConnectorSelectionChange={onConnectorSelectionChange} />
+        connectorSelection={connectorSelection} onConnectorSelectionChange={onConnectorSelectionChange}
+        workflowFocus={place.workflow} onWorkflowFocusChange={onWorkflowFocusChange} />
     </YStack>
   );
 }

@@ -5,10 +5,13 @@ import { BORDER_WIDTH, RADIUS_CONTROL, RADIUS_SMALL, WEIGHT_STRONG, WEIGHT_TEXT 
 
 /** The pieces a page under the tabs is built from: full-width rows between lines, with plain text actions. */
 
-/** A page's column: the whole screen on a phone, a readable width in the middle of a wide window. */
+/**
+ * A page's column: the whole screen on a phone, a readable width in the middle of a wide window. A `wide` one, for a
+ * page that draws a diagram, takes up to a large monitor's width, so two versions of a workflow fit side by side.
+ */
 export const PageColumn = styled(YStack, {
   self: "center", w: "100%", maxW: 640, shrink: 0,
-  variants: { dimmed: { true: { opacity: 0.25, pointerEvents: "none" } } } as const,
+  variants: { dimmed: { true: { opacity: 0.25, pointerEvents: "none" } }, wide: { true: { maxW: 1600 } } } as const,
 });
 
 export const Row = styled(YStack, { borderBottomWidth: 1, borderColor: "line-color", px: "4", py: "3", gap: "2" });

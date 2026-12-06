@@ -1,6 +1,5 @@
 import { deployment } from "@jive-sh/server-client";
 import type { MeasuredUsage } from "../../src/organizationReads";
-import type { Workflows } from "../../src/organizationWorkflowsData";
 import { Deferred, Effect, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { existsSync, readFileSync } from "node:fs";
@@ -213,8 +212,7 @@ export const grantPlatformAdmin = Effect.fn(function* (input: { readonly usernam
 });
 
 type OrganizationSample =
-  | { readonly kind: "billing"; readonly value: MeasuredUsage | { readonly status: "unavailable" } }
-  | { readonly kind: "workflows"; readonly value: Workflows };
+  | { readonly kind: "billing"; readonly value: MeasuredUsage | { readonly status: "unavailable" } };
 
 /** Deliver a provider sample to the same anonymous backend the browser subscribes to. */
 export const publishOrganizationSample = Effect.fn(function* ({ name, sample }: {

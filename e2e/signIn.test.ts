@@ -511,17 +511,7 @@ test("Organization Billing and Workflows update open pages as new managed server
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=billing`);
   yield* inBrowser("wait for Billing to load", () => hosting(SELF_HOSTED).waitFor());
   expect(yield* inBrowser("read the self-hosted hosting", () => organizationCard(SELF_HOSTED).textContent())).toBe("HostingSelf-hosted");
-  yield* publishOrganizationSample({ name: MANAGED, sample: { kind: "workflows", value: { status: "read", workflows: [] } } });
-  yield* inBrowser("open the managed organization's workflows", () => browser.page.goto(`${website.origin}/organizations?name=${MANAGED}&tab=workflows`));
-  yield* inBrowser("show the known empty workflow list", () => organizationCard(MANAGED).getByText("None", { exact: true }).waitFor());
-  yield* publishOrganizationSample({ name: MANAGED, sample: { kind: "workflows", value: { status: "read", workflows: [
-    { name: "Live workflow sample", running: 2, waiting: 1, ends: [{ name: "Completed", count: 3 }] },
-  ] } } });
-  const workflow = organizationCard(MANAGED).getByRole("group", { name: "Workflow Live workflow sample", exact: true });
-  yield* inBrowser("show the next workflow sample without reloading", () =>
-    workflow.getByText("Completed · 3", { exact: true }).waitFor());
-  expect(yield* inBrowser("read running and waiting counts", () => workflow.innerText())).toContain("2 running");
-  expect(yield* inBrowser("read waiting tasks", () => workflow.innerText())).toContain("1 waiting");
+  // The Workflows tab reads the organization's own server, which this local backend doesn't run: workflowPage.test.ts covers it.
 }));
 
 test("the third level is Connectors and Billing: each has its own address, and + New has neither", Effect.gen(function* () {
@@ -534,7 +524,6 @@ test("the third level is Connectors and Billing: each has its own address, and +
   expect(yield* inBrowser("the last owner cannot be demoted or removed", () => organizationCard(SELF_HOSTED).getByRole("button", { name: /^(Make .* Member|Remove )/ }).count())).toBe(0);
   yield* inBrowser("open Workflows", () => tab("Workflows").click());
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=workflows`);
-  yield* inBrowser("show the unavailable workflow response", () => organizationCard(SELF_HOSTED).getByText("unknown", { exact: true }).waitFor());
   yield* inBrowser("open Connectors again", () => tab("Connectors").click());
   yield* inBrowser("open Billing", () => tab("Billing").click());
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=billing`);

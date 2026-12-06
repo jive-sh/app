@@ -2,7 +2,7 @@
   "$schema": "./package.schema.json",
   "name": "@jive-sh/app",
   "description": "Jive's website at jive.sh and its Android app: one Expo app that signs people in with their jive.sh passkey and approves a program's sign-in, on the web or from a phone notification, calling @jive-sh/server through its published client.",
-  "version": "0.37.0",
+  "version": "0.38.0",
   "license": "MIT",
   "private": true,
   "main": "index.ts",
@@ -20,6 +20,7 @@
   "dependencies": {
     "@expo/metro-runtime": "58.0.16",
     "@jive-sh/server-client": "0.65.0",
+    "@jive-sh/workflow-platform": "1.10.0",
     "@simplewebauthn/browser": "^14.0.0",
     "@tamagui/config": "3.3.3",
     "@tamagui/core": "3.3.3",
@@ -27,7 +28,11 @@
     "@tamagui/scroll-view": "3.3.3",
     "@tamagui/spinner": "3.3.3",
     "@tamagui/stacks": "3.3.3",
+    "bpmn-js": "18.33.1",
+    "bpmn-moddle": "10.3.1",
     "convex": "^1.48.0",
+    "diagram-js": "15.30.1",
+    "elkjs": "0.12.2",
     "expo": "58.0.22",
     "expo-constants": "58.0.14",
     "expo-device": "58.0.5",
@@ -41,7 +46,8 @@
     "react-native": "0.88.0",
     "react-native-passkeys": "0.4.2",
     "react-native-web": "0.21.4",
-    "tamagui": "3.3.3"
+    "tamagui": "3.3.3",
+    "tiny-svg": "4.1.4"
   },
   "devDependencies": {
     "@effect/platform-bun": "4.1.2",
@@ -49,7 +55,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "~19.3.0",
     "eas-cli": "^25.3.0",
-    "effect": "4.1.2",
+    "effect": "4.1.7",
     "jive-abstract-app-expo": "^0.8.1",
     "playwright": "1.65.0",
     "typescript": "~6.0.3"

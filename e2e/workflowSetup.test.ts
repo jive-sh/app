@@ -9,10 +9,11 @@ import { serveWebsite } from "./support/website";
 
 const name = "fixture-organization";
 const packageName = "jive-agentic-workflow-example";
-const snapshot = { status: "read", resourceBindings: [], workflows: [
-  { name: "Skill refinement", running: 2, waiting: 1, ends: [{ name: "Installed", count: 8 }] },
-  { name: "Another workflow", running: 5, waiting: 3, ends: [{ name: "Rejected", count: 12 }] },
-] };
+/** The organization's own server's `workflowView:list`: the installed workflows and their counts. */
+const installed = [
+  { name: "Skill refinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: [{ end: "Installed", tasks: 8 }], budgets: [] } },
+  { name: "Another workflow", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 3, inSteps: 5, ends: [{ end: "Rejected", tasks: 12 }], budgets: [] } },
+];
 const views = [{ width: 360, scheme: "dark", style: "flat" }, { width: 412, scheme: "light", style: "boxed" }] as const;
 
 test.each(views)("workflow picker on a $width px phone", async ({ width, scheme, style }) => {
@@ -48,13 +49,19 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
           case "sessions:renew": value = { username: "fixture-user", sessionExpiresAt: deadline }; break;
           case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
           case "accounts:preferences": value = { appearance: "system", tabStyle: style }; break;
-          case "organizations:list": value = [{ name, codeRepositories: [] }]; break;
-          case "organizations:workflowsSnapshot":
-            value = connected ? { ...snapshot, resourceBindings: [{
-              workflow: "Another workflow", resource: "source", provider: "git-host", type: "repository",
-              connection: "fixture-connection", instance: "repo:org/primary",
-            }] } : snapshot;
+          // The organization's server is reached by address; the fixture answers it at Jive's.
+          case "organizations:list": value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
+          case "workflowView:list": value = installed; break;
+          case "workflows:requirements":
+            value = connected && args.workflow === "Another workflow" ? [{
+              name: "source", provider: "git-host", type: "repository", status: "bound",
+              binding: { connection: "fixture-connection", provider: "git-host", type: "repository", instance: "repo:org/primary" },
+            }] : [];
             break;
+          case "workflowView:workflow": value = null; break;
+          case "proposals:list": value = []; break;
+          case "workflowComments:list": value = []; break;
+          case "dependencies:installAvailability": value = { available: true }; break;
           case "organizations:workflowCatalog":
             value = { canManage: true, packages: [{
               name: packageName, npmUrl: "https://www.npmjs.com/package/" + packageName, version: "1.0.0", status: "ready",
@@ -67,17 +74,18 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
               }] }],
             }] };
             break;
-          case "organizations:connectorGroups":
+          case "organizations:connectorGroups": case "connectors:groups":
             value = fixtureGitHubGroup({ connected, owner: true, repositories: ["org/primary", "org/alternate"] });
             break;
-          case "packageIndex:list": value = publicIndex(args?.kind); break;
-          case "connections:start":
-            expect(args).toEqual({ sessionToken: "workflow-setup-fixture", organizationName: name, system: "github", inputs: {} });
+          case "packageIndex:list":
+            value = args?.kind === "workflow" ? [{ name: packageName, kind: "workflow", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + packageName }] : publicIndex(args?.kind);
+            break;
+          case "connections:start": case "connectors:startSignIn":
             value = { status: "waiting", requestId: "fixture-request", step: {
               kind: "device-code", userCode: "DEMO-CODE", verificationUrl: "https://github.com/login/device", expiresAt: deadline, pollAfterMs: 250,
             } };
             break;
-          case "connections:poll":
+          case "connections:poll": case "connectors:pollSignIn":
             connected = true;
             value = { status: "completed", step: { kind: "done", connectionId: "fixture-connection" } };
             break;
@@ -96,7 +104,7 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
       await page.getByText("No connectors", { exact: true }).waitFor();
       await shot("installed");
       await dropdown.click();
-      expect(await list.getByRole("button").allTextContents()).toEqual(["✓ Skill refinement", "Another workflow", ...(ORGANIZATION_DEPENDENCY_ADD_ENABLED ? ["+ Add workflow"] : [])]);
+      expect(await list.getByRole("button").allTextContents()).toEqual(["Skill refinement", "Another workflow", ...(ORGANIZATION_DEPENDENCY_ADD_ENABLED ? ["+ Add workflow"] : [])]);
       await shot("installed-list");
       await list.getByRole("button", { name: "Another workflow", exact: true }).click();
       await page.getByText("5 running", { exact: true }).waitFor();

@@ -1,3 +1,4 @@
+import { ConvexClient } from "convex/browser";
 import { ConvexReactClient } from "convex/react";
 import { Data, Effect, Option, Result } from "effect";
 
@@ -33,6 +34,11 @@ export interface OrganizationServerAccess {
 export interface OrganizationServers {
   /** The one client for the organization's server at `url`; a new address replaces the organization's old client. */
   clientFor(address: OrganizationServerAddress): ConvexReactClient;
+  /**
+   * A client for code outside React that subscribes by itself, such as the workflow platform's diagram, signed in the
+   * same way; its owner closes it when done.
+   */
+  browserClientFor(address: OrganizationServerAddress): ConvexClient;
 }
 
 export function createOrganizationServers(access: OrganizationServerAccess): OrganizationServers {
@@ -61,6 +67,11 @@ export function createOrganizationServers(access: OrganizationServerAccess): Org
       // Convex's client calls this whenever it needs a token: the runtime boundary.
       client.setAuth(() => Effect.runPromise(accessTokenFor(organization)));
       clients.set(organization, { url, client });
+      return client;
+    },
+    browserClientFor({ organization, url }) {
+      const client = new ConvexClient(url);
+      client.setAuth(() => Effect.runPromise(accessTokenFor(organization)));
       return client;
     },
   };

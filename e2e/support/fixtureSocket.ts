@@ -3,7 +3,7 @@ export function installFixtureSocket({ origin }: { origin: string }) {
   type Query = { queryId: number; udfPath: string; args: unknown[] };
   type Message =
     | { type: "ModifyQuerySet"; newVersion: number; modifications: ({ type: "Add" } & Query | { type: "Remove"; queryId: number })[] }
-    | ({ type: "Mutation"; requestId: number } & Omit<Query, "queryId">);
+    | ({ type: "Mutation" | "Action"; requestId: number } & Omit<Query, "queryId">);
   type Response = { status: "success"; value: unknown; logLines?: string[] }
     | { status: "error"; errorMessage: string; errorData?: unknown; logLines?: string[] };
 
@@ -27,7 +27,7 @@ export function installFixtureSocket({ origin }: { origin: string }) {
     return btoa(String.fromCharCode(...bytes));
   }
 
-  async function call(operation: "query" | "mutation", { udfPath, args }: Omit<Query, "queryId">): Promise<Response> {
+  async function call(operation: "query" | "mutation" | "action", { udfPath, args }: Omit<Query, "queryId">): Promise<Response> {
     try {
       const response = await request(origin + "/api/" + operation, {
         method: "POST",
@@ -114,8 +114,17 @@ export function installFixtureSocket({ origin }: { origin: string }) {
         this.transition(removed, message.newVersion);
         for (const query of added) this.update(query);
       });
-      if (message.type === "Mutation") this.pendingMutations = this.pendingMutations.then(async () => {
-        const result = await call("mutation", message);
+      // An action is answered like a mutation, by the route fixture under /api/action, and reads again what it may have changed.
+      if (message.type === "Mutation" || message.type === "Action") this.pendingMutations = this.pendingMutations.then(async () => {
+        const result = await call(message.type === "Action" ? "action" : "mutation", message);
+        if (message.type === "Action") {
+          // Convex answers an action on its own: its result, with no transition of the queries.
+          this.publish(result.status === "success"
+            ? { type: "ActionResponse", requestId: message.requestId, success: true, result: result.value, logLines: result.logLines ?? [] }
+            : { type: "ActionResponse", requestId: message.requestId, success: false, result: result.errorMessage, errorData: result.errorData, logLines: result.logLines ?? [] });
+          if (result.status === "success") this.refresh();
+          return;
+        }
         if (result.status === "success") {
           const updated = await Promise.all([...this.queries.values()].map((query) => this.read(query)));
           this.transition(updated.filter((change) => change !== undefined), this.version.querySet,
