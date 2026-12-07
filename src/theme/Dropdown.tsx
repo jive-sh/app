@@ -35,8 +35,10 @@ export function Dropdown({ label, listLabel, shown, shownDetail, open, onToggle,
           {options.map(({ key, label, detail, selected, accent, onPress }) => (
             <XStack key={key} role="button" tabIndex={0} aria-pressed={selected === true} aria-label={detail === undefined ? label : label + " " + detail} onPress={onPress} cursor="pointer" items="center" gap="2" minH={46} px="4" borderBottomWidth={1} borderColor="line-color">
               <DropdownSelectionMark selected={selected === true} />
-              <Text shrink={1} color={accent ? "primary-background" : undefined} fontSize={16} fontWeight={selected ? WEIGHT_STRONG : WEIGHT_TEXT}>{label}</Text>
-              {detail === undefined ? null : <Text color="muted-color" fontSize={14}>{detail}</Text>}
+              <XStack shrink={1} items="center" flexWrap="wrap" columnGap="2">
+                <Text shrink={1} color={accent ? "primary-background" : undefined} fontSize={16} fontWeight={selected ? WEIGHT_STRONG : WEIGHT_TEXT}>{label}</Text>
+                {detail === undefined ? null : <Text color="muted-color" fontSize={14}>{detail}</Text>}
+              </XStack>
             </XStack>
           ))}
         </ScrollView>

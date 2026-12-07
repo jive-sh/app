@@ -1,3 +1,4 @@
+import type { Connector } from "../organizationConnectorsData";
 import type { BillingLine } from "../organizationReads";
 import { isCurrencyUnit, usageFigure } from "../usageFigure/format";
 
@@ -29,3 +30,7 @@ export const dayText = (day: string): string => new Date(`${day}T00:00:00Z`).toL
 /** Unknown usage and a positive projection stay visible even if nothing has been used yet. */
 export const hasZeroUsage = ({ value, projectedValue, projectedCost }: BillingLine): boolean =>
   value === 0 && (projectedValue ?? 0) === 0 && (projectedCost ?? 0) === 0;
+
+/** `(2 installed, 1 connected)`: how many connectors of a kind the organization installs, and how many of those have a connection. */
+export const connectorKindDetail = (connectors: ReadonlyArray<Pick<Connector, "connections">>): string =>
+  `(${connectors.length} installed, ${connectors.filter(({ connections }) => connections.length > 0).length} connected)`;

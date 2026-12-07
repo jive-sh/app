@@ -12,6 +12,7 @@ import { CommitLink } from "./AddConnector";
 import { ConnectorField } from "./ConnectorField";
 import { ConnectorConnection } from "./ConnectorConnection";
 import { NpmTrustedPublishing } from "./NpmTrustedPublishing";
+import { connectorKindDetail } from "./organizationTexts";
 import type { OrganizationPageProps } from "./organizationTabs";
 
 export type ConnectorSelection = { readonly kind: string; readonly provider?: string; readonly account?: string };
@@ -76,7 +77,7 @@ function ConnectorCatalog({ organization, catalog, kinds: indexedKinds, selectio
     setPendingConnection(connectionId);
   };
   const kinds: DropdownOption[] = groups.map(({ kind, connectors }) => ({
-    key: kind, label: kind, detail: `(${connectors.length} installed)`, selected: group?.kind === kind,
+    key: kind, label: kind, detail: connectorKindDetail(connectors), selected: group?.kind === kind,
     onPress: () => choose({ kind }),
   }));
   const options: DropdownOption[] = providers.map((entry) => ({
@@ -93,7 +94,7 @@ function ConnectorCatalog({ organization, catalog, kinds: indexedKinds, selectio
 
   return <>
     {kinds.length > 0 ? <Dropdown label="Connector category" listLabel="Connector categories" shown={group?.kind ?? "Connectors"}
-      shownDetail={group === undefined ? undefined : `(${group.connectors.length} installed)`} open={menu === "kinds"}
+      shownDetail={group === undefined ? undefined : connectorKindDetail(group.connectors)} open={menu === "kinds"}
       onToggle={() => setMenu(menu === "kinds" ? undefined : "kinds")} options={kinds} /> : null}
     {!waiting && menu !== "kinds" && options.length > 0 ? <Dropdown label="Connector" listLabel="Connectors"
       shown={creating ? CREATE_NEW : provider?.system ?? "Connectors"}
