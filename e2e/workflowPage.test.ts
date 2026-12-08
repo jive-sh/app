@@ -20,7 +20,7 @@ const stepRuns = [
   { task: "task-2", call: 1, status: "running", startedAt: Date.now() - 2 * 60_000, spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
   { task: "task-1", call: 1, status: "ended", startedAt: Date.now() - 9 * 60_000, endedAt: Date.now() - 8 * 60_000, endState: "wins", spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
 ];
-const counts = { lines: [], steps: [{ step: "judge", tasks: 2 }], ends: [{ end: "installed", tasks: 8 }], budgets: [] };
+const counts = { lines: [], steps: [{ step: "judge", tasks: 2 }], ends: [{ end: "installed", tasks: 8 }], budgets: { agents: { inUse: 1, limit: 3 }, cpu: { inUse: 0, limit: 0 } } };
 const views = [
   { width: 390, height: 844, scheme: "light", installed: true },
   { width: 390, height: 844, scheme: "dark", installed: true },
@@ -39,6 +39,9 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     const folder = `.e2e/workflow-page`;
     mkdirSync(folder, { recursive: true });
     const shot = (frame: string) => page.screenshot({ path: `${folder}/${width}-${scheme}-${installed ? "" : "not-installed-"}${frame}.png` });
+    // An owner's limit changes, as the organization's server receives them; the list reads the new limit back.
+    const budgetCalls: Array<{ workflow: string; budgets: { agents: number; cpu: number } }> = [];
+    let agentLimit = 3;
     const comments: Array<{ element: string; version: string; id: string; text: string; author: object; createdAt: number; conversation: string | null }> = [];
     const listed = (version: string) => {
       const mine = comments.filter((one) => one.version === version);
@@ -72,12 +75,13 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
           case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
           case "accounts:preferences": value = { appearance: "system", tabStyle: "flat" }; break;
           case "organizations:list": value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
-          case "connectors:groups": value = { canConnect: false, categories: [] }; break;
+          case "connectors:groups": value = { canConnect: installed, categories: [] }; break;
+          case "workflowView:setBudgets": budgetCalls.push(args); agentLimit = args.budgets.agents; value = null; break;
           case "workflowView:list":
             value = installed ? [
-              { name: "skillRefinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: counts.ends, budgets: [] } },
-              { name: "computeCheck", usesAgents: false, usesCode: true, registered: { version: "v1", queued: 0, inSteps: 0, ends: [], budgets: [] } },
-            ] : [{ name: "computeCheck", usesAgents: false, usesCode: true, registered: { version: "v1", queued: 0, inSteps: 0, ends: [], budgets: [] } }];
+              { name: "skillRefinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: counts.ends, budgets: { agents: { inUse: 1, limit: agentLimit }, cpu: { inUse: 0, limit: 0 } } } },
+              { name: "computeCheck", usesAgents: false, usesCode: true, registered: { version: "v1", queued: 0, inSteps: 0, ends: [], budgets: { agents: { inUse: 0, limit: 0 }, cpu: { inUse: 0, limit: 1 } } } },
+            ] : [{ name: "computeCheck", usesAgents: false, usesCode: true, registered: { version: "v1", queued: 0, inSteps: 0, ends: [], budgets: { agents: { inUse: 0, limit: 0 }, cpu: { inUse: 0, limit: 1 } } } }];
             break;
           case "workflows:requirements": value = []; break;
           case "workflowView:workflow": value = args.workflow === "skillRefinement" ? { graph: graphs.today, version: "v1" } : null; break;
@@ -145,6 +149,15 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await other.getByText("0 running · 0 waiting", { exact: true }).waitFor();
       await other.getByRole("button", { name: "Open computeCheck" }).waitFor();
       expect(await other.getByText("Recent runs", { exact: true }).count()).toBe(1);
+      // Each workflow shows only the limit of the kind of step it has; an owner changes it by one.
+      await refinement.getByText("Agents: 1 running of 3", { exact: true }).waitFor();
+      expect(await refinement.getByText(/^CPU:/).count()).toBe(0);
+      await other.getByText("CPU: 0 running of 1", { exact: true }).waitFor();
+      expect(await other.getByText(/^Agents:/).count()).toBe(0);
+      await refinement.getByRole("button", { name: "Raise skillRefinement's agent limit" }).click();
+      await refinement.getByText("Agents: 1 running of 4", { exact: true }).waitFor();
+      expect(budgetCalls).toEqual([{ workflow: "skillRefinement", budgets: { agents: 4, cpu: 0 } }]);
+      await shot("limits");
       await page.locator(".djs-element").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

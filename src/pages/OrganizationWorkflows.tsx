@@ -8,8 +8,8 @@ import { addDependency, useDependencyAdditions, useInstallAvailability, type Dep
 import { useOrganizationConnectorGroups, type ConnectorGroups } from "../organizationConnectorsData";
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../organizationDependencyAdd";
 import {
-  commentCountsOf, commentVersionOf, readProposalGraph, useInstalledWorkflows, useProposal, useRegisteredGraph, useWorkflowComments,
-  useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement,
+  commentCountsOf, commentVersionOf, readProposalGraph, setWorkflowBudgets, useInstalledWorkflows, useProposal, useRegisteredGraph, useWorkflowComments,
+  useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement, type WorkflowBudgets,
 } from "../organizationWorkflowView";
 import { useRecentRuns } from "../organizationWorkflowRuns";
 import { useWorkflowCatalog, workflowPrefix } from "../organizationWorkflowsData";
@@ -28,7 +28,7 @@ import { CommentSheet, elementWords } from "./CommentSheet";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { UNKNOWN } from "./organizationTexts";
 import { WorkflowSetup } from "./WorkflowSetup";
-import { endedText, runText, taskCountsText } from "./workflowRunTexts";
+import { endedText, limitText, runText, taskCountsText } from "./workflowRunTexts";
 
 const addLabel = "+ Add workflow";
 
@@ -90,7 +90,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
     (catalog.status === "success" ? catalog.data.packages.find((item) => item.name === name) : undefined) ??
     { name, npmUrl, version: null, status: "pending" as const, workflows: [] }) : undefined;
   return <>
-    {!showAdd && !open && read.status === "success" && workflows.length > 0 ? <WorkflowList organization={organization} workflows={workflows}
+    {!showAdd && !open && read.status === "success" && workflows.length > 0 ? <WorkflowList organization={organization} workflows={workflows} canManage={groups?.canConnect === true}
       shown={notInstalled === undefined ? chosen?.name : undefined}
       onOpen={(workflow) => onWorkflowFocusChange({ workflow, version: CURRENT_VERSION })} /> : null}
     {options.length > 0 ? <Dropdown label="Organization workflow" listLabel="Organization workflows"
@@ -301,9 +301,11 @@ function WorkflowFigures({ workflow, requirements, groups }: {
 }
 
 /** Every installed workflow, each with its tasks now and its newest runs, live; the one drawn below is marked. */
-function WorkflowList({ organization, workflows, shown, onOpen }: {
+function WorkflowList({ organization, workflows, canManage, shown, onOpen }: {
   readonly organization: Organization;
   readonly workflows: ReadonlyArray<InstalledWorkflow>;
+  /** Whether the signed-in person is an owner, who may change limits. */
+  readonly canManage: boolean;
   readonly shown: string | undefined;
   readonly onOpen: (workflow: string) => void;
 }) {
@@ -313,13 +315,14 @@ function WorkflowList({ organization, workflows, shown, onOpen }: {
     return () => clearInterval(timer);
   }, []);
   return <YStack role="list" aria-label="Workflows">
-    {workflows.map((workflow) => <WorkflowListItem key={workflow.name} organization={organization} workflow={workflow} shown={workflow.name === shown} now={now} onOpen={() => onOpen(workflow.name)} />)}
+    {workflows.map((workflow) => <WorkflowListItem key={workflow.name} organization={organization} workflow={workflow} canManage={canManage} shown={workflow.name === shown} now={now} onOpen={() => onOpen(workflow.name)} />)}
   </YStack>;
 }
 
-function WorkflowListItem({ organization, workflow, shown, now, onOpen }: {
+function WorkflowListItem({ organization, workflow, canManage, shown, now, onOpen }: {
   readonly organization: Organization;
   readonly workflow: InstalledWorkflow;
+  readonly canManage: boolean;
   readonly shown: boolean;
   readonly now: number;
   readonly onOpen: () => void;
@@ -335,6 +338,8 @@ function WorkflowListItem({ organization, workflow, shown, now, onOpen }: {
     </RowTop>
     {figures === null ? <Value>Not registered yet</Value> : <>
       <Value>{taskCountsText(figures)}</Value>
+      {workflow.usesAgents || workflow.usesCode ? <WorkflowLimits organization={organization} workflow={workflow.name} budgets={figures.budgets}
+        usesAgents={workflow.usesAgents} usesCode={workflow.usesCode} canManage={canManage} /> : null}
       <Dim>Ended</Dim>
       <Value>{endedText(figures.ends)}</Value>
       <Dim>Recent runs</Dim>
@@ -346,4 +351,51 @@ function WorkflowListItem({ organization, workflow, shown, now, onOpen }: {
     </>}
     {shown ? null : <RowAction label={"Open " + workflow.name} onPress={onOpen}>Open</RowAction>}
   </Row>;
+}
+
+/**
+ * A workflow's two limits, each its runs now of how many may run at once, shown only for the kind of step it has; an
+ * owner lowers or raises each by one. Pressing again before the server answers does nothing.
+ */
+function WorkflowLimits({ organization, workflow, budgets, usesAgents, usesCode, canManage }: {
+  readonly organization: Organization;
+  readonly workflow: string;
+  readonly budgets: WorkflowBudgets;
+  readonly usesAgents: boolean;
+  readonly usesCode: boolean;
+  readonly canManage: boolean;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const change = async (budget: "agents" | "cpu", by: 1 | -1) => {
+    if (saving) return;
+    setSaving(true);
+    setProblem(undefined);
+    try {
+      const limits = { agents: budgets.agents.limit, cpu: budgets.cpu.limit };
+      await setWorkflowBudgets(organization, { workflow, budgets: { ...limits, [budget]: limits[budget] + by } });
+    } catch (cause) {
+      setProblem(failureOf(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const line = (budget: "agents" | "cpu") => {
+    const words = limitText({ label: budget === "agents" ? "Agents" : "CPU", ...budgets[budget] }) + (saving ? " · Saving" : "");
+    if (!canManage) return <Value key={budget}>{words}</Value>;
+    const name = budget === "agents" ? "agent" : "CPU";
+    return <XStack key={budget} items="center" justify="space-between" gap="2" minH={44}>
+      <Value>{words}</Value>
+      <XStack gap="2">
+        <ActionButton emphasis="secondary" size="small" label={`Lower ${workflow}'s ${name} limit`} disabled={saving || budgets[budget].limit === 0} onPress={() => void change(budget, -1)}>−</ActionButton>
+        <ActionButton emphasis="secondary" size="small" label={`Raise ${workflow}'s ${name} limit`} disabled={saving} onPress={() => void change(budget, 1)}>+</ActionButton>
+      </XStack>
+    </XStack>;
+  };
+  return <>
+    <Dim>Limits</Dim>
+    {usesAgents ? line("agents") : null}
+    {usesCode ? line("cpu") : null}
+    {problem === undefined ? null : <Value>{"⚠ Couldn’t change the limit: " + problem}</Value>}
+  </>;
 }

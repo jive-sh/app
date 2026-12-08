@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { newestRuns } from "../workflowRuns";
-import { endedText, runOutcomeText, runText, taskCountsText, whenText } from "./workflowRunTexts";
+import { endedText, limitText, runOutcomeText, runText, taskCountsText, whenText } from "./workflowRunTexts";
 
 const spendless = { task: "t", call: 1 };
 const now = Date.UTC(2026, 11, 8, 19, 30);
@@ -37,4 +37,9 @@ test("the newest runs of all steps come first, cut to the count", () => {
     ],
   });
   expect(runs.map(({ step, startedAt }) => `${step}${startedAt}`)).toEqual(["b9", "a5", "b3"]);
+});
+
+test("a limit reads as its runs now of how many may run at once", () => {
+  expect(limitText({ label: "Agents", inUse: 1, limit: 3 })).toBe("Agents: 1 running of 3");
+  expect(limitText({ label: "CPU", inUse: 0, limit: 1200 })).toBe("CPU: 0 running of 1,200");
 });

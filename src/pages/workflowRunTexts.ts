@@ -31,3 +31,7 @@ export const endedText = (ends: ReadonlyArray<{ readonly end: string; readonly t
   const reached = ends.filter(({ tasks }) => tasks > 0);
   return reached.length === 0 ? "None" : reached.map(({ end, tasks }) => `${end} ${tasks.toLocaleString("en-US")}`).join(" · ");
 };
+
+/** One limit, its runs now of how many may run at once: `Agents: 1 running of 3`. */
+export const limitText = ({ label, inUse, limit }: { readonly label: string; readonly inUse: number; readonly limit: number }): string =>
+  `${label}: ${inUse.toLocaleString("en-US")} running of ${limit.toLocaleString("en-US")}`;

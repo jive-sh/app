@@ -20,7 +20,15 @@ export interface InstalledWorkflow {
     readonly queued: number;
     readonly inSteps: number;
     readonly ends: ReadonlyArray<{ readonly end: string; readonly tasks: number }>;
+    /** How many of its agent and code steps run now, and how many may run at once. */
+    readonly budgets: WorkflowBudgets;
   };
+}
+
+/** A workflow's limits: its agent steps' and its code steps' runs now, and how many may run at once. */
+export interface WorkflowBudgets {
+  readonly agents: { readonly inUse: number; readonly limit: number };
+  readonly cpu: { readonly inUse: number; readonly limit: number };
 }
 
 /** A resource a workflow declares, and the connection the organization bound it to, or why it is unbound. */
@@ -70,6 +78,7 @@ const proposal = makeFunctionReference<"query", { workflow: string; ref: string 
 const registered = makeFunctionReference<"query", { workflow: string }, { readonly graph: WorkflowGraphData; readonly version: string } | null>("workflowView:workflow");
 const comments = makeFunctionReference<"query", { workflow: string; version: CommentVersion }, ReadonlyArray<ElementComments>>("workflowComments:list");
 const addComment = makeFunctionReference<"mutation", { workflow: string; version: CommentVersion; element: string; conversation?: string; text: string }, { readonly comment: string }>("workflowComments:add");
+const setBudgets = makeFunctionReference<"mutation", { workflow: string; budgets: { agents: number; cpu: number } }, null>("workflowView:setBudgets");
 const react = makeFunctionReference<"mutation", { comment: string; emoji: string; on: boolean }, null>("workflowComments:react");
 
 /** The dashboard's reads on the organization's server, by the names the workflow platform's `WorkforceQueries` gives them. */
@@ -155,3 +164,10 @@ export const TAGGABLE_AGENTS: ReadonlyArray<string> = ["clanker"];
 
 /** An agent's post starts with "🤖:", as every comment source the comment-answering workflow posts to shows it. */
 export const isAgentPost = (comment: WorkflowComment): boolean => comment.author.kind === "agent";
+
+/** Sets how many of a workflow's agent steps and code steps may run at once; the organization's server lets only an owner. */
+export async function setWorkflowBudgets(organization: Org, input: { readonly workflow: string; readonly budgets: { readonly agents: number; readonly cpu: number } }): Promise<void> {
+  const client = organizationServerOf(organization);
+  if (client === undefined) throw new Problem("Workflows unavailable");
+  await client.mutation(setBudgets, { workflow: input.workflow, budgets: { ...input.budgets } });
+}
