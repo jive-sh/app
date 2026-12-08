@@ -1,12 +1,25 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
+import type { WorkflowGraph } from "@jive-sh/workflow-platform";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
+import type { StepRunStats } from "../src/workflowRuns";
+import { serveWebsite } from "./support/website";
 
 const graphs = { today, proposed, draft: proposedDraft };
-import { serveWebsite } from "./support/website";
+const computeCheck: WorkflowGraph = {
+  name: "computeCheck",
+  events: [{ id: "arrives", kind: "task" }],
+  steps: [{ id: "check", kind: "code", endStates: ["checked"] }],
+  endStates: ["done"],
+  lines: [
+    { id: "arrive", from: { event: "arrives" }, to: { step: "check" } },
+    { id: "finish", from: { step: "check", endState: "checked" }, to: { end: "done" } },
+  ],
+  budgets: { agents: 0, cpu: 1 },
+};
 
 /**
  * The Workflows tab against a fixture organization whose own server (here the same fixture as Jive's, since the page
@@ -18,8 +31,19 @@ const ref = "mock/skill-refinement-proposed";
 /** Two runs of Judge, the newest still running; the page lists every workflow's newest runs across its steps. */
 const stepRuns = [
   { task: "task-2", call: 1, status: "running", startedAt: Date.now() - 2 * 60_000, spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
-  { task: "task-1", call: 1, status: "ended", startedAt: Date.now() - 9 * 60_000, endedAt: Date.now() - 8 * 60_000, endState: "wins", spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
+  { task: "task-1", call: 1, status: "ended", startedAt: Date.now() - 9 * 60_000, endedAt: Date.now() - 8 * 60_000, endState: "a candidate wins", spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
 ];
+const emptyStats: StepRunStats = { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], perTask: { wallSeconds: { median: 0 } } };
+/** Two running, five went on, two terminal outcomes, one failed and two ended without an end state. */
+const judgeStats: StepRunStats = {
+  calls: 12, running: 2, failed: 1, tasks: 9,
+  endStates: [
+    { endState: "a candidate wins", runs: 3 },
+    { endState: "no winner, a round left", runs: 2 },
+    { endState: "no winner in the last round", runs: 2 },
+  ],
+  perTask: { wallSeconds: { median: 240 } },
+};
 const counts = { lines: [], steps: [{ step: "judge", tasks: 2 }], ends: [{ end: "installed", tasks: 8 }], budgets: { agents: { inUse: 1, limit: 3 }, cpu: { inUse: 0, limit: 0 } } };
 const views = [
   { width: 390, height: 844, scheme: "light", installed: true },
@@ -84,14 +108,18 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             ] : [{ name: "computeCheck", usesAgents: false, usesCode: true, registered: { version: "v1", queued: 0, inSteps: 0, ends: [], budgets: { agents: { inUse: 0, limit: 0 }, cpu: { inUse: 0, limit: 1 } } } }];
             break;
           case "workflows:requirements": value = []; break;
-          case "workflowView:workflow": value = args.workflow === "skillRefinement" ? { graph: graphs.today, version: "v1" } : null; break;
+          case "workflowView:workflow":
+            value = args.workflow === "computeCheck" ? { graph: computeCheck, version: "v1" }
+              : args.workflow === "skillRefinement" && installed ? { graph: graphs.today, version: "v1" } : null;
+            break;
           case "workflowView:counts": value = counts; break;
           case "workflowView:tasksAt": value = { page: [], isDone: true, continueCursor: "" }; break;
           case "workflowView:stepRuns":
             value = { page: args.workflow === "skillRefinement" && args.step === "judge" ? stepRuns : [], isDone: true, continueCursor: "" };
             break;
           case "workflowView:stepStats":
-            value = { calls: 0, running: 0, endStates: [], spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, wallSeconds: 0, perTask: { wallSeconds: { median: 0, p90: 0 } } };
+            expect(args.since).toBe(0);
+            value = args.workflow === "skillRefinement" && args.step === "judge" ? judgeStats : emptyStats;
             break;
           case "workflowView:task": value = null; break;
           case "proposals:list":
@@ -123,6 +151,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     if (!installed) yield* inBrowser("open skill refinement, which isn't installed, from its link", async () => {
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows&workflow=skillRefinement&version=" + encodeURIComponent(ref));
       await page.getByText("Not installed in this organization", { exact: true }).waitFor();
+      expect(await page.getByRole("group", { name: "Where runs stopped" }).count()).toBe(0);
       await page.locator(".jive-added-tag").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       await shot("proposed");
@@ -145,7 +174,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await refinement.getByText("installed 8", { exact: true }).waitFor();
       await refinement.getByText("Shown below", { exact: true }).waitFor();
       await refinement.getByText(/^judge · ▶ Running · .* · 2 minutes ago$/).waitFor();
-      await refinement.getByText(/^judge · ■ wins · .* · 9 minutes ago$/).waitFor();
+      await refinement.getByText(/^judge · ■ a candidate wins · .* · 9 minutes ago$/).waitFor();
       const other = page.getByRole("listitem", { name: "computeCheck" });
       await other.getByText("0 tasks", { exact: true }).waitFor();
       expect(await other.getByRole("img").count()).toBe(0);
@@ -160,6 +189,25 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await refinement.getByText("Agents: 1 running of 4", { exact: true }).waitFor();
       expect(budgetCalls).toEqual([{ workflow: "skillRefinement", budgets: { agents: 4, cpu: 0 } }]);
       await shot("limits");
+
+      // Where the shown workflow's runs stopped, step by step, adding up.
+      const workflow = page.getByRole("group", { name: "Workflow skillRefinement", exact: true });
+      const resources = workflow.getByText("No connectors", { exact: true });
+      const stopped = workflow.getByRole("group", { name: "Where runs stopped" });
+      await stopped.getByText("Most stopped at judge: 5 of 12 runs", { exact: true }).waitFor();
+      await resources.waitFor();
+      expect(await stopped.evaluate((section) => {
+        const resourceSummary = section.previousElementSibling;
+        return resourceSummary?.textContent?.includes("skillRefinement uses")
+          && resourceSummary.textContent.includes("No connectors");
+      })).toBe(true);
+      const judge = stopped.getByRole("listitem", { name: "judge" });
+      await judge.getByText("12 runs: 2 running · 5 went on · 5 stopped", { exact: true }).waitFor();
+      await judge.getByText("Stopped: ■ no winner in the last round 2 · ✗ failed 1 · ■ no end state 2", { exact: true }).waitFor();
+      await judge.getByText("Median 4 min a task", { exact: true }).waitFor();
+      await stopped.getByRole("listitem", { name: "draft" }).getByText("0 runs", { exact: true }).waitFor();
+      await resources.evaluate((line) => line.parentElement?.scrollIntoView({ block: "start" }));
+      await shot("where-runs-stopped");
       await page.locator(".djs-element").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -200,6 +248,13 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await sheet.getByRole("button", { name: "Close comments" }).click();
       await page.locator(".jive-comment-badge[aria-label='2 comments']").waitFor({ timeout: 10_000 });
       await shot("comment-badge");
+
+      await other.getByRole("button", { name: "Open computeCheck" }).click();
+      const empty = page.getByRole("group", { name: "Workflow computeCheck", exact: true })
+        .getByRole("group", { name: "Where runs stopped" });
+      await empty.getByText("No runs kept yet", { exact: true }).waitFor();
+      await empty.getByRole("listitem", { name: "check" }).getByText("0 runs", { exact: true }).waitFor();
+      expect(await empty.getByText(/^Median /).count()).toBe(0);
     });
     expect(pageErrors).toEqual([]);
   })));

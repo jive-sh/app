@@ -1,0 +1,56 @@
+import { expect, test } from "bun:test";
+import { mostStopped, type StepRunStats, whereRunsStopped } from "./workflowRuns";
+import { medianText, mostStoppedText, stepStopsText, stopReasonsText } from "./pages/workflowRunTexts";
+
+const stats = (input: Partial<StepRunStats>): StepRunStats => ({ calls: 0, running: 0, failed: 0, endStates: [], tasks: 0, perTask: { wallSeconds: { median: 0 } }, ...input });
+
+// draft → judge; judge wins → install, loses → the workflow's end; install done → end "installed", which review takes from.
+const lines = [
+  { from: { event: "arrive" }, to: { step: "draft" } },
+  { from: { step: "draft", endState: "done" }, to: { step: "judge" } },
+  { from: { step: "judge", endState: "wins" }, to: { step: "install" } },
+  { from: { step: "judge", endState: "loses" }, to: { end: "rejected" } },
+  { from: { step: "install", endState: "done" }, to: { end: "installed" } },
+  { from: { end: "installed" }, to: { step: "review" } },
+];
+
+test("each step's runs split into running, went on and stopped, which add up, with why the stopped ones stopped", () => {
+  const stops = whereRunsStopped({
+    steps: ["draft", "judge", "install", "review"],
+    lines,
+    stats: [
+      { step: "draft", answer: stats({ calls: 12, endStates: [{ endState: "done", runs: 12 }], tasks: 12, perTask: { wallSeconds: { median: 130 } } }) },
+      { step: "judge", answer: stats({ calls: 13, running: 2, failed: 1, endStates: [{ endState: "wins", runs: 7 }, { endState: "loses", runs: 2 }, { endState: "unplanned", runs: 0 }], tasks: 11, perTask: { wallSeconds: { median: 240 } } }) },
+      { step: "install", answer: stats({ calls: 7, endStates: [{ endState: "done", runs: 7 }], tasks: 7, perTask: { wallSeconds: { median: 35 } } }) },
+      { step: "review", answer: stats({}) },
+    ],
+  });
+  expect(stops.map(({ step, runs, running, wentOn, stopped }) => ({ step, runs, running, wentOn, stopped }))).toEqual([
+    { step: "draft", runs: 12, running: 0, wentOn: 12, stopped: 0 },
+    // One run ended with neither an end state nor a failure, so 13 calls still add up.
+    { step: "judge", runs: 13, running: 2, wentOn: 7, stopped: 4 },
+    // "installed" is a queue review takes from, so reaching it goes on.
+    { step: "install", runs: 7, running: 0, wentOn: 7, stopped: 0 },
+    { step: "review", runs: 0, running: 0, wentOn: 0, stopped: 0 },
+  ]);
+  for (const step of stops) expect(step.running + step.wentOn + step.stopped).toBe(step.runs);
+  const judge = stops[1]!;
+  expect(stepStopsText(judge)).toBe("13 runs: 2 running · 7 went on · 4 stopped");
+  expect(stopReasonsText(judge)).toBe("Stopped: ■ loses 2 · ✗ failed 1 · ■ no end state 1");
+  expect(stopReasonsText(stops[0]!)).toBeUndefined();
+  expect(medianText(judge.medianSeconds!)).toBe("Median 4 min a task");
+  expect(medianText(stops[0]!.medianSeconds!)).toBe("Median 2 min 10 s a task");
+  expect(stops[3]!.medianSeconds).toBeUndefined();
+  expect(stepStopsText(stops[3]!)).toBe("0 runs");
+  expect(mostStoppedText({ most: mostStopped(stops), anyRuns: true })).toBe("Most stopped at judge: 4 of 13 runs");
+});
+
+test("an end state with no line out of its step stops there", () => {
+  const [only] = whereRunsStopped({ steps: ["solo"], lines: [], stats: [{ step: "solo", answer: stats({ calls: 2, endStates: [{ endState: "odd", runs: 2 }] }) }] });
+  expect(only).toMatchObject({ wentOn: 0, stopped: 2 });
+});
+
+test("the first line says when no run stopped, and when no run is kept", () => {
+  expect(mostStoppedText({ most: undefined, anyRuns: true })).toBe("No run stopped");
+  expect(mostStoppedText({ most: undefined, anyRuns: false })).toBe("No runs kept yet");
+});

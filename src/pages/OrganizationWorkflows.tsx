@@ -11,7 +11,8 @@ import {
   commentCountsOf, commentVersionOf, readProposalGraph, setWorkflowBudgets, useInstalledWorkflows, useProposal, useRegisteredGraph, useWorkflowComments,
   useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement, type WorkflowBudgets,
 } from "../organizationWorkflowView";
-import { useRecentRuns } from "../organizationWorkflowRuns";
+import { useRecentRuns, useStepRunStats } from "../organizationWorkflowRuns";
+import { mostStopped, whereRunsStopped } from "../workflowRuns";
 import { useWorkflowCatalog, workflowPrefix } from "../organizationWorkflowsData";
 import { CURRENT_VERSION, type WorkflowFocus } from "../place";
 import { pathOfPlace } from "../place/parse";
@@ -28,7 +29,7 @@ import { CommentSheet, elementWords } from "./CommentSheet";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { UNKNOWN } from "./organizationTexts";
 import { WorkflowSetup } from "./WorkflowSetup";
-import { endedText, limitText, runText, taskPartsText, taskTotalText, taskTotalsOf, type TaskTotals } from "./workflowRunTexts";
+import { endedText, limitText, medianText, mostStoppedText, runText, stepStopsText, stopReasonsText, taskPartsText, taskTotalText, taskTotalsOf, type TaskTotals } from "./workflowRunTexts";
 
 const addLabel = "+ Add workflow";
 
@@ -200,6 +201,7 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
       {workflow !== undefined ? <WorkflowFigures workflow={workflow} requirements={requirements.status === "success" ? requirements.data : undefined} groups={groups} />
         : <Row><Value>Not installed in this organization</Value>
           <Dim>{allProposals.some((one) => one.ref === MAIN_BRANCH) ? "Today’s version is its package’s main branch. It has no tasks here." : proposalsRead.status === "pending" ? "Looking for its versions" : "No version of it is kept here."}</Dim></Row>}
+      {workflow !== undefined && runningGraph !== undefined ? <WhereRunsStopped organization={organization} workflow={name} graph={runningGraph} /> : null}
       <YStack px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
         <Dim>Version</Dim>
         <Segmented name="Version" options={versionOptions} chosen={showing === "proposed" && compared === undefined ? "current" : showing} onChoose={choose} />
@@ -439,4 +441,32 @@ function TaskTotal({ totals }: { readonly totals: TaskTotals }) {
       <Swatch fill="empty" /><Value>{totals.waiting.toLocaleString("en-US")} waiting</Value>
     </XStack>
   </>;
+}
+
+/** Where the shown workflow's runs stopped: the step where most did, then each step's runs, how they split, why the stopped ones stopped and its time per task. */
+function WhereRunsStopped({ organization, workflow, graph }: {
+  readonly organization: Organization;
+  readonly workflow: string;
+  readonly graph: WorkflowGraph;
+}) {
+  const steps = graph.steps.map(({ id }) => id);
+  const stats = useStepRunStats(organization, { workflow, steps });
+  const stops = stats.status === "success" ? whereRunsStopped({ steps, lines: graph.lines, stats: stats.data }) : undefined;
+  return <YStack role="group" aria-label="Where runs stopped" px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
+    <RowName fontSize={15}>Where runs stopped</RowName>
+    {stats.status === "error" ? <ErrorText mt="0" text="left">{failureOf(stats.error)}</ErrorText>
+      : stops === undefined ? <Spinner color="color" self="flex-start" /> : <>
+        <Value>{mostStoppedText({ most: mostStopped(stops), anyRuns: stops.some(({ runs }) => runs > 0) })}</Value>
+        {stops.map((step) => {
+          const reasons = stopReasonsText(step);
+          return <YStack key={step.step} role="listitem" aria-label={step.step} borderTopWidth={1} borderColor="line-color" pt="2" gap="1">
+            <RowName fontSize={15}>{step.step}</RowName>
+            <Value>{stepStopsText(step)}</Value>
+            {reasons === undefined ? null : <Value>{reasons}</Value>}
+            {step.medianSeconds === undefined ? null : <Dim>{medianText(step.medianSeconds)}</Dim>}
+          </YStack>;
+        })}
+        <Dim>Every run the server keeps</Dim>
+      </>}
+  </YStack>;
 }

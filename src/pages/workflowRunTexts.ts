@@ -1,4 +1,5 @@
-import type { RecentRun } from "../workflowRuns";
+import { duration } from "@jive-sh/workflow-platform/dashboard/words.ts";
+import type { RecentRun, StepStops, StopReason } from "../workflowRuns";
 import { agoText } from "./deviceTexts";
 
 /** What became of a run, in words with a mark, so no colour is needed: `▶ Running`, `✗ Failed`, or `■ <its end state>`. */
@@ -52,3 +53,24 @@ export const endedText = (ends: ReadonlyArray<{ readonly end: string; readonly t
 /** One limit, its runs now of how many may run at once: `Agents: 1 running of 3`. */
 export const limitText = ({ label, inUse, limit }: { readonly label: string; readonly inUse: number; readonly limit: number }): string =>
   `${label}: ${inUse.toLocaleString("en-US")} running of ${limit.toLocaleString("en-US")}`;
+
+const runsText = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "run" : "runs"}`;
+
+/** One step's runs and how they split: `12 runs: 2 running · 7 went on · 3 stopped`, or `0 runs`. */
+export const stepStopsText = ({ runs, running, wentOn, stopped }: StepStops): string =>
+  runs === 0 ? runsText(0) : `${runsText(runs)}: ${running.toLocaleString("en-US")} running · ${wentOn.toLocaleString("en-US")} went on · ${stopped.toLocaleString("en-US")} stopped`;
+
+const reasonText = (reason: StopReason): string =>
+  reason.kind === "failed" ? "✗ failed" : reason.kind === "noEndState" ? "■ no end state" : "■ " + reason.endState;
+
+/** Why a step's stopped runs stopped, each with its count: `Stopped: ■ loses 2 · ✗ failed 1`; nothing when none stopped. */
+export const stopReasonsText = ({ reasons }: StepStops): string | undefined =>
+  reasons.length === 0 ? undefined : "Stopped: " + reasons.map(({ reason, runs }) => `${reasonText(reason)} ${runs.toLocaleString("en-US")}`).join(" · ");
+
+/** `Median 4 min a task`, in the workflow platform's own duration words. */
+export const medianText = (seconds: number): string => `Median ${duration(seconds * 1000)} a task`;
+
+/** The section's first line: where the most runs stopped, or that none did, or that no run is kept. */
+export const mostStoppedText = (input: { readonly most: StepStops | undefined; readonly anyRuns: boolean }): string =>
+  !input.anyRuns ? "No runs kept yet" : input.most === undefined ? "No run stopped"
+    : `Most stopped at ${input.most.step}: ${input.most.stopped.toLocaleString("en-US")} of ${runsText(input.most.runs)}`;
