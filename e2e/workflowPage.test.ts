@@ -10,7 +10,12 @@ import { serveWebsite } from "./support/website";
 
 const graphs = {
   today,
-  proposed,
+  proposed: {
+    ...proposed,
+    retention: { days: 14 },
+    steps: proposed.steps.map((step) => step.id === "judge" ? { ...step, retention: { days: 30 } }
+      : step.id === "ab" ? { ...step, retention: { keepAtLeastRuns: 500 } } : step),
+  },
   draft: {
     ...proposedDraft,
     steps: proposedDraft.steps.map((step) => step.id === "verifyCase"
@@ -19,7 +24,7 @@ const graphs = {
 };
 const computeCheck: WorkflowGraph = {
   name: "computeCheck",
-  events: [{ id: "arrives", kind: "task" }],
+  events: [{ id: "arrives", kind: "timer", everyMs: 60_000 }],
   steps: [
     { id: "check", kind: "code", endStates: ["checked"] },
     { id: "confirm", kind: "workflow", workflow: { name: "workerCheck" }, endStates: ["confirmed"] },
@@ -34,13 +39,14 @@ const computeCheck: WorkflowGraph = {
 };
 const childCheck = (name: string): WorkflowGraph => ({
   ...computeCheck, name,
+  events: [{ id: "arrives", kind: "task" }],
   steps: [{ id: "recordResult", kind: "code", endStates: ["recorded"] }],
   lines: [
     { id: "arrive", from: { event: "arrives" }, to: { step: "recordResult" } },
     { id: "finish", from: { step: "recordResult", endState: "recorded" }, to: { end: "done" } },
   ],
 });
-const workerCheck = childCheck("workerCheck");
+const workerCheck: WorkflowGraph = { ...childCheck("workerCheck"), retention: { days: 1, keepAtLeastRuns: 1 } };
 const verifyCaseWorkflow = childCheck("verifyCaseWorkflow");
 
 /**
@@ -253,6 +259,9 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await page.waitForTimeout(800);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await shot("current");
+      const retention = workflow.getByRole("group", { name: "Retention", exact: true });
+      await retention.getByText("7 days · at least 10,000 runs per step", { exact: true }).waitFor();
+      expect(await retention.getByText("Step overrides", { exact: true }).count()).toBe(0);
 
       await page.getByRole("radio", { name: "Proposed", exact: true }).click();
       await page.waitForURL(/version=mock%2Fskill-refinement-proposed/);
@@ -260,9 +269,17 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await page.locator(".jive-added-tag").count()).toBeGreaterThan(0);
       await page.waitForTimeout(500);
       await shot("proposed");
+      await retention.getByText("14 days · at least 10,000 runs per step", { exact: true }).waitFor();
+      await retention.getByText("30 days · at least 10,000 runs", { exact: true }).waitFor();
+      await retention.getByText("14 days · at least 500 runs", { exact: true }).waitFor();
+      expect(await retention.getByRole("button").count()).toBe(0);
+      await retention.evaluate((section) => section.scrollIntoView({ block: "center" }));
+      await shot("retention");
       if (width >= 1000) {
         await page.getByRole("radio", { name: "Side by side", exact: true }).click();
         await page.getByText("Current", { exact: true }).last().waitFor();
+        await retention.getByText("7 days · at least 10,000 runs per step", { exact: true }).waitFor();
+        await retention.getByText("14 days · at least 10,000 runs per step", { exact: true }).waitFor();
         await page.waitForTimeout(1500);
         await shot("side-by-side");
         await page.getByRole("radio", { name: "Proposed", exact: true }).click();
@@ -339,10 +356,12 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await empty.getByRole("listitem", { name: "check" }).getByText("0 runs", { exact: true }).waitFor();
       expect(await empty.getByText(/^Median /).count()).toBe(0);
       await page.getByRole("group", { name: "What runs produced" }).getByText("No runs kept yet", { exact: true }).waitFor();
+      await page.getByRole("group", { name: "Retention", exact: true }).getByText("Timer tasks use the workflow values at each end state.").waitFor();
       await page.getByRole("button", { name: "Open Confirm" }).click();
       await page.waitForURL(/workflow=computeCheck&subworkflow=confirm$/);
       const current = page.getByRole("group", { name: "Sub-workflow Confirm", exact: true });
       await current.getByText("computeCheck › Confirm", { exact: true }).waitFor();
+      await current.getByRole("group", { name: "Retention", exact: true }).getByText("1 day · at least 1 run per step", { exact: true }).waitFor();
       await current.getByRole("group", { name: "Where runs stopped" }).getByRole("listitem", { name: "recordResult" }).waitFor();
       await current.locator(".djs-shape").filter({ hasText: /^Record result$/ }).first().waitFor();
     });

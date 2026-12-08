@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { api } from "@jive-sh/server-client";
-import type { WorkflowGraph } from "@jive-sh/workflow-platform";
+import { retentionOf, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import { workflowWords } from "@jive-sh/workflow-platform/dashboard/words.ts";
 import type { TamaguiElement } from "@tamagui/core";
 import { withoutRestart } from "../appUpdate";
@@ -281,6 +281,7 @@ function SideDiagram(props: {
     : { kind: "static" as const, graphs: { ...(props.side === "proposed" ? props.innerGraphs : {}), [props.workflow]: graph! } };
   const subWorkflows = graph?.steps.filter((step) => step.workflow !== undefined) ?? [];
   return <>
+    {graph === undefined ? null : <WorkflowRetention graph={graph} />}
     {subWorkflows.length === 0 ? null : <YStack role="group" aria-label="Sub-workflows" px="4" py="3" gap="2">
       <Dim>Sub-workflows</Dim>
       <XStack flexWrap="wrap" gap="2">
@@ -292,6 +293,30 @@ function SideDiagram(props: {
       {...(compare === undefined ? {} : { compare })} commentCounts={counts} onElement={props.onElement}
       onOpenSubWorkflow={props.onOpenSubWorkflow} dark={props.dark} address={props.address} />
   </>;
+}
+
+const retentionText = ({ days, keepAtLeastRuns }: ReturnType<typeof retentionOf>): string =>
+  `${days.toLocaleString("en-US")} ${days === 1 ? "day" : "days"} · at least ${keepAtLeastRuns.toLocaleString("en-US")} ${keepAtLeastRuns === 1 ? "run" : "runs"}`;
+
+/** Retention follows the graph displayed in this pane, including when comparing versions or opening a child. */
+function WorkflowRetention({ graph }: { readonly graph: WorkflowGraph }) {
+  // The platform prunes runs of code and agent steps. A sub-workflow's own graph governs its runs.
+  const overrides = graph.steps.filter(({ kind, retention }) =>
+    kind !== "workflow" && (retention?.days !== undefined || retention?.keepAtLeastRuns !== undefined));
+  return <YStack role="group" aria-label="Retention" px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
+    <RowName fontSize={15}>Retention</RowName>
+    <Dim>Workflow defaults</Dim>
+    <Value>{retentionText(retentionOf(graph, null)) + " per step"}</Value>
+    <Dim>Older runs can be pruned after their task ends.</Dim>
+    {graph.events.some(({ kind }) => kind === "timer") ? <Dim>Timer tasks use the workflow values at each end state.</Dim> : null}
+    {overrides.length === 0 ? null : <YStack pt="2" gap="2" borderTopWidth={1} borderColor="line-color">
+      <Dim>Step overrides</Dim>
+      {overrides.map(({ id }) => <YStack key={id} gap="1">
+        <RowName fontSize={15}>{workflowWords(id)}</RowName>
+        <Value>{retentionText(retentionOf(graph, id))}</Value>
+      </YStack>)}
+    </YStack>}
+  </YStack>;
 }
 
 /** Resolve one step at a time, under the address's version. A child workflow never falls back to another ref. */
