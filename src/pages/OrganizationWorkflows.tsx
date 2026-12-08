@@ -566,7 +566,7 @@ function WorkflowRunLimitControls({ organization, workflow, state, canManage }: 
   const maximum = limit === null ? " · No overall limit" : " of " + limit.toLocaleString("en-US");
   return <YStack gap="1" role="group" aria-label="Run limit">
     <XStack items="center" justify="space-between" gap="2" minH={44}>
-      <Value flexShrink={1}>{`Runs: ${progress} in progress${maximum}${saving ? " · Saving" : ""}`}</Value>
+      <YStack flex={1} minW={0}><Value>{`Runs: ${progress} in progress${maximum}${saving ? " · Saving" : ""}`}</Value></YStack>
       {!canManage ? null : limit === null
         ? <ActionButton emphasis="secondary" size="small" disabled={saving} onPress={() => void save(Math.max(1, inProgress))}>Set run limit</ActionButton>
         : <XStack gap="2">
