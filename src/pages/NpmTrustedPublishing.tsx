@@ -17,6 +17,10 @@ const list = makeFunctionReference<"query", Record<string, never>, Record<string
 const start = makeFunctionReference<"action", { connectionId: string }, Reply>("npmTrust:start");
 const poll = makeFunctionReference<"action", { connectionId: string; requestId: string }, Reply>("npmTrust:poll");
 const cancel = makeFunctionReference<"action", { connectionId: string; requestId: string }, boolean>("npmTrust:cancel");
+const firstReleaseTarget = makeFunctionReference<"query", { connectionId: string }, { packageName: string; verified: boolean } | null>("npmTrust:firstRelease");
+const startFirstRelease = makeFunctionReference<"action", { connectionId: string }, Reply>("npmTrust:startFirstRelease");
+const pollFirstRelease = makeFunctionReference<"action", { connectionId: string; requestId: string }, Reply>("npmTrust:pollFirstRelease");
+const cancelFirstRelease = makeFunctionReference<"action", { connectionId: string; requestId: string }, boolean>("npmTrust:cancelFirstRelease");
 
 function npmUrl(value: string) {
   const url = new URL(value);
@@ -24,13 +28,25 @@ function npmUrl(value: string) {
   return url.href;
 }
 
-export function NpmTrustedPublishing({ organization, connectionId, children }: {
+type PublishingProps = {
   organization: Organization;
   connectionId: string;
-  children: ReactNode;
+  children?: ReactNode;
+};
+
+export function NpmTrustedPublishing({ children, ...connection }: PublishingProps) {
+  return <>
+    <NpmPublishingFlow {...connection}>{children}</NpmPublishingFlow>
+    <NpmPublishingFlow {...connection} firstRelease />
+  </>;
+}
+
+function NpmPublishingFlow({ organization, connectionId, children, firstRelease = false }: PublishingProps & {
+  firstRelease?: boolean;
 }) {
   const client = organizationServerOf(organization);
-  const packages = useOrganizationServerQuery({ client, query: list, enabled: true });
+  const packages = useOrganizationServerQuery({ client, query: list, enabled: !firstRelease });
+  const bootstrap = useOrganizationServerQuery({ client, query: firstReleaseTarget, args: { connectionId }, enabled: firstRelease });
   const [pending, setPending] = useState<Pending>();
   const [starting, setStarting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -57,7 +73,7 @@ export function NpmTrustedPublishing({ organization, connectionId, children }: {
       busy.current = true;
       clearTimeout(timer);
       try {
-        const reply = await client.action(poll, { connectionId, requestId: pending.requestId });
+        const reply = await client.action(firstRelease ? pollFirstRelease : poll, { connectionId, requestId: pending.requestId });
         if (live && !closing.current) apply(reply);
       } catch {
         if (live && !closing.current) wait();
@@ -68,7 +84,7 @@ export function NpmTrustedPublishing({ organization, connectionId, children }: {
     wait();
     const stop = onForeground(() => void check());
     return () => { live = false; clearTimeout(timer); stop(); };
-  }, [client, connectionId, pending, cancelling]);
+  }, [client, connectionId, pending, cancelling, firstRelease]);
 
   const begin = async () => {
     if (client === undefined || busy.current) return;
@@ -76,7 +92,7 @@ export function NpmTrustedPublishing({ organization, connectionId, children }: {
     setStarting(true);
     setProblem(undefined);
     try {
-      apply(await client.action(start, { connectionId }));
+      apply(await client.action(firstRelease ? startFirstRelease : start, { connectionId }));
     } catch {
       setProblem("npm approval could not be started.");
     } finally {
@@ -90,7 +106,7 @@ export function NpmTrustedPublishing({ organization, connectionId, children }: {
     closing.current = true;
     setCancelling(true);
     try {
-      if (await client.action(cancel, { connectionId, requestId: pending.requestId })) {
+      if (await client.action(firstRelease ? cancelFirstRelease : cancel, { connectionId, requestId: pending.requestId })) {
         setPending(undefined);
         setProblem(undefined);
       }
@@ -116,7 +132,24 @@ export function NpmTrustedPublishing({ organization, connectionId, children }: {
         <ActionButton emphasis="secondary" size="small" disabled={cancelling} onPress={() => void stop()}>Cancel</ActionButton>
         {pending.status === "working" ? <Spinner color="color" /> : null}
       </Actions>
-      <Dim>{`On npm, choose “Skip two-factor authentication for the next 5 minutes” to approve all ${pending.count} at once.`}</Dim>
+      <Dim>{firstRelease
+        ? "Approve on npm using your npm passkey or security key, then return to Jive."
+        : `On npm, choose “Skip two-factor authentication for the next 5 minutes” to approve all ${pending.count} at once.`}</Dim>
+      {error}
+    </YStack>;
+  }
+
+  if (firstRelease) {
+    if (bootstrap.status !== "success" || bootstrap.data === null) return null;
+    return <YStack px="4" py="3" gap="2">
+      <RowName>First npm release</RowName>
+      <Value>{bootstrap.data.packageName}</Value>
+      {bootstrap.data.verified ? <Dim>✓ Trusted publisher verified</Dim> : <>
+        <Dim>Publish the 0.0.0 placeholder and register its GitHub Actions trusted publisher.</Dim>
+        <Actions>
+          <ActionButton emphasis="primary" size="small" disabled={starting} onPress={() => void begin()}>Set up first release</ActionButton>
+        </Actions>
+      </>}
       {error}
     </YStack>;
   }
