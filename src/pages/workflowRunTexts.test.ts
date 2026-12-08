@@ -1,0 +1,40 @@
+import { expect, test } from "bun:test";
+import { newestRuns } from "../workflowRuns";
+import { endedText, runOutcomeText, runText, taskCountsText, whenText } from "./workflowRunTexts";
+
+const spendless = { task: "t", call: 1 };
+const now = Date.UTC(2026, 11, 8, 19, 30);
+
+test("a run's outcome is a mark and a word", () => {
+  expect(runOutcomeText({ status: "running" })).toBe("▶ Running");
+  expect(runOutcomeText({ status: "ended", error: "boom" })).toBe("✗ Failed");
+  expect(runOutcomeText({ status: "ended", endState: "installed" })).toBe("■ installed");
+  expect(runOutcomeText({ status: "skipped" })).toBe("■ skipped");
+});
+
+test("a time today shows its clock time, an older one its date, and both how long ago", () => {
+  expect(whenText({ at: now - 3 * 60_000, now, timeZone: "UTC" })).toBe("7:27 PM · 3 minutes ago");
+  expect(whenText({ at: now - 2 * 86_400_000, now, timeZone: "UTC" })).toBe("Dec 6, 7:30 PM · 2 days ago");
+});
+
+test("a run line names its step, outcome and start", () => {
+  expect(runText({ run: { ...spendless, step: "judge", status: "running", startedAt: now - 60_000 }, now, timeZone: "UTC" })).toBe("judge · ▶ Running · 7:29 PM · 1 minute ago");
+});
+
+test("task counts and end states read as one line each", () => {
+  expect(taskCountsText({ inSteps: 2, queued: 1234 })).toBe("2 running · 1,234 waiting");
+  expect(endedText([{ end: "installed", tasks: 8 }, { end: "rejected", tasks: 0 }, { end: "failed", tasks: 2 }])).toBe("installed 8 · failed 2");
+  expect(endedText([{ end: "installed", tasks: 0 }])).toBe("None");
+});
+
+test("the newest runs of all steps come first, cut to the count", () => {
+  const runs = newestRuns({
+    count: 3,
+    byStep: [
+      { step: "a", runs: [{ ...spendless, status: "ended", startedAt: 5 }, { ...spendless, status: "ended", startedAt: 1 }] },
+      { step: "b", runs: [{ ...spendless, status: "running", startedAt: 9 }, { ...spendless, status: "ended", startedAt: 3 }] },
+      { step: "c", runs: [] },
+    ],
+  });
+  expect(runs.map(({ step, startedAt }) => `${step}${startedAt}`)).toEqual(["b9", "a5", "b3"]);
+});

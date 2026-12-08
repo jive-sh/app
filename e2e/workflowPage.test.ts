@@ -15,6 +15,11 @@ import { serveWebsite } from "./support/website";
  */
 const name = "jive-sh";
 const ref = "mock/skill-refinement-proposed";
+/** Two runs of Judge, the newest still running; the page lists every workflow's newest runs across its steps. */
+const stepRuns = [
+  { task: "task-2", call: 1, status: "running", startedAt: Date.now() - 2 * 60_000, spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
+  { task: "task-1", call: 1, status: "ended", startedAt: Date.now() - 9 * 60_000, endedAt: Date.now() - 8 * 60_000, endState: "wins", spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
+];
 const counts = { lines: [], steps: [{ step: "judge", tasks: 2 }], ends: [{ end: "installed", tasks: 8 }], budgets: [] };
 const views = [
   { width: 390, height: 844, scheme: "light", installed: true },
@@ -69,13 +74,18 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
           case "organizations:list": value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
           case "connectors:groups": value = { canConnect: false, categories: [] }; break;
           case "workflowView:list":
-            value = installed ? [{ name: "skillRefinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: counts.ends, budgets: [] } }]
-              : [{ name: "computeCheck", usesAgents: false, usesCode: true, registered: { version: "v1", queued: 0, inSteps: 0, ends: [], budgets: [] } }];
+            value = installed ? [
+              { name: "skillRefinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: counts.ends, budgets: [] } },
+              { name: "computeCheck", usesAgents: false, usesCode: true, registered: { version: "v1", queued: 0, inSteps: 0, ends: [], budgets: [] } },
+            ] : [{ name: "computeCheck", usesAgents: false, usesCode: true, registered: { version: "v1", queued: 0, inSteps: 0, ends: [], budgets: [] } }];
             break;
           case "workflows:requirements": value = []; break;
           case "workflowView:workflow": value = args.workflow === "skillRefinement" ? { graph: graphs.today, version: "v1" } : null; break;
           case "workflowView:counts": value = counts; break;
-          case "workflowView:tasksAt": case "workflowView:stepRuns": value = { page: [], isDone: true, continueCursor: "" }; break;
+          case "workflowView:tasksAt": value = { page: [], isDone: true, continueCursor: "" }; break;
+          case "workflowView:stepRuns":
+            value = { page: args.workflow === "skillRefinement" && args.step === "judge" ? stepRuns : [], isDone: true, continueCursor: "" };
+            break;
           case "workflowView:stepStats":
             value = { calls: 0, running: 0, endStates: [], spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, wallSeconds: 0, perTask: { wallSeconds: { median: 0, p90: 0 } } };
             break;
@@ -125,8 +135,16 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     });
     if (installed) yield* inBrowser("read the workflow, switch to the proposal, and comment on a step", async () => {
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows");
-      await page.getByText("2 running", { exact: true }).waitFor();
-      await page.getByText("installed · 8", { exact: true }).waitFor();
+      const refinement = page.getByRole("listitem", { name: "skillRefinement" });
+      await refinement.getByText("2 running · 1 waiting", { exact: true }).waitFor();
+      await refinement.getByText("installed 8", { exact: true }).waitFor();
+      await refinement.getByText("Shown below", { exact: true }).waitFor();
+      await refinement.getByText(/^judge · ▶ Running · .* · 2 minutes ago$/).waitFor();
+      await refinement.getByText(/^judge · ■ wins · .* · 9 minutes ago$/).waitFor();
+      const other = page.getByRole("listitem", { name: "computeCheck" });
+      await other.getByText("0 running · 0 waiting", { exact: true }).waitFor();
+      await other.getByRole("button", { name: "Open computeCheck" }).waitFor();
+      expect(await other.getByText("Recent runs", { exact: true }).count()).toBe(1);
       await page.locator(".djs-element").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

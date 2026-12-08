@@ -11,6 +11,7 @@ import {
   commentCountsOf, commentVersionOf, readProposalGraph, useInstalledWorkflows, useProposal, useRegisteredGraph, useWorkflowComments,
   useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement,
 } from "../organizationWorkflowView";
+import { useRecentRuns } from "../organizationWorkflowRuns";
 import { useWorkflowCatalog, workflowPrefix } from "../organizationWorkflowsData";
 import { CURRENT_VERSION, type WorkflowFocus } from "../place";
 import { pathOfPlace } from "../place/parse";
@@ -19,7 +20,7 @@ import type { Organization } from "../session";
 import { useAppearance } from "../theme";
 import { ActionButton, ErrorText, Value } from "../theme/components";
 import { Dropdown, type DropdownOption } from "../theme/Dropdown";
-import { Dim, Row, RowName, Segmented } from "../theme/rows";
+import { Dim, Row, RowAction, RowName, RowTop, Segmented, Tag } from "../theme/rows";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { WorkflowDiagram, type TappedElement } from "../workflowDiagram";
 import { AddConnector, CommitLink } from "./AddConnector";
@@ -27,6 +28,7 @@ import { CommentSheet, elementWords } from "./CommentSheet";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { UNKNOWN } from "./organizationTexts";
 import { WorkflowSetup } from "./WorkflowSetup";
+import { endedText, runText, taskCountsText } from "./workflowRunTexts";
 
 const addLabel = "+ Add workflow";
 
@@ -88,6 +90,9 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
     (catalog.status === "success" ? catalog.data.packages.find((item) => item.name === name) : undefined) ??
     { name, npmUrl, version: null, status: "pending" as const, workflows: [] }) : undefined;
   return <>
+    {!showAdd && !open && read.status === "success" && workflows.length > 0 ? <WorkflowList organization={organization} workflows={workflows}
+      shown={notInstalled === undefined ? chosen?.name : undefined}
+      onOpen={(workflow) => onWorkflowFocusChange({ workflow, version: CURRENT_VERSION })} /> : null}
     {options.length > 0 ? <Dropdown label="Organization workflow" listLabel="Organization workflows"
       shown={showAdd && connector !== undefined ? "+ Add connector" : notInstalled ?? (showAdd || (canAdd && chosen === undefined) ? addLabel : chosen?.name ?? "Workflows")}
       open={open} onToggle={() => {
@@ -273,25 +278,14 @@ function useProposedSubWorkflows(organization: Organization, graph: WorkflowGrap
   return graphs;
 }
 
-/** A workflow's tasks now (in steps, waiting, and at each end state) and the connections its resources are bound to. */
+/** The connections a workflow's resources are bound to; its tasks are in the list above. */
 function WorkflowFigures({ workflow, requirements, groups }: {
-  readonly workflow: InstalledWorkflow;
+  readonly workflow: Pick<InstalledWorkflow, "name">;
   readonly requirements?: ReadonlyArray<ResourceRequirement>;
   readonly groups?: ConnectorGroups;
 }) {
-  const figures = workflow.registered;
   return <YStack px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
-    <Dim>Tasks</Dim>
-    {figures === null ? <Value>Not registered yet</Value> : <>
-      <XStack gap="4" flexWrap="wrap">
-        <Value>{figures.inSteps.toLocaleString("en-US")} running</Value>
-        <Value>{figures.queued.toLocaleString("en-US")} waiting</Value>
-      </XStack>
-      <Dim>Ended</Dim>
-      {figures.ends.filter(({ tasks }) => tasks > 0).length === 0 ? <Value>None</Value>
-        : figures.ends.filter(({ tasks }) => tasks > 0).map(({ end, tasks }) => <Value key={end}>{end} · {tasks.toLocaleString("en-US")}</Value>)}
-    </>}
-    <Dim>Uses</Dim>
+    <Dim>{workflow.name + " uses"}</Dim>
     {requirements === undefined ? <Value>{UNKNOWN}</Value> : requirements.length === 0 ? <Value>No connectors</Value>
       : requirements.map((requirement) => {
         if (requirement.status === "unbound") return <Value key={requirement.name}>{`⚠ ${requirement.provider} ${requirement.type} · Not bound`}</Value>;
@@ -304,4 +298,52 @@ function WorkflowFigures({ workflow, requirements, groups }: {
           : "✓ " + connector.name + accountLabel + (resource === undefined ? " · Resource unavailable" : " · " + resource.name)}</Value>;
       })}
   </YStack>;
+}
+
+/** Every installed workflow, each with its tasks now and its newest runs, live; the one drawn below is marked. */
+function WorkflowList({ organization, workflows, shown, onOpen }: {
+  readonly organization: Organization;
+  readonly workflows: ReadonlyArray<InstalledWorkflow>;
+  readonly shown: string | undefined;
+  readonly onOpen: (workflow: string) => void;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  return <YStack role="list" aria-label="Workflows">
+    {workflows.map((workflow) => <WorkflowListItem key={workflow.name} organization={organization} workflow={workflow} shown={workflow.name === shown} now={now} onOpen={() => onOpen(workflow.name)} />)}
+  </YStack>;
+}
+
+function WorkflowListItem({ organization, workflow, shown, now, onOpen }: {
+  readonly organization: Organization;
+  readonly workflow: InstalledWorkflow;
+  readonly shown: boolean;
+  readonly now: number;
+  readonly onOpen: () => void;
+}) {
+  const figures = workflow.registered;
+  const graph = useRegisteredGraph(organization, figures === null ? undefined : workflow.name);
+  const steps = graph.status !== "success" ? undefined : graph.data === null ? [] : (graph.data.graph as WorkflowGraph).steps.map(({ id }) => id);
+  const runs = useRecentRuns(organization, { workflow: workflow.name, steps });
+  return <Row role="listitem" aria-label={workflow.name}>
+    <RowTop>
+      <RowName>{workflow.name}</RowName>
+      {shown ? <Tag>Shown below</Tag> : null}
+    </RowTop>
+    {figures === null ? <Value>Not registered yet</Value> : <>
+      <Value>{taskCountsText(figures)}</Value>
+      <Dim>Ended</Dim>
+      <Value>{endedText(figures.ends)}</Value>
+      <Dim>Recent runs</Dim>
+      {runs.status === "error" ? <ErrorText mt="0" text="left">{failureOf(runs.error)}</ErrorText>
+        : graph.status === "error" ? <ErrorText mt="0" text="left">{failureOf(graph.error)}</ErrorText>
+        : runs.status === "pending" ? <Spinner color="color" self="flex-start" />
+        : runs.data.length === 0 ? <Value>None</Value>
+        : runs.data.map((run) => <Value key={run.step + run.task + run.call}>{runText({ run, now })}</Value>)}
+    </>}
+    {shown ? null : <RowAction label={"Open " + workflow.name} onPress={onOpen}>Open</RowAction>}
+  </Row>;
 }
