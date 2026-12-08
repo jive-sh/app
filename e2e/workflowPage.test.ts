@@ -100,10 +100,10 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     const budgetCalls: Array<{ workflow: string; budgets: { agents: number; cpu: number } }> = [];
     let agentLimit = 3;
     const runLimitCalls: Array<{ workflow: string; limit: number | null }> = [];
-    const runOverrides = new Map<string, number>();
+    const runOverrides = new Map<string, number>([["skillRefinement", 3]]);
     const runLimitOf = (workflow: string) => ({
       inProgress: workflow === "skillRefinement" ? 2 : 0,
-      limit: runOverrides.get(workflow) ?? (workflow === "skillRefinement" ? 3 : null),
+      limit: runOverrides.get(workflow) ?? null,
       overridden: runOverrides.has(workflow),
       per: workflow === "skillRefinement" ? { field: "group", limit: 1 } : null,
     });
@@ -265,7 +265,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await runLimit.evaluate((section) => section.scrollIntoView({ block: "center" }));
       await shot("run-limit");
       await runLimit.getByRole("button", { name: "Use definition" }).click();
-      await runLimit.getByText("Runs: 2 in progress of 3", { exact: true }).waitFor();
+      await runLimit.getByText("Runs: 2 in progress · No overall limit", { exact: true }).waitFor();
+      await runLimit.getByText("Definition limit: 1 per group", { exact: true }).waitFor();
       const computeLimit = other.getByRole("group", { name: "Run limit" });
       await computeLimit.getByRole("button", { name: "Set run limit" }).click();
       await computeLimit.getByText("Runs: 0 in progress of 1", { exact: true }).waitFor();
