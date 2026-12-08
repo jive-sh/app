@@ -12,7 +12,8 @@ import { defaultFeedbackCategory, feedbackCategoryOf, type FeedbackCategory } fr
  * - `/organizations?name=<name>` is that organization's first tab;
  * - `/organizations?name=<name>&tab=<tab>` is another of its tabs (`ORGANIZATION_TABS`);
  * - `/organizations?name=<name>&tab=workflows&workflow=<workflow>` opens one of its workflows, adding
- *   `&version=<ref>` for a proposal (current without it), `&element=<key>` for an element's comments and
+ *   `&version=<ref>` for a proposal (current without it), repeated `&subworkflow=<step>` for its path of sub-workflow
+ *   steps, `&element=<key>` for an element's comments and
  *   `&comment=<id>` for one comment in them;
  * - `/organizations/new` is the new-organization form.
  * - `/community` is Community, Workflows.
@@ -34,6 +35,8 @@ export const FIRST_ORGANIZATION_TAB: OrganizationTab = ORGANIZATION_TABS[0];
 export interface WorkflowFocus {
   readonly workflow: string;
   readonly version: string;
+  /** Each step ID is looked up in the graph reached by the preceding step. */
+  readonly subSteps?: ReadonlyArray<string>;
   readonly element?: string;
   readonly comment?: string;
 }
@@ -62,12 +65,18 @@ const NEW_ORGANIZATION_PATH = "/organizations/new";
 const COMMUNITY_PATH = "/community";
 const FEEDBACK_PATH = "/community/feedback";
 
-function queryValue({ query, key: wanted }: { readonly query: string; readonly key: string }): string | undefined {
+function queryValues({ query, key: wanted }: { readonly query: string; readonly key: string }): string[] {
   return query.split("&").flatMap((pair) => {
     const [key = "", value = ""] = pair.split("=");
-    return decodeURIComponent(key) === wanted ? [decodeURIComponent(value.replaceAll("+", " "))] : [];
-  })[0];
+    try {
+      return decodeURIComponent(key) === wanted ? [decodeURIComponent(value.replaceAll("+", " "))] : [];
+    } catch {
+      return [];
+    }
+  });
 }
+
+const queryValue = (input: Parameters<typeof queryValues>[0]): string | undefined => queryValues(input)[0];
 
 /** The place an address names; any other path (`/`, `/login`) is Sessions. Parsed by hand, as `signInRequestLink/parse.ts` explains. */
 export function placeOfUrl(href: string): Place {
@@ -91,9 +100,11 @@ export function placeOfUrl(href: string): Place {
   if (tab !== "workflows" || workflow === undefined || workflow === "") return { page: "organization", name, tab };
   const element = queryValue({ query, key: "element" });
   const comment = queryValue({ query, key: "comment" });
+  const subSteps = queryValues({ query, key: "subworkflow" });
   const focus: WorkflowFocus = {
     workflow,
     version: queryValue({ query, key: "version" }) || CURRENT_VERSION,
+    ...(subSteps.length === 0 ? {} : { subSteps }),
     ...(element === undefined || element === "" ? {} : { element }),
     ...(element === undefined || element === "" || comment === undefined || comment === "" ? {} : { comment }),
   };
@@ -104,6 +115,7 @@ function workflowQuery(focus: WorkflowFocus | undefined): string {
   if (focus === undefined) return "";
   const pairs: Array<[string, string]> = [["workflow", focus.workflow]];
   if (focus.version !== CURRENT_VERSION) pairs.push(["version", focus.version]);
+  for (const step of focus.subSteps ?? []) pairs.push(["subworkflow", step]);
   if (focus.element !== undefined) pairs.push(["element", focus.element]);
   if (focus.element !== undefined && focus.comment !== undefined) pairs.push(["comment", focus.comment]);
   return pairs.map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join("");

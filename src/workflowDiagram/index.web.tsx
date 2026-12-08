@@ -34,6 +34,9 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
   const view = useRef<WorkflowView | null>(null);
   const onElement = useRef(props.onElement);
   onElement.current = props.onElement;
+  const onOpenSubWorkflow = useRef(props.onOpenSubWorkflow);
+  onOpenSubWorkflow.current = props.onOpenSubWorkflow;
+  const routesSubWorkflows = props.onOpenSubWorkflow !== undefined;
   const counts = useRef(props.commentCounts);
   counts.current = props.commentCounts;
   const [problem, setProblem] = useState<string>();
@@ -55,6 +58,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
       // Fitted to its pane whatever its width, with pinch, Fit and the mouse's own zoom and drag: one look on every screen.
       touch: true,
       ...(props.compare === undefined ? {} : { compare: { differences: graphDifferences({ current: props.compare.current, proposed: props.compare.proposed }), side: props.compare.side } }),
+      ...(routesSubWorkflows ? { onOpenSubWorkflow: (step: string) => onOpenSubWorkflow.current?.(step) } : {}),
       comments: { counts: counts.current as ReadonlyMap<never, number>, onOpen: (tapped: { readonly workflow: string; readonly key: string; readonly label: string }) => onElement.current(tapped) },
     };
     setProblem(undefined);
@@ -76,7 +80,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
       for (const element of Object.values(elements)) element.replaceChildren();
     };
     // The source and comparison are compared by value, so a new object with the same graphs draws nothing again.
-  }, [props.workflow, props.dark, sourceKey, compareKey, url, organizationName]);
+  }, [props.workflow, props.dark, sourceKey, compareKey, url, organizationName, routesSubWorkflows]);
 
   useEffect(() => {
     view.current?.setCommentCounts({ workflow: props.workflow, counts: props.commentCounts as ReadonlyMap<never, number> });

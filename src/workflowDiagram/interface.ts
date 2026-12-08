@@ -23,6 +23,8 @@ export interface WorkflowDiagramProps {
   readonly compare?: { readonly current: WorkflowGraph; readonly proposed: WorkflowGraph; readonly side: "current" | "proposed" };
   readonly commentCounts: ReadonlyMap<string, number>;
   readonly onElement: (element: TappedElement) => void;
+  /** The app opens the address of this parent step. */
+  readonly onOpenSubWorkflow?: (step: string) => void;
   readonly dark: boolean;
   readonly address: string;
 }

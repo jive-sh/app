@@ -8,18 +8,40 @@ import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
 import type { StepRunStats } from "../src/workflowRuns";
 import { serveWebsite } from "./support/website";
 
-const graphs = { today, proposed, draft: proposedDraft };
+const graphs = {
+  today,
+  proposed,
+  draft: {
+    ...proposedDraft,
+    steps: proposedDraft.steps.map((step) => step.id === "verifyCase"
+      ? { ...step, kind: "workflow" as const, workflow: { name: "verifyCaseWorkflow" } } : step),
+  },
+};
 const computeCheck: WorkflowGraph = {
   name: "computeCheck",
   events: [{ id: "arrives", kind: "task" }],
-  steps: [{ id: "check", kind: "code", endStates: ["checked"] }],
+  steps: [
+    { id: "check", kind: "code", endStates: ["checked"] },
+    { id: "confirm", kind: "workflow", workflow: { name: "workerCheck" }, endStates: ["confirmed"] },
+  ],
   endStates: ["done"],
   lines: [
     { id: "arrive", from: { event: "arrives" }, to: { step: "check" } },
-    { id: "finish", from: { step: "check", endState: "checked" }, to: { end: "done" } },
+    { id: "confirm", from: { step: "check", endState: "checked" }, to: { step: "confirm" } },
+    { id: "finish", from: { step: "confirm", endState: "confirmed" }, to: { end: "done" } },
   ],
   budgets: { agents: 0, cpu: 1 },
 };
+const childCheck = (name: string): WorkflowGraph => ({
+  ...computeCheck, name,
+  steps: [{ id: "recordResult", kind: "code", endStates: ["recorded"] }],
+  lines: [
+    { id: "arrive", from: { event: "arrives" }, to: { step: "recordResult" } },
+    { id: "finish", from: { step: "recordResult", endState: "recorded" }, to: { end: "done" } },
+  ],
+});
+const workerCheck = childCheck("workerCheck");
+const verifyCaseWorkflow = childCheck("verifyCaseWorkflow");
 
 /**
  * The Workflows tab against a fixture organization whose own server (here the same fixture as Jive's, since the page
@@ -71,9 +93,9 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     // An owner's limit changes, as the organization's server receives them; the list reads the new limit back.
     const budgetCalls: Array<{ workflow: string; budgets: { agents: number; cpu: number } }> = [];
     let agentLimit = 3;
-    const comments: Array<{ element: string; version: string; id: string; text: string; author: object; createdAt: number; conversation: string | null }> = [];
-    const listed = (version: string) => {
-      const mine = comments.filter((one) => one.version === version);
+    const comments: Array<{ workflow: string; element: string; version: string; id: string; text: string; author: object; createdAt: number; conversation: string | null }> = [];
+    const listed = (workflow: string, version: string) => {
+      const mine = comments.filter((one) => one.workflow === workflow && one.version === version);
       const elements = [...new Set(mine.map((one) => one.element))];
       return elements.map((element) => ({
         element,
@@ -114,7 +136,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             break;
           case "workflows:requirements": value = []; break;
           case "workflowView:workflow":
-            value = args.workflow === "computeCheck" ? { graph: computeCheck, version: "v1" }
+            value = args.workflow === "workerCheck" ? { graph: workerCheck, version: "v1" }
+              : args.workflow === "computeCheck" ? { graph: computeCheck, version: "v1" }
               : args.workflow === "skillRefinement" && installed ? { graph: graphs.today, version: "v1" } : null;
             break;
           case "workflowView:counts": value = counts; break;
@@ -133,17 +156,19 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
               ...(installed ? [] : [{ workflow: "skillRefinement", ref: "main", title: "Skill refinement today", source: "main", updatedAt: 1 }]),
             ];
             break;
-          case "proposals:get":
-            value = args.ref === "main" && args.workflow === "skillRefinement" && !installed ? { workflow: "skillRefinement", ref: "main", title: "Skill refinement today", source: "main", graph: graphs.today, updatedAt: 1 }
-              : args.ref !== ref ? null : args.workflow === "skillRefinement" ? { workflow: "skillRefinement", ref, title: "Proposed skill refinement (mock)", source: "mock", graph: graphs.proposed, updatedAt: 1 }
-              : args.workflow === "draft" ? { workflow: "draft", ref, title: "Draft (mock)", source: "mock", graph: graphs.draft, updatedAt: 1 } : null;
+          case "proposals:get": {
+            const proposedGraphs: Readonly<Record<string, WorkflowGraph>> = { skillRefinement: graphs.proposed, draft: graphs.draft, verifyCaseWorkflow };
+            const graph = args.ref === ref ? proposedGraphs[args.workflow]
+              : args.ref === "main" && args.workflow === "skillRefinement" && !installed ? graphs.today : undefined;
+            value = graph === undefined ? null : { workflow: args.workflow, ref: args.ref, title: graph.name, source: "mock", graph, updatedAt: 1 };
             break;
-          case "workflowComments:list": value = listed(args.version.kind === "current" ? "current" : args.version.ref); break;
+          }
+          case "workflowComments:list": value = listed(args.workflow, args.version.kind === "current" ? "current" : args.version.ref); break;
           case "workflowComments:add": {
             const id = `comment-${comments.length + 1}`;
-            comments.push({ id, element: args.element, version: args.version.kind === "current" ? "current" : args.version.ref, text: args.text, author: { kind: "person", account: "fixture" }, createdAt: Date.now(), conversation: args.conversation ?? null });
+            comments.push({ id, workflow: args.workflow, element: args.element, version: args.version.kind === "current" ? "current" : args.version.ref, text: args.text, author: { kind: "person", account: "fixture" }, createdAt: Date.now(), conversation: args.conversation ?? null });
             if (args.conversation === undefined)
-              comments.push({ id: `${id}-reply`, element: args.element, version: args.version.kind === "current" ? "current" : args.version.ref, text: "🤖: Seen. The judge decides whether a candidate wins.", author: { kind: "agent", agent: "clanker" }, createdAt: Date.now() + 1, conversation: id });
+              comments.push({ id: `${id}-reply`, workflow: args.workflow, element: args.element, version: args.version.kind === "current" ? "current" : args.version.ref, text: "🤖: Seen. The judge decides whether a candidate wins.", author: { kind: "agent", agent: "clanker" }, createdAt: Date.now() + 1, conversation: id });
             value = { comment: id };
             break;
           }
@@ -265,6 +290,48 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await page.locator(".jive-comment-badge[aria-label='2 comments']").waitFor({ timeout: 10_000 });
       await shot("comment-badge");
 
+      if (width === 390 && scheme === "light") {
+        const root = `${origin}/organizations?name=${name}&tab=workflows&workflow=skillRefinement&version=${encodeURIComponent(ref)}`;
+        const draftUrl = root + "&subworkflow=draft";
+        const nestedUrl = draftUrl + "&subworkflow=verifyCase";
+        await page.locator(".djs-shape").filter({ hasText: /^Draft$/ }).first().dispatchEvent("click");
+        await page.waitForURL(draftUrl);
+        const draft = page.getByRole("group", { name: "Sub-workflow Draft", exact: true });
+        await draft.getByText("skillRefinement › Draft", { exact: true }).waitFor();
+        await draft.getByText("Proposed · " + ref, { exact: true }).waitFor();
+        await draft.locator(".djs-shape").filter({ hasText: /^Write$/ }).first().waitFor();
+        await draft.getByRole("button", { name: "Copy link" }).scrollIntoViewIfNeeded();
+        await shot("sub-workflow");
+        await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+        await draft.getByRole("button", { name: "Copy link" }).click();
+        await draft.getByRole("button", { name: "Copied" }).waitFor();
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(draftUrl.replace(origin, "https://jive.sh"));
+
+        await draft.getByRole("button", { name: "Open Verify case" }).click();
+        await page.waitForURL(nestedUrl);
+        await page.reload();
+        const nested = page.getByRole("group", { name: "Sub-workflow Verify case", exact: true });
+        await nested.getByText("skillRefinement › Draft › Verify case", { exact: true }).waitFor();
+        const record = nested.locator(".djs-shape").filter({ hasText: /^Record result$/ }).first();
+        await record.waitFor();
+        await record.dispatchEvent("click");
+        await page.waitForURL(nestedUrl + "&element=step%3ArecordResult");
+        const childComments = page.getByRole("dialog", { name: "Comments on Step: Record result" });
+        await childComments.getByRole("button", { name: "Close comments" }).click();
+        await page.waitForURL(nestedUrl);
+        await nested.getByRole("button", { name: "‹ Back to Draft" }).click();
+        await page.waitForURL(draftUrl);
+        await page.goBack();
+        await page.waitForURL(nestedUrl);
+        await page.goForward();
+        await page.waitForURL(draftUrl);
+
+        // A step that is real in this proposal is still unavailable under another ref.
+        await page.goto(draftUrl.replace(encodeURIComponent(ref), "missing"));
+        await page.getByText("Sub-workflow unavailable", { exact: true }).waitFor();
+        expect(await page.locator(".djs-shape").count()).toBe(0);
+      }
+
       await other.getByRole("button", { name: "Open computeCheck" }).click();
       const empty = page.getByRole("group", { name: "Workflow computeCheck", exact: true })
         .getByRole("group", { name: "Where runs stopped" });
@@ -272,6 +339,12 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await empty.getByRole("listitem", { name: "check" }).getByText("0 runs", { exact: true }).waitFor();
       expect(await empty.getByText(/^Median /).count()).toBe(0);
       await page.getByRole("group", { name: "What runs produced" }).getByText("No runs kept yet", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Open Confirm" }).click();
+      await page.waitForURL(/workflow=computeCheck&subworkflow=confirm$/);
+      const current = page.getByRole("group", { name: "Sub-workflow Confirm", exact: true });
+      await current.getByText("computeCheck › Confirm", { exact: true }).waitFor();
+      await current.getByRole("group", { name: "Where runs stopped" }).getByRole("listitem", { name: "recordResult" }).waitFor();
+      await current.locator(".djs-shape").filter({ hasText: /^Record result$/ }).first().waitFor();
     });
     expect(pageErrors).toEqual([]);
   })));

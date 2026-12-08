@@ -2,14 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { api } from "@jive-sh/server-client";
 import type { WorkflowGraph } from "@jive-sh/workflow-platform";
+import { workflowWords } from "@jive-sh/workflow-platform/dashboard/words.ts";
+import type { TamaguiElement } from "@tamagui/core";
 import { withoutRestart } from "../appUpdate";
+import { clipboard } from "../clipboard";
 import { useLiveQuery } from "../liveQueries";
 import { addDependency, useDependencyAdditions, useInstallAvailability, type DependencyCommit } from "../organizationDependenciesData";
-import { useOrganizationConnectorGroups, type ConnectorGroups } from "../organizationConnectorsData";
+import { useOrganizationConnectorGroups, type ConnectorGroups, type OrganizationServerRead } from "../organizationConnectorsData";
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../organizationDependencyAdd";
 import {
   commentCountsOf, commentVersionOf, readProposalGraph, setWorkflowBudgets, useInstalledWorkflows, useProposal, useRegisteredGraph, useWorkflowComments,
-  useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement, type WorkflowBudgets,
+  useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement, type WorkflowBudgets, type WorkflowGraphData,
 } from "../organizationWorkflowView";
 import { useRecentRuns, useStepRunStats } from "../organizationWorkflowRuns";
 import { mostStopped, runOutputs, whereRunsStopped } from "../workflowRuns";
@@ -38,6 +41,13 @@ const MAIN_BRANCH = "main";
 
 /** Wide enough to draw the current and proposed versions side by side, and the comments beside the diagram. */
 const WIDE = 1000;
+
+const workflowAddress = (organization: string, workflow: WorkflowFocus) =>
+  `https://jive.sh${pathOfPlace({ page: "organization", name: organization, tab: "workflows", workflow })}`;
+
+/** Changing the path takes the address to a diagram, clearing any open comment. */
+const atSubSteps = ({ workflow, version }: WorkflowFocus, subSteps: ReadonlyArray<string>): WorkflowFocus =>
+  ({ workflow, version, ...(subSteps.length === 0 ? {} : { subSteps }) });
 
 export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowFocusChange }: OrganizationPageProps) {
   const { name } = organization;
@@ -156,17 +166,20 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
   const currentVersion = installed ? CURRENT_VERSION : MAIN_BRANCH;
   const proposals = allProposals.filter((one) => one.ref !== currentVersion);
   const proposal = proposals.find((one) => one.ref === focus.version);
+  const subSteps = focus.subSteps ?? [];
   const [showing, setShowing] = useState<Showing>(focus.version === currentVersion ? "current" : "proposed");
   // The proposal compared: the one the address names, else the newest.
   const compared: ProposalSummary | undefined = proposal ?? proposals[0];
-  const proposed = useProposal(organization, compared === undefined ? undefined : { workflow: name, ref: compared.ref });
+  // A sub-workflow address names an exact proposal even if another is listed as the newest.
+  const proposalRef = subSteps.length > 0 && focus.version !== currentVersion ? focus.version : compared?.ref;
+  const proposed = useProposal(organization, proposalRef === undefined ? undefined : { workflow: name, ref: proposalRef });
   const running = useRegisteredGraph(organization, installed ? name : undefined);
   const main = useProposal(organization, installed ? undefined : { workflow: name, ref: MAIN_BRANCH });
   const proposedGraph = proposed.status === "success" && proposed.data !== null ? proposed.data.graph as WorkflowGraph : undefined;
   const runningGraph = installed
     ? running.status === "success" && running.data !== null ? running.data.graph as WorkflowGraph : undefined
     : main.status === "success" && main.data !== null ? main.data.graph as WorkflowGraph : undefined;
-  const innerGraphs = useProposedSubWorkflows(organization, proposedGraph, compared?.ref);
+  const innerGraphs = useProposedSubWorkflows(organization, subSteps.length === 0 ? proposedGraph : undefined, proposalRef);
   const [pickingProposal, setPickingProposal] = useState(false);
 
   // The address names one version; the switch follows it, and "both" keeps the proposal it compares.
@@ -194,7 +207,11 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
     ...(compared === undefined ? [] : [{ option: "proposed" as const, label: "Proposed" }]),
     ...(compared !== undefined && wide ? [{ option: "both" as const, label: "Side by side" }] : []),
   ];
-  const address = `https://jive.sh${pathOfPlace({ page: "organization", name: organization.name, tab: "workflows", workflow: focus })}`;
+  if (subSteps.length > 0) {
+    const current = focus.version === currentVersion;
+    return <SubWorkflowAtStep organization={organization} focus={focus} onFocus={onFocus} live={current && installed}
+      parentRead={current ? installed ? running : main : proposed} trail={[name]} parentSteps={[]} remaining={subSteps} dark={scheme === "dark"} wide={wide} />;
+  }
 
   return (
     <YStack role="group" aria-label={"Workflow " + name}>
@@ -217,9 +234,11 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
         {sides.map((side) => {
           return <YStack key={side} flex={1} minW={wide ? 0 : "100%"} borderRightWidth={sides.length > 1 && side === "current" ? 1 : 0} borderColor="line-color">
             {sides.length > 1 ? <Row><RowName>{side === "current" ? installed ? "Current" : "Today (main)" : "Proposed"}</RowName></Row> : null}
-            <SideDiagram organization={organization} workflow={name} live={installed} side={side} dark={scheme === "dark"} address={address}
+            <SideDiagram organization={organization} workflow={name} live={installed} side={side} dark={scheme === "dark"}
+              address={workflowAddress(organization.name, { ...focus, version: versionOfSide(side) })}
               runningGraph={runningGraph} proposedGraph={proposedGraph} innerGraphs={innerGraphs} marked={showing !== "current"}
-              version={versionOfSide(side)} onElement={open(side)} />
+              version={versionOfSide(side)} onElement={open(side)}
+              onOpenSubWorkflow={(step) => onFocus(atSubSteps({ workflow: name, version: versionOfSide(side) }, [step]))} />
           </YStack>;
         })}
         {focus.element !== undefined && wide ? <YStack w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">
@@ -250,6 +269,7 @@ function SideDiagram(props: {
   readonly innerGraphs: Readonly<Record<string, WorkflowGraph>>;
   readonly marked: boolean;
   readonly onElement: (element: TappedElement) => void;
+  readonly onOpenSubWorkflow: (step: string) => void;
 }) {
   const comments = useWorkflowComments(props.organization, { workflow: props.workflow, version: commentVersionOf(props.version) });
   const counts = useMemo(() => (comments.status === "success" ? commentCountsOf(comments.data) : new Map<string, number>()), [comments]);
@@ -259,8 +279,100 @@ function SideDiagram(props: {
   if ((props.side === "proposed" || !props.live) && graph === undefined) return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
   const source = props.side === "current" && props.live ? { kind: "live" as const }
     : { kind: "static" as const, graphs: { ...(props.side === "proposed" ? props.innerGraphs : {}), [props.workflow]: graph! } };
-  return <WorkflowDiagram organization={props.organization} workflow={props.workflow} source={source}
-    {...(compare === undefined ? {} : { compare })} commentCounts={counts} onElement={props.onElement} dark={props.dark} address={props.address} />;
+  const subWorkflows = graph?.steps.filter((step) => step.workflow !== undefined) ?? [];
+  return <>
+    {subWorkflows.length === 0 ? null : <YStack role="group" aria-label="Sub-workflows" px="4" py="3" gap="2">
+      <Dim>Sub-workflows</Dim>
+      <XStack flexWrap="wrap" gap="2">
+        {subWorkflows.map(({ id }) => <ActionButton key={id} emphasis="secondary" size="small"
+          onPress={() => props.onOpenSubWorkflow(id)}>{`Open ${workflowWords(id)}`}</ActionButton>)}
+      </XStack>
+    </YStack>}
+    <WorkflowDiagram organization={props.organization} workflow={props.workflow} source={source}
+      {...(compare === undefined ? {} : { compare })} commentCounts={counts} onElement={props.onElement}
+      onOpenSubWorkflow={props.onOpenSubWorkflow} dark={props.dark} address={props.address} />
+  </>;
+}
+
+/** Resolve one step at a time, under the address's version. A child workflow never falls back to another ref. */
+function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, trail, parentSteps, remaining, dark, wide }: {
+  readonly organization: Organization;
+  readonly focus: WorkflowFocus;
+  readonly onFocus: (focus: WorkflowFocus) => void;
+  readonly live: boolean;
+  readonly parentRead: OrganizationServerRead<{ readonly graph: WorkflowGraphData } | null>;
+  readonly trail: ReadonlyArray<string>;
+  readonly parentSteps: ReadonlyArray<string>;
+  readonly remaining: ReadonlyArray<string>;
+  readonly dark: boolean;
+  readonly wide: boolean;
+}) {
+  const [step, ...rest] = remaining;
+  const child = parentRead.status === "success" && parentRead.data !== null
+    ? (parentRead.data.graph as WorkflowGraph).steps.find(({ id }) => id === step)?.workflow?.name
+    : undefined;
+  const registered = useRegisteredGraph(organization, live ? child : undefined);
+  const proposed = useProposal(organization, live || child === undefined ? undefined : { workflow: child, ref: focus.version });
+  const read = live ? registered : proposed;
+  const graph = read.status === "success" && read.data !== null ? read.data.graph as WorkflowGraph : undefined;
+  const label = workflowWords(step ?? "") || "Sub-workflow";
+  const path = [...parentSteps, step ?? ""];
+  const nextTrail = [...trail, label];
+  const innerGraphs = useProposedSubWorkflows(organization, rest.length === 0 && !live ? graph : undefined, focus.version);
+  const address = workflowAddress(organization.name, atSubSteps(focus, path));
+  const [copy, setCopy] = useState<{ readonly address: string; readonly ok: boolean }>();
+  const header = useRef<TamaguiElement>(null);
+  const pending = parentRead.status === "pending" || (child !== undefined && read.status === "pending");
+  useEffect(() => {
+    // The parent may have been scrolled down to its diagram. Bring the new address's controls into view on web.
+    const node = header.current;
+    if (!pending && node !== null && "scrollIntoView" in node && typeof node.scrollIntoView === "function") {
+      node.scrollIntoView({ block: "nearest" });
+    }
+  }, [address, pending]);
+  if (graph !== undefined && rest.length > 0) {
+    return <SubWorkflowAtStep key={step} organization={organization} focus={focus} onFocus={onFocus} live={live}
+      parentRead={read} trail={nextTrail} parentSteps={path} remaining={rest} dark={dark} wide={wide} />;
+  }
+  const ready = child !== undefined && graph !== undefined;
+  const loadFailed = parentRead.status === "error" || (child !== undefined && read.status === "error");
+  const copied = copy?.address === address ? copy.ok : undefined;
+  const comments = focus.element === undefined || !ready ? null
+    : <CommentSheet organization={organization} workflow={child} version={commentVersionOf(focus.version)}
+      element={focus.element} label={elementWords(focus.element)} focusComment={focus.comment} placement={wide ? "side" : "sheet"}
+      onClose={() => onFocus(atSubSteps(focus, path))} />;
+  return <YStack role="group" aria-label={`Sub-workflow ${label}`}>
+    <YStack ref={header} px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
+      <Dim>{nextTrail.join(" › ")}</Dim>
+      <RowName>{label}</RowName>
+      <Dim>{live ? "Current" : focus.version === MAIN_BRANCH ? "Today (main)" : `Proposed · ${focus.version}`}</Dim>
+      <XStack flexWrap="wrap" gap="2">
+        <ActionButton emphasis="secondary" size="small" onPress={() => onFocus(atSubSteps(focus, parentSteps))}>{`‹ Back to ${trail.at(-1)}`}</ActionButton>
+        {!ready ? null : <ActionButton emphasis="secondary" size="small"
+          onPress={() => void clipboard.write(address).then(() => setCopy({ address, ok: true }), () => setCopy({ address, ok: false }))}>
+          {copied === true ? "Copied" : "Copy link"}
+        </ActionButton>}
+      </XStack>
+      {copied === false ? <ErrorText mt="0" text="left">Copy failed</ErrorText> : null}
+    </YStack>
+    {pending ? <Row><Dim>Loading sub-workflow…</Dim></Row>
+      : !ready ? <Row><Value>Sub-workflow unavailable</Value>
+        <Dim>{loadFailed ? "Couldn’t load this sub-workflow." : "This step is unavailable in the linked version."}</Dim></Row>
+        : <>
+          {live ? <WorkflowRunFigures organization={organization} workflow={child} graph={graph} /> : null}
+          <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
+            <YStack flex={1} minW={wide ? 0 : "100%"}>
+              <SideDiagram organization={organization} workflow={child} live={live} side={live ? "current" : "proposed"} version={focus.version}
+                dark={dark} address={address} runningGraph={live ? graph : undefined} proposedGraph={live ? undefined : graph}
+                innerGraphs={innerGraphs} marked={false}
+                onOpenSubWorkflow={(next) => onFocus(atSubSteps(focus, [...path, next]))}
+                onElement={(element) => onFocus({ ...atSubSteps(focus, path), element: element.key })} />
+            </YStack>
+            {wide && comments !== null ? <YStack w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">{comments}</YStack> : null}
+          </XStack>
+          {!wide ? comments : null}
+        </>}
+  </YStack>;
 }
 
 /** The graphs of the workflows a proposal's sub-workflow steps run, under the same ref, so the diagram opens them too. */

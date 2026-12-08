@@ -20,6 +20,16 @@ describe("the place an address names", () => {
       path: "/organizations?name=jive-sh&tab=workflows&workflow=skillRefinement&version=mock%2Fskill-refinement-proposed&element=step%3Ajudge&comment=k57abc",
     },
     { name: "an end state with spaces", place: { page: "organization", name: "jive-sh", tab: "workflows", workflow: { workflow: "w", version: "pull/12", element: "end:no candidate wins" } }, path: "/organizations?name=jive-sh&tab=workflows&workflow=w&version=pull%2F12&element=end%3Ano%20candidate%20wins" },
+    {
+      name: "a comment on a nested sub-workflow in a proposal",
+      place: { page: "organization", name: "jive-sh", tab: "workflows", workflow: { workflow: "skillRefinement", version: "pull/12", subSteps: ["a/b", "review + verify"], element: "step:judge", comment: "c" } },
+      path: "/organizations?name=jive-sh&tab=workflows&workflow=skillRefinement&version=pull%2F12&subworkflow=a%2Fb&subworkflow=review%20%2B%20verify&element=step%3Ajudge&comment=c",
+    },
+    {
+      name: "a current sub-workflow",
+      place: { page: "organization", name: "jive-sh", tab: "workflows", workflow: { workflow: "parent", version: "current", subSteps: ["worker"] } },
+      path: "/organizations?name=jive-sh&tab=workflows&workflow=parent&subworkflow=worker",
+    },
     { name: "the new-organization form", place: { page: "newOrganization" }, path: "/organizations/new" },
   ])("$name round-trips through its address", ({ place, path }) => {
     expect(pathOfPlace(place)).toBe(path);
