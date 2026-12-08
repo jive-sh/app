@@ -22,7 +22,15 @@ export interface InstalledWorkflow {
     readonly ends: ReadonlyArray<{ readonly end: string; readonly tasks: number }>;
     /** How many of its agent and code steps run now, and how many may run at once. */
     readonly budgets: WorkflowBudgets;
+    readonly runLimit?: WorkflowRunLimit;
   };
+}
+
+export interface WorkflowRunLimit {
+  readonly inProgress: number;
+  readonly limit: number | null;
+  readonly overridden: boolean;
+  readonly per: { readonly field: string; readonly limit: number } | null;
 }
 
 /** A workflow's limits: its agent steps' and its code steps' runs now, and how many may run at once. */
@@ -79,6 +87,7 @@ const registered = makeFunctionReference<"query", { workflow: string }, { readon
 const comments = makeFunctionReference<"query", { workflow: string; version: CommentVersion }, ReadonlyArray<ElementComments>>("workflowComments:list");
 const addComment = makeFunctionReference<"mutation", { workflow: string; version: CommentVersion; element: string; conversation?: string; text: string }, { readonly comment: string }>("workflowComments:add");
 const setBudgets = makeFunctionReference<"mutation", { workflow: string; budgets: { agents: number; cpu: number } }, null>("workflowView:setBudgets");
+const setRunLimit = makeFunctionReference<"mutation", { workflow: string; limit: number | null }, null>("workflowView:setRunLimit");
 const react = makeFunctionReference<"mutation", { comment: string; emoji: string; on: boolean }, null>("workflowComments:react");
 
 /** The dashboard's reads on the organization's server, by the names the workflow platform's `WorkforceQueries` gives them. */
@@ -170,4 +179,10 @@ export async function setWorkflowBudgets(organization: Org, input: { readonly wo
   const client = organizationServerOf(organization);
   if (client === undefined) throw new Problem("Workflows unavailable");
   await client.mutation(setBudgets, { workflow: input.workflow, budgets: { ...input.budgets } });
+}
+
+export async function setWorkflowRunLimit(organization: Org, input: { readonly workflow: string; readonly limit: number | null }): Promise<void> {
+  const client = organizationServerOf(organization);
+  if (client === undefined) throw new Problem("Workflows unavailable");
+  await client.mutation(setRunLimit, input);
 }

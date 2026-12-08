@@ -11,8 +11,8 @@ import { addDependency, useDependencyAdditions, useInstallAvailability, type Dep
 import { useOrganizationConnectorGroups, type ConnectorGroups, type OrganizationServerRead } from "../organizationConnectorsData";
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../organizationDependencyAdd";
 import {
-  commentCountsOf, commentVersionOf, readProposalGraph, setWorkflowBudgets, useInstalledWorkflows, useProposal, useRegisteredGraph, useWorkflowComments,
-  useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement, type WorkflowBudgets, type WorkflowGraphData,
+  commentCountsOf, commentVersionOf, readProposalGraph, setWorkflowBudgets, setWorkflowRunLimit, useInstalledWorkflows, useProposal, useRegisteredGraph, useWorkflowComments,
+  useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement, type WorkflowBudgets, type WorkflowGraphData, type WorkflowRunLimit,
 } from "../organizationWorkflowView";
 import { useRecentRuns, useStepRunStats } from "../organizationWorkflowRuns";
 import { mostStopped, runOutputs, whereRunsStopped } from "../workflowRuns";
@@ -477,7 +477,7 @@ function WorkflowListItem({ organization, workflow, canManage, shown, now, onOpe
     </RowTop>
     {figures === null ? <Value>Not registered yet</Value> : <>
       <TaskTotal totals={taskTotalsOf(figures)} />
-      {workflow.usesAgents || workflow.usesCode ? <WorkflowLimits organization={organization} workflow={workflow.name} budgets={figures.budgets}
+      {figures.runLimit !== undefined || workflow.usesAgents || workflow.usesCode ? <WorkflowLimits organization={organization} workflow={workflow.name} budgets={figures.budgets} runLimit={figures.runLimit}
         usesAgents={workflow.usesAgents} usesCode={workflow.usesCode} canManage={canManage} /> : null}
       <Dim>Ended</Dim>
       <Value>{endedText(figures.ends)}</Value>
@@ -496,10 +496,11 @@ function WorkflowListItem({ organization, workflow, canManage, shown, now, onOpe
  * A workflow's two limits, each its runs now of how many may run at once, shown only for the kind of step it has; an
  * owner lowers or raises each by one. Pressing again before the server answers does nothing.
  */
-function WorkflowLimits({ organization, workflow, budgets, usesAgents, usesCode, canManage }: {
+function WorkflowLimits({ organization, workflow, budgets, runLimit, usesAgents, usesCode, canManage }: {
   readonly organization: Organization;
   readonly workflow: string;
   readonly budgets: WorkflowBudgets;
+  readonly runLimit?: WorkflowRunLimit;
   readonly usesAgents: boolean;
   readonly usesCode: boolean;
   readonly canManage: boolean;
@@ -533,10 +534,53 @@ function WorkflowLimits({ organization, workflow, budgets, usesAgents, usesCode,
   };
   return <>
     <Dim>Limits</Dim>
+    {runLimit === undefined ? null : <WorkflowRunLimitControls organization={organization} workflow={workflow} state={runLimit} canManage={canManage} />}
     {usesAgents ? line("agents") : null}
     {usesCode ? line("cpu") : null}
     {problem === undefined ? null : <Value>{"⚠ Couldn’t change the limit: " + problem}</Value>}
   </>;
+}
+
+function WorkflowRunLimitControls({ organization, workflow, state, canManage }: {
+  readonly organization: Organization;
+  readonly workflow: string;
+  readonly state: WorkflowRunLimit;
+  readonly canManage: boolean;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const { limit, inProgress, per, overridden } = state;
+  const save = async (next: number | null) => {
+    if (saving) return;
+    setSaving(true);
+    setProblem(undefined);
+    try {
+      await setWorkflowRunLimit(organization, { workflow, limit: next });
+    } catch (cause) {
+      setProblem(failureOf(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const progress = inProgress.toLocaleString("en-US");
+  const maximum = limit === null ? " · No overall limit" : " of " + limit.toLocaleString("en-US");
+  return <YStack gap="1" role="group" aria-label="Run limit">
+    <XStack items="center" justify="space-between" gap="2" minH={44}>
+      <Value flexShrink={1}>{`Runs: ${progress} in progress${maximum}${saving ? " · Saving" : ""}`}</Value>
+      {!canManage ? null : limit === null
+        ? <ActionButton emphasis="secondary" size="small" disabled={saving} onPress={() => void save(Math.max(1, inProgress))}>Set run limit</ActionButton>
+        : <XStack gap="2">
+          <ActionButton emphasis="secondary" size="small" label={`Lower ${workflow}'s run limit`} disabled={saving || limit <= 1} onPress={() => void save(limit - 1)}>−</ActionButton>
+          <ActionButton emphasis="secondary" size="small" label={`Raise ${workflow}'s run limit`} disabled={saving || limit >= Number.MAX_SAFE_INTEGER} onPress={() => void save(limit + 1)}>+</ActionButton>
+        </XStack>}
+    </XStack>
+    {limit === null && per === null ? null : <Dim>At the limit, new tasks wait while admitted tasks continue.</Dim>}
+    {per === null ? null : <Dim>{`Definition limit: ${per.limit.toLocaleString("en-US")} per ${per.field}`}</Dim>}
+    {!canManage || !overridden ? null : <XStack>
+      <ActionButton emphasis="secondary" size="small" disabled={saving} onPress={() => void save(null)}>Use definition</ActionButton>
+    </XStack>}
+    {problem === undefined ? null : <Value>{"⚠ Couldn’t change the run limit: " + problem}</Value>}
+  </YStack>;
 }
 
 /** How each part of the total is drawn: ended solid, running striped, waiting empty, so fill tells them apart, not colour. */

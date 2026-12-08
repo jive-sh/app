@@ -99,6 +99,22 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     // An owner's limit changes, as the organization's server receives them; the list reads the new limit back.
     const budgetCalls: Array<{ workflow: string; budgets: { agents: number; cpu: number } }> = [];
     let agentLimit = 3;
+    const runLimitCalls: Array<{ workflow: string; limit: number | null }> = [];
+    const runOverrides = new Map<string, number>();
+    const runLimitOf = (workflow: string) => ({
+      inProgress: workflow === "skillRefinement" ? 2 : 0,
+      limit: runOverrides.get(workflow) ?? (workflow === "skillRefinement" ? 3 : null),
+      overridden: runOverrides.has(workflow),
+      per: workflow === "skillRefinement" ? { field: "group", limit: 1 } : null,
+    });
+    const computeWorkflow = () => ({
+      name: "computeCheck", usesAgents: false, usesCode: true,
+      registered: {
+        version: "v1", queued: 0, inSteps: 0, ends: [],
+        budgets: { agents: { inUse: 0, limit: 0 }, cpu: { inUse: 0, limit: 1 } },
+        runLimit: runLimitOf("computeCheck"),
+      },
+    });
     const comments: Array<{ workflow: string; element: string; version: string; id: string; text: string; author: object; createdAt: number; conversation: string | null }> = [];
     const listed = (workflow: string, version: string) => {
       const mine = comments.filter((one) => one.workflow === workflow && one.version === version);
@@ -134,11 +150,17 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
           case "organizations:list": value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
           case "connectors:groups": value = { canConnect: installed, categories: [] }; break;
           case "workflowView:setBudgets": budgetCalls.push(args); agentLimit = args.budgets.agents; value = null; break;
+          case "workflowView:setRunLimit":
+            runLimitCalls.push(args);
+            if (args.limit === null) runOverrides.delete(args.workflow);
+            else runOverrides.set(args.workflow, args.limit);
+            value = null;
+            break;
           case "workflowView:list":
             value = installed ? [
-              { name: "skillRefinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: counts.ends, budgets: { agents: { inUse: 1, limit: agentLimit }, cpu: { inUse: 0, limit: 0 } } } },
-              { name: "computeCheck", usesAgents: false, usesCode: true, registered: { version: "v1", queued: 0, inSteps: 0, ends: [], budgets: { agents: { inUse: 0, limit: 0 }, cpu: { inUse: 0, limit: 1 } } } },
-            ] : [{ name: "computeCheck", usesAgents: false, usesCode: true, registered: { version: "v1", queued: 0, inSteps: 0, ends: [], budgets: { agents: { inUse: 0, limit: 0 }, cpu: { inUse: 0, limit: 1 } } } }];
+              { name: "skillRefinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: counts.ends, budgets: { agents: { inUse: 1, limit: agentLimit }, cpu: { inUse: 0, limit: 0 } }, runLimit: runLimitOf("skillRefinement") } },
+              computeWorkflow(),
+            ] : [computeWorkflow()];
             break;
           case "workflows:requirements": value = []; break;
           case "workflowView:workflow":
@@ -187,6 +209,9 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     if (!installed) yield* inBrowser("open skill refinement, which isn't installed, from its link", async () => {
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows&workflow=skillRefinement&version=" + encodeURIComponent(ref));
       await page.getByText("Not installed in this organization", { exact: true }).waitFor();
+      const memberLimit = page.getByRole("listitem", { name: "computeCheck" }).getByRole("group", { name: "Run limit" });
+      await memberLimit.getByText("Runs: 0 in progress · No overall limit", { exact: true }).waitFor();
+      expect(await memberLimit.getByRole("button").count()).toBe(0);
       expect(await page.getByRole("group", { name: "Where runs stopped" }).count()).toBe(0);
       expect(await page.getByRole("group", { name: "What runs produced" }).count()).toBe(0);
       await page.locator(".jive-added-tag").first().waitFor({ timeout: 30_000 });
@@ -226,6 +251,29 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await refinement.getByText("Agents: 1 running of 4", { exact: true }).waitFor();
       expect(budgetCalls).toEqual([{ workflow: "skillRefinement", budgets: { agents: 4, cpu: 0 } }]);
       await shot("limits");
+      const runLimit = refinement.getByRole("group", { name: "Run limit" });
+      await runLimit.getByText("Runs: 2 in progress of 3", { exact: true }).waitFor();
+      await runLimit.getByText("Definition limit: 1 per group", { exact: true }).waitFor();
+      const lower = runLimit.getByRole("button", { name: "Lower skillRefinement's run limit" });
+      await lower.click();
+      await runLimit.getByText("Runs: 2 in progress of 2", { exact: true }).waitFor();
+      await lower.click();
+      await runLimit.getByText("Runs: 2 in progress of 1", { exact: true }).waitFor();
+      expect(await lower.isDisabled()).toBe(true);
+      await runLimit.getByRole("button", { name: "Raise skillRefinement's run limit" }).click();
+      await runLimit.getByText("Runs: 2 in progress of 2", { exact: true }).waitFor();
+      await runLimit.evaluate((section) => section.scrollIntoView({ block: "center" }));
+      await shot("run-limit");
+      await runLimit.getByRole("button", { name: "Use definition" }).click();
+      await runLimit.getByText("Runs: 2 in progress of 3", { exact: true }).waitFor();
+      const computeLimit = other.getByRole("group", { name: "Run limit" });
+      await computeLimit.getByRole("button", { name: "Set run limit" }).click();
+      await computeLimit.getByText("Runs: 0 in progress of 1", { exact: true }).waitFor();
+      expect(runLimitCalls).toEqual([
+        { workflow: "skillRefinement", limit: 2 }, { workflow: "skillRefinement", limit: 1 },
+        { workflow: "skillRefinement", limit: 2 }, { workflow: "skillRefinement", limit: null },
+        { workflow: "computeCheck", limit: 1 },
+      ]);
 
       // Where the shown workflow's runs stopped, step by step, adding up.
       const workflow = page.getByRole("group", { name: "Workflow skillRefinement", exact: true });
