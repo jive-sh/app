@@ -22,9 +22,26 @@ export function whenText({ at, now, timeZone }: { readonly at: number; readonly 
 export const runText = ({ run, now, timeZone }: { readonly run: RecentRun; readonly now: number; readonly timeZone?: string }): string =>
   `${run.step} · ${runOutcomeText(run)} · ${whenText({ at: run.startedAt, now, ...(timeZone === undefined ? {} : { timeZone }) })}`;
 
-/** A workflow's tasks now, in one line: `2 running · 1 waiting`. */
-export const taskCountsText = ({ inSteps, queued }: { readonly inSteps: number; readonly queued: number }): string =>
-  `${inSteps.toLocaleString("en-US")} running · ${queued.toLocaleString("en-US")} waiting`;
+/** A workflow's tasks split three ways that add up to its total: at an end state, in a step, and waiting on a line between steps. */
+export interface TaskTotals {
+  readonly total: number;
+  readonly ended: number;
+  readonly running: number;
+  readonly waiting: number;
+}
+
+export const taskTotalsOf = ({ inSteps, queued, ends }: { readonly inSteps: number; readonly queued: number; readonly ends: ReadonlyArray<{ readonly tasks: number }> }): TaskTotals => {
+  const ended = ends.reduce((sum, { tasks }) => sum + tasks, 0);
+  return { total: ended + inSteps + queued, ended, running: inSteps, waiting: queued };
+};
+
+const count = (n: number) => n.toLocaleString("en-US");
+
+/** `11 tasks`, `1 task`. */
+export const taskTotalText = (total: number): string => `${count(total)} ${total === 1 ? "task" : "tasks"}`;
+
+/** The parts the total adds up from, in the bar's order: `8 ended · 2 running · 1 waiting`. */
+export const taskPartsText = ({ ended, running, waiting }: TaskTotals): string => `${count(ended)} ended · ${count(running)} running · ${count(waiting)} waiting`;
 
 /** The end states tasks reached, each with its count, the empty ones left out: `installed 8 · rejected 2`, or `None`. */
 export const endedText = (ends: ReadonlyArray<{ readonly end: string; readonly tasks: number }>): string => {

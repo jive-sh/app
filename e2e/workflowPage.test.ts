@@ -140,13 +140,15 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     if (installed) yield* inBrowser("read the workflow, switch to the proposal, and comment on a step", async () => {
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows");
       const refinement = page.getByRole("listitem", { name: "skillRefinement" });
-      await refinement.getByText("2 running · 1 waiting", { exact: true }).waitFor();
+      await refinement.getByText("11 tasks", { exact: true }).waitFor();
+      await refinement.getByRole("img", { name: "8 ended · 2 running · 1 waiting" }).waitFor();
       await refinement.getByText("installed 8", { exact: true }).waitFor();
       await refinement.getByText("Shown below", { exact: true }).waitFor();
       await refinement.getByText(/^judge · ▶ Running · .* · 2 minutes ago$/).waitFor();
       await refinement.getByText(/^judge · ■ wins · .* · 9 minutes ago$/).waitFor();
       const other = page.getByRole("listitem", { name: "computeCheck" });
-      await other.getByText("0 running · 0 waiting", { exact: true }).waitFor();
+      await other.getByText("0 tasks", { exact: true }).waitFor();
+      expect(await other.getByRole("img").count()).toBe(0);
       await other.getByRole("button", { name: "Open computeCheck" }).waitFor();
       expect(await other.getByText("Recent runs", { exact: true }).count()).toBe(1);
       // Each workflow shows only the limit of the kind of step it has; an owner changes it by one.

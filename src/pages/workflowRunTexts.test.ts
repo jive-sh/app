@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { newestRuns } from "../workflowRuns";
-import { endedText, limitText, runOutcomeText, runText, taskCountsText, whenText } from "./workflowRunTexts";
+import { endedText, limitText, runOutcomeText, runText, taskPartsText, taskTotalText, taskTotalsOf, whenText } from "./workflowRunTexts";
 
 const spendless = { task: "t", call: 1 };
 const now = Date.UTC(2026, 11, 8, 19, 30);
@@ -22,7 +22,12 @@ test("a run line names its step, outcome and start", () => {
 });
 
 test("task counts and end states read as one line each", () => {
-  expect(taskCountsText({ inSteps: 2, queued: 1234 })).toBe("2 running · 1,234 waiting");
+  const totals = taskTotalsOf({ inSteps: 2, queued: 1234, ends: [{ tasks: 8 }, { tasks: 0 }, { tasks: 2 }] });
+  expect(totals).toEqual({ total: 1246, ended: 10, running: 2, waiting: 1234 });
+  expect(totals.ended + totals.running + totals.waiting).toBe(totals.total);
+  expect(taskTotalText(totals.total)).toBe("1,246 tasks");
+  expect(taskTotalText(1)).toBe("1 task");
+  expect(taskPartsText(totals)).toBe("10 ended · 2 running · 1,234 waiting");
   expect(endedText([{ end: "installed", tasks: 8 }, { end: "rejected", tasks: 0 }, { end: "failed", tasks: 2 }])).toBe("installed 8 · failed 2");
   expect(endedText([{ end: "installed", tasks: 0 }])).toBe("None");
 });

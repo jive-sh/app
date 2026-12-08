@@ -28,7 +28,7 @@ import { CommentSheet, elementWords } from "./CommentSheet";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { UNKNOWN } from "./organizationTexts";
 import { WorkflowSetup } from "./WorkflowSetup";
-import { endedText, limitText, runText, taskCountsText } from "./workflowRunTexts";
+import { endedText, limitText, runText, taskPartsText, taskTotalText, taskTotalsOf, type TaskTotals } from "./workflowRunTexts";
 
 const addLabel = "+ Add workflow";
 
@@ -337,7 +337,7 @@ function WorkflowListItem({ organization, workflow, canManage, shown, now, onOpe
       {shown ? <Tag>Shown below</Tag> : null}
     </RowTop>
     {figures === null ? <Value>Not registered yet</Value> : <>
-      <Value>{taskCountsText(figures)}</Value>
+      <TaskTotal totals={taskTotalsOf(figures)} />
       {workflow.usesAgents || workflow.usesCode ? <WorkflowLimits organization={organization} workflow={workflow.name} budgets={figures.budgets}
         usesAgents={workflow.usesAgents} usesCode={workflow.usesCode} canManage={canManage} /> : null}
       <Dim>Ended</Dim>
@@ -397,5 +397,46 @@ function WorkflowLimits({ organization, workflow, budgets, usesAgents, usesCode,
     {usesAgents ? line("agents") : null}
     {usesCode ? line("cpu") : null}
     {problem === undefined ? null : <Value>{"⚠ Couldn’t change the limit: " + problem}</Value>}
+  </>;
+}
+
+/** How each part of the total is drawn: ended solid, running striped, waiting empty, so fill tells them apart, not colour. */
+type PartFill = "solid" | "striped" | "empty";
+
+/** A fill drawn inside its box: a solid block, thin upright stripes, or nothing. The box clips the stripes. */
+function Fill({ fill }: { readonly fill: PartFill }) {
+  if (fill === "solid") return <YStack flex={1} bg="color" />;
+  if (fill === "empty") return null;
+  return <XStack flex={1} overflow="hidden" gap={3}>
+    {Array.from({ length: 120 }, (_, index) => <YStack key={index} w={2} shrink={0} bg="color" />)}
+  </XStack>;
+}
+
+/** A legend's sample of one part's fill. */
+function Swatch({ fill }: { readonly fill: PartFill }) {
+  return <XStack w={14} h={12} borderWidth={1.5} borderColor="color" overflow="hidden"><Fill fill={fill} /></XStack>;
+}
+
+/**
+ * A workflow's tasks as one total, a bar stacked from its parts, ended then running then waiting, and the parts in
+ * words under it; the words carry every number, the bar only their shares. With no tasks there is no bar.
+ */
+function TaskTotal({ totals }: { readonly totals: TaskTotals }) {
+  const parts = [
+    { fill: "solid" as const, tasks: totals.ended },
+    { fill: "striped" as const, tasks: totals.running },
+    { fill: "empty" as const, tasks: totals.waiting },
+  ];
+  return <>
+    <RowName fontSize={15}>{taskTotalText(totals.total)}</RowName>
+    {totals.total === 0 ? null : <XStack role="img" aria-label={taskPartsText(totals)} h={16} borderWidth={1.5} borderColor="color" rounded={4} overflow="hidden">
+      {parts.filter(({ tasks }) => tasks > 0).map(({ fill, tasks }, index) =>
+        <XStack key={fill} flex={tasks} borderLeftWidth={index === 0 ? 0 : 1.5} borderColor="color"><Fill fill={fill} /></XStack>)}
+    </XStack>}
+    <XStack items="center" gap="1" flexWrap="wrap">
+      <Swatch fill="solid" /><Value>{totals.ended.toLocaleString("en-US")} ended ·</Value>
+      <Swatch fill="striped" /><Value>{totals.running.toLocaleString("en-US")} running ·</Value>
+      <Swatch fill="empty" /><Value>{totals.waiting.toLocaleString("en-US")} waiting</Value>
+    </XStack>
   </>;
 }
