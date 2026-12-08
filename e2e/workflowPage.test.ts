@@ -33,9 +33,13 @@ const stepRuns = [
   { task: "task-2", call: 1, status: "running", startedAt: Date.now() - 2 * 60_000, spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
   { task: "task-1", call: 1, status: "ended", startedAt: Date.now() - 9 * 60_000, endedAt: Date.now() - 8 * 60_000, endState: "a candidate wins", spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
 ];
-const emptyStats: StepRunStats = { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], perTask: { wallSeconds: { median: 0 } } };
+const emptyStats: StepRunStats = { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, perTask: { wallSeconds: { median: 0 } } };
+const writtenStats: StepRunStats = {
+  ...emptyStats, calls: 1, tasks: 1, endStates: [{ endState: "written", runs: 1 }], filesWritten: 4,
+};
 /** Two running, five went on, two terminal outcomes, one failed and two ended without an end state. */
 const judgeStats: StepRunStats = {
+  ...emptyStats,
   calls: 12, running: 2, failed: 1, tasks: 9,
   endStates: [
     { endState: "a candidate wins", runs: 3 },
@@ -44,6 +48,7 @@ const judgeStats: StepRunStats = {
   ],
   perTask: { wallSeconds: { median: 240 } },
 };
+const refinementStats: Readonly<Record<string, StepRunStats>> = { ab: writtenStats, judge: judgeStats };
 const counts = { lines: [], steps: [{ step: "judge", tasks: 2 }], ends: [{ end: "installed", tasks: 8 }], budgets: { agents: { inUse: 1, limit: 3 }, cpu: { inUse: 0, limit: 0 } } };
 const views = [
   { width: 390, height: 844, scheme: "light", installed: true },
@@ -119,7 +124,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             break;
           case "workflowView:stepStats":
             expect(args.since).toBe(0);
-            value = args.workflow === "skillRefinement" && args.step === "judge" ? judgeStats : emptyStats;
+            value = (args.workflow === "skillRefinement" ? refinementStats[args.step] : undefined) ?? emptyStats;
             break;
           case "workflowView:task": value = null; break;
           case "proposals:list":
@@ -152,6 +157,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows&workflow=skillRefinement&version=" + encodeURIComponent(ref));
       await page.getByText("Not installed in this organization", { exact: true }).waitFor();
       expect(await page.getByRole("group", { name: "Where runs stopped" }).count()).toBe(0);
+      expect(await page.getByRole("group", { name: "What runs produced" }).count()).toBe(0);
       await page.locator(".jive-added-tag").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       await shot("proposed");
@@ -208,6 +214,16 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await stopped.getByRole("listitem", { name: "draft" }).getByText("0 runs", { exact: true }).waitFor();
       await resources.evaluate((line) => line.parentElement?.scrollIntoView({ block: "start" }));
       await shot("where-runs-stopped");
+      const outputs = workflow.getByRole("group", { name: "What runs produced" });
+      await outputs.getByText("8 recorded outcomes · 4 file writes", { exact: true }).waitFor();
+      expect(await outputs.evaluate((section) => section.previousElementSibling?.getAttribute("aria-label"))).toBe("Where runs stopped");
+      await outputs.getByRole("listitem", { name: "ab", exact: true }).getByText("■ written · 1 run", { exact: true }).waitFor();
+      await outputs.getByRole("listitem", { name: "ab", exact: true }).getByText("4 file writes", { exact: true }).waitFor();
+      await outputs.getByRole("listitem", { name: "judge", exact: true }).getByText("■ a candidate wins · 3 runs", { exact: true }).waitFor();
+      await outputs.getByRole("listitem", { name: "judge", exact: true }).getByText("■ no winner in the last round · 2 runs", { exact: true }).waitFor();
+      expect(await outputs.getByRole("listitem").count()).toBe(2);
+      await outputs.evaluate((section) => section.scrollIntoView({ block: "center" }));
+      await shot("what-runs-produced");
       await page.locator(".djs-element").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -255,6 +271,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await empty.getByText("No runs kept yet", { exact: true }).waitFor();
       await empty.getByRole("listitem", { name: "check" }).getByText("0 runs", { exact: true }).waitFor();
       expect(await empty.getByText(/^Median /).count()).toBe(0);
+      await page.getByRole("group", { name: "What runs produced" }).getByText("No runs kept yet", { exact: true }).waitFor();
     });
     expect(pageErrors).toEqual([]);
   })));

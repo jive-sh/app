@@ -54,7 +54,23 @@ export const endedText = (ends: ReadonlyArray<{ readonly end: string; readonly t
 export const limitText = ({ label, inUse, limit }: { readonly label: string; readonly inUse: number; readonly limit: number }): string =>
   `${label}: ${inUse.toLocaleString("en-US")} running of ${limit.toLocaleString("en-US")}`;
 
-const runsText = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "run" : "runs"}`;
+const counted = (count: number, label: string) => `${count.toLocaleString("en-US")} ${label}${count === 1 ? "" : "s"}`;
+const runsText = (count: number) => counted(count, "run");
+
+export const fileWritesText = (count: number): string => counted(count, "file write");
+
+export const runOutputText = ({ endState, runs }: { readonly endState: string; readonly runs: number }): string =>
+  `■ ${endState} · ${runsText(runs)}`;
+
+export function runOutputsText({ calls, outcomes, filesWritten }: {
+  readonly calls: number;
+  readonly outcomes: number;
+  readonly filesWritten: number;
+}): string {
+  if (calls === 0) return "No runs kept yet";
+  if (outcomes === 0 && filesWritten === 0) return "No outcomes or file writes recorded yet";
+  return `${counted(outcomes, "recorded outcome")} · ${fileWritesText(filesWritten)}`;
+}
 
 /** One step's runs and how they split: `12 runs: 2 running · 7 went on · 3 stopped`, or `0 runs`. */
 export const stepStopsText = ({ runs, running, wentOn, stopped }: StepStops): string =>

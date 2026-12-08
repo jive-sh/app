@@ -22,15 +22,41 @@ export const newestRuns = (input: { readonly byStep: ReadonlyArray<{ readonly st
     .sort((a, b) => b.startedAt - a.startedAt)
     .slice(0, input.count);
 
-/** The part of `workflowView:stepStats` the page reads: one step's runs and how they ended, and its time per task. */
+/** The part of `workflowView:stepStats` the page reads for each step. */
 export interface StepRunStats {
   readonly calls: number;
   readonly running: number;
   readonly failed: number;
   readonly endStates: ReadonlyArray<{ readonly endState: string; readonly runs: number }>;
-  /** Tasks whose runs at this step have all finished, over which `perTask` is the spread. */
+  /** File writes reported by the worker, summed across runs. */
+  readonly filesWritten: number;
+  /** Distinct tasks across the step's runs. The median only uses tasks whose runs have all finished. */
   readonly tasks: number;
   readonly perTask: { readonly wallSeconds: { readonly median: number } };
+}
+
+export interface StepRunOutputs {
+  readonly step: string;
+  readonly endStates: StepRunStats["endStates"];
+  readonly filesWritten: number;
+}
+
+/** Recorded outcomes and file writes across the retained runs, with totals from the displayed step rows. */
+export function runOutputs(stats: ReadonlyArray<{ readonly step: string; readonly answer: StepRunStats }>) {
+  const steps: StepRunOutputs[] = [];
+  let calls = 0;
+  let outcomes = 0;
+  let filesWritten = 0;
+  for (const { step, answer } of stats) {
+    const endStates = answer.endStates.filter(({ runs }) => runs > 0);
+    calls += answer.calls;
+    outcomes += endStates.reduce((sum, { runs }) => sum + runs, 0);
+    filesWritten += answer.filesWritten;
+    if (endStates.length > 0 || answer.filesWritten > 0) {
+      steps.push({ step, endStates, filesWritten: answer.filesWritten });
+    }
+  }
+  return { calls, outcomes, filesWritten, steps };
 }
 
 /** A line of a workflow's graph, as far as where it leads: from a step's end state, an event or an end state, to a step or an end state. */

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { mostStopped, type StepRunStats, whereRunsStopped } from "./workflowRuns";
-import { medianText, mostStoppedText, stepStopsText, stopReasonsText } from "./pages/workflowRunTexts";
+import { mostStopped, runOutputs, type StepRunStats, whereRunsStopped } from "./workflowRuns";
+import { fileWritesText, medianText, mostStoppedText, runOutputText, runOutputsText, stepStopsText, stopReasonsText } from "./pages/workflowRunTexts";
 
-const stats = (input: Partial<StepRunStats>): StepRunStats => ({ calls: 0, running: 0, failed: 0, endStates: [], tasks: 0, perTask: { wallSeconds: { median: 0 } }, ...input });
+const stats = (input: Partial<StepRunStats>): StepRunStats => ({ calls: 0, running: 0, failed: 0, endStates: [], filesWritten: 0, tasks: 0, perTask: { wallSeconds: { median: 0 } }, ...input });
 
 // draft → judge; judge wins → install, loses → the workflow's end; install done → end "installed", which review takes from.
 const lines = [
@@ -53,4 +53,34 @@ test("an end state with no line out of its step stops there", () => {
 test("the first line says when no run stopped, and when no run is kept", () => {
   expect(mostStoppedText({ most: undefined, anyRuns: true })).toBe("No run stopped");
   expect(mostStoppedText({ most: undefined, anyRuns: false })).toBe("No runs kept yet");
+});
+
+test("recorded outcomes and file writes total the step rows, including writes without an end state", () => {
+  const written = { endState: "written", runs: 2 };
+  const outputs = runOutputs([
+    { step: "draft", answer: stats({ calls: 3, endStates: [written, { endState: "skipped", runs: 0 }], filesWritten: 4 }) },
+    { step: "judge", answer: stats({ calls: 2, endStates: [written] }) },
+    { step: "install", answer: stats({ calls: 1, failed: 1, filesWritten: 1 }) },
+    { step: "review", answer: stats({ calls: 1, running: 1 }) },
+  ]);
+  expect(outputs).toEqual({
+    calls: 7,
+    outcomes: 4,
+    filesWritten: 5,
+    steps: [
+      { step: "draft", endStates: [written], filesWritten: 4 },
+      { step: "judge", endStates: [written], filesWritten: 0 },
+      { step: "install", endStates: [], filesWritten: 1 },
+    ],
+  });
+  expect(runOutputsText(outputs)).toBe("4 recorded outcomes · 5 file writes");
+  expect(fileWritesText(1)).toBe("1 file write");
+  expect(runOutputText({ endState: "written", runs: 1 })).toBe("■ written · 1 run");
+});
+
+test("no retained runs and retained runs without output have distinct messages", () => {
+  expect(runOutputsText(runOutputs([]))).toBe("No runs kept yet");
+  const output = runOutputs([{ step: "judge", answer: stats({ calls: 1, running: 1 }) }]);
+  expect(output.steps).toEqual([]);
+  expect(runOutputsText(output)).toBe("No outcomes or file writes recorded yet");
 });
