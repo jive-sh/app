@@ -5,12 +5,13 @@ import { Platform } from "react-native";
 import { runningVersion } from "../runningVersion";
 import { server } from "../server";
 import { sessionIsCurrent } from "../sessionState";
-import { recoverableNativeFrames, scriptFrames, type CrashReport } from "./report";
+import { recoverableNativeFrames, recoveryScriptFrames, scriptFrames, type CrashReport } from "./report";
 
 const enabled = Platform.OS === "android" && !__DEV__;
 const kinds = ["workflow-render", "uncaught-js", "expo-recovery"] as const;
 const keyOf = (kind: CrashReport["kind"]) => `jive.crash.${kind}`;
 const lastExpoReport = "jive.crash.lastExpoReport";
+const lastExpoScriptReport = "jive.crash.lastExpoScriptReport";
 const MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 const record = makeFunctionReference<"mutation", {
   sessionToken: string; deviceSecret: string; report: CrashReport;
@@ -79,19 +80,23 @@ async function queueExpoRecovery(): Promise<void> {
   const runtime = runningVersion.app?.runtime;
   if (runtime === undefined) return;
   const last = Number(SecureStore.getItem(lastExpoReport) ?? 0);
+  const lastScript = Number(SecureStore.getItem(lastExpoScriptReport) ?? 0);
   const entries = await Updates.readLogEntriesAsync(MAX_AGE_MS);
-  const failure = entries.filter(({ timestamp, message, stacktrace }) => timestamp > last
-    && message.startsWith("ErrorRecovery: exception encountered:") && stacktrace !== undefined)
-    .sort((a, b) => b.timestamp - a.timestamp)[0];
+  const failure = entries.filter(({ timestamp, message }) => timestamp > Math.min(last, lastScript)
+    && message.startsWith("ErrorRecovery: exception encountered:"))
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .map((entry) => ({ entry, script: recoveryScriptFrames(entry.message) }))
+    .find(({ entry, script }) => entry.timestamp > last || (script.length > 0 && entry.timestamp > lastScript));
   if (failure === undefined) return;
-  const { timestamp, updateId, stacktrace } = failure;
+  const { timestamp, updateId, stacktrace } = failure.entry;
   const report: CrashReport = {
     kind: "expo-recovery", at: timestamp, runtime,
     ...(updateId === undefined ? {} : { updateId }),
-    stack: recoverableNativeFrames(stacktrace ?? []),
+    stack: [...failure.script, ...recoverableNativeFrames(stacktrace ?? [])].slice(0, 12),
   };
   SecureStore.setItem(keyOf(report.kind), JSON.stringify(report));
-  SecureStore.setItem(lastExpoReport, String(timestamp));
+  SecureStore.setItem(lastExpoReport, String(Math.max(last, timestamp)));
+  if (failure.script.length > 0) SecureStore.setItem(lastExpoScriptReport, String(timestamp));
 }
 
 if (enabled) {
