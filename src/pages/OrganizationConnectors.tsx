@@ -109,6 +109,10 @@ function ConnectorPage({ organization, catalog, entry, account: selectedAccount,
         {account === undefined ? null : <ConnectorAccounts connector={connector} account={account} onChoose={(id) => { setAddingAccount(false); onAccount(id); }} />}
         <ResourceChoices key={account?.connectionId ?? "new"} organization={organization} connector={connector} account={account}
           canConnect={catalog.canConnect} onConnected={(connectionId) => { setAddingAccount(false); onAccount(connectionId); }} />
+        {account?.resources && account.resources.length > 0 ? <YStack>
+          <RowLabel>Connected resources</RowLabel>
+          {account.resources.map(({ type, id, name }) => <DenseRow key={type + "/" + id}><Value>{name}</Value></DenseRow>)}
+        </YStack> : null}
         {account === undefined ? null : <AccountActions organization={organization} catalog={catalog} connector={connector} account={account}
           onAddAccount={() => setAddingAccount(true)} />}
       </>}
@@ -220,7 +224,7 @@ function AccountManagement({ connector, account, disconnect, reassign, onAddAcco
   const [working, setWorking] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [problem, setProblem] = useState<string>();
-  if (disconnect === undefined && onAddAccount === undefined && (connector.repositories === undefined || reassign === undefined)) return null;
+  if (disconnect === undefined && onAddAccount === undefined && connector.repositories === undefined) return null;
   return <YStack px="4" py="3" gap="3">
     {connector.repositories === undefined ? null : <YStack gap="1">
       <Dim>Used by</Dim>

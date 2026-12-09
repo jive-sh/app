@@ -476,7 +476,7 @@ function WorkflowOverview({ workflows, onOpen }: {
         <XStack role="button" tabIndex={0} aria-label={`Open ${name}, ${tasks}`} onPress={() => onOpen(name)}
           cursor="pointer" items="center" justify="space-between" gap="2" minH={44} py="2">
           <RowName shrink={1}>{name}</RowName>
-          <Dim>{tasks} ›</Dim>
+          <Dim shrink={0}>{tasks} ›</Dim>
         </XStack>
       </DenseRow>;
     })}

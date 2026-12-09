@@ -30,8 +30,10 @@ export function publicIndex(kind: unknown, names: ReadonlyArray<string> = ["jive
 }
 
 export async function chooseGitHub(page: Page): Promise<void> {
-  await page.getByRole("tablist", { name: "Connector category", exact: true }).getByRole("tab").click();
-  await page.getByRole("list", { name: "Connector categories", exact: true }).getByRole("button", { name: "+ Add connector", exact: true }).click();
-  await page.getByRole("button", { name: "Kind", exact: true }).click();
-  await page.getByRole("list", { name: "Kind options", exact: true }).getByRole("button", { name: "Git host", exact: true }).click();
+  await page.getByRole("button", { name: /^Open GitHub, (?:Not connected|Connected)$/ }).click();
+}
+
+export async function startGitHubSignIn(page: Page): Promise<void> {
+  await page.getByRole("checkbox", { name: "Repositories", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in to GitHub", exact: true }).click();
 }

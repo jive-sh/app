@@ -443,7 +443,7 @@ const tab = (name: string) =>browser.page.getByRole("tab", { name, exact: true }
 /** The one tab under Organizations. */
 const selector = () => browser.page.getByRole("tablist", { name: "Organization", exact: true }).getByRole("tab");
 const organizationCard = (name: string) => browser.page.getByRole("group", { name: `Organization ${name}`, exact: true });
-const connectorCategory = () => browser.page.getByRole("tablist", { name: "Connector category", exact: true }).getByRole("tab");
+const connectorUnavailable = (name: string) => organizationCard(name).getByText("Connectors unavailable", { exact: true });
 const hosting = (name: string) => organizationCard(name).getByRole("group", { name: "Hosting", exact: true });
 const thisMonth = (name: string) => organizationCard(name).getByRole("group", { name: "This month", exact: true });
 const expectAddress = (path: string) => inBrowser(`be at ${path}`, () => browser.page.waitForURL(`${website.origin}${path}`));
@@ -465,18 +465,14 @@ test("the selector under Organizations drops the organizations on Jive; choosing
   yield* inBrowser("drop the list of organizations", () => selector().click());
   yield* inBrowser("choose the organization", () => browser.page.getByRole("button", { name: "e2e-organization", exact: true }).click());
   yield* expectAddress("/organizations?name=e2e-organization");
-  yield* inBrowser("show the connector category selector", () => connectorCategory().waitFor());
-  yield* inBrowser("open the installed category list", () => connectorCategory().click());
-  const connectorOptions = browser.page.getByRole("list", { name: "Connector categories", exact: true });
-  expect(yield* inBrowser("offer Add connector last", () => connectorOptions.getByRole("button").allTextContents())).toEqual(["+ Add connector"]);
-  yield* inBrowser("open Add connector", () => connectorOptions.getByRole("button", { name: "+ Add connector", exact: true }).click());
-  yield* inBrowser("show its Kind field", () => browser.page.getByRole("button", { name: "Kind", exact: true }).waitFor());
-  yield* inBrowser("leave the connector form", () => browser.page.getByRole("button", { name: "Cancel", exact: true }).click());
+  yield* inBrowser("show Connectors for an organization without a server", () => connectorUnavailable("e2e-organization").waitFor());
   expect(yield* inBrowser("read the selector", () => tab("e2e-organization").textContent())).toBe("e2e-organization ▾");
   yield* inBrowser("drop the list", () => tab("e2e-organization").click());
   expect(yield* inBrowser("read the open selector", () => tab("e2e-organization").textContent())).toBe("e2e-organization ▴");
-  const entries = yield* inBrowser("read the list", () => browser.page.getByRole("list", { name: "Organizations", exact: true }).getByRole("button").allTextContents());
-  expect(entries).toContain("✓ e2e-organization");
+  const options = browser.page.getByRole("list", { name: "Organizations", exact: true });
+  const entries = yield* inBrowser("read the list", () => options.getByRole("button").allTextContents());
+  const selected = options.getByRole("button", { name: "e2e-organization", exact: true });
+  expect(yield* inBrowser("the current organization is selected", () => selected.getAttribute("aria-pressed"))).toBe("true");
   expect(entries.at(-1)).toBe("+ New");
   yield* inBrowser("close the list", () => tab("e2e-organization").click());
   yield* inBrowser("show its tabs again", () => tab("Billing").waitFor());
@@ -517,7 +513,7 @@ test("Organization Billing and Workflows update open pages as new managed server
 test("the third level is Connectors and Billing: each has its own address, and + New has neither", Effect.gen(function* () {
   yield* inBrowser("open an old address", () => browser.page.goto(`${website.origin}/organizations?name=${SELF_HOSTED}&tab=resources`));
   expect(yield* inBrowser("read the first tab", () => tab("Connectors").getAttribute("aria-selected"))).toBe("true");
-  yield* inBrowser("show the connector category selector", () => connectorCategory().waitFor());
+  yield* inBrowser("show the Connectors tab at the legacy address", () => organizationCard(SELF_HOSTED).waitFor());
   yield* inBrowser("open Users", () => tab("Users").click());
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=users`);
   yield* inBrowser("show the signed-in owner", () => browser.page.getByText("You", { exact: true }).waitFor());
@@ -528,7 +524,8 @@ test("the third level is Connectors and Billing: each has its own address, and +
   yield* inBrowser("open Billing", () => tab("Billing").click());
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=billing`);
   yield* inBrowser("go back", () => browser.page.goBack());
-  yield* inBrowser("show Connectors again", () => connectorCategory().waitFor());
+  yield* inBrowser("show Connectors again", () => tab("Connectors").waitFor());
+  yield* expectAddress(`/organizations?name=${SELF_HOSTED}`);
   yield* inBrowser("open + New", () => browser.page.goto(`${website.origin}/organizations/new`));
   yield* inBrowser("show the form", () => browser.page.getByRole("group", { name: "New organization", exact: true }).waitFor());
   expect(yield* inBrowser("count the third level", () => tab("Billing").count())).toBe(0);

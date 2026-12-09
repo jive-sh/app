@@ -162,9 +162,8 @@ export const walkPages = Effect.fn(function* <R>(input: {
   ]) {
     yield* goto(`/organizations?name=${name}`);
     yield* inBrowser("show the organization", () => page.getByRole("group", { name: `Organization ${name}`, exact: true }).waitFor());
-    yield* inBrowser("show the connector categories", () => page.getByRole("tablist", { name: "Connector category", exact: true }).waitFor());
     yield* settle;
-    yield* each({ name: `organization ${name.slice(0, -9)}`, required: ["Connectors", "Billing", "+ Add connector"] });
+    yield* each({ name: `organization ${name.slice(0, -9)}`, required: ["Connectors", "Billing", ...(name === names.plain ? ["Connectors unavailable"] : [])] });
     yield* goto(`/organizations?name=${name}&tab=billing`);
     yield* inBrowser("show the billing", () => page.getByRole("group", { name: "Hosting", exact: true }).waitFor());
     if (name === names.managed) {

@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { chromium, devices, webkit, type Page } from "playwright";
 import { inBrowser } from "./support/browser";
+import { chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
 import { installFixtureSocket } from "./support/fixtureSocket";
 import { serveWebsite } from "./support/website";
 
@@ -73,8 +74,8 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
       const device = { deviceId: "browser", name: "This browser", kind: "browser", thisDevice: true, signedIn: true, activeNow: true, lastActiveAt: now, sessionStartedAt: now, sessionAdmin: true };
       const repository = { owner: "jive-sh", name: "sample-repository" };
       const capture = async (label: string) => {
-        await auditText(page, label + " at " + width + " px");
         await page.screenshot({ path: ".e2e/layout/labels-" + engine.name() + "-" + width + "-" + tabStyle + "-" + label + ".png", fullPage: true });
+        await auditText(page, label + " at " + width + " px");
       };
       const text = (label: string) => page.getByText(label, { exact: true }).first();
       const button = (label: string) => page.getByRole("button", { name: label, exact: true });
@@ -87,7 +88,7 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
         const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
         if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
         if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const data = request.postDataJSON() as { path?: string; args?: Array<{ requestId?: string }> } | null;
+        const data = request.postDataJSON() as { path?: string; args?: Array<{ requestId?: string; kind?: string }> } | null;
         const path = data?.path?.replace(".js:", ":");
         if (offline && path === "accounts:me") return await route.abort();
         const answers: Record<string, unknown> = {
@@ -98,10 +99,14 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
           "linkedDevices:list": { activeWithinMs: 300_000, devices: [device, { ...device, thisDevice: false, deviceId: "other", name: "A device with a longer name", kind: "computer", trusted: true, activeNow: false }] },
           "linkedDevices:history": [{ at: now, event: "request", outcome: "approved", programs: [["jive login"]], approvedBy: { deviceId: "browser", name: "This browser" } }],
           "keychain:list": { sshPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestingKeyTextForLabelLayout example", passkeys: [passkey, { ...passkey, passkeyId: "second", name: "A second passkey", usedByThisDevice: false }] },
-          "organizations:list": [{ name: organization, codeRepositories: [repository] }],
-          "organizations:connectorGroups": { canConnect: true, categories: [{ kind: "git-host", name: "Git host", packageName: "jive-abstract-connector-git-host", connectors: [{ system: "github", name: "GitHub", connectHosts: ["app"], resourceTypes: ["repository"], connections: [{ connectionId: "fixture", accountName: "test-account", resources: [{ type: "repository", id: "fixture", name: "jive-sh/sample-repository" }] }] }] }] },
+          "organizations:list": [{ name: organization, codeRepositories: [repository], convexServer: { hosting: "managed", url: convexUrl } }],
+          "organizations:accessToken": { token: "fixture-org-access", expiresAt: now + 120_000 },
+          "connectors:groups": fixtureGitHubGroup({ connected: true, owner: true, account: "test-account", repositories: ["jive-sh/sample-repository"] }),
+          "packageIndex:list": data?.args?.[0]?.kind === "workflow" ? [{ name: workflow, kind: "workflow", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + workflow }] : publicIndex(data?.args?.[0]?.kind),
           "connections:connectable": { organizations: [organization] },
-          "organizations:workflowsSnapshot": { status: "read", workflows: [{ name: "An installed workflow", running: 7654, waiting: 12, ends: [{ name: "Completed", count: 72 }] }] },
+          "workflowView:list": [{ name: "An installed workflow", usesAgents: false, usesCode: true, registered: null }],
+          "workflowView:workflowPause": false,
+          "workflowView:spendingLimit": null,
           "organizations:billingSnapshot": { hosting: "managed", usage: { status: "measured", complete: true, monthEndsAt: now, lines: [{ label: "Query and mutation compute", unit: "GB-hours", value: 123456 }, { label: "Data egress", unit: "GB", value: 0 }], prices: { plan: "Professional", readOn: "2026-12-02", url: "https://www.convex.dev/pricing" } } },
           "organizationMemberships:list": { role: "owner", users: [{ username: "test-account", role: "owner", you: true }, { username: longMember, role: "member", you: false }] },
           "workflows:list": [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }],
@@ -128,7 +133,7 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
         { path: "/preferences", shown: "Appearance", label: "preferences" },
         { path: "/profile", shown: "Git email", label: "profile" },
         { path: orgPath, shown: "Disconnect", label: "connectors" },
-        { path: orgPath + "&tab=workflows", shown: "Tasks", label: "workflows" },
+        { path: orgPath + "&tab=workflows", shown: "An installed workflow", label: "workflows" },
         { path: orgPath + "&tab=billing", shown: "Query and mutation compute", label: "billing" },
         { path: orgPath + "&tab=users", shown: "Add", label: "users" },
         { path: "/organizations/new", shown: "Create", label: "new-organization" },
@@ -141,6 +146,7 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
         tabStyle = style;
         for (const { path, shown, label } of pages) {
           await page.goto(origin + path);
+          if (label === "connectors") await chooseGitHub(page);
           await text(shown).waitFor();
           await capture(label);
           if (label === "keychain") {

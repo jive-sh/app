@@ -10,15 +10,7 @@ const organization = "fixture-org";
 const sessionToken = "connector-groups-fixture";
 const repository = "fixture-owner/one-repository";
 const packageName = "@fixture/published-package";
-const code = "FAKE-CODE";
-const approvalUrl = "https://example.com/connector-approve";
 const npmApprovalUrl = "https://example.com/npm/complete-approval";
-const indexed = ["jive-abstract-connector", "jive-abstract-connector-backend-host", "jive-abstract-connector-compute",
-  "jive-abstract-connector-domain-host", "jive-abstract-connector-git-host", "jive-abstract-connector-package-registry",
-  "jive-abstract-connector-static-site-host", "jive-abstract-connector-task-board", "jive-abstract-organization",
-  "jive-connector-backend-host-convex", "jive-connector-compute-digitalocean", "jive-connector-domain-host-cloudflare",
-  "jive-connector-git-host-github", "jive-connector-package-registry-npm", "jive-connector-static-site-host-github-pages", "jive-connector-task-board-jira"];
-const regions = ["atl1", "nyc2", "ams3", "ric1", "mkc1", "mem1"];
 const matrix = [360, 412].flatMap((width) =>
   (["flat", "boxed"] as const).flatMap((style) => (["light", "dark"] as const).map((scheme) => ({ width, style, scheme }))),
 );
@@ -30,59 +22,39 @@ test.each(matrix)("Connector form at $width px in $scheme with $style tabs", asy
       origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
     });
     let owner = true;
-    let githubConnected = false;
-    let githubApproved = false;
-    let oauthApproved = false;
-    let oauthStarted = 0;
-    let oauthConnected = false;
-    let githubStarted = 0;
-    let npmStarted = 0;
-    const deadline = Date.now() + 90_000;
-    const waiting = (system: string) => ({ status: "waiting", requestId: `private-${system}`, step: {
-      expiresAt: deadline, pollAfterMs: 250,
-      ...(system === "digitalocean" ? { kind: "oauth-pkce", authorizationUrl: approvalUrl }
-        : { kind: "device-code", userCode: system === "github" ? code : "", verificationUrl: "https://example.com/approval",
-          ...(system === "npm" ? { verificationUrlComplete: npmApprovalUrl } : {}) }),
-    } });
-    const completed = (connectionId: string) => ({ status: "completed", step: { kind: "done", connectionId } });
-    const catalog = () => ({ canConnect: owner, categories: [
-      ...fixtureGitHubGroup({ connected: githubConnected, owner, repositories: [repository] }).categories,
-      { kind: "package-registry", name: "Package registry", connectors: [{ system: "npm", name: "npm", connectHosts: ["extension"], resourceTypes: ["package"],
-        connect: { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] },
-        connections: [{ connectionId: "hidden-npm-id", accountName: "fixture-npm", resources: [{ type: "package", id: "hidden-package-id", name: packageName }] }],
-      }] },
-      { kind: "compute", name: "Compute", connectors: [{ system: "digitalocean", name: "DigitalOcean", connectHosts: ["app"], resourceTypes: ["worker"],
-        connect: { inputs: [{ name: "region", input: { _tag: "Choice", options: regions } }], steps: [{ kind: "oauth-pkce" }, { kind: "done" }] },
-        connections: oauthConnected ? [
-          { connectionId: "compute:older", accountName: "A different team", resources: [] },
-          { connectionId: "compute:new", accountName: "Your DigitalOcean team", resources: [] },
-        ] : [],
-      }] },
-    ] });
+    let approved = false;
+    let started = 0;
+    const offer = { provider: "package-registry", resourceType: "package", label: "Packages", description: "Packages", permissions: ["publish"] };
+    const catalog = () => ({
+      canConnect: owner,
+      categories: [
+        ...fixtureGitHubGroup({ connected: true, owner, repositories: [repository] }).categories,
+        { kind: "package-registry", name: "Package registry", connectors: [{
+          mount: "npm", system: "npm", name: "npm", connectHosts: ["app"], resourceTypes: ["package"], offers: [offer],
+          connect: { inputs: [{ name: "registry", input: { _tag: "Choice", options: ["Public", "Private"] } }], steps: [{ kind: "device-code" }, { kind: "done" }] },
+          connections: [{ connectionId: "fixture-npm-id", accountName: "fixture-npm", enabled: [offer], resources: [{ type: "package", id: "fixture-package", name: packageName }] }],
+        }] },
+        { kind: "compute", name: "Compute", connectors: [{
+          mount: "digitalocean", system: "digitalocean", name: "DigitalOcean", connectHosts: ["app"], resourceTypes: ["worker"],
+          offers: [{ ...offer, provider: "compute", resourceType: "worker", label: "Workers" }],
+          connect: { inputs: [], steps: [{ kind: "oauth-pkce" }, { kind: "done" }] },
+          connections: [
+            { connectionId: "compute:older", accountName: "A different team", resources: [] },
+            { connectionId: "compute:current", accountName: "Your DigitalOcean team", resources: [] },
+          ],
+        }] },
+      ],
+    });
     mkdirSync(".e2e/layout", { recursive: true });
-    const capture = async (name: string) => {
+    const capture = async (state: string) => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.screenshot({ path: ".e2e/layout/connector-groups-" + [width, style, scheme, name].join("-") + ".png" });
+      await page.screenshot({ path: ".e2e/layout/connector-groups-" + [width, style, scheme, state].join("-") + ".png" });
     };
-    const categoryTab = page.getByRole("tablist", { name: "Connector category", exact: true }).getByRole("tab");
-    const connectorTab = page.getByRole("tablist", { name: "Connector", exact: true }).getByRole("tab");
-    const categoryList = page.getByRole("list", { name: "Connector categories", exact: true });
-    const connectorList = page.getByRole("list", { name: "Connectors", exact: true });
     const button = (name: string) => page.getByRole("button", { name, exact: true });
-    const chooseKind = async (name: string) => {
-      await button("Kind").click();
-      await page.getByRole("list", { name: "Kind options", exact: true }).getByRole("button", { name, exact: true }).click();
-    };
-    const openApproval = async (name: string, url: string) => {
-      await page.context().route(url, (route) => route.fulfill({ body: "Approval fixture" }));
-      const popup = page.context().waitForEvent("page");
-      await button(name).click();
-      const approved = await popup;
-      await approved.waitForURL(url);
-      await approved.close();
-    };
+    const box = (name: string) => page.getByRole("checkbox", { name, exact: true });
+    const back = () => page.getByRole("link", { name: "Back to Connectors", exact: true }).click();
 
-    yield* inBrowser("start with the connected package registry", async () => {
+    yield* inBrowser("serve the organization connector fixtures", async () => {
       await page.setViewportSize({ width, height: width === 360 ? 640 : 915 });
       await page.emulateMedia({ colorScheme: scheme });
       await page.route("**/*", async (route) => {
@@ -100,27 +72,26 @@ test.each(matrix)("Connector form at $width px in $scheme with $style tabs", asy
           case "sessions:renew": value = { username: "fixture-user", sessionExpiresAt: Date.now() + 60_000 }; break;
           case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
           case "accounts:preferences": value = { appearance: "system", tabStyle: style }; break;
-          case "organizations:list": value = [{ name: organization, codeRepositories: [] }]; break;
-          case "organizations:connectorGroups":
-            expect(args).toEqual({ name: organization, sessionToken });
-            value = catalog();
+          case "organizations:list": value = [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
+          case "organizations:accessToken": value = { token: "fixture-org-access", expiresAt: Date.now() + 60_000 }; break;
+          case "connectors:groups": value = catalog(); break;
+          case "packageIndex:list": value = publicIndex(args.kind); break;
+          case "connectors:request": value = { warning: "Can access the selected resources." }; break;
+          case "connectors:startSignIn":
+            expect(owner).toBe(true);
+            expect(args).toEqual({ mount: "npm", inputs: { registry: "Private" }, requested: [{ provider: "package-registry", resourceType: "package" }] });
+            ++started;
+            value = { status: "waiting", requestId: "private-npm-request", step: {
+              kind: "device-code", userCode: "", verificationUrl: "https://example.com/approval", verificationUrlComplete: npmApprovalUrl,
+              expiresAt: Date.now() + 60_000, pollAfterMs: 250,
+            } };
             break;
-          case "packageIndex:list":
-            expect(args).toEqual({ kind: args.kind });
-            value = publicIndex(args.kind, indexed);
-            break;
-          case "connections:start":
-            expect(args).toEqual({ sessionToken, organizationName: organization, system: args.system, inputs: args.system === "digitalocean" ? { region: "nyc2" } : {} });
-            if (args.system === "digitalocean") ++oauthStarted;
-            if (args.system === "github") ++githubStarted;
-            if (args.system === "npm") ++npmStarted;
-            value = waiting(args.system);
-            break;
-          case "connections:poll":
-            expect(args).toEqual({ sessionToken, organizationName: organization, system: args.system, requestId: `private-${args.system}` });
-            if (args.system === "digitalocean" && oauthApproved) { oauthConnected = true; value = completed("compute:new"); }
-            else if (args.system === "github" && githubApproved) { githubConnected = true; value = completed("fixture-connection"); }
-            else value = waiting(args.system);
+          case "connectors:pollSignIn":
+            value = approved ? { status: "completed", step: { kind: "done", connectionId: "fixture-npm-id" } }
+              : { status: "waiting", requestId: "private-npm-request", step: {
+                kind: "device-code", userCode: "", verificationUrl: "https://example.com/approval", verificationUrlComplete: npmApprovalUrl,
+                expiresAt: Date.now() + 60_000, pollAfterMs: 250,
+              } };
             break;
           default: return await route.abort();
         }
@@ -131,87 +102,53 @@ test.each(matrix)("Connector form at $width px in $scheme with $style tabs", asy
       await capture("signed-out");
       await page.evaluate((token) => sessionStorage.setItem("jive.session.token", token), sessionToken);
       await page.reload();
+      await button("Open npm, Connected").click();
       await page.getByText(packageName, { exact: true }).waitFor();
-      await page.getByText("fixture-npm · ✓ Connected", { exact: true }).waitFor();
-      await capture("1-connected");
+      await capture("connected");
     });
 
-    yield* inBrowser("open the indexed kind and connector fields, then start DigitalOcean", async () => {
-      await categoryTab.click();
-      expect(await categoryList.getByRole("button").allTextContents()).toEqual(["✓ Package registry", "+ Add connector"]);
-      await capture("2-kind-dropdown");
-      await categoryList.getByRole("button", { name: "+ Add connector", exact: true }).click();
-      expect(await categoryTab.getAttribute("aria-label")).toBe("+ Add connector");
-      expect(await connectorTab.count()).toBe(0);
-      await button("Kind").click();
-      const kinds = page.getByRole("list", { name: "Kind options" });
-      expect(await kinds.getByRole("button").allTextContents()).toEqual(["Backend host", "Compute", "Domain host", "Git host", "Package registry", "Static site host", "Task board"]);
-      await capture("3-add-kind");
-      await kinds.getByRole("button", { name: "Backend host" }).click();
-      await page.getByText("None yet", { exact: true }).waitFor();
-      await capture("empty");
-      await chooseKind("Compute");
-      await button("Connect DigitalOcean").click();
+    yield* inBrowser("require declared inputs and open a complete device link without a copy code", async () => {
+      await box("Packages").click();
+      await button("Create new token").click();
+      await button("Connect npm").click();
       await page.getByText("Required", { exact: true }).waitFor();
-      expect(oauthStarted).toBe(0);
-      await button("Region").click();
-      const regionChoices = page.getByRole("list", { name: "Region options" });
-      expect(await regionChoices.getByRole("button").allTextContents()).toEqual(regions);
-      await regionChoices.getByRole("button", { name: "nyc2", exact: true }).click();
-      await capture("4-region");
-      await button("Connect DigitalOcean").click();
-      await button("Open DigitalOcean").waitFor();
-      expect(await button("Copy code").count()).toBe(0);
-      await capture("5a-oauth");
-      await openApproval("Open DigitalOcean", approvalUrl);
-      oauthApproved = true;
-      await page.getByText("Your DigitalOcean team · ✓ Connected", { exact: true }).waitFor();
-      expect(oauthStarted).toBe(1);
-      expect(await categoryTab.getAttribute("aria-label")).toBe("Compute");
-      expect(await connectorTab.getAttribute("aria-label")).toBe("DigitalOcean · Your DigitalOcean team");
-      await capture("6-newly-connected");
-      await connectorTab.click();
-      await capture("7-connector-dropdown");
-      await connectorList.getByRole("button", { name: "+ Add compute connector", exact: true }).click();
-      expect(await button("Kind").innerText()).toContain("Compute");
-      expect(await connectorTab.count()).toBe(0);
-      await button("Cancel").click();
-    });
-
-    yield* inBrowser("keep a device code through a kind switch, and omit it for a complete approval link", async () => {
-      await chooseGitHub(page);
-      await button("Connect GitHub").click();
-      await page.getByText(code, { exact: true }).waitFor();
-      await capture("5b-device-code");
-      await categoryTab.click();
-      await categoryList.getByRole("button", { name: "Package registry", exact: true }).click();
-      await page.getByText(packageName, { exact: true }).waitFor();
-      await page.getByText(code, { exact: true }).waitFor({ state: "hidden" });
-      await categoryTab.click();
-      await categoryList.getByRole("button", { name: "+ Add connector", exact: true }).click();
-      await page.getByText(code, { exact: true }).waitFor();
-      expect(githubStarted).toBe(1);
-      githubApproved = true;
-      await page.getByText(repository, { exact: true }).waitFor();
-      expect(await page.locator("body").innerText()).not.toContain("private-");
-      await categoryTab.click();
-      await categoryList.getByRole("button", { name: "Package registry", exact: true }).click();
-      await connectorTab.click();
-      await connectorList.getByRole("button", { name: "+ Add package registry connector", exact: true }).click();
+      expect(started).toBe(0);
+      await button("Registry").click();
+      await page.getByRole("list", { name: "Registry options" }).getByRole("button", { name: "Private", exact: true }).click();
+      await capture("declared-input");
       await button("Connect npm").click();
       await button("Open npm").waitFor();
-      expect(npmStarted).toBe(1);
       expect(await button("Copy code").count()).toBe(0);
-      await capture("npm-complete-link");
-      await openApproval("Open npm", npmApprovalUrl);
-      await button("Cancel").click();
+      expect(await page.getByText("private-npm-request").count()).toBe(0);
+      await page.context().route(npmApprovalUrl, (route) => route.fulfill({ body: "Approval fixture" }));
+      const popup = page.context().waitForEvent("page");
+      await button("Open npm").click();
+      const approvedPage = await popup;
+      await approvedPage.waitForURL(npmApprovalUrl);
+      await approvedPage.close();
+      approved = true;
+      await button("Open npm").waitFor({ state: "detached" });
+      expect(started).toBe(1);
+      await back();
+    });
+
+    yield* inBrowser("handle several connected accounts and keep the unsupported redirect unavailable", async () => {
+      await button("Open DigitalOcean, Connected").click();
+      const account = page.getByRole("radio", { name: "Your DigitalOcean team", exact: true });
+      await account.click();
+      expect(await account.getAttribute("aria-checked")).toBe("true");
+      await box("Workers").click();
+      await page.getByText("Sign-in unavailable", { exact: true }).waitFor();
+      expect(await button("Create new token").count()).toBe(0);
+      await capture("accounts");
+      await back();
       owner = false;
       await page.reload();
+      await chooseGitHub(page);
       await page.getByText(repository, { exact: true }).waitFor();
-      await categoryTab.click();
-      expect(await categoryList.getByRole("button", { name: "+ Add connector", exact: true }).count()).toBe(0);
-      await categoryTab.click();
+      expect(await box("Repositories").isDisabled()).toBe(true);
       expect(await button("Disconnect GitHub").count()).toBe(0);
+      await capture("member");
     });
     expect(pageErrors).toEqual([]);
   })));

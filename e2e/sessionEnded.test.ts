@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
+import { chooseGitHub, fixtureGitHubGroup, publicIndex, startGitHubSignIn } from "./support/connectorGroups";
 import { setForeground } from "./support/foreground";
 import { serveWebsite } from "./support/website";
 
@@ -85,15 +85,21 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
             value = { sshPublicKey: "fixture-public-key", passkeys: [] };
             break;
           case "organizations:list":
-            value = name === "no organizations" ? [] : [{ name: organization, codeRepositories: [] }];
+            value = name === "no organizations" ? [] : [{ name: organization, codeRepositories: [], ...(name === "connector" ? { convexServer: { hosting: "managed", url: convexUrl } } : {}) }];
             break;
-          case "organizations:connectorGroups":
+          case "organizations:accessToken":
+            value = { token: "fixture-org-access", expiresAt: Date.now() + 60_000 };
+            break;
+          case "connectors:request":
+            value = { warning: "Can write repositories." };
+            break;
+          case "connectors:groups":
             value = fixtureGitHubGroup({ connected: false, owner: true });
             break;
           case "packageIndex:list":
             value = publicIndex(body?.args?.[0]?.kind);
             break;
-          case "connections:start":
+          case "connectors:startSignIn":
             value = { status: "refused", reason: DEAD_SESSION };
             break;
           case "organizations:workflowsSnapshot":
@@ -168,7 +174,8 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
         yield* inBrowser("refuse after the server expires the session", () => page.getByRole("button", { name: "Refuse", exact: true }).click());
       } else if (name === "connector") {
         yield* inBrowser("choose the GitHub connector", () => chooseGitHub(page));
-        yield* inBrowser("start GitHub sign-in after the session expires", () => page.getByRole("button", { name: "Connect GitHub", exact: true }).click());
+        yield* inBrowser("start GitHub sign-in after the session expires", async () => { await startGitHubSignIn(page); expired = true; validation.resolve(); });
+        yield* returnToPage();
       } else {
         expired = true;
         if (name === "navigate") {
