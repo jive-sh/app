@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useWindowDimensions } from "react-native";
+import * as Linking from "expo-linking";
 import { api } from "@jive-sh/server-client";
 import { retentionOf, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import { workflowWords } from "@jive-sh/workflow-platform/dashboard/words.ts";
@@ -453,14 +454,24 @@ function WorkflowFigures({ workflow, requirements, groups }: {
     <Dim>{workflow.name + " uses"}</Dim>
     {requirements === undefined ? <Value>{UNKNOWN}</Value> : requirements.length === 0 ? <Value>No connectors</Value>
       : requirements.map((requirement) => {
-        if (requirement.status === "unbound") return <Value key={requirement.name}>{`⚠ ${requirement.provider} ${requirement.type} · Not bound`}</Value>;
+        if (requirement.status === "unbound") return <YStack key={requirement.name} gap="1">
+          <Value>{`⚠ ${requirement.provider} ${requirement.type} · Not bound`}</Value>
+          <Dim>{requirement.reason}</Dim>
+        </YStack>;
         const candidates = groups?.categories.find(({ kind }) => kind === requirement.provider)?.connectors ?? [];
         const connector = candidates.find(({ connections }) => connections.some(({ connectionId }) => connectionId === requirement.binding.connection));
         const account = connector?.connections.find(({ connectionId }) => connectionId === requirement.binding.connection);
         const resource = account?.resources?.find(({ type, id }) => type === requirement.type && id === requirement.binding.instance);
         const accountLabel = (connector?.connections.length ?? 0) > 1 && account?.accountName ? " · " + account.accountName : "";
-        return <Value key={requirement.name}>{connector === undefined ? UNKNOWN
-          : "✓ " + connector.name + accountLabel + (resource === undefined ? " · Resource unavailable" : " · " + resource.name)}</Value>;
+        const label = `${connector?.name ?? requirement.provider}${accountLabel} · ${resource?.name ?? requirement.binding.instance}`;
+        const use = requirement.use;
+        if (use === undefined) return <Value key={requirement.name}>{`${label} · ${UNKNOWN}`}</Value>;
+        if (use.status === "unused") return <Value key={requirement.name}>{`○ ${label} · Not used yet`}</Value>;
+        const at = new Date(use.at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+        return <YStack key={requirement.name} gap="1">
+          <Value>{`${use.status === "worked" ? "✓" : "✗"} ${label} · ${use.status === "worked" ? "Worked" : "Failed"} · ${at}`}</Value>
+          {use.status === "failed" ? <Dim>{`${use.by === "step" ? "Step" : "Machine"} ${use.name} · ${use.reason}`}</Dim> : null}
+        </YStack>;
       })}
   </YStack>;
 }
@@ -499,6 +510,8 @@ function WorkflowSummary({ organization, workflow, graph, canManage }: {
   const runs = useRecentRuns(organization, { workflow: workflow.name, steps });
   return <Row role="group" aria-label="Workflow summary">
     <RowName>{workflow.name}</RowName>
+    <Dim>Package</Dim>
+    <WorkflowPackage source={figures?.package} />
     {figures === null ? <Value>Not registered yet</Value> : <>
       <TaskTotal totals={taskTotalsOf(figures)} />
       {figures.runLimit !== undefined || workflow.usesAgents || workflow.usesCode ? <WorkflowLimits organization={organization} workflow={workflow.name} budgets={figures.budgets} runLimit={figures.runLimit}
@@ -513,6 +526,22 @@ function WorkflowSummary({ organization, workflow, graph, canManage }: {
         : runs.data.map((run) => <Value key={run.step + run.task + run.call}>{runText({ run, now })}</Value>)}
     </>}
   </Row>;
+}
+
+function WorkflowPackage({ source }: { readonly source: NonNullable<InstalledWorkflow["registered"]>["package"] }) {
+  const [problem, setProblem] = useState<string>();
+  if (source === undefined) return <Value>{UNKNOWN}</Value>;
+  const repository = source.repository;
+  const link = repository !== undefined && /^https:\/\/github\.com\/[\w-]+\/[\w.-]+$/.test(repository) && !/\/\.{1,2}$/.test(repository);
+  return <>
+    <XStack gap="1" flexWrap="wrap">
+      {link ? <Value role="link" tabIndex={0} cursor="pointer" textDecorationLine="underline"
+        onPress={() => void Linking.openURL(repository).then(() => setProblem(undefined), () => setProblem("Open failed"))}>{source.name}</Value>
+        : <Value>{source.name}</Value>}
+      <Value>{`· ${source.version}`}</Value>
+    </XStack>
+    {problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>}
+  </>;
 }
 
 /**

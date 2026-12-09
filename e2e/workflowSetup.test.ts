@@ -153,7 +153,7 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
       await shot("resources-ready");
       await dropdown.click();
       await list.getByRole("button", { name: "Another workflow", exact: true }).click();
-      await page.getByText("✓ GitHub · org/primary", { exact: true }).waitFor();
+      await page.getByText("GitHub · org/primary · unknown", { exact: true }).waitFor();
       await shot("installed-binding");
     });
     expect(pageErrors).toEqual([]);

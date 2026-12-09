@@ -18,6 +18,7 @@ export interface InstalledWorkflow {
   readonly usesCode: boolean;
   readonly registered: null | {
     readonly version: string;
+    readonly package?: { readonly name: string; readonly version: string; readonly repository?: string };
     readonly queued: number;
     readonly inSteps: number;
     readonly ends: ReadonlyArray<{ readonly end: string; readonly tasks: number }>;
@@ -40,9 +41,14 @@ export interface WorkflowBudgets {
   readonly cpu: { readonly inUse: number; readonly limit: number };
 }
 
-/** A resource a workflow declares, and the connection the organization bound it to, or why it is unbound. */
+export type WorkflowResourceUse =
+  | { readonly status: "worked"; readonly at: number; readonly step: string; readonly endState: string }
+  | { readonly status: "failed"; readonly at: number; readonly by: "step" | "machine"; readonly name: string; readonly reason: string }
+  | { readonly status: "unused" };
+
+/** A declared resource, its binding and latest recorded use, or the reason it is unbound. */
 export type ResourceRequirement = { readonly name: string; readonly provider: string; readonly type: string } & (
-  | { readonly status: "bound"; readonly binding: { readonly connection: string; readonly provider: string; readonly type: string; readonly instance: string } }
+  | { readonly status: "bound"; readonly binding: { readonly connection: string; readonly provider: string; readonly type: string; readonly instance: string }; readonly use?: WorkflowResourceUse }
   | { readonly status: "unbound"; readonly reason: string }
 );
 

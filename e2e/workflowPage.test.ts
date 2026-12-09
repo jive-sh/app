@@ -7,6 +7,7 @@ import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
 import type { StepRunStats } from "../src/workflowRuns";
 import { serveWebsite } from "./support/website";
+import type { WorkflowResourceUse } from "../src/organizationWorkflowView";
 
 const graphs = {
   today,
@@ -110,6 +111,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     let brokenGraph = false;
     let unavailableWorkflowList = false;
     const graphReads = new Set<string>();
+    let computeUse: WorkflowResourceUse | undefined;
+    let computeUnbound = false;
     const runOverrides = new Map<string, number>([["skillRefinement", 3]]);
     const runLimitOf = (workflow: string) => ({
       inProgress: workflow === "skillRefinement" ? 2 : 0,
@@ -121,6 +124,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       name: "computeCheck", usesAgents: false, usesCode: true,
       registered: {
         version: "v1", queued: 0, inSteps: 0, ends: [],
+        package: { name: "@jive-sh/workflow-platform", version: "1.16.0", repository: "https://github.com/jive-sh/workflow-platform" },
         budgets: { agents: { inUse: 0, limit: 0 }, cpu: { inUse: 0, limit: 1 } },
         runLimit: runLimitOf("computeCheck"),
       },
@@ -203,8 +207,11 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             break;
           case "workflows:requirements":
             value = args.workflow === "computeCheck" ? [{
-              name: "worker", provider: "compute", type: "droplet", status: "bound",
-              binding: { connection: "computeCloud:account", provider: "compute", type: "droplet", instance: "worker" },
+              name: "worker", provider: "compute", type: "droplet",
+              ...(computeUnbound ? { status: "unbound", reason: "Its connection ended" } : {
+                status: "bound", binding: { connection: "computeCloud:account", provider: "compute", type: "droplet", instance: "worker" },
+                ...(computeUse === undefined ? {} : { use: computeUse }),
+              }),
             }] : [];
             break;
           case "workflowView:workflow":
@@ -355,6 +362,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await rows.getByRole("button", { name: "Open skillRefinement, 11 tasks" }).click();
       const workflow = page.getByRole("group", { name: "Workflow skillRefinement", exact: true });
       const refinement = workflow.getByRole("group", { name: "Workflow summary" });
+      await refinement.getByText("unknown", { exact: true }).waitFor();
       await refinement.getByText("11 tasks", { exact: true }).waitFor();
       expect(await rows.count()).toBe(0);
       expect(await spending.count()).toBe(0);
@@ -534,7 +542,28 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await workflowTabs.getByRole("tab", { name: "skillRefinement", exact: true }).click();
       await options.getByRole("button", { name: "computeCheck", exact: true }).click();
       const compute = page.getByRole("group", { name: "Workflow computeCheck", exact: true });
-      await compute.getByText("✓ Cloud · Resource unavailable", { exact: true }).waitFor();
+      await compute.getByText("Cloud · worker · unknown", { exact: true }).waitFor();
+      await compute.getByRole("link", { name: "@jive-sh/workflow-platform" }).waitFor();
+      await compute.getByText("· 1.16.0", { exact: true }).waitFor();
+      if (width === 390 && scheme === "light") {
+        for (const { use, label } of [
+          { use: { status: "unused" }, label: "○ Cloud · worker · Not used yet" },
+          { use: { status: "failed", at: spendingReadAt, by: "machine", name: "worker-1", reason: "timed out" }, label: "✗ Cloud · worker · Failed" },
+          { use: { status: "worked", at: spendingReadAt, step: "check", endState: "checked" }, label: "✓ Cloud · worker · Worked" },
+        ] as const) {
+          computeUse = use;
+          await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+          const line = compute.getByText(label, { exact: use.status === "unused" });
+          await line.waitFor();
+          if (use.status === "failed") await compute.getByText("Machine worker-1 · timed out", { exact: true }).waitFor();
+          await line.scrollIntoViewIfNeeded();
+          await shot("binding-" + use.status);
+        }
+        computeUnbound = true;
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await compute.getByText("⚠ compute droplet · Not bound", { exact: true }).waitFor();
+        await compute.getByText("Its connection ended", { exact: true }).waitFor();
+      }
       const computeSummary = compute.getByRole("group", { name: "Workflow summary", exact: true });
       const empty = compute.getByRole("group", { name: "Where runs stopped" });
       await compute.getByText("0 tasks", { exact: true }).waitFor();
