@@ -18,8 +18,8 @@ jobs:
       contents: read
       id-token: write
   browser:
-    name: Verify browser suites and Android export
-    if: github.ref == 'refs/heads/check/workflow-canvas-browser'
+    name: Verify Workflows member fixtures and Android export
+    if: github.ref == 'refs/heads/check/workflow-canvas-android'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -31,13 +31,15 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run jive:cicd:build
-      - run: bunx playwright install-deps chromium
-      - name: Browser suites
-        run: |
-          mkdir -p .e2e-home .e2e/tmp
-          HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/tmp" bun run test:e2e
       - name: Android export
         run: bunx expo export --platform android --output-dir .e2e/android-canvas
+      - run: bunx playwright install-deps chromium
+      - name: Workflows browser fixtures
+        run: |
+          mkdir -p .e2e-home .e2e/tmp
+          export HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/tmp" PLAYWRIGHT_BROWSERS_PATH="$PWD/.e2e/browsers"
+          bunx playwright install --only-shell chromium
+          bun test e2e/workflowPage.test.ts e2e/workflowSetup.test.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:
