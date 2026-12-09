@@ -165,9 +165,9 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
           case "connectors:groups":
             value = { canConnect: installed, categories: [{
               kind: "compute", name: "Compute", connectors: [{
-                mount: "computeCloud", system: "cloud", name: "Cloud", connectHosts: [], connect: null,
+                mount: "computeDigitalOcean", system: "digitalocean", name: "DigitalOcean", connectHosts: [], connect: null,
                 resourceTypes: ["droplet"],
-                connections: [{ connectionId: "computeCloud:account", accountName: "fixture", resources: null }],
+                connections: [{ connectionId: "computeDigitalOcean:account", accountName: "fixture", resources: null }],
               }],
             }] };
             break;
@@ -209,7 +209,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             value = args.workflow === "computeCheck" ? [{
               name: "worker", provider: "compute", type: "droplet",
               ...(computeUnbound ? { status: "unbound", reason: "Its connection ended" } : {
-                status: "bound", binding: { connection: "computeCloud:account", provider: "compute", type: "droplet", instance: "worker" },
+                status: "bound", binding: { connection: "computeDigitalOcean:account", provider: "compute", type: "droplet", instance: "jive-compute-test" },
                 ...(computeUse === undefined ? {} : { use: computeUse }),
               }),
             }] : [];
@@ -542,14 +542,15 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await workflowTabs.getByRole("tab", { name: "skillRefinement", exact: true }).click();
       await options.getByRole("button", { name: "computeCheck", exact: true }).click();
       const compute = page.getByRole("group", { name: "Workflow computeCheck", exact: true });
-      await compute.getByText("Cloud · worker · unknown", { exact: true }).waitFor();
+      await compute.getByText("DigitalOcean · jive-compute-test · unknown", { exact: true }).waitFor();
       await compute.getByRole("link", { name: "@jive-sh/workflow-platform" }).waitFor();
       await compute.getByText("· 1.16.0", { exact: true }).waitFor();
       if (width === 390 && scheme === "light") {
+        await shot("package-and-binding-unknown");
         for (const { use, label } of [
-          { use: { status: "unused" }, label: "○ Cloud · worker · Not used yet" },
-          { use: { status: "failed", at: spendingReadAt, by: "machine", name: "worker-1", reason: "timed out" }, label: "✗ Cloud · worker · Failed" },
-          { use: { status: "worked", at: spendingReadAt, step: "check", endState: "checked" }, label: "✓ Cloud · worker · Worked" },
+          { use: { status: "unused" }, label: "○ DigitalOcean · jive-compute-test · Not used yet" },
+          { use: { status: "failed", at: spendingReadAt, by: "machine", name: "worker-1", reason: "timed out" }, label: "✗ DigitalOcean · jive-compute-test · Failed" },
+          { use: { status: "worked", at: spendingReadAt, step: "check", endState: "checked" }, label: "✓ DigitalOcean · jive-compute-test · Worked" },
         ] as const) {
           computeUse = use;
           await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -563,6 +564,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await compute.getByText("⚠ compute droplet · Not bound", { exact: true }).waitFor();
         await compute.getByText("Its connection ended", { exact: true }).waitFor();
+        await shot("binding-unbound");
       }
       const computeSummary = compute.getByRole("group", { name: "Workflow summary", exact: true });
       const empty = compute.getByRole("group", { name: "Where runs stopped" });
