@@ -84,9 +84,11 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel = 
 
   if (kind !== undefined && chosen?.connector !== undefined) {
     const connector = chosen.connector;
+    const requested = connector.offers.filter(({ provider }) => provider === kind);
     return <YStack px="4" py="3" gap="3">
-      {signsInHere(connector) ? <ConnectorConnection key={connector.mount}
+      {requested.length > 0 && signsInHere(connector) ? <ConnectorConnection key={connector.mount}
         organization={organization} mount={connector.mount} name={connector.system} declaration={connector.connect}
+        requested={requested}
         fields={fields} cancelLabel={cancelLabel} onProgress={onProgress} onCancel={onCancel} onConnected={(connectionId) => onConnected(kind, connectionId)} /> : <>
         {fields}
         <Dim>{connector.connectHosts.includes("extension") && !connector.connectHosts.includes("app") ? "Extension only" : "Sign-in unavailable"}</Dim>

@@ -1,0 +1,29 @@
+name: Connector resource check
+on:
+  push:
+    branches: [check/connector-page-0602]
+permissions:
+  contents: read
+concurrency:
+  group: connector-page-0602
+  cancel-in-progress: true
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run jive:cicd:build
+      - run: bun run jive:cicd:audit
+      - run: bun x playwright install-deps chromium
+      - run: bun run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: browser-screenshots
+          path: .e2e/layout
+          include-hidden-files: true

@@ -1,0 +1,44 @@
+import { expect, test } from "bun:test";
+import { droppedResourcesText, enabledResources, offerGroups, requestedResources, resourceKey, type ConnectorOffer } from "./connectorResources";
+
+const offer = (provider: string, resourceType: string, label: string): ConnectorOffer =>
+  ({ provider, resourceType, label, description: "", permissions: [] });
+const repositories = offer("git-host", "repository", "Repositories");
+const organizations = offer("git-host", "organization", "Organizations");
+const pages = offer("static-site-host", "site", "Pages sites");
+const offers = [repositories, organizations, pages];
+const keys = (...chosen: ReadonlyArray<ConnectorOffer>) => new Set(chosen.map(resourceKey));
+
+test("group offers under their provider's name, in the server's order", () => {
+  expect(offerGroups(offers)).toEqual([
+    { provider: "git-host", name: "Git host", offers: [repositories, organizations] },
+    { provider: "static-site-host", name: "Static site host", offers: [pages] },
+  ]);
+  expect(offerGroups([])).toEqual([]);
+});
+
+test("label what a connection has as its connector offers it, and a type no longer offered by its own name", () => {
+  expect(enabledResources({ offers, enabled: [{ provider: "static-site-host", resourceType: "site" }, { provider: "compute", resourceType: "worker" }] })).toEqual([
+    { provider: "static-site-host", resourceType: "site", label: "Pages sites", providerName: "Static site host" },
+    { provider: "compute", resourceType: "worker", label: "Worker", providerName: "Compute" },
+  ]);
+});
+
+test("request every checked offer in the server's order, and nothing when none is checked", () => {
+  expect(requestedResources({ offers, checked: keys() })).toBeUndefined();
+  expect(requestedResources({ offers, checked: keys(pages, repositories) })).toEqual([
+    { provider: "git-host", resourceType: "repository" },
+    { provider: "static-site-host", resourceType: "site" },
+  ]);
+  expect(requestedResources({ offers, checked: new Set(["compute/worker"]) })).toBeUndefined();
+});
+
+test.each([
+  { name: "everything it has is checked again", checked: [repositories, organizations, pages], text: undefined },
+  { name: "one is left out", checked: [repositories, pages], text: "Organizations stop working, because they aren’t checked." },
+  { name: "two are left out", checked: [pages], text: "Repositories and Organizations stop working, because they aren’t checked." },
+  { name: "three are left out", checked: [], text: "Repositories, Organizations and Pages sites stop working, because they aren’t checked." },
+])("say what stops working when $name", ({ checked, text }) => {
+  const enabled = enabledResources({ offers, enabled: offers });
+  expect(droppedResourcesText({ enabled, requested: checked })).toBe(text);
+});

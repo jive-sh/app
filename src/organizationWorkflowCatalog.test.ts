@@ -6,14 +6,14 @@ const repository = { type: "repository", id: "repo", name: "org/source" };
 const unrelated = { type: "board", id: "board", name: "Tickets" };
 const groups: ConnectorGroups = { canConnect: true, categories: [
   { kind: "git-host", name: "Git host", connectors: [
-    { mount: "gitHostGithub", system: "github", name: "GitHub", connect: null, connectHosts: ["app"], resourceTypes: ["repository", "board"], connections: [
-      { connectionId: "github:private", accountName: "Org", resources: [repository, unrelated] },
+    { mount: "gitHostGithub", system: "github", name: "GitHub", connect: null, connectHosts: ["app"], resourceTypes: ["repository", "board"], offers: [], connections: [
+      { connectionId: "github:private", accountName: "Org", resources: [repository, unrelated], enabled: [] },
     ] },
-    { mount: "gitHostAnother", system: "another", name: "Another host", connect: null, connectHosts: [], resourceTypes: ["repository"], connections: [] },
+    { mount: "gitHostAnother", system: "another", name: "Another host", connect: null, connectHosts: [], resourceTypes: ["repository"], offers: [], connections: [] },
   ] },
   { kind: "task-board", name: "Task board", connectors: [
-    { mount: "taskBoardJira", system: "jira", name: "Jira", connect: null, connectHosts: [], resourceTypes: ["repository"], connections: [
-      { connectionId: "jira:private", accountName: "Org", resources: [repository] },
+    { mount: "taskBoardJira", system: "jira", name: "Jira", connect: null, connectHosts: [], resourceTypes: ["repository"], offers: [], connections: [
+      { connectionId: "jira:private", accountName: "Org", resources: [repository], enabled: [] },
     ] },
   ] },
 ] };
