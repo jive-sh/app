@@ -24,10 +24,10 @@ export function OrganizationSpendingLimit({ organization, canManage }: {
 
   const save = async (input: string) => {
     if (saving || !canManage) return;
-    const raw = input.trim().replace(",", ".");
+    const raw = input.trim();
     const limit = Number(raw);
     if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) || !SpendingLimit.isValidSpendingLimit(limit)) {
-      setProblem("Enter a non-negative number.");
+      setProblem("Enter a non-negative number without commas.");
       return;
     }
     setSaving(true);

@@ -267,7 +267,11 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       const input = spending.getByRole("textbox", { name: "Limit", exact: true });
       await input.fill("");
       await spending.getByRole("button", { name: "Save limit" }).click();
-      await spending.getByText("Enter a non-negative number.", { exact: true }).waitFor();
+      await spending.getByText("Enter a non-negative number without commas.", { exact: true }).waitFor();
+      expect(spendingCalls).toEqual([]);
+      await input.fill("1,000");
+      await spending.getByRole("button", { name: "Save limit" }).click();
+      await spending.getByText("Enter a non-negative number without commas.", { exact: true }).waitFor();
       expect(spendingCalls).toEqual([]);
       await input.fill("550.5");
       await spending.getByRole("button", { name: "Save limit" }).click();
