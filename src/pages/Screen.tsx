@@ -7,6 +7,7 @@ import { topInset } from "../insets/topInset";
 import { RevealContext } from "../keyboard/context";
 import { coveredBy, revealBy } from "../keyboard/reveal";
 import { runningVersion, runningVersionText } from "../runningVersion";
+import { SiteHeader } from "../siteHeader";
 import { useAppearance, type Scheme } from "../theme";
 import { ActionButton, ErrorText, Text } from "../theme/components";
 import { ScrollView, YStack } from "../theme/tamagui";
@@ -73,9 +74,9 @@ export function Screen({ children, sessionProblem }: { readonly children: ReactN
 }
 
 /**
- * A page: an optional header that stays at the top, under Android's status bar, and content that scrolls below it. The
- * page ends with the line naming the code that runs (`runningVersion`) and, in the app, what it is doing about a newer
- * version.
+ * A page: the website's header (`siteHeader`) and an optional header of its own, which stay at the top, under
+ * Android's status bar, and content that scrolls below them. The page ends with the line naming the code that runs
+ * (`runningVersion`) and, in the app, what it is doing about a newer version.
  */
 export function Page({ header, children }: { readonly header?: ReactNode; readonly children: ReactNode }) {
   const versionText = useContext(VersionTextContext);
@@ -106,7 +107,7 @@ export function Page({ header, children }: { readonly header?: ReactNode; readon
   }, [keyboardTop, reveal]);
   return (
     <>
-      <YStack pt={TOP_INSET} bg={header === undefined ? "background" : "strip-background"}>{header}</YStack>
+      <YStack pt={TOP_INSET} bg={header === undefined ? "background" : "strip-background"}><SiteHeader />{header}</YStack>
       <View ref={area} style={{ flex: 1 }}>
       <ScrollView ref={scroller as never} flex={1} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }} scrollEventThrottle={16} onScroll={({ nativeEvent }) => { offset.current = nativeEvent.contentOffset.y; }}>
         <RevealContext.Provider value={reveal}><YStack grow={1} shrink={0}>

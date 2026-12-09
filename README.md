@@ -50,6 +50,24 @@ and `index.ts` for the app, which Metro picks by platform:
 | `src/appUpdate` | Nothing to do: the website runs what it was served | On launch and each return to the front: checks, downloads and restarts into a newer version by itself, once per update, never while a sign-in request, a passkey prompt or a form with text is open (`useHoldRestart`, `withoutRestart`); the version line says which of these it is doing, and each finished check is reported in the device's check-in |
 | `src/appBuildUpdate` | Nothing to do | On launch and each return to the front: reads `https://jive.sh/install-links.json`, and when the build it names runs a newer runtime than the installed APK, fetches that build once by itself, never while a sign-in request, a passkey prompt or a form with text is open: the app's own installer hands it to Android's package installer in builds that carry one (`JiveAppInstaller`), and older builds open its APK in the browser. Every page then ends with **Install the new app build** and the version line reads New app build <runtime>; the device's check-in reports `newBuildFetched` |
 | `src/runningVersion` | This package's version | This package's version, the runtime version and channel, and the running update's id and publish time (`expo-updates`) |
+| `src/siteHeader` | Jive's header above every page: the mark (`jiveMark.ts`) and "Jive", in the theme's text colour | None: Android shows the mark as the app's icon |
+
+## The mark
+
+Jive's mark is the letters j and i joined over their tops by one line of a workflow: a decision diamond over the j
+and an end state, a ring around a dot, over the i (Alex chose it as concept E of the
+[Jive logo](https://docs.google.com/document/d/1hjTnqlTLdCUDGOZ39RR8h49vixUfOmVLhHpPnJrQk6w/edit?tab=t.jicsny49m1xj)
+proposal). It is one colour, so nothing rests on colour. `src/siteHeader/jiveMark.ts` draws it, the website's header
+draws it from there, and the images below were rendered from the same drawing:
+
+| File | Where it shows |
+| --- | --- |
+| `assets/icon.png` | The launcher icon on Androids without adaptive icons: the light mark on #111111 |
+| `assets/adaptive-icon-foreground.png`, `assets/adaptive-icon-monochrome.png` | The adaptive icon over #111111, and the single-colour layer Android tints for themed icons |
+| `assets/splash-light.png`, `assets/splash-dark.png` | The splash (`expo-splash-screen`), on the light (#ffffff) or dark (#121212) background |
+| `public/favicon.ico` | The website's favicon at 16, 32 and 48 px, drawn with heavier strokes so it stays readable at 16 px |
+
+The icon and splash are native, so changing them takes a new runtime version (`expo.version` in `app.json`).
 
 ## How a comment on a workflow is answered
 
