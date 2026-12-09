@@ -11,10 +11,12 @@ export function fixtureGitHubGroup({ connected, owner, account = "fixture-accoun
     categories: [{
       kind: "git-host", name: "Git host", packageName: "jive-abstract-connector-git-host",
       connectors: [{
-        system: "github", name: "GitHub", connectHosts: ["app"], resourceTypes: ["repository"],
+        mount: "github", system: "github", name: "GitHub", connectHosts: ["app"], resourceTypes: ["repository"],
+        offers: [{ provider: "git-host", resourceType: "repository", label: "Repositories", description: "Git repositories", permissions: ["write"] }],
         connect: { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] },
         connections: connected ? [{
           connectionId: "fixture-connection", accountName: account,
+          enabled: [{ provider: "git-host", resourceType: "repository" }],
           resources: repositories.map((name) => ({ type: "repository", id: "repo:" + name, name })),
         }] : [],
       }],

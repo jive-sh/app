@@ -92,6 +92,26 @@ export function Switch({ name, on, onPress }: { readonly name: string; readonly 
   );
 }
 
+/** A checkbox drawn as a full-width row. */
+export function CheckboxRow({ name, checked, disabled, onPress }: {
+  readonly name: string;
+  readonly checked: boolean;
+  readonly disabled?: boolean;
+  readonly onPress: () => void;
+}) {
+  return (
+    <XStack role="checkbox" tabIndex={disabled ? -1 : 0} aria-label={name} aria-checked={checked}
+      aria-disabled={disabled} onPress={disabled ? undefined : onPress} cursor={disabled ? "default" : "pointer"}
+      borderBottomWidth={1} borderColor="line-color" px="4" minH={48} items="center" gap="3">
+      <XStack w={22} h={22} rounded={RADIUS_SMALL} borderWidth={2} borderColor={checked ? "primary-background" : "border-color"}
+        bg={checked ? "primary-background" : "transparent"} items="center" justify="center" opacity={disabled ? 0.55 : 1}>
+        {checked ? <Text color="primary-color" fontSize={14} fontWeight={WEIGHT_STRONG}>✓</Text> : null}
+      </XStack>
+      <Text fontSize={16} flex={1}>{name}</Text>
+    </XStack>
+  );
+}
+
 /** One fact of an organization: its name, and what it is beside it. A dense one is a line of a list, its figure at the right edge. */
 export function Fact({ name, dense, children }: { readonly name: string; readonly dense?: boolean; readonly children: ReactNode }) {
   return (

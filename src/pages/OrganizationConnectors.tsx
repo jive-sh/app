@@ -1,158 +1,246 @@
-import { useEffect, useRef, useState } from "react";
-import { connectorKinds, disconnectConnection, reassignRepositoryAccount, signsInHere, useConnectorKinds, useConnectorPackages, useOrganizationConnectorGroups, type Connector, type ConnectorAccount, type ConnectorGroups } from "../organizationConnectorsData";
+import { useRef, useState } from "react";
+import { connectorKinds, disconnectConnection, installedConnectors, reassignRepositoryAccount, signsInHere, useConnectorKinds, useConnectorPackageNames, useConnectorRequestWarning, useOrganizationConnectorGroups, type Connector, type ConnectorAccount, type ConnectorGroups } from "../organizationConnectorsData";
 import { useHoldRestart, withoutRestart } from "../appUpdate";
+import { droppedResourcesText, enabledResources, offerGroups, requestedResources, resourceKey } from "../connectorResources";
+import type { RequestedResource } from "../connectorResources";
 import { addDependency, useDependencyAdditions, useInstallAvailability, type DependencyCommit } from "../organizationDependenciesData";
 import { failureOf } from "../problem";
 import type { Organization } from "../session";
-import { Dropdown, type DropdownOption } from "../theme/Dropdown";
-import { ActionButton, Actions, ErrorText, Text, TextField, Value } from "../theme/components";
-import { DenseRow, Dim, Row } from "../theme/rows";
+import { ActionButton, Actions, ErrorText, Text, Value } from "../theme/components";
+import { CheckboxRow, DenseRow, Dim, Row, RowLabel, RowName } from "../theme/rows";
+import { BORDER_WIDTH, RADIUS_CONTROL, WEIGHT_STRONG } from "../theme/shape";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { CommitLink } from "./AddConnector";
 import { ConnectorField } from "./ConnectorField";
 import { ConnectorConnection } from "./ConnectorConnection";
 import { NpmTrustedPublishing } from "./NpmTrustedPublishing";
-import { connectorKindDetail } from "./organizationTexts";
 import type { OrganizationPageProps } from "./organizationTabs";
 
-export type ConnectorSelection = { readonly kind: string; readonly provider?: string; readonly account?: string };
-const CREATE_NEW = "create new";
+/** The connector whose page is open, by the account type it signs in to (`github`), and which of its accounts is shown. */
+export type ConnectorSelection = { readonly system?: string; readonly account?: string };
+
+/** A connector on the Connectors tab: installed on the organization's server, or only published as `jive-connector-<system>`. */
+type ConnectorEntry = { readonly system: string; readonly name: string; readonly packageName: string; readonly connector: Connector | undefined };
+
+const connectorPackagePrefix = "jive-connector-";
 
 export function OrganizationConnectors({ organization, connectorSelection, onConnectorSelectionChange }: OrganizationPageProps) {
   const read = useOrganizationConnectorGroups({ organization });
-  const index = useConnectorKinds();
-  const error = read.status === "error" ? read.error : index.status === "error" ? index.error : undefined;
+  const abstracts = useConnectorKinds();
+  const packages = useConnectorPackageNames();
+  const error = read.status === "error" ? read.error : abstracts.status === "error" ? abstracts.error : packages.status === "error" ? packages.error : undefined;
   if (error !== undefined) return <Row><ErrorText mt="0" text="left">{failureOf(error)}</ErrorText></Row>;
-  if (read.status !== "success" || index.status !== "success") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
-  return <ConnectorCatalog organization={organization} catalog={read.data} kinds={connectorKinds(index.data)}
-    selection={connectorSelection} setSelection={onConnectorSelectionChange} />;
+  if (read.status !== "success" || abstracts.status !== "success" || packages.status !== "success") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
+  const entries = connectorEntries({ groups: read.data, kinds: connectorKinds(abstracts.data), packages: packages.data });
+  const open = entries.find(({ system }) => system === connectorSelection?.system);
+  if (open === undefined) return <ConnectorList entries={entries} onOpen={(system) => onConnectorSelectionChange({ system })} />;
+  return <ConnectorPage key={open.system} organization={organization} catalog={read.data} entry={open} account={connectorSelection?.account}
+    onAccount={(account) => onConnectorSelectionChange({ system: open.system, account })}
+    onBack={() => onConnectorSelectionChange({})} />;
 }
 
-function ConnectorCatalog({ organization, catalog, kinds: indexedKinds, selection, setSelection }: {
+/**
+ * Every installed connector, and every published one-per-account-type connector the organization hasn't installed.
+ * A package named for a provider kind and a system (`jive-connector-git-host-github`) is the layout before
+ * jive-abstract-connector 0.10.0, which one connector per account type replaces, so the tab doesn't offer it.
+ */
+function connectorEntries(input: {
+  readonly groups: ConnectorGroups;
+  readonly kinds: ReadonlyArray<string>;
+  readonly packages: ReadonlyArray<{ readonly name: string }>;
+}): ReadonlyArray<ConnectorEntry> {
+  const installed: Array<ConnectorEntry> = installedConnectors(input.groups).map((connector) => ({
+    system: connector.system, name: connector.name, packageName: connectorPackagePrefix + connector.system, connector,
+  }));
+  const published = input.packages.flatMap(({ name }) => {
+    if (!name.startsWith(connectorPackagePrefix)) return [];
+    const system = name.slice(connectorPackagePrefix.length);
+    const perKind = input.kinds.some((kind) => system.startsWith(kind + "-"));
+    return system === "" || perKind || installed.some((entry) => entry.system === system) ? [] : [{ system, name: system, packageName: name, connector: undefined }];
+  });
+  return [...installed, ...published].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const connectionState = (connector: Connector | undefined) =>
+  connector === undefined ? "Not installed" : connector.connections.length === 0 ? "Not connected" : "Connected";
+
+function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<ConnectorEntry>; readonly onOpen: (system: string) => void }) {
+  if (entries.length === 0) return <Row><Dim>None</Dim></Row>;
+  return <>{entries.map(({ system, name, connector }) => {
+    const state = connectionState(connector);
+    return <XStack key={system} role="button" tabIndex={0} aria-label={`Open ${name}, ${state}`} onPress={() => onOpen(system)} cursor="pointer"
+      borderBottomWidth={1} borderColor="line-color" px="4" minH={52} items="center" gap="3">
+      <Text fontSize={16} flex={1}>{name}</Text>
+      <Dim>{state} ›</Dim>
+    </XStack>;
+  })}</>;
+}
+
+/**
+ * One connector's page: the resource types it offers, grouped by provider, each a checkbox that starts unchecked. On a
+ * connected connector, the types its connection already has are listed above them as Enabled, with no checkboxes.
+ * Checking boxes shows what the new credential will be able to do, from the connector itself (`connectors:request`),
+ * and each enabled type it would drop, with a button that signs in for exactly the checked types, replacing the
+ * current credential when there is one.
+ */
+function ConnectorPage({ organization, catalog, entry, account: selectedAccount, onAccount, onBack }: {
   readonly organization: Organization;
   readonly catalog: ConnectorGroups;
-  readonly kinds: readonly string[];
-  readonly selection?: ConnectorSelection;
-  readonly setSelection: (selection: ConnectorSelection) => void;
+  readonly entry: ConnectorEntry;
+  readonly account: string | undefined;
+  readonly onAccount: (account: string | undefined) => void;
+  readonly onBack: () => void;
 }) {
-  const [menu, setMenu] = useState<"kinds" | "connectors">();
-  const [pendingConnection, setPendingConnection] = useState<string>();
-  const [signingIn, setSigningIn] = useState<{ readonly kind: string; readonly connectors: ReadonlyArray<Connector> }>();
-  useHoldRestart(signingIn !== undefined);
-  const pages = catalog.categories.find(({ kind }) => kind === "static-site-host")?.connectors.find(({ system, connections }) =>
-    system === "github-pages" && connections.length === 0);
-  const groups = indexedKinds.map((kind) => ({
-    kind, connectors: catalog.categories.find((category) => category.kind === kind)?.connectors ?? [],
-  }));
-  const firstInstalledKind = catalog.categories.find(({ kind, connectors }) => connectors.length > 0 && indexedKinds.includes(kind))?.kind;
-  const group = groups.find(({ kind }) => kind === (selection?.kind ?? firstInstalledKind)) ?? groups[0];
-  const creating = selection?.provider === CREATE_NEW && group?.kind === selection.kind;
-  const index = useConnectorPackages(group?.kind);
-  const prefix = group === undefined ? undefined : `jive-connector-${group.kind}-`;
-  const providers = index.status !== "success" || prefix === undefined ? [] : index.data.flatMap(({ name }) => {
-    if (!name.startsWith(prefix) || name.length === prefix.length) return [];
-    const system = name.slice(prefix.length);
-    const connector = group?.connectors.find((entry) => entry.system === system);
-    return [{ name, system, connector }];
-  }).sort((a, b) => a.system.localeCompare(b.system));
-  const provider = providers.find(({ name }) => name === selection?.provider)
-    ?? providers.find(({ connector }) => connector !== undefined) ?? providers[0];
-  const chosen = provider?.connector;
-  const account = chosen?.connections.find(({ connectionId }) => connectionId === selection?.account) ?? chosen?.connections[0];
-  const npmTrust = catalog.canConnect && organization.name === "jive-sh" && chosen?.system === "npm";
-  const AccountSection = npmTrust ? NpmTrustedPublishing : PlainAccountSection;
-  const waiting = pendingConnection !== undefined && !catalog.categories.some(({ connectors }) =>
-    connectors.some(({ connections }) => connections.some(({ connectionId }) => connectionId === pendingConnection)));
-  useEffect(() => { if (!waiting) setPendingConnection(undefined); }, [waiting]);
-  const choose = (next: ConnectorSelection) => {
-    setMenu(undefined);
-    setPendingConnection(undefined);
-    setSelection(next);
-    setSigningIn(undefined);
-  };
-  const connected = (kind: string, connectionId: string) => {
-    const mount = connectionId.split(":")[0];
-    const connector = catalog.categories.find((category) => category.kind === kind)?.connectors.find((entry) => entry.mount === mount);
-    choose({ kind, provider: connector === undefined ? undefined : `jive-connector-${kind}-${connector.system}`, account: connectionId });
-    setPendingConnection(connectionId);
-  };
-  const kinds: DropdownOption[] = groups.map(({ kind, connectors }) => ({
-    key: kind, label: kind, detail: connectorKindDetail(connectors), selected: group?.kind === kind,
-    onPress: () => choose({ kind }),
-  }));
-  const options: DropdownOption[] = providers.map((entry) => ({
-    key: entry.name, label: entry.system, detail: entry.connector === undefined ? "(not installed)" : `(${entry.connector.connections.length} connected)`,
-    selected: !creating && provider === entry,
-    onPress: () => { if (group !== undefined) choose({ kind: group.kind, provider: entry.name }); },
-  }));
-  if (group !== undefined && index.status === "success") {
-    options.push({
-      key: CREATE_NEW, label: CREATE_NEW, accent: true, selected: creating,
-      onPress: () => choose({ kind: group.kind, provider: CREATE_NEW }),
-    });
-  }
-
+  const { connector } = entry;
+  const [addingAccount, setAddingAccount] = useState(false);
+  const account = addingAccount ? undefined
+    : connector?.connections.find(({ connectionId }) => connectionId === selectedAccount) ?? connector?.connections[0];
   return <>
-    {kinds.length > 0 ? <Dropdown label="Connector category" listLabel="Connector categories" shown={group?.kind ?? "Connectors"}
-      shownDetail={group === undefined ? undefined : connectorKindDetail(group.connectors)} open={menu === "kinds"}
-      onToggle={() => setMenu(menu === "kinds" ? undefined : "kinds")} options={kinds} /> : null}
-    {!waiting && menu !== "kinds" && options.length > 0 ? <Dropdown label="Connector" listLabel="Connectors"
-      shown={creating ? CREATE_NEW : provider?.system ?? "Connectors"}
-      shownDetail={creating || provider === undefined ? undefined : chosen === undefined ? "(not installed)" : `(${chosen.connections.length} connected)`}
-      open={menu === "connectors"}
-      onToggle={() => setMenu(menu === "connectors" ? undefined : "connectors")} options={options} /> : null}
-    {menu === undefined && signingIn !== undefined ? <YStack px="4" py="3" gap="3">
-      <SignInChain organization={organization} connectors={signingIn.connectors} onCancel={() => setSigningIn(undefined)}
-        onDone={(connectionId) => { connected(signingIn.kind, connectionId); setSigningIn(undefined); }} />
+    <YStack px="4" pt="3" gap="1">
+      <XStack role="link" tabIndex={0} aria-label="Back to Connectors" onPress={onBack} cursor="pointer" self="flex-start" minH={32} items="center">
+        <Dim fontSize={15}>‹ Connectors</Dim>
+      </XStack>
+      <Text fontSize={22} fontWeight={WEIGHT_STRONG}>{entry.name}</Text>
+      {account === undefined ? <Dim fontSize={15}>{connectionState(connector)}</Dim> : null}
     </YStack>
-      : menu === undefined ? waiting ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
-      : index.status === "error" ? <Row><ErrorText mt="0" text="left">{failureOf(index.error)}</ErrorText></Row>
-      : index.status !== "success" && group !== undefined ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
-      : creating && group !== undefined ? <YStack px="4" py="3" gap="2">
-        <Value>Describe the connector you want</Value>
-        <TextField aria-label="Describe the connector you want" render="textarea" multiline minH={90}
-          disabled opacity={0.55}
-          placeholder={`e.g. a ${group.kind} connector for …`} />
-        <XStack items="center" gap="2">
-          <ActionButton emphasis="primary" size="small" disabled onPress={() => {}}>Build with agent</ActionButton>
-          <Text color="muted-color" fontSize={12} fontStyle="italic">Coming soon</Text>
-        </XStack>
-      </YStack>
-      : provider === undefined || group === undefined ? <Row><Dim>None</Dim></Row>
-      : chosen === undefined ? <InstallConnector key={provider.name} organization={organization} label={provider.system} name={provider.name}
-        catalog={catalog} />
-        : account === undefined
-          ? <UnconnectedConnector key={chosen.mount} connector={chosen} canConnect={catalog.canConnect} onConnect={() => {
-            const others = catalog.categories.flatMap(({ connectors }) => connectors.filter((connector) =>
-              connector.mount !== chosen.mount && connector.connections.length === 0 && signsInHere(connector)));
-            setSigningIn({ kind: group.kind, connectors: [chosen, ...others] });
-          }} />
-          : <AccountSection key={account.connectionId} organization={organization} connectionId={account.connectionId}>
-            <YStack px="4" pt="3" gap="2">
-              <Dim>Accounts</Dim>
-              {chosen.connections.map((connection) => {
-                const usedBy = chosen.repositories?.filter((repo) => repo.connectionId === connection.connectionId).map(({ name }) => name);
-                return <YStack key={connection.connectionId} gap="1">
-                  <ActionButton emphasis="secondary" size="small" onPress={() => choose({ kind: group.kind, provider: provider.name, account: connection.connectionId })}>
-                    {(connection === account ? "✓ " : "") + (connection.accountName ?? "Connected account")}
-                  </ActionButton>
-                  {usedBy === undefined ? null : <Dim>Used by: {usedBy.length === 0 ? "None" : usedBy.join(", ")}</Dim>}
-                </YStack>;
-              })}
-              {catalog.canConnect && chosen.system === "github" && pages !== undefined && signsInHere(pages) ?
-                <ActionButton emphasis="primary" size="small"
-                  onPress={() => setSigningIn({ kind: "static-site-host", connectors: [pages] })}>Connect github-pages</ActionButton> : null}
-              {catalog.canConnect && signsInHere(chosen) ? <ActionButton emphasis="secondary" size="small"
-                onPress={() => setSigningIn({ kind: group.kind, connectors: [chosen] })}>+ Connect another account</ActionButton> : null}
-            </YStack>
-            <ConnectedConnector key={account.connectionId} connector={chosen} connection={account}
-              disconnect={catalog.canConnect ? () => disconnectConnection({ organization, connectionId: account.connectionId }) : undefined}
-              reassign={catalog.canConnect ? (repositoryId) => reassignRepositoryAccount({ organization, mount: chosen.mount, connectionId: account.connectionId, repositoryId }) : undefined} />
-          </AccountSection> : null}
+    {connector === undefined
+      ? <InstallConnector organization={organization} label={entry.name} name={entry.packageName} catalog={catalog} />
+      : <>
+        {account === undefined ? null : <ConnectorAccounts connector={connector} account={account} onChoose={(id) => { setAddingAccount(false); onAccount(id); }} />}
+        <ResourceChoices key={account?.connectionId ?? "new"} organization={organization} connector={connector} account={account}
+          canConnect={catalog.canConnect} onConnected={(connectionId) => { setAddingAccount(false); onAccount(connectionId); }} />
+        {account === undefined ? null : <AccountActions organization={organization} catalog={catalog} connector={connector} account={account}
+          onAddAccount={() => setAddingAccount(true)} />}
+      </>}
   </>;
 }
 
-function PlainAccountSection({ children }: Parameters<typeof NpmTrustedPublishing>[0]) { return <>{children}</>; }
+/** The connected account, or each one with the shown one marked ✓ when the organization connected several. */
+function ConnectorAccounts({ connector, account, onChoose }: {
+  readonly connector: Connector;
+  readonly account: ConnectorAccount;
+  readonly onChoose: (connectionId: string) => void;
+}) {
+  if (connector.connections.length === 1) return <XStack borderBottomWidth={1} borderColor="line-color" px="4" py="3" gap="3" items="center">
+    <Text fontSize={15} flex={1}>Account</Text>
+    <Dim>{account.accountName === null ? "Connected" : `${account.accountName} · Connected`}</Dim>
+  </XStack>;
+  return <>
+    <RowLabel>Accounts</RowLabel>
+    {connector.connections.map((connection) => <XStack key={connection.connectionId} role="radio" tabIndex={0} aria-checked={connection === account}
+      aria-label={connection.accountName ?? "Connected account"} onPress={() => onChoose(connection.connectionId)} cursor="pointer"
+      borderBottomWidth={1} borderColor="line-color" px="4" py="3" gap="3" items="center">
+      <Text fontSize={15} flex={1}>{connection.accountName ?? "Connected account"}</Text>
+      <Dim>{connection === account ? "✓ Shown" : "Connected"}</Dim>
+    </XStack>)}
+  </>;
+}
+
+function ResourceChoices({ organization, connector, account, canConnect, onConnected }: {
+  readonly organization: Organization;
+  readonly connector: Connector;
+  readonly account: ConnectorAccount | undefined;
+  readonly canConnect: boolean;
+  readonly onConnected: (connectionId: string) => void;
+}) {
+  const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set());
+  const [signingInFor, setSigningInFor] = useState<ReadonlyArray<RequestedResource>>();
+  useHoldRestart(signingInFor !== undefined || checked.size > 0);
+  const offers = connector.offers;
+  const enabled = enabledResources({ offers, enabled: account?.enabled ?? [] });
+  const requested = signingInFor ?? requestedResources({ offers, checked });
+  const warning = useConnectorRequestWarning({ organization, mount: connector.mount, requested: canConnect ? requested : undefined });
+  const dropped = requested === undefined ? undefined : droppedResourcesText({ enabled, requested });
+  const toggle = (key: string) => setChecked((before) => {
+    const next = new Set(before);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
+  const replacing = account !== undefined;
+  const groupLabel = (name: string) => <RowLabel textTransform="uppercase" letterSpacing={0.8} pb="1">{name}</RowLabel>;
+  return <>
+    {replacing ? <YStack>
+      {groupLabel("Enabled")}
+      {enabled.length === 0 ? <Row><Dim>None</Dim></Row> : enabled.map((resource) => <XStack key={resourceKey(resource)} role="group" aria-label={`${resource.label}, ${resource.providerName}, enabled`}
+        borderBottomWidth={1} borderColor="line-color" px="4" minH={48} items="center" gap="3">
+        <Text fontSize={16} flex={1}>{resource.label}</Text>
+        <Dim>{resource.providerName}</Dim>
+      </XStack>)}
+    </YStack> : null}
+    {offers.length === 0 ? <Row><Dim>No resources</Dim></Row> : offerGroups(offers).map((group) => <YStack key={group.provider}>
+      {groupLabel(replacing ? `New sign-in · ${group.name}` : group.name)}
+      {group.offers.map((offer) => {
+        const key = resourceKey(offer);
+        return <CheckboxRow key={key} name={offer.label} checked={checked.has(key)} disabled={!canConnect || signingInFor !== undefined} onPress={() => toggle(key)} />;
+      })}
+    </YStack>)}
+    {requested === undefined || !canConnect ? null : <YStack px="4" py="3" gap="3">
+      <YStack borderWidth={BORDER_WIDTH} borderStyle="dashed" borderColor="border-color" rounded={RADIUS_CONTROL} p="3" gap="1">
+        <Text fontSize={15} fontWeight={WEIGHT_STRONG}>{replacing ? "New token replaces the current one" : `${connector.name} will grant`}</Text>
+        {warning.status === "success" ? <Text fontSize={15}>{dropped === undefined ? warning.data.warning : `${warning.data.warning} ${dropped}`}</Text>
+          : warning.status === "error" ? <ErrorText mt="0" text="left">{failureOf(warning.error)}</ErrorText>
+          : <Spinner color="color" self="flex-start" />}
+      </YStack>
+      {!signsInHere(connector) ? <Dim>Sign-in unavailable</Dim>
+        : signingInFor !== undefined ? <ConnectorConnection organization={organization} mount={connector.mount} name={connector.name} declaration={connector.connect}
+          requested={signingInFor} fields={null} cancelLabel="Cancel" startAtOnce onCancel={() => setSigningInFor(undefined)}
+          onConnected={(connectionId) => { setSigningInFor(undefined); setChecked(new Set()); onConnected(connectionId); }} />
+        : <Actions>
+          <ActionButton emphasis="primary" disabled={warning.status !== "success"} onPress={() => setSigningInFor(requested)}>
+            {replacing ? "Create new token" : `Sign in to ${connector.name}`}
+          </ActionButton>
+        </Actions>}
+    </YStack>}
+  </>;
+}
+
+/** What else an owner does with a connected account: npm's trusted publishing, which repositories use it, another account, disconnecting. */
+function AccountActions({ organization, catalog, connector, account, onAddAccount }: {
+  readonly organization: Organization;
+  readonly catalog: ConnectorGroups;
+  readonly connector: Connector;
+  readonly account: ConnectorAccount;
+  readonly onAddAccount: () => void;
+}) {
+  const npmTrust = catalog.canConnect && organization.name === "jive-sh" && connector.system === "npm";
+  const disconnect = catalog.canConnect ? () => disconnectConnection({ organization, connectionId: account.connectionId }) : undefined;
+  const actions = <AccountManagement key={account.connectionId} connector={connector} account={account} disconnect={disconnect}
+    onAddAccount={catalog.canConnect && signsInHere(connector) ? onAddAccount : undefined}
+    reassign={catalog.canConnect ? (repositoryId) => reassignRepositoryAccount({ organization, mount: connector.mount, connectionId: account.connectionId, repositoryId }) : undefined} />;
+  return npmTrust ? <NpmTrustedPublishing organization={organization} connectionId={account.connectionId}>{actions}</NpmTrustedPublishing> : actions;
+}
+
+function AccountManagement({ connector, account, disconnect, reassign, onAddAccount }: {
+  readonly connector: Connector;
+  readonly account: ConnectorAccount;
+  readonly disconnect?: () => Promise<void>;
+  readonly reassign?: (repositoryId: string) => Promise<void>;
+  readonly onAddAccount?: () => void;
+}) {
+  const [working, setWorking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  if (disconnect === undefined && onAddAccount === undefined && (connector.repositories === undefined || reassign === undefined)) return null;
+  return <YStack px="4" py="3" gap="3">
+    {connector.repositories === undefined ? null : <YStack gap="1">
+      <Dim>Used by</Dim>
+      <Value>{connector.repositories.filter((repo) => repo.connectionId === account.connectionId).map(({ name }) => name).join(", ") || "None"}</Value>
+      <RepositoryUsage key={account.connectionId} repositories={connector.repositories} connectionId={account.connectionId} reassign={reassign} />
+    </YStack>}
+    <Actions>
+      {onAddAccount === undefined ? null : <ActionButton emphasis="secondary" size="small" onPress={onAddAccount}>+ Connect another account</ActionButton>}
+      {disconnect === undefined ? null : working ? <Spinner color="color" /> : confirming ? <>
+        <ActionButton emphasis="secondary" size="small" label={`Confirm disconnect ${connector.name}`} onPress={() => {
+          setWorking(true);
+          setProblem(undefined);
+          void disconnect().catch((error) => setProblem(failureOf(error))).finally(() => { setWorking(false); setConfirming(false); });
+        }}>Disconnect</ActionButton>
+        <ActionButton emphasis="secondary" size="small" onPress={() => setConfirming(false)}>Cancel</ActionButton>
+      </> : <ActionButton emphasis="secondary" size="small" label={`Disconnect ${connector.name}`} onPress={() => setConfirming(true)}>Disconnect</ActionButton>}
+    </Actions>
+    {problem === undefined ? null : <DenseRow><ErrorText mt="0" text="left">{problem}</ErrorText></DenseRow>}
+  </YStack>;
+}
 
 function InstallConnector({ organization, label, name, catalog }: {
   readonly organization: Organization;
@@ -199,88 +287,6 @@ function InstallConnector({ organization, label, name, catalog }: {
       <CommitLink commit={commit} />
     </>}
     {problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>}
-  </YStack>;
-}
-
-const resourceLabel = (type: string) => {
-  const plural = type.endsWith("y") ? type.slice(0, -1) + "ies" : type.endsWith("s") ? type : type + "s";
-  return plural.charAt(0).toUpperCase() + plural.slice(1).replaceAll("-", " ");
-};
-
-/**
- * A connector the organization installed and hasn't connected, with its Connect button for an owner when the app can
- * run its sign-in. Connect starts this connector's sign-in, then every other installed connector's that has no
- * connection and signs in by device code, one after another on one screen (`SignInChain`).
- */
-function UnconnectedConnector({ connector, canConnect, onConnect }: {
-  readonly connector: Connector;
-  readonly canConnect: boolean;
-  readonly onConnect: () => void;
-}) {
-  const available = signsInHere(connector);
-  return <YStack px="4" py="3" gap="2">
-    <Dim>Account</Dim>
-    <Value>{available || !canConnect ? "⚠ Not connected" : "⚠ Not connected · Sign-in unavailable"}</Value>
-    {canConnect && available ? <Actions>
-      <ActionButton emphasis="primary" size="small" onPress={onConnect}>{`Connect ${connector.system}`}</ActionButton>
-    </Actions> : null}
-  </YStack>;
-}
-
-/** Device-code sign-ins of several connectors, one after another on one screen; `onDone` gets the first one's connection. */
-function SignInChain({ organization, connectors, onCancel, onDone }: {
-  readonly organization: Organization;
-  readonly connectors: ReadonlyArray<Connector>;
-  readonly onCancel: () => void;
-  readonly onDone: (connectionId: string) => void;
-}) {
-  const [connected, setConnected] = useState<ReadonlyArray<string>>([]);
-  const current = connectors[connected.length];
-  if (current === undefined || current.connect === null) return null;
-  const chain = connectors.map((connector, index) => ({
-    name: connector.system,
-    state: index < connected.length ? "connected" as const : index === connected.length ? "waiting" as const : "next" as const,
-  }));
-  return <ConnectorConnection key={current.mount} organization={organization} mount={current.mount} name={current.system} declaration={current.connect}
-    fields={null} cancelLabel="Cancel" chain={chain} startAtOnce onCancel={onCancel} onConnected={(connectionId) => {
-      const now = [...connected, connectionId];
-      if (now.length === connectors.length) onDone(now[0]!);
-      else setConnected(now);
-    }} />;
-}
-
-function ConnectedConnector({ connector, connection, disconnect, reassign }: {
-  readonly connector: Connector;
-  readonly connection: ConnectorAccount;
-  readonly disconnect?: () => Promise<void>;
-  readonly reassign?: (repositoryId: string) => Promise<void>;
-}) {
-  const [working, setWorking] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [problem, setProblem] = useState<string>();
-  return <YStack px="4" py="3" gap="2">
-    <Dim>Account</Dim>
-    <Value>{connection.accountName === null ? "✓ Connected" : `${connection.accountName} · ✓ Connected`}</Value>
-    {connector.repositories === undefined ? null : <RepositoryUsage key={connection.connectionId} repositories={connector.repositories}
-      connectionId={connection.connectionId} reassign={reassign} />}
-    {connector.resourceTypes.map((type) => {
-      const resources = connection.resources.filter((resource) => resource.type === type);
-      return <YStack key={type} gap="1">
-        <Dim>{resourceLabel(type)}</Dim>
-        {resources.length === 0 ? <Value>None</Value> : resources.map(({ id, name }) => <Value key={id}>{name}</Value>)}
-      </YStack>;
-    })}
-    {disconnect === undefined ? null : <Actions>
-      {working ? <Spinner color="color" /> : confirming ? <>
-        <ActionButton emphasis="secondary" size="small" label={`Confirm disconnect ${connector.system}`} onPress={() => {
-          setWorking(true);
-          setProblem(undefined);
-          void disconnect().catch((error) => setProblem(failureOf(error))).finally(() => { setWorking(false); setConfirming(false); });
-        }}>Disconnect</ActionButton>
-        <ActionButton emphasis="secondary" size="small" onPress={() => setConfirming(false)}>Cancel</ActionButton>
-      </> : <ActionButton emphasis="secondary" size="small" label={`Disconnect ${connector.system}`} onPress={() => setConfirming(true)}>Disconnect</ActionButton>}
-    </Actions>}
-    {problem === undefined ? null : <DenseRow><ErrorText mt="0" text="left">{problem}</ErrorText></DenseRow>}
   </YStack>;
 }
 

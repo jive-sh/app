@@ -2,7 +2,7 @@ import { actionGeneric, internalQueryGeneric, makeFunctionReference, mutationGen
 import { v } from "convex/values";
 
 const receipt = {
-  package: "jive-connector-task-board-jira",
+  package: "jive-connector-jira",
   version: "0.2.2",
   commit: "a1b2c3d".padEnd(40, "0"),
   repository: "fixture-org/fixture-org-organization",
@@ -37,7 +37,7 @@ export const writeAccessFixture = internalQueryGeneric({
   args: {},
   handler: async (ctx) => {
     const settings = await ctx.db.query("dependencyDeployments").unique();
-    const connected = (await ctx.db.query("connections").collect()).some(({ mount }) => mount === "gitHostGithub");
+    const connected = (await ctx.db.query("connections").collect()).some(({ mount }) => mount === "github");
     return { connected, blocked: settings?.installBlocked };
   },
 });

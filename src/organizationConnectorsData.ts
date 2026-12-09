@@ -3,6 +3,7 @@ import type { ConvexReactClient } from "convex/react";
 import { makeFunctionReference, type FunctionReference } from "convex/server";
 import { ConvexError, convexToJson } from "convex/values";
 import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import type { ConnectorOffer, RequestedResource } from "./connectorResources";
 import type { ConnectorConnectDeclaration, ConnectorSignInResult, WaitingForConnector } from "./connectorSignIn";
 import { useLiveQuery } from "./liveQueries";
 import { Problem } from "./problem";
@@ -16,7 +17,13 @@ import type { Organization } from "./session";
  */
 
 export type ConnectorResource = { readonly type: string; readonly id: string; readonly name: string; readonly url?: string };
-export type ConnectorAccount = { readonly connectionId: string; readonly accountName: string | null; readonly resources: ReadonlyArray<ConnectorResource> };
+export type ConnectorAccount = {
+  readonly connectionId: string;
+  readonly accountName: string | null;
+  readonly resources: ReadonlyArray<ConnectorResource>;
+  /** The resource types this connection's credential was signed in for, which the gate lets its functions act on. */
+  readonly enabled: ReadonlyArray<RequestedResource>;
+};
 export type RepositoryAccount = { readonly id: string; readonly name: string; readonly connectionId: string | null };
 export type Connector = {
   /** The name the organization's server mounts the connector's component under, which its sign-in calls name. */
@@ -26,6 +33,8 @@ export type Connector = {
   readonly connectHosts: ReadonlyArray<"app" | "extension">;
   readonly connect: ConnectorConnectDeclaration | null;
   readonly resourceTypes: ReadonlyArray<string>;
+  /** Every resource type of every provider the connector implements, one checkbox each on its page. */
+  readonly offers: ReadonlyArray<ConnectorOffer>;
   readonly connections: ReadonlyArray<ConnectorAccount>;
   readonly repositories?: ReadonlyArray<RepositoryAccount>;
 };
@@ -44,8 +53,22 @@ export type ConnectorGroups = {
 export const signsInHere = (connector: Connector): connector is Connector & { readonly connect: ConnectorConnectDeclaration } =>
   connector.connect !== null && connector.connect.steps[0].kind === "device-code" && connector.connectHosts.includes("app");
 
-const groups = makeFunctionReference<"query", Record<string, never>, ConnectorGroups>("connectors:groups");
-const startSignIn = makeFunctionReference<"action", { mount: string; inputs: Record<string, string> }, ConnectorSignInResult>("connectors:startSignIn");
+type ListedAccount = Omit<ConnectorAccount, "resources" | "enabled"> & {
+  readonly resources: ReadonlyArray<ConnectorResource | RequestedResource> | null;
+  readonly enabled?: ReadonlyArray<RequestedResource>;
+};
+type ListedGroups = Omit<ConnectorGroups, "categories"> & {
+  readonly categories: ReadonlyArray<Omit<ConnectorGroups["categories"][number], "connectors"> & {
+    readonly connectors: ReadonlyArray<Omit<Connector, "connections" | "offers"> & {
+      readonly offers?: ReadonlyArray<ConnectorOffer>;
+      readonly connections: ReadonlyArray<ListedAccount>;
+    }>;
+  }>;
+};
+
+const groups = makeFunctionReference<"query", Record<string, never>, ListedGroups>("connectors:groups");
+const startSignIn = makeFunctionReference<"action", { mount: string; inputs: Record<string, string>; requested: ReadonlyArray<RequestedResource> }, ConnectorSignInResult>("connectors:startSignIn");
+const request = makeFunctionReference<"query", { mount: string; requested: ReadonlyArray<RequestedResource> }, { warning: string }>("connectors:request");
 const pollSignIn = makeFunctionReference<"action", { mount: string; requestId: string }, ConnectorSignInResult>("connectors:pollSignIn");
 const reassign = makeFunctionReference<"mutation", { mount: string; repositoryId: string; connectionId: string }, boolean>("repositoryAccounts:reassign");
 const disconnect = makeFunctionReference<"action", { connectionId: string }, { status: "disconnected" } | { status: "refused"; reason: string }>("connectors:disconnect");
@@ -108,18 +131,65 @@ export function useOrganizationServerQuery<Args extends Record<string, unknown>,
 export function useOrganizationConnectorGroups({ organization, enabled = true }: { readonly organization: Pick<Organization, "name" | "convexServer">; readonly enabled?: boolean }): OrganizationServerRead<ConnectorGroups> {
   const client = organizationServerOf(organization);
   const read = useOrganizationServerQuery({ client, query: groups, enabled });
-  return client === undefined && enabled ? { status: "error", error: new Problem("Connectors unavailable") } : read;
+  return useMemo(() => {
+    if (client === undefined && enabled) return { status: "error", error: new Problem("Connectors unavailable") };
+    if (read.status !== "success") return read;
+    return {
+      status: "success",
+      data: {
+        ...read.data,
+        categories: read.data.categories.map((category) => ({
+          ...category,
+          connectors: category.connectors.map((connector) => ({
+            ...connector,
+            offers: connector.offers ?? [],
+            connections: connector.connections.map((account) => ({
+              ...account,
+              resources: account.resources?.filter((resource) => "id" in resource) ?? [],
+              enabled: account.enabled ?? account.resources?.filter((resource) => "provider" in resource) ?? [],
+            })),
+          })),
+        })),
+      },
+    };
+  }, [client, enabled, read]);
 }
 
-const abstractConnectorPrefix = "jive-abstract-connector-";
+/** A provider kind's abstract, by the name it has from jive-abstract-connector 0.10.0 on and by the name it had before. */
+const providerAbstractPrefixes = ["jive-abstract-resource-provider-", "jive-abstract-connector-"];
 
 export function connectorKinds(packages: ReadonlyArray<{ readonly name: string }>): string[] {
-  return [...new Set(packages.flatMap(({ name }) =>
-    name.startsWith(abstractConnectorPrefix) && name.length > abstractConnectorPrefix.length
-      ? [name.slice(abstractConnectorPrefix.length)] : []))].sort();
+  return [...new Set(packages.flatMap(({ name }) => providerAbstractPrefixes.flatMap((prefix) =>
+    name.startsWith(prefix) && name.length > prefix.length ? [name.slice(prefix.length)] : [])))].sort();
+}
+
+/**
+ * Each connector the organization installed, once: `connectors:groups` lists a connector under every provider it
+ * implements, so GitHub appears under both git host and static site host.
+ */
+export function installedConnectors(groups: ConnectorGroups): ReadonlyArray<Connector> {
+  const byMount = new Map<string, Connector>();
+  for (const { connectors } of groups.categories) for (const connector of connectors) if (!byMount.has(connector.mount)) byMount.set(connector.mount, connector);
+  return [...byMount.values()];
+}
+
+/** What a sign-in asking for `requested` lets the new credential do, in the outside system's terms, before it starts. */
+export function useConnectorRequestWarning(input: {
+  readonly organization: Pick<Organization, "name" | "convexServer">;
+  readonly mount: string;
+  readonly requested: ReadonlyArray<RequestedResource> | undefined;
+}): OrganizationServerRead<{ warning: string }> {
+  const client = organizationServerOf(input.organization);
+  return useOrganizationServerQuery({
+    client, query: request, enabled: input.requested !== undefined,
+    args: { mount: input.mount, requested: input.requested ?? [] },
+  });
 }
 
 export const useConnectorKinds = () => useLiveQuery(api.packageIndex.list, { kind: "abstraction" });
+
+/** Every published connector package's name, from Jive's public package index. */
+export const useConnectorPackageNames = () => useLiveQuery(api.packageIndex.list, { kind: "connector" });
 
 export const useConnectorPackages = (kind: string | undefined) =>
   useLiveQuery(api.packageIndex.list, kind === undefined ? "skip" : { kind: "connector" });
@@ -139,7 +209,11 @@ export function connectorSignIn(input: { readonly organization: Pick<Organizatio
     return found;
   };
   return {
-    start: (inputs: Record<string, string>) => client().action(startSignIn, { mount: input.mount, inputs }),
+    start: (asked: { readonly inputs: Record<string, string>; readonly requested: ReadonlyArray<RequestedResource> }) =>
+      client().action(startSignIn, {
+        mount: input.mount, inputs: asked.inputs,
+        requested: asked.requested.map(({ provider, resourceType }) => ({ provider, resourceType })),
+      }),
     poll: ({ requestId }: WaitingForConnector) => client().action(pollSignIn, { mount: input.mount, requestId }),
   };
 }
