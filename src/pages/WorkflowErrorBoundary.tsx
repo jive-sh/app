@@ -1,4 +1,5 @@
-import { Component, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
+import { reportWorkflowRenderError } from "../crashReports";
 import { ActionButton, ErrorText } from "../theme/components";
 import { Row } from "../theme/rows";
 
@@ -10,6 +11,10 @@ export class WorkflowErrorBoundary extends Component<{
 }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
+
+  componentDidCatch(cause: Error, { componentStack }: ErrorInfo) {
+    reportWorkflowRenderError(cause, componentStack ?? "");
+  }
 
   render() {
     if (!this.state.failed) return this.props.children;

@@ -2,6 +2,7 @@ import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
+import type { InstalledWorkflow } from "../src/organizationWorkflowView";
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../src/organizationDependencyAdd";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
@@ -10,10 +11,11 @@ import { serveWebsite } from "./support/website";
 const name = "fixture-organization";
 const packageName = "jive-agentic-workflow-example";
 /** The organization's own server's `workflowView:list`: the installed workflows and their counts. */
+const budgets = { agents: { inUse: 0, limit: 3 }, cpu: { inUse: 0, limit: 0 } };
 const installed = [
-  { name: "Skill refinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: [{ end: "Installed", tasks: 8 }], budgets: [] } },
-  { name: "Another workflow", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 3, inSteps: 5, ends: [{ end: "Rejected", tasks: 12 }], budgets: [] } },
-];
+  { name: "Skill refinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: [{ end: "Installed", tasks: 8 }], budgets } },
+  { name: "Another workflow", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 3, inSteps: 5, ends: [{ end: "Rejected", tasks: 12 }], budgets } },
+] satisfies readonly InstalledWorkflow[];
 const views = [{ width: 360, scheme: "dark", style: "flat" }, { width: 412, scheme: "light", style: "boxed" }] as const;
 
 test.each(views)("workflow picker on a $width px phone", async ({ width, scheme, style }) => {
@@ -61,7 +63,9 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
           case "workflowView:workflow": value = null; break;
           case "proposals:list": value = []; break;
           case "workflowComments:list": value = []; break;
-          case "dependencies:installAvailability": value = { available: true }; break;
+          case "dependencies:installAvailability":
+            value = connected ? { available: true } : { available: false, reason: "Needs a git-host account that can write to org/primary" };
+            break;
           case "organizations:workflowCatalog":
             value = { canManage: true, packages: [{
               name: packageName, npmUrl: "https://www.npmjs.com/package/" + packageName, version: "1.0.0", status: "ready",
@@ -100,22 +104,22 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
       const dropdown = page.getByRole("tablist", { name: "Organization workflow", exact: true }).getByRole("tab");
       const list = page.getByRole("list", { name: "Organization workflows", exact: true });
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows");
-      await page.getByText("Installed · 8").waitFor();
+      await page.getByText("Installed 8", { exact: true }).waitFor();
       await page.getByText("No connectors", { exact: true }).waitFor();
       await shot("installed");
       await dropdown.click();
       expect(await list.getByRole("button").allTextContents()).toEqual(["Skill refinement", "Another workflow", ...(ORGANIZATION_DEPENDENCY_ADD_ENABLED ? ["+ Add workflow"] : [])]);
       await shot("installed-list");
       await list.getByRole("button", { name: "Another workflow", exact: true }).click();
-      await page.getByText("5 running", { exact: true }).waitFor();
-      await page.getByText("Rejected · 12", { exact: true }).waitFor();
+      await page.getByRole("group", { name: "Workflow Another workflow", exact: true }).waitFor();
+      await page.getByRole("listitem", { name: "Another workflow", exact: true }).getByText("Rejected 12", { exact: true }).waitFor();
       if (!ORGANIZATION_DEPENDENCY_ADD_ENABLED) return;
       await dropdown.click();
       await list.getByRole("button", { name: "+ Add workflow", exact: true }).click();
       await button("Workflow").click();
       await shot("catalog");
       await page.getByRole("list", { name: "Workflow options" }).getByRole("button", { name: "Example", exact: true }).click();
-      await page.getByText("Connect a git host first.", { exact: true }).waitFor();
+      await page.getByText("Needs a git-host account that can write to org/primary", { exact: true }).waitFor();
       expect(await button("Add workflow").isDisabled()).toBe(true);
       const missing = page.getByRole("group", { name: "Git host", exact: true });
       await missing.getByText("No connector yet", { exact: true }).waitFor();
@@ -128,22 +132,16 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
       expect(await button("Kind").innerText()).toContain("Git host");
       await shot("add-connector");
       await button("Back to Example").click();
-      await page.getByText("Connect a git host first.", { exact: true }).waitFor();
+      await page.getByText("Needs a git-host account that can write to org/primary", { exact: true }).waitFor();
       await button("Add git host connector").click();
       await button("Connect GitHub").click();
       const github = page.getByRole("group", { name: "GitHub", exact: true });
       await github.getByText("✓ GitHub", { exact: true }).waitFor();
       expect(await github.getByText("Git host", { exact: true }).count()).toBe(1);
-      expect(await github.getByRole("button", { name: "Site resource", exact: true }).innerText()).toContain("org/alternate");
+      await github.getByText("org/alternate", { exact: true }).waitFor();
       expect(await page.getByRole("group", { name: "GitHub", exact: true }).count()).toBe(1);
       expect(await button("Workflow").innerText()).toContain("Example");
-      await button("Source resource").click();
-      const resources = page.getByRole("list", { name: "Source resource options" });
-      expect(await resources.getByRole("button").allTextContents()).toEqual(["✓ org/primary", "org/alternate"]);
-      await shot("resource-picker");
-      await resources.getByRole("button", { name: "org/alternate", exact: true }).click();
-      expect(await button("Source resource").innerText()).toContain("org/alternate");
-      expect(await button("Add workflow").isDisabled()).toBe(true);
+      await button("Add workflow").and(page.locator(":enabled")).waitFor();
       await shot("resources-ready");
       await dropdown.click();
       await list.getByRole("button", { name: "Another workflow", exact: true }).click();
