@@ -37,16 +37,54 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       });
       const bar = page.getByRole("region", { name: "Tapped element" });
       await bar.getByText("Step: Judge", { exact: true }).waitFor();
+      const outline = page.locator(".jive-selected.djs-shape > .djs-outline");
+      expect(await outline.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { visibility: style.visibility, dashes: style.strokeDasharray };
+      })).toEqual({ visibility: "visible", dashes: "none" });
       await shot("tapped");
       await bar.getByRole("button", { name: "Close", exact: true }).click();
+      await page.locator(".djs-shape").filter({ hasText: /^Draft$/ }).dispatchEvent("click");
+      await page.getByRole("navigation", { name: "Workflows shown" }).getByText("New workflow", { exact: true }).waitFor();
+      await page.locator(".djs-shape.jive-added").first().waitFor({ state: "attached" });
+      expect(await page.getByText("New workflow", { exact: true }).count()).toBe(1);
+      expect(await page.locator(".jive-mark-tag").count()).toBe(0);
+      await shot("draft");
+      await page.getByRole("button", { name: "Back to Skill refinement" }).click();
+      await page.locator(".jive-added-tag").first().waitFor();
       await page.getByRole("radio", { name: "Today", exact: true }).click();
       await page.locator(".jive-removed-tag").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       await shot("today");
       if (width >= 1000) {
         await page.getByRole("radio", { name: "Side by side", exact: true }).click();
-        await page.waitForTimeout(1500);
-        expect(await page.locator(".jive-canvas").count()).toBe(2);
+        const viewports = page.locator(".jive-canvas svg > .viewport");
+        await viewports.nth(1).waitFor();
+        await page.locator(".jive-added-tag").first().waitFor();
+        await page.locator(".jive-removed-tag").first().waitFor();
+        const positions = () => viewports.evaluateAll((nodes) => nodes.map((node) => {
+          const matrix = node instanceof SVGGraphicsElement ? node.getCTM() : null;
+          if (matrix === null) throw new Error("The diagram viewport has no transform");
+          return { x: matrix.e, y: matrix.f, scale: matrix.a };
+        }));
+        for (const side of [0, 1]) {
+          const canvas = await page.locator(".jive-canvas").nth(side).boundingBox();
+          if (canvas === null) throw new Error("The diagram canvas is missing");
+          const before = await positions();
+          await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(canvas.x + canvas.width / 2 + 48, canvas.y + canvas.height / 2 + 32, { steps: 4 });
+          await page.mouse.up();
+          const after = await positions();
+          for (const [index, position] of after.entries()) {
+            expect(position.x - before[index]!.x).toBeCloseTo(48, 0);
+            expect(position.y - before[index]!.y).toBeCloseTo(32, 0);
+            expect(position.scale).toBe(before[index]!.scale);
+          }
+        }
+        const proposed = (await positions())[1];
+        await page.getByRole("button", { name: "Fit the whole diagram" }).first().click();
+        expect((await positions())[1]).toEqual(proposed);
         await shot("side-by-side");
       }
       // Comment opens the element's thread on jive-sh's Workflows tab, which asks a signed-out visitor to sign in first.

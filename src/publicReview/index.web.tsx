@@ -1,3 +1,4 @@
+import type { DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { useState, type ReactElement } from "react";
 import { useWindowDimensions } from "react-native";
 import { PUBLIC_REVIEWS, type PublicReview } from "../reviews";
@@ -33,6 +34,7 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
   const wide = width >= WIDE;
   const { scheme } = useAppearance();
   const [chosen, setChosen] = useState<Showing>("proposed");
+  const [panGroup] = useState<DiagramPanGroup>(() => new Set());
   const [tapped, setTapped] = useState<{ readonly key: string; readonly label: string; readonly side: "today" | "proposed" }>();
   const showing: Showing = chosen === "both" && !wide ? "proposed" : chosen;
   const current = review.today[review.workflow]!;
@@ -51,7 +53,8 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
           <YStack key={side} flex={1} minW={wide ? 0 : "100%"} borderRightWidth={sides.length > 1 && side === "today" ? 1 : 0} borderColor="line-color">
             {sides.length > 1 ? <Row><Value>{side === "today" ? "Today" : "Proposed"}</Value></Row> : null}
             <WorkflowDiagram workflow={review.workflow} source={{ kind: "static", graphs: side === "today" ? review.today : review.proposed }}
-              compare={{ current, proposed, side: side === "today" ? "current" : "proposed" }}
+              compare={{ current, proposed, side: side === "today" ? "current" : "proposed", otherGraphs: side === "today" ? review.proposed : review.today }}
+              {...(showing === "both" ? { panGroup } : {})}
               commentCounts={NO_COMMENTS} dark={scheme === "dark"} address={window.location.href}
               onElement={(element) => { if (element.workflow === review.workflow) setTapped({ key: element.key, label: element.label, side }); }} />
           </YStack>
