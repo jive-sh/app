@@ -16,7 +16,7 @@ import type { Organization } from "./session";
  */
 
 export type ConnectorResource = { readonly type: string; readonly id: string; readonly name: string; readonly url?: string };
-export type ConnectorAccount = { readonly connectionId: string; readonly accountName: string | null; readonly resources: ReadonlyArray<ConnectorResource> };
+export type ConnectorAccount = { readonly connectionId: string; readonly accountName: string | null; readonly resources: ReadonlyArray<ConnectorResource> | null };
 export type RepositoryAccount = { readonly id: string; readonly name: string; readonly connectionId: string | null };
 export type Connector = {
   /** The name the organization's server mounts the connector's component under, which its sign-in calls name. */

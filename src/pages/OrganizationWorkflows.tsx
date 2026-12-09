@@ -457,7 +457,7 @@ function WorkflowFigures({ workflow, requirements, groups }: {
         const candidates = groups?.categories.find(({ kind }) => kind === requirement.provider)?.connectors ?? [];
         const connector = candidates.find(({ connections }) => connections.some(({ connectionId }) => connectionId === requirement.binding.connection));
         const account = connector?.connections.find(({ connectionId }) => connectionId === requirement.binding.connection);
-        const resource = account?.resources.find(({ type, id }) => type === requirement.type && id === requirement.binding.instance);
+        const resource = account?.resources?.find(({ type, id }) => type === requirement.type && id === requirement.binding.instance);
         const accountLabel = (connector?.connections.length ?? 0) > 1 && account?.accountName ? " · " + account.accountName : "";
         return <Value key={requirement.name}>{connector === undefined ? UNKNOWN
           : "✓ " + connector.name + accountLabel + (resource === undefined ? " · Resource unavailable" : " · " + resource.name)}</Value>;

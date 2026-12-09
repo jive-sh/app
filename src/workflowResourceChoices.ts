@@ -7,7 +7,7 @@ export function resourceChoices({ groups, resource }: { readonly groups: Connect
   const connectors = groups?.categories.find(({ kind }) => kind === resource.provider)?.connectors ?? [];
   const attached = connectors.filter(({ connections, resourceTypes }) => connections.length > 0 && resourceTypes.includes(resource.type));
   const choices = attached.flatMap((connector) => connector.connections.flatMap((connection) =>
-    connection.resources.filter(({ type }) => type === resource.type).map(({ id, name }) => ({
+    (connection.resources ?? []).filter(({ type }) => type === resource.type).map(({ id, name }) => ({
       connector: connector.name,
       system: connector.system,
       binding: { connectionId: connection.connectionId, resourceId: id, resourceName: name },

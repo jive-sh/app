@@ -12,7 +12,7 @@ import { CommitLink } from "./AddConnector";
 import { ConnectorField } from "./ConnectorField";
 import { ConnectorConnection } from "./ConnectorConnection";
 import { NpmTrustedPublishing } from "./NpmTrustedPublishing";
-import { connectorKindDetail } from "./organizationTexts";
+import { connectorKindDetail, UNKNOWN } from "./organizationTexts";
 import type { OrganizationPageProps } from "./organizationTabs";
 
 export type ConnectorSelection = { readonly kind: string; readonly provider?: string; readonly account?: string };
@@ -264,10 +264,10 @@ function ConnectedConnector({ connector, connection, disconnect, reassign }: {
     {connector.repositories === undefined ? null : <RepositoryUsage key={connection.connectionId} repositories={connector.repositories}
       connectionId={connection.connectionId} reassign={reassign} />}
     {connector.resourceTypes.map((type) => {
-      const resources = connection.resources.filter((resource) => resource.type === type);
+      const resources = connection.resources?.filter((resource) => resource.type === type);
       return <YStack key={type} gap="1">
         <Dim>{resourceLabel(type)}</Dim>
-        {resources.length === 0 ? <Value>None</Value> : resources.map(({ id, name }) => <Value key={id}>{name}</Value>)}
+        {resources === undefined ? <Value>{UNKNOWN}</Value> : resources.length === 0 ? <Value>None</Value> : resources.map(({ id, name }) => <Value key={id}>{name}</Value>)}
       </YStack>;
     })}
     {disconnect === undefined ? null : <Actions>

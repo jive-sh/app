@@ -158,7 +158,15 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
           case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
           case "accounts:preferences": value = { appearance: "system", tabStyle: "flat" }; break;
           case "organizations:list": value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
-          case "connectors:groups": value = { canConnect: installed, categories: [] }; break;
+          case "connectors:groups":
+            value = { canConnect: installed, categories: [{
+              kind: "compute", name: "Compute", connectors: [{
+                mount: "computeCloud", system: "cloud", name: "Cloud", connectHosts: [], connect: null,
+                resourceTypes: ["droplet"],
+                connections: [{ connectionId: "computeCloud:account", accountName: "fixture", resources: null }],
+              }],
+            }] };
+            break;
           case "workflowView:workflowPause": value = paused; break;
           case "workflowView:setWorkflowPause":
             pauseCalls.push(args.paused);
@@ -193,7 +201,12 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
               computeWorkflow(),
             ] : [computeWorkflow()];
             break;
-          case "workflows:requirements": value = []; break;
+          case "workflows:requirements":
+            value = args.workflow === "computeCheck" ? [{
+              name: "worker", provider: "compute", type: "droplet", status: "bound",
+              binding: { connection: "computeCloud:account", provider: "compute", type: "droplet", instance: "worker" },
+            }] : [];
+            break;
           case "workflowView:workflow":
             graphReads.add(args.workflow);
             value = brokenGraph && args.workflow === "skillRefinement" ? { graph: { name: args.workflow }, version: "v1" }
@@ -521,6 +534,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await workflowTabs.getByRole("tab", { name: "skillRefinement", exact: true }).click();
       await options.getByRole("button", { name: "computeCheck", exact: true }).click();
       const compute = page.getByRole("group", { name: "Workflow computeCheck", exact: true });
+      await compute.getByText("✓ Cloud · Resource unavailable", { exact: true }).waitFor();
       const computeSummary = compute.getByRole("group", { name: "Workflow summary", exact: true });
       const empty = compute.getByRole("group", { name: "Where runs stopped" });
       await compute.getByText("0 tasks", { exact: true }).waitFor();
