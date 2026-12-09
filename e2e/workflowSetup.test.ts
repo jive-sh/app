@@ -139,6 +139,9 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
       await page.getByText("Needs a git-host account that can write to org/primary", { exact: true }).waitFor();
       await button("Add git host connector").click();
       await button("Connect github").click();
+      await button("Workflow").waitFor();
+      // The organization action and Jive catalog use separate fixture sockets. Refresh both after sign-in.
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       const github = page.getByRole("group", { name: "GitHub", exact: true });
       await github.getByText("✓ GitHub", { exact: true }).waitFor();
       expect(await github.getByText("Git host", { exact: true }).count()).toBe(1);
