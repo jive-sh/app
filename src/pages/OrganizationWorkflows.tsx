@@ -166,7 +166,7 @@ function OrganizationWorkflowControls({ organization, canManage }: { readonly or
 type Showing = "current" | "proposed" | "both";
 
 /**
- * One workflow: its tasks now and what it uses, then its diagram, current or proposed, with comments on its elements.
+ * One workflow: its diagram first, current or proposed, with comments on its elements, then its tasks now and what it uses.
  * A workflow the organization doesn't install (`workflow` absent) has no tasks; its proposal under `main`, the workflow
  * package's main branch, stands for today's version, and the others are compared with it.
  */
@@ -238,13 +238,8 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
 
   return (
     <YStack role="group" aria-label={"Workflow " + name}>
-      {workflow !== undefined ? <>
-        <WorkflowSummary organization={organization} workflow={workflow} graph={running} canManage={groups?.canConnect === true} />
-        <WorkflowFigures workflow={workflow} requirements={requirements.status === "success" ? requirements.data : undefined} groups={groups} />
-      </>
-        : <Row><Value>Not installed in this organization</Value>
-          <Dim>{allProposals.some((one) => one.ref === MAIN_BRANCH) ? "Today’s version is its package’s main branch. It has no tasks here." : proposalsRead.status === "pending" ? "Looking for its versions" : "No version of it is kept here."}</Dim></Row>}
-      {workflow !== undefined && runningGraph !== undefined ? <WorkflowRunFigures organization={organization} workflow={name} graph={runningGraph} /> : null}
+      {workflow === undefined ? <Row><Value>Not installed in this organization</Value>
+          <Dim>{allProposals.some((one) => one.ref === MAIN_BRANCH) ? "Today’s version is its package’s main branch. It has no tasks here." : proposalsRead.status === "pending" ? "Looking for its versions" : "No version of it is kept here."}</Dim></Row> : null}
       <YStack px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
         <Dim>Version</Dim>
         <Segmented name="Version" options={versionOptions} chosen={showing === "proposed" && compared === undefined ? "current" : showing} onChoose={choose} />
@@ -273,6 +268,11 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
             onClose={() => onFocus({ workflow: name, version: focus.version })} />
         </YStack> : null}
       </XStack>
+      {workflow !== undefined ? <>
+        <WorkflowSummary organization={organization} workflow={workflow} graph={running} canManage={groups?.canConnect === true} />
+        <WorkflowFigures workflow={workflow} requirements={requirements.status === "success" ? requirements.data : undefined} groups={groups} />
+      </> : null}
+      {workflow !== undefined && runningGraph !== undefined ? <WorkflowRunFigures organization={organization} workflow={name} graph={runningGraph} /> : null}
       {focus.element !== undefined && !wide ? <CommentSheet organization={organization} workflow={name} version={commentVersionOf(focus.version)}
         element={focus.element} label={elementWords(focus.element)} focusComment={focus.comment} placement="sheet"
         onClose={() => onFocus({ workflow: name, version: focus.version })} /> : null}

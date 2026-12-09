@@ -39,6 +39,11 @@ export interface OrganizationServers {
    * same way; its owner closes it when done.
    */
   browserClientFor(address: OrganizationServerAddress): ConvexClient;
+  /**
+   * A token for the organization's server, for a client the app can't hand its session to, such as the diagram's inside
+   * the app's webview; null when signed out or refused, so that client calls unauthenticated.
+   */
+  accessTokenFor(organization: string): Promise<string | null>;
 }
 
 export function createOrganizationServers(access: OrganizationServerAccess): OrganizationServers {
@@ -69,6 +74,7 @@ export function createOrganizationServers(access: OrganizationServerAccess): Org
       clients.set(organization, { url, client });
       return client;
     },
+    accessTokenFor: (organization) => Effect.runPromise(accessTokenFor(organization)),
     browserClientFor({ organization, url }) {
       const client = new ConvexClient(url);
       client.setAuth(() => Effect.runPromise(accessTokenFor(organization)));

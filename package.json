@@ -2,7 +2,7 @@
   "$schema": "./package.schema.json",
   "name": "@jive-sh/app",
   "description": "Jive's website at jive.sh and its Android app: one Expo app that signs people in with their jive.sh passkey and approves a program's sign-in, on the web or from a phone notification, calling @jive-sh/server through its published client.",
-  "version": "0.59.0",
+  "version": "0.60.0",
   "license": "MIT",
   "private": true,
   "main": "index.ts",
@@ -46,6 +46,7 @@
     "react-native": "0.88.0",
     "react-native-passkeys": "0.4.2",
     "react-native-web": "0.21.4",
+    "react-native-webview": "14.0.1",
     "tamagui": "3.3.3",
     "tiny-svg": "4.1.4"
   },
