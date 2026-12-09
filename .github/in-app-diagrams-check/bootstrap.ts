@@ -34,9 +34,13 @@ let shots = 0;
 const shot = (name: string) => writeFileSync(`out/${String(++shots).padStart(2, "0")}-${name}.png`, adb("exec-out", "screencap", "-p").bytes);
 const versionLine = (nodes: ReadonlyArray<Node>) => nodes.filter((node) => node.pkg === PACKAGE).flatMap((node) => node.words).find((word) => /^\d+\.\d+\.\d+/.test(word)) ?? "";
 const launch = () => shell(`am start -W -n ${PACKAGE}/.MainActivity`);
+const installedVersion = () => /^\s*versionName=(\S+)/m.exec(shell(`dumpsys package ${PACKAGE}`))?.[1];
+const targetVersion = "0.7.0";
+const updatedOnProduction = (line: string) => line.startsWith("0.60.1") && line.includes("Up to date");
 
 // 1. The 0.5.0 APK, as on his phone, takes its newest update for runtime 0.5.0 by itself.
 note(adb("install", "-r", "old.apk").text.trim());
+if (installedVersion() !== "0.5.0") throw new Error("The production runtime 0.5.0 APK did not install");
 let line = "";
 for (let launchNumber = 0; launchNumber < 4 && !line.startsWith("0.59.0"); launchNumber++) {
   if (launchNumber > 0) shell(`am force-stop ${PACKAGE}`);
@@ -46,17 +50,15 @@ for (let launchNumber = 0; launchNumber < 4 && !line.startsWith("0.59.0"); launc
   note(`launch ${launchNumber + 1}: ${line}`);
 }
 shot("old-apk-on-0.59.0");
-console.log(`${line.startsWith("0.59.0") ? "PASS" : "FAIL"}  the 0.5.0 APK runs 0.59.0 (${line})`);
+const oldOtaApplied = line.startsWith("0.59.0");
+console.log(`${oldOtaApplied ? "PASS" : "FAIL"}  the 0.5.0 APK runs 0.59.0 (${line})`);
 
 // 2. From here every tap a person would make is counted, until the new build runs.
 const BUTTONS = ["Download anyway", "Download", "Keep", "Open", "Settings", "Install", "Update", "Continue", "OK", "Allow"];
 const taps: Array<string> = [];
-const before = shell(`dumpsys package ${PACKAGE} | grep versionName`);
-note(`installed before: ${before}`);
 for (let round = 0; round < 40; round++) {
   await pause(4);
-  const installedNow = shell(`dumpsys package ${PACKAGE} | grep versionName`);
-  if (installedNow !== before) { note(`installed now: ${installedNow}`); break; }
+  if (installedVersion() === targetVersion) break;
   const nodes = await screen();
   // Android's "allow from this source" switch, then back to the installer.
   const toggle = nodes.find((node) => node.words.some((word) => word.startsWith("Allow from this source")));
@@ -82,9 +84,12 @@ for (let launchNumber = 0; launchNumber < 3; launchNumber++) {
   await pause(25);
   line = versionLine(await screen());
   note(`new build launch ${launchNumber + 1}: ${line}`);
-  if (line.includes("Up to date")) break;
+  if (updatedOnProduction(line)) break;
 }
 shot("new-build");
-console.log(`${shell(`dumpsys package ${PACKAGE} | grep versionName`) !== before ? "PASS" : "FAIL"}  the new build is installed`);
-console.log(`${line.includes("Up to date") ? "PASS" : "FAIL"}  the new build checks the production channel and is up to date (${line})`);
-writeFileSync("out/taps.json", JSON.stringify({ taps, versionLine: line }, null, 2));
+const version = installedVersion();
+const updateCheckPassed = updatedOnProduction(line);
+console.log(`${version === targetVersion ? "PASS" : "FAIL"}  installed APK version is ${version ?? "unknown"} (expected ${targetVersion})`);
+console.log(`${updateCheckPassed ? "PASS" : "FAIL"}  0.60.1 is up to date on the production channel (${line})`);
+writeFileSync("out/taps.json", JSON.stringify({ taps, version, oldOtaApplied, versionLine: line, updateCheckPassed }, null, 2));
+if (!oldOtaApplied || version !== targetVersion || !updateCheckPassed) process.exitCode = 1;

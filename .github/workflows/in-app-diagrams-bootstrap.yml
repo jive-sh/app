@@ -15,7 +15,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: |
           curl -sSfL -o old.apk https://expo.dev/artifacts/eas/h86g6holSV-zjQh213AtHfXi8LMP3qB44xlHMIL-roc.apk
-          curl -sS https://jive.sh/install-links.json
+          curl -fsS https://jive.sh/install-links.json |
+            jq -e '.android | select(.runtimeVersion == "0.7.0" and .buildId == "7de5e7b6-7a6d-408c-848f-91176cd1e245")'
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
