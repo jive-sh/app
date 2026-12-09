@@ -1,10 +1,10 @@
 import { api } from "@jive-sh/server-client";
-import { useEffect, useState } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import { useLiveQuery, useLiveSession } from "../liveQueries";
 import { FIRST_ORGANIZATION_TAB, ORGANIZATION_TABS, type OrganizationsPlace, type Place, type WorkflowFocus } from "../place";
 import type { Organization } from "../session";
 import { failureOf } from "../problem";
-import { ErrorText } from "../theme/components";
+import { ActionButton, ErrorText } from "../theme/components";
 import { Dropdown, type DropdownOption } from "../theme/Dropdown";
 import { Dim, PageColumn, Row } from "../theme/rows";
 import { TabStrip } from "../theme/TabStrip";
@@ -12,6 +12,8 @@ import { Spinner, YStack } from "../theme/tamagui";
 import { NewOrganizationForm } from "./NewOrganizationForm";
 import type { ConnectorSelection } from "./OrganizationConnectors";
 import { ORGANIZATION_TAB_PAGES } from "./organizationTabs";
+import { OrganizationWorkflows } from "./OrganizationWorkflows";
+import { Page } from "./Screen";
 
 type State =
   | { readonly status: "loading" }
@@ -98,16 +100,32 @@ export function OrganizationsStrip({ place: opened, go, organizations }: { reado
 }
 
 /** What is chosen in the selector: one organization, or the form that creates one. */
-export function OrganizationsPage({ place: opened, go, organizations, connectorSelections, onConnectorSelectionChange }: {
+export function OrganizationsPage({ place: opened, go, organizations, sections, connectorSelections, onConnectorSelectionChange }: {
   readonly place: OrganizationsPlace;
   readonly go: (place: Place) => void;
   readonly organizations: Organizations;
+  readonly sections: ReactNode;
   readonly connectorSelections: ReadonlyMap<string, ConnectorSelection>;
   readonly onConnectorSelectionChange: (name: string, selection: ConnectorSelection) => void;
 }) {
   const { state, onCreated, onLeft, selecting } = organizations;
   const place = chosenOf(opened, state);
-  return (
+  const header = <YStack>{sections}<OrganizationsStrip place={opened} go={go} organizations={organizations} /></YStack>;
+  if (place.page === "organization" && place.tab === "workflows" && state.status === "shown") {
+    const organization = state.organizations.find(({ name }) => name === place.name);
+    if (organization !== undefined) return (
+      <WorkflowErrorBoundary key={place.name} header={header}>
+        <OrganizationWorkflows organization={organization} workflowFocus={place.workflow}
+          onWorkflowFocusChange={(workflow) => go({ ...place, workflow })}
+          layout={(selector, content) => <Page header={<YStack>{header}{selecting ? null : selector}</YStack>}>
+            <PageColumn dimmed={selecting} wide>
+              <YStack role="group" aria-label={`Organization ${place.name}`}>{content}</YStack>
+            </PageColumn>
+          </Page>} />
+      </WorkflowErrorBoundary>
+    );
+  }
+  return <Page header={header}>
     <PageColumn dimmed={selecting} wide={place.page === "organization" && place.tab === "workflows"}>
       {state.status === "loading" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row> : null}
       {state.status === "failed" ? <Row><ErrorText mt="0">{state.message}</ErrorText></Row> : null}
@@ -117,7 +135,20 @@ export function OrganizationsPage({ place: opened, go, organizations, connectorS
         onWorkflowFocusChange={(workflow) => go({ page: "organization", name: place.name, tab: place.tab, ...(workflow === undefined ? {} : { workflow }) })} /> : null}
       {place.page === "newOrganization" ? <NewOrganizationForm onCreated={onCreated} /> : null}
     </PageColumn>
-  );
+  </Page>;
+}
+
+class WorkflowErrorBoundary extends Component<{ readonly header: ReactNode; readonly children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <Page header={this.props.header}><PageColumn wide><Row>
+      <ErrorText mt="0" text="left">Workflows couldn’t open.</ErrorText>
+      <ActionButton emphasis="secondary" size="small" onPress={() => this.setState({ failed: false })}>Retry</ActionButton>
+    </Row></PageColumn></Page>;
+  }
 }
 
 function OrganizationDetails({ place, organizations, onLeft, connectorSelection, onConnectorSelectionChange, onWorkflowFocusChange }: {

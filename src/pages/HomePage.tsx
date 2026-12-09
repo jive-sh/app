@@ -5,7 +5,7 @@ import { TabStrip } from "../theme/TabStrip";
 import { KeychainPage } from "./KeychainPage";
 import { YStack } from "../theme/tamagui";
 import { SessionsPage } from "./SessionsPage";
-import { OrganizationsPage, OrganizationsStrip, useOrganizations } from "./OrganizationsPage";
+import { OrganizationsPage, useOrganizations } from "./OrganizationsPage";
 import { PreferencesPage } from "./PreferencesPage";
 import { ProfilePage } from "./ProfilePage";
 import { CommunityHome } from "./CommunityHome";
@@ -86,9 +86,7 @@ function OrganizationsHome({ place, go, sections, connectorSelections, onConnect
 }) {
   const organizations = useOrganizations({ go });
   return (
-    <Page header={<YStack>{sections}<OrganizationsStrip place={place} go={go} organizations={organizations} /></YStack>}>
-      <OrganizationsPage place={place} go={go} organizations={organizations}
-        connectorSelections={connectorSelections} onConnectorSelectionChange={onConnectorSelectionChange} />
-    </Page>
+    <OrganizationsPage place={place} go={go} organizations={organizations} sections={sections}
+      connectorSelections={connectorSelections} onConnectorSelectionChange={onConnectorSelectionChange} />
   );
 }

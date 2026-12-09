@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useWindowDimensions } from "react-native";
 import { api } from "@jive-sh/server-client";
 import { retentionOf, type WorkflowGraph } from "@jive-sh/workflow-platform";
@@ -49,7 +49,9 @@ const workflowAddress = (organization: string, workflow: WorkflowFocus) =>
 const atSubSteps = ({ workflow, version }: WorkflowFocus, subSteps: ReadonlyArray<string>): WorkflowFocus =>
   ({ workflow, version, ...(subSteps.length === 0 ? {} : { subSteps }) });
 
-export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowFocusChange }: OrganizationPageProps) {
+export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowFocusChange, layout }: Pick<OrganizationPageProps, "organization" | "workflowFocus" | "onWorkflowFocusChange"> & {
+  readonly layout?: (selector: ReactNode, content: ReactNode) => ReactNode;
+}) {
   const { name } = organization;
   const read = useInstalledWorkflows(organization);
   const [open, setOpen] = useState(false);
@@ -100,17 +102,17 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
   const packages = publicIndex.status === "success" ? publicIndex.data.filter(({ name }) => name.startsWith(workflowPrefix)).map(({ name, npmUrl }) =>
     (catalog.status === "success" ? catalog.data.packages.find((item) => item.name === name) : undefined) ??
     { name, npmUrl, version: null, status: "pending" as const, workflows: [] }) : undefined;
-  return <>
-    {!showAdd && !open && read.status === "success" && workflows.length > 0 ? <WorkflowList organization={organization} workflows={workflows} canManage={groups?.canConnect === true}
-      shown={notInstalled === undefined ? chosen?.name : undefined}
-      onOpen={(workflow) => onWorkflowFocusChange({ workflow, version: CURRENT_VERSION })} /> : null}
-    {options.length > 0 ? <Dropdown label="Organization workflow" listLabel="Organization workflows"
+  const selector = options.length > 0 ? <Dropdown label="Organization workflow" listLabel="Organization workflows"
       shown={showAdd && connector !== undefined ? "+ Add connector" : notInstalled ?? (showAdd || (canAdd && chosen === undefined) ? addLabel : chosen?.name ?? "Workflows")}
       open={open} onToggle={() => {
         if (connector !== undefined || inFlight.current) return;
         if (canAdd && chosen === undefined && !showAdd) setAdding(true);
         else setOpen(!open);
-      }} options={options} /> : null}
+      }} options={options} /> : null;
+  const content = <>
+    {!showAdd && !open && read.status === "success" && workflows.length > 0 ? <WorkflowList organization={organization} workflows={workflows} canManage={groups?.canConnect === true}
+      shown={notInstalled === undefined ? chosen?.name : undefined}
+      onOpen={(workflow) => onWorkflowFocusChange({ workflow, version: CURRENT_VERSION })} /> : null}
     {showAdd && receipt !== undefined && !open ? <YStack px="4" py="3" gap="3">
       <RowName>{receipt.package}</RowName>
       <Value>{deployed ? "Deployed" : "Deploying"}</Value>
@@ -137,6 +139,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
             focus={workflowFocus?.workflow === chosen.name ? workflowFocus : { workflow: chosen.name, version: CURRENT_VERSION }}
             onFocus={onWorkflowFocusChange} />}
   </>;
+  return layout === undefined ? <>{selector}{content}</> : layout(selector, content);
 }
 
 /** What the version switch shows: the version running, a proposal, or both beside each other. */

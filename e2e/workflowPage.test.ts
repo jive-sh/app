@@ -100,6 +100,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     const budgetCalls: Array<{ workflow: string; budgets: { agents: number; cpu: number } }> = [];
     let agentLimit = 3;
     const runLimitCalls: Array<{ workflow: string; limit: number | null }> = [];
+    let brokenGraph = false;
     const runOverrides = new Map<string, number>([["skillRefinement", 3]]);
     const runLimitOf = (workflow: string) => ({
       inProgress: workflow === "skillRefinement" ? 2 : 0,
@@ -164,7 +165,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             break;
           case "workflows:requirements": value = []; break;
           case "workflowView:workflow":
-            value = args.workflow === "workerCheck" ? { graph: workerCheck, version: "v1" }
+            value = brokenGraph ? { graph: { name: args.workflow }, version: "v1" }
+              : args.workflow === "workerCheck" ? { graph: workerCheck, version: "v1" }
               : args.workflow === "computeCheck" ? { graph: computeCheck, version: "v1" }
               : args.workflow === "skillRefinement" && installed ? { graph: graphs.today, version: "v1" } : null;
             break;
@@ -230,8 +232,20 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     });
     if (installed) yield* inBrowser("read the workflow, switch to the proposal, and comment on a step", async () => {
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows");
+      const workflowTabs = page.getByRole("tablist", { name: "Organization workflow", exact: true });
+      const picker = workflowTabs.getByRole("tab", { name: "skillRefinement", exact: true, selected: true });
+      await picker.click();
+      expect(await picker.getAttribute("aria-expanded")).toBe("true");
+      await page.getByRole("list", { name: "Organization workflows", exact: true }).getByRole("button", { name: "skillRefinement", exact: true }).click();
+      expect(await picker.getAttribute("aria-expanded")).toBe("false");
       const refinement = page.getByRole("listitem", { name: "skillRefinement" });
       await refinement.getByText("11 tasks", { exact: true }).waitFor();
+      expect(await refinement.evaluate((row, strip) => {
+        for (let parent = row.parentElement; parent !== null; parent = parent.parentElement) {
+          if (["scroll", "auto"].includes(getComputedStyle(parent).overflowY)) return !parent.contains(strip);
+        }
+        return false;
+      }, await workflowTabs.elementHandle())).toBe(true);
       await refinement.getByRole("img", { name: "8 ended · 2 running · 1 waiting" }).waitFor();
       await refinement.getByText("installed 8", { exact: true }).waitFor();
       await refinement.getByText("Shown below", { exact: true }).waitFor();
@@ -415,5 +429,14 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await current.locator(".djs-shape").filter({ hasText: /^Record result$/ }).first().waitFor();
     });
     expect(pageErrors).toEqual([]);
+    if (installed && width === 390 && scheme === "light") yield* inBrowser("contain a workflow render failure and retry", async () => {
+      brokenGraph = true;
+      await page.goto(origin + "/organizations?name=" + name + "&tab=workflows");
+      await page.getByText("Workflows couldn’t open.", { exact: true }).waitFor();
+      await page.getByRole("tab", { name: "Connectors", exact: true }).waitFor();
+      brokenGraph = false;
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      await page.getByRole("tab", { name: "skillRefinement", exact: true }).waitFor();
+    });
   })));
 }, 120_000);
