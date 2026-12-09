@@ -4,6 +4,9 @@ on:
     branches: [check/connector-resource-selection]
 permissions:
   contents: read
+concurrency:
+  group: connector-resource-check
+  cancel-in-progress: true
 jobs:
   web:
     runs-on: ubuntu-latest
