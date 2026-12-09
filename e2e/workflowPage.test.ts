@@ -108,6 +108,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     const spendingReadAt = Date.now() - 60_000;
     const spendingReading = scheme === "dark" ? null : { used: 520, readAt: spendingReadAt };
     const runLimitCalls: Array<{ workflow: string; limit: number | null }> = [];
+    let canManage = installed;
     let brokenGraph = false;
     let unavailableWorkflowList = false;
     const graphReads = new Set<string>();
@@ -163,7 +164,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
           case "accounts:preferences": value = { appearance: "system", tabStyle: "flat" }; break;
           case "organizations:list": value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
           case "connectors:groups":
-            value = { canConnect: installed, categories: [{
+            value = { canConnect: canManage, categories: [{
               kind: "compute", name: "Compute", connectors: [{
                 mount: "computeDigitalOcean", system: "digitalocean", name: "DigitalOcean", connectHosts: [], connect: null,
                 resourceTypes: ["droplet"],
@@ -262,6 +263,34 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         }
         await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
       });
+    });
+
+    if (installed && width === 390 && scheme === "light") yield* inBrowser("draw the member's wide workflow once the view expands", async () => {
+      canManage = false;
+      await page.setViewportSize({ width, height: 1 });
+      const workflowUrl = origin + "/organizations?name=" + name + "&tab=workflows&workflow=skillRefinement";
+      await page.goto(workflowUrl);
+      const workflow = page.getByRole("group", { name: "Workflow skillRefinement", exact: true });
+      const diagram = workflow.locator(".jive-workflow-diagram");
+      await diagram.getByRole("combobox", { name: "Figure" }).waitFor({ state: "attached" });
+      await workflow.getByRole("group", { name: "Retention", exact: true }).waitFor({ state: "attached" });
+      expect(await diagram.locator(".djs-container").count()).toBe(0);
+
+      // The height can arrive before the width. Keep this same graph and member session throughout the resize.
+      await diagram.evaluate((element) => { element.style.width = "0"; });
+      await page.setViewportSize({ width, height });
+      expect(await diagram.locator(".djs-container").count()).toBe(0);
+      await diagram.evaluate((element) => { element.style.width = ""; });
+
+      await diagram.locator(".djs-shape").filter({ hasText: /^Judge$/ }).first().waitFor({ timeout: 30_000 });
+      expect(await diagram.locator(".jive-canvas").evaluate((canvas) => canvas.clientHeight)).toBeGreaterThan(100);
+      expect(await diagram.getByText(/^Couldn’t draw the diagram/).count()).toBe(0);
+      expect(pageErrors).toEqual([]);
+      expect(page.url()).toBe(workflowUrl);
+      await diagram.scrollIntoViewIfNeeded();
+      await shot("expanded-from-collapsed");
+      canManage = true;
+      graphReads.clear();
     });
 
     if (!installed) yield* inBrowser("open skill refinement, which isn't installed, from its link", async () => {

@@ -48,7 +48,7 @@ export default function WorkflowDiagramDom(props: {
   }, [props.colors.background, props.colors.text]);
 
   return (
-    <div className="jive-workflow-diagram" style={{ display: "flex", flexDirection: "column", gap: 12, padding: "8px 0", fontFamily: "sans-serif" }}>
+    <div className="jive-workflow-diagram" style={{ display: "flex", flexDirection: "column", width: "100%", gap: 12, padding: "8px 0", fontFamily: "sans-serif" }}>
       {problem === undefined ? null : <p style={{ margin: "0 16px", fontSize: 14 }}>{`Couldn’t draw the diagram: ${problem}`}</p>}
       <DiagramCanvas workflow={props.workflow} source={props.source} {...(props.compare === undefined ? {} : { compare: props.compare })}
         commentCounts={counts} onElement={(tapped) => void props.onElement(tapped)}
