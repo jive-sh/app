@@ -99,6 +99,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     // An owner's limit changes, as the organization's server receives them; the list reads the new limit back.
     const budgetCalls: Array<{ workflow: string; budgets: { agents: number; cpu: number } }> = [];
     let agentLimit = 3;
+    let paused = !installed;
+    const pauseCalls: boolean[] = [];
     let spendingLimit = 500;
     const spendingCalls: number[] = [];
     const spendingReadAt = Date.now() - 60_000;
@@ -154,6 +156,12 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
           case "accounts:preferences": value = { appearance: "system", tabStyle: "flat" }; break;
           case "organizations:list": value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
           case "connectors:groups": value = { canConnect: installed, categories: [] }; break;
+          case "workflowView:workflowPause": value = paused; break;
+          case "workflowView:setWorkflowPause":
+            pauseCalls.push(args.paused);
+            paused = args.paused;
+            value = null;
+            break;
           case "workflowView:setBudgets": budgetCalls.push(args); agentLimit = args.budgets.agents; value = null; break;
           case "workflowView:spendingLimit":
             value = {
@@ -232,6 +240,10 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     if (!installed) yield* inBrowser("open skill refinement, which isn't installed, from its link", async () => {
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows&workflow=skillRefinement&version=" + encodeURIComponent(ref));
       await page.getByText("Not installed in this organization", { exact: true }).waitFor();
+      const admission = page.getByRole("group", { name: "Workflow admission" });
+      await admission.getByText("⏸ New work stopped", { exact: true }).waitFor();
+      expect(await admission.getByRole("button").count()).toBe(0);
+      expect(pauseCalls).toEqual([]);
       const spending = page.getByRole("group", { name: "Organization spending limit" });
       await spending.getByText("Limit: 500", { exact: true }).waitFor();
       expect(await spending.getByRole("button").count()).toBe(0);
@@ -265,6 +277,20 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       const refinement = page.getByRole("listitem", { name: "skillRefinement" });
       const spending = page.getByRole("group", { name: "Organization spending limit" });
       await spending.getByText("Limit: 500", { exact: true }).waitFor();
+      const admission = page.getByRole("group", { name: "Workflow admission" });
+      await admission.getByText("▶ New work allowed", { exact: true }).waitFor();
+      await admission.getByRole("button", { name: "Stop everything", exact: true }).click();
+      await admission.getByText("⏸ New work stopped", { exact: true }).waitFor();
+      await admission.getByText("Queued work stays in place. Running steps can finish.", { exact: true }).waitFor();
+      await admission.scrollIntoViewIfNeeded();
+      await shot("workflows-stopped");
+      await page.reload();
+      await admission.getByText("⏸ New work stopped", { exact: true }).waitFor();
+      await admission.getByRole("button", { name: "Resume", exact: true }).click();
+      await admission.getByText("▶ New work allowed", { exact: true }).waitFor();
+      expect(pauseCalls).toEqual([true, false]);
+      await admission.scrollIntoViewIfNeeded();
+      await shot("workflows-resumed");
       const hold = spending.getByText("⏸ New agent steps held · Code steps continue", { exact: true });
       if (spendingReading === null) {
         await spending.getByText("Waiting for the first spending reading", { exact: true }).waitFor();

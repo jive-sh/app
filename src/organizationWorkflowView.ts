@@ -81,6 +81,8 @@ export interface ElementComments {
 }
 
 const installedWorkflows = makeFunctionReference<"query", Record<string, never>, ReadonlyArray<InstalledWorkflow>>("workflowView:list");
+const workflowPause = makeFunctionReference<"query", Record<string, never>, boolean>("workflowView:workflowPause");
+const setWorkflowPause = makeFunctionReference<"mutation", { paused: boolean }, null>("workflowView:setWorkflowPause");
 const requirements = makeFunctionReference<"query", { workflow: string }, ReadonlyArray<ResourceRequirement>>("workflows:requirements");
 const proposals = makeFunctionReference<"query", { workflow: string }, ReadonlyArray<ProposalSummary>>("proposals:list");
 const proposal = makeFunctionReference<"query", { workflow: string; ref: string }, (ProposalSummary & { readonly graph: WorkflowGraphData }) | null>("proposals:get");
@@ -114,6 +116,17 @@ const unavailable = <T>(read: OrganizationServerRead<T>, client: unknown, enable
 export function useInstalledWorkflows(organization: Org): OrganizationServerRead<ReadonlyArray<InstalledWorkflow>> {
   const client = organizationServerOf(organization);
   return unavailable(useOrganizationServerQuery({ client, query: installedWorkflows, enabled: true }), client, true);
+}
+
+export function useOrganizationWorkflowPause(organization: Org) {
+  const client = organizationServerOf(organization);
+  return unavailable(useOrganizationServerQuery({ client, query: workflowPause, enabled: true }), client, true);
+}
+
+export async function setOrganizationWorkflowPause(organization: Org, paused: boolean): Promise<void> {
+  const client = organizationServerOf(organization);
+  if (client === undefined) throw new Problem("Workflows unavailable");
+  await client.mutation(setWorkflowPause, { paused });
 }
 
 export function useWorkflowRequirements(organization: Org, workflow: string | undefined): OrganizationServerRead<ReadonlyArray<ResourceRequirement>> {

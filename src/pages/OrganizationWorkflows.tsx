@@ -30,6 +30,7 @@ import { WorkflowDiagram, type TappedElement } from "../workflowDiagram";
 import { AddConnector, CommitLink } from "./AddConnector";
 import { CommentSheet, elementWords } from "./CommentSheet";
 import { OrganizationSpendingLimit } from "./OrganizationSpendingLimit";
+import { OrganizationWorkflowPause } from "./OrganizationWorkflowPause";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { UNKNOWN } from "./organizationTexts";
 import { WorkflowErrorBoundary } from "./WorkflowErrorBoundary";
@@ -113,6 +114,9 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
         else setOpen(!open);
       }} options={options} /> : null;
   const content = <>
+    {!showAdd && !open && read.status === "success" ? <WorkflowErrorBoundary message="Workflow admission couldn’t open." retryLabel="Retry workflow admission">
+      <OrganizationWorkflowPause key={name} organization={organization} canManage={groups?.canConnect === true} />
+    </WorkflowErrorBoundary> : null}
     {!showAdd && !open && read.status === "success" ? <WorkflowErrorBoundary message="The spending limit couldn’t open." retryLabel="Retry spending limit">
       <OrganizationSpendingLimit organization={organization} canManage={groups?.canConnect === true} />
     </WorkflowErrorBoundary> : null}
