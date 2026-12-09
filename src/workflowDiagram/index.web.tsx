@@ -19,6 +19,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
       {problem === undefined ? null : <Row><Dim>{`Couldn’t draw the diagram: ${problem}`}</Dim></Row>}
       <DiagramCanvas workflow={props.workflow} source={props.source} {...(props.compare === undefined ? {} : { compare: props.compare })}
         commentCounts={props.commentCounts} onElement={props.onElement}
+        {...(props.panGroup === undefined ? {} : { panGroup: props.panGroup })}
         {...(props.onOpenSubWorkflow === undefined ? {} : { onOpenSubWorkflow: props.onOpenSubWorkflow })}
         dark={props.dark} connection={connection} onProblem={setProblem} />
     </div>

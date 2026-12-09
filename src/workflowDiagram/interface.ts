@@ -1,4 +1,5 @@
 import type { WorkflowGraph } from "@jive-sh/workflow-platform";
+import type { DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import type { Organization } from "../session";
 
 /** What tapping an element of the diagram reports: its workflow, its graph key (`step:judge`) and its drawn name. */
@@ -20,7 +21,13 @@ export interface WorkflowDiagramProps {
   readonly organization?: Pick<Organization, "name" | "convexServer">;
   readonly workflow: string;
   readonly source: { readonly kind: "live" } | { readonly kind: "static"; readonly graphs: Readonly<Record<string, WorkflowGraph>> };
-  readonly compare?: { readonly current: WorkflowGraph; readonly proposed: WorkflowGraph; readonly side: "current" | "proposed" };
+  readonly compare?: {
+    readonly current: WorkflowGraph;
+    readonly proposed: WorkflowGraph;
+    readonly side: "current" | "proposed";
+    readonly otherGraphs?: Readonly<Record<string, WorkflowGraph>>;
+  };
+  readonly panGroup?: DiagramPanGroup;
   readonly commentCounts: ReadonlyMap<string, number>;
   readonly onElement: (element: TappedElement) => void;
   /** The app opens the address of this parent step. */

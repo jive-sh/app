@@ -28,7 +28,7 @@ export interface DiagramConnection {
   readonly open: () => ConvexClient;
 }
 
-export type DiagramCanvasProps = Pick<WorkflowDiagramProps, "workflow" | "source" | "compare" | "commentCounts" | "onElement" | "onOpenSubWorkflow" | "dark"> & {
+export type DiagramCanvasProps = Pick<WorkflowDiagramProps, "workflow" | "source" | "compare" | "panGroup" | "commentCounts" | "onElement" | "onOpenSubWorkflow" | "dark"> & {
   /** Present for a live source; a live source without it draws nothing yet. */
   readonly connection: DiagramConnection | undefined;
   /** Why the diagram couldn't be drawn, or undefined once it is. */
@@ -74,7 +74,14 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
       dark: props.dark,
       // Fitted to its pane whatever its width, with pinch, Fit and the mouse's own zoom and drag: one look on every screen.
       touch: true,
-      ...(props.compare === undefined ? {} : { compare: { differences: graphDifferences({ current: props.compare.current, proposed: props.compare.proposed }), side: props.compare.side } }),
+      ...(props.compare === undefined ? {} : {
+        compare: {
+          differences: graphDifferences({ current: props.compare.current, proposed: props.compare.proposed }),
+          side: props.compare.side,
+          ...(props.compare.otherGraphs === undefined ? {} : { otherGraphs: props.compare.otherGraphs }),
+        },
+      }),
+      ...(props.panGroup === undefined ? {} : { panGroup: props.panGroup }),
       ...(routesSubWorkflows ? { onOpenSubWorkflow: (step: string) => onOpenSubWorkflow.current?.(step) } : {}),
       comments: { counts: counts.current as ReadonlyMap<never, number>, onOpen: (tapped: TappedElement) => onElement.current(tapped) },
     };
@@ -97,7 +104,7 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
       for (const element of Object.values(elements)) element.replaceChildren();
     };
     // The source and comparison are compared by value, so a new object with the same graphs draws nothing again.
-  }, [props.workflow, props.dark, sourceKey, compareKey, connectionKey, routesSubWorkflows]);
+  }, [props.workflow, props.dark, props.panGroup, sourceKey, compareKey, connectionKey, routesSubWorkflows]);
 
   useEffect(() => {
     view.current?.setCommentCounts({ workflow: props.workflow, counts: props.commentCounts as ReadonlyMap<never, number> });
