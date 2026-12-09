@@ -1,0 +1,33 @@
+import type { WorkflowGraph } from "@jive-sh/workflow-platform";
+import { workflowWords } from "@jive-sh/workflow-platform/dashboard/words.ts";
+import { useWorkflowCounts } from "../organizationWorkflowView";
+import type { Organization } from "../session";
+import { Value } from "../theme/components";
+import { Dim, Row, RowName } from "../theme/rows";
+import { XStack } from "../theme/tamagui";
+import { queuedAgentSteps } from "../workflowRuns";
+
+const heading = "Queued for agent steps";
+
+export function WorkflowAgentQueues({ organization, workflow, graph }: {
+  readonly organization: Organization;
+  readonly workflow: string;
+  readonly graph: WorkflowGraph;
+}) {
+  const read = useWorkflowCounts(organization, workflow);
+  const steps = read.status === "success" ? queuedAgentSteps(graph, read.data.lines) : [];
+  const total = steps.reduce((sum, { queued }) => sum + queued, 0);
+  return <Row role="group" aria-label={heading}>
+    <RowName fontSize={15}>{heading}</RowName>
+    {read.status === "pending" ? <Dim>Loading agent queues…</Dim>
+      : read.status === "error" ? <Dim>Agent queues unavailable</Dim>
+        : total === 0 ? <Value>No entries waiting for agent steps</Value>
+          : <>
+            <Value>{`${total.toLocaleString("en-US")} queue ${total === 1 ? "entry" : "entries"}`}</Value>
+            {steps.map(({ step, queued }) => <XStack key={step} justify="space-between" gap="2" borderTopWidth={1} borderColor="line-color" pt="2">
+              <Value>{workflowWords(step)}</Value>
+              <Value>{`${queued.toLocaleString("en-US")} queued`}</Value>
+            </XStack>)}
+          </>}
+  </Row>;
+}

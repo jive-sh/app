@@ -1,3 +1,4 @@
+import type { SpendingLimit } from "@jive-sh/workflow-platform";
 import { makeFunctionReference } from "convex/server";
 import { organizationServerOf, useOrganizationServerQuery, type OrganizationServerRead } from "./organizationConnectorsData";
 import { Problem } from "./problem";
@@ -88,6 +89,11 @@ const comments = makeFunctionReference<"query", { workflow: string; version: Com
 const addComment = makeFunctionReference<"mutation", { workflow: string; version: CommentVersion; element: string; conversation?: string; text: string }, { readonly comment: string }>("workflowComments:add");
 const setBudgets = makeFunctionReference<"mutation", { workflow: string; budgets: { agents: number; cpu: number } }, null>("workflowView:setBudgets");
 const setRunLimit = makeFunctionReference<"mutation", { workflow: string; limit: number | null }, null>("workflowView:setRunLimit");
+const spendingLimit = makeFunctionReference<"query", Record<string, never>, SpendingLimit.SpendingLimitState>("workflowView:spendingLimit");
+const workflowCounts = makeFunctionReference<"query", { workflow: string }, {
+  readonly lines: ReadonlyArray<{ readonly line: string; readonly tasks: number }>;
+}>("workflowView:counts");
+const setSpendingLimit = makeFunctionReference<"mutation", { limit: number }, null>("workflowView:setSpendingLimit");
 const react = makeFunctionReference<"mutation", { comment: string; emoji: string; on: boolean }, null>("workflowComments:react");
 
 /** The dashboard's reads on the organization's server, by the names the workflow platform's `WorkforceQueries` gives them. */
@@ -185,4 +191,19 @@ export async function setWorkflowRunLimit(organization: Org, input: { readonly w
   const client = organizationServerOf(organization);
   if (client === undefined) throw new Problem("Workflows unavailable");
   await client.mutation(setRunLimit, input);
+}
+export function useOrganizationSpendingLimit(organization: Org) {
+  const client = organizationServerOf(organization);
+  return unavailable(useOrganizationServerQuery({ client, query: spendingLimit, enabled: true }), client, true);
+}
+
+export function useWorkflowCounts(organization: Org, workflow: string) {
+  const client = organizationServerOf(organization);
+  return unavailable(useOrganizationServerQuery({ client, query: workflowCounts, enabled: true, args: { workflow } }), client, true);
+}
+
+export async function setOrganizationSpendingLimit(organization: Org, limit: number): Promise<void> {
+  const client = organizationServerOf(organization);
+  if (client === undefined) throw new Problem("Workflows unavailable");
+  await client.mutation(setSpendingLimit, { limit });
 }

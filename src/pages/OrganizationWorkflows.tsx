@@ -29,10 +29,12 @@ import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { WorkflowDiagram, type TappedElement } from "../workflowDiagram";
 import { AddConnector, CommitLink } from "./AddConnector";
 import { CommentSheet, elementWords } from "./CommentSheet";
+import { OrganizationSpendingLimit } from "./OrganizationSpendingLimit";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { UNKNOWN } from "./organizationTexts";
 import { WorkflowErrorBoundary } from "./WorkflowErrorBoundary";
 import { WorkflowSetup } from "./WorkflowSetup";
+import { WorkflowAgentQueues } from "./WorkflowAgentQueues";
 import { endedText, fileWritesText, limitText, medianText, mostStoppedText, runOutputText, runOutputsText, runText, stepStopsText, stopReasonsText, taskPartsText, taskTotalText, taskTotalsOf, type TaskTotals } from "./workflowRunTexts";
 
 const addLabel = "+ Add workflow";
@@ -111,6 +113,9 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
         else setOpen(!open);
       }} options={options} /> : null;
   const content = <>
+    {!showAdd && !open && read.status === "success" ? <WorkflowErrorBoundary message="The spending limit couldn’t open." retryLabel="Retry spending limit">
+      <OrganizationSpendingLimit organization={organization} canManage={groups?.canConnect === true} />
+    </WorkflowErrorBoundary> : null}
     {!showAdd && !open && read.status === "success" && workflows.length > 0 ? <WorkflowErrorBoundary message="The workflow list couldn’t open." retryLabel="Retry workflow list">
       <WorkflowList organization={organization} workflows={workflows} canManage={groups?.canConnect === true}
         shown={notInstalled === undefined ? chosen?.name : undefined}
@@ -679,5 +684,7 @@ function WorkflowRunFigures({ organization, workflow, graph }: {
           <Dim>Every run the server keeps</Dim>
         </>}
       </>}
-  </YStack></>;
+  </YStack>
+  {graph.steps.some(({ kind }) => kind === "agent") ? <WorkflowAgentQueues organization={organization} workflow={workflow} graph={graph} /> : null}
+  </>;
 }

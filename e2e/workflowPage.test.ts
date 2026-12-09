@@ -99,6 +99,10 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     // An owner's limit changes, as the organization's server receives them; the list reads the new limit back.
     const budgetCalls: Array<{ workflow: string; budgets: { agents: number; cpu: number } }> = [];
     let agentLimit = 3;
+    let spendingLimit = 500;
+    const spendingCalls: number[] = [];
+    const spendingReadAt = Date.now() - 60_000;
+    const spendingReading = scheme === "dark" ? null : { used: 520, readAt: spendingReadAt };
     const runLimitCalls: Array<{ workflow: string; limit: number | null }> = [];
     let brokenGraph = false;
     const runOverrides = new Map<string, number>([["skillRefinement", 3]]);
@@ -151,6 +155,18 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
           case "organizations:list": value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
           case "connectors:groups": value = { canConnect: installed, categories: [] }; break;
           case "workflowView:setBudgets": budgetCalls.push(args); agentLimit = args.budgets.agents; value = null; break;
+          case "workflowView:spendingLimit":
+            value = {
+              limit: { limit: spendingLimit, setAt: spendingReadAt }, reading: spendingReading,
+              failedSince: scheme === "dark" ? null : { error: "fixture source unavailable", at: spendingReadAt + 1000 },
+              holds: spendingReading !== null && spendingReading.used >= spendingLimit,
+            };
+            break;
+          case "workflowView:setSpendingLimit":
+            spendingCalls.push(args.limit);
+            spendingLimit = args.limit;
+            value = null;
+            break;
           case "workflowView:setRunLimit":
             runLimitCalls.push(args);
             if (args.limit === null) runOverrides.delete(args.workflow);
@@ -170,7 +186,12 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
               : args.workflow === "computeCheck" ? { graph: computeCheck, version: "v1" }
               : args.workflow === "skillRefinement" && installed ? { graph: graphs.today, version: "v1" } : null;
             break;
-          case "workflowView:counts": value = counts; break;
+          case "workflowView:counts":
+            value = args.workflow === "skillRefinement" && scheme === "light" ? { ...counts, lines: [
+              { line: "step.classify.classified>step.draft", tasks: 3 },
+              { line: "step.ab.written>step.judge", tasks: 2 },
+            ] } : counts;
+            break;
           case "workflowView:tasksAt": value = { page: [], isDone: true, continueCursor: "" }; break;
           case "workflowView:stepRuns":
             value = { page: args.workflow === "skillRefinement" && args.step === "judge" ? stepRuns : [], isDone: true, continueCursor: "" };
@@ -211,6 +232,9 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     if (!installed) yield* inBrowser("open skill refinement, which isn't installed, from its link", async () => {
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows&workflow=skillRefinement&version=" + encodeURIComponent(ref));
       await page.getByText("Not installed in this organization", { exact: true }).waitFor();
+      const spending = page.getByRole("group", { name: "Organization spending limit" });
+      await spending.getByText("Limit: 500", { exact: true }).waitFor();
+      expect(await spending.getByRole("button").count()).toBe(0);
       const memberLimit = page.getByRole("listitem", { name: "computeCheck" }).getByRole("group", { name: "Run limit" });
       await memberLimit.getByText("Runs: 0 in progress · No overall limit", { exact: true }).waitFor();
       expect(await memberLimit.getByRole("button").count()).toBe(0);
@@ -239,6 +263,34 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await page.getByRole("list", { name: "Organization workflows", exact: true }).getByRole("button", { name: "skillRefinement", exact: true }).click();
       expect(await picker.getAttribute("aria-expanded")).toBe("false");
       const refinement = page.getByRole("listitem", { name: "skillRefinement" });
+      const spending = page.getByRole("group", { name: "Organization spending limit" });
+      await spending.getByText("Limit: 500", { exact: true }).waitFor();
+      const hold = spending.getByText("⏸ New agent steps held · Code steps continue", { exact: true });
+      if (spendingReading === null) {
+        await spending.getByText("Waiting for the first spending reading", { exact: true }).waitFor();
+        expect(await hold.count()).toBe(0);
+      } else {
+        await hold.waitFor();
+        await spending.getByText(/^⚠ Latest reading failed/).waitFor();
+        await spending.getByText("Spent: 520", { exact: true }).waitFor();
+      }
+      await spending.scrollIntoViewIfNeeded();
+      await shot("spending-limit");
+      await spending.getByRole("button", { name: "Change spending limit" }).click();
+      const input = spending.getByRole("textbox", { name: "Limit", exact: true });
+      await input.fill("");
+      await spending.getByRole("button", { name: "Save limit" }).click();
+      await spending.getByText("Enter a non-negative number without commas.", { exact: true }).waitFor();
+      expect(spendingCalls).toEqual([]);
+      await input.fill("1,000");
+      await spending.getByRole("button", { name: "Save limit" }).click();
+      await spending.getByText("Enter a non-negative number without commas.", { exact: true }).waitFor();
+      expect(spendingCalls).toEqual([]);
+      await input.fill("550.5");
+      await spending.getByRole("button", { name: "Save limit" }).click();
+      await spending.getByText("Limit: 550.5", { exact: true }).waitFor();
+      expect(await hold.count()).toBe(0);
+      expect(spendingCalls).toEqual([550.5]);
       await refinement.getByText("11 tasks", { exact: true }).waitFor();
       expect(await refinement.evaluate((row, strip) => {
         for (let parent = row.parentElement; parent !== null; parent = parent.parentElement) {
@@ -318,6 +370,17 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await outputs.getByRole("listitem").count()).toBe(2);
       await outputs.evaluate((section) => section.scrollIntoView({ block: "center" }));
       await shot("what-runs-produced");
+      const agentQueues = workflow.getByRole("group", { name: "Queued for agent steps" });
+      if (scheme === "light") {
+        await agentQueues.getByText("5 queue entries", { exact: true }).waitFor();
+        await agentQueues.getByText("3 queued", { exact: true }).waitFor();
+        await agentQueues.getByText("2 queued", { exact: true }).waitFor();
+        expect(await agentQueues.getByText("Install", { exact: true }).count()).toBe(0);
+      } else {
+        await agentQueues.getByText("No entries waiting for agent steps", { exact: true }).waitFor();
+      }
+      await agentQueues.evaluate((section) => section.scrollIntoView({ block: "center" }));
+      await shot("agent-queues");
       await page.locator(".djs-element").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -426,6 +489,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await current.getByText("computeCheck › Confirm", { exact: true }).waitFor();
       await current.getByRole("group", { name: "Retention", exact: true }).getByText("1 day · at least 1 run per step", { exact: true }).waitFor();
       await current.getByRole("group", { name: "Where runs stopped" }).getByRole("listitem", { name: "recordResult" }).waitFor();
+      expect(await current.getByRole("group", { name: "Queued for agent steps" }).count()).toBe(0);
       await current.locator(".djs-shape").filter({ hasText: /^Record result$/ }).first().waitFor();
     });
     expect(pageErrors).toEqual([]);
