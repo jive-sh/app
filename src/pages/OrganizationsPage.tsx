@@ -1,7 +1,7 @@
 import { api } from "@jive-sh/server-client";
 import { useEffect, useState, type ReactNode } from "react";
 import { useLiveQuery, useLiveSession } from "../liveQueries";
-import { FIRST_ORGANIZATION_TAB, ORGANIZATION_TABS, type OrganizationsPlace, type Place, type WorkflowFocus } from "../place";
+import { FIRST_ORGANIZATION_TAB, ORGANIZATION_TABS, type OrganizationsPlace, type OrganizationTab, type Place, type WorkflowFocus } from "../place";
 import type { Organization } from "../session";
 import { failureOf } from "../problem";
 import { ErrorText } from "../theme/components";
@@ -68,13 +68,14 @@ function chosenOf(place: OrganizationsPlace, state: State): OrganizationsPlace {
  * organizations from the strip, the chosen one marked ✓ and "+ New" last. The third level, under it, is the chosen
  * organization's tabs; it isn't drawn while the list is, nor for a new organization or one that isn't there.
  */
-export function OrganizationsStrip({ place: opened, go, organizations }: { readonly place: OrganizationsPlace; readonly go: (place: Place) => void; readonly organizations: Organizations }) {
+function OrganizationsStrip({ place: opened, go, openOrganization, organizations }: {
+  readonly place: OrganizationsPlace;
+  readonly go: (place: Place) => void;
+  readonly openOrganization: (name: string, tab: OrganizationTab) => void;
+  readonly organizations: Organizations;
+}) {
   const place = chosenOf(opened, organizations.state);
   const open = organizations.selecting;
-  const choose = (next: Place) => {
-    organizations.select(false);
-    go(next);
-  };
   if (place.page === "organizations") return null;
   if (organizations.state.status !== "shown") return null;
   const listed = place.page === "organization" && organizations.state.organizations.some(({ name }) => name === place.name);
@@ -84,16 +85,20 @@ export function OrganizationsStrip({ place: opened, go, organizations }: { reado
     key: "organization:" + name,
     label: name,
     selected: place.page === "organization" && place.name === name,
-    onPress: () => choose({ page: "organization", name, tab: place.page === "organization" ? place.tab : FIRST_ORGANIZATION_TAB }),
+    onPress: () => {
+      organizations.select(false);
+      openOrganization(name, place.page === "organization" ? place.tab : FIRST_ORGANIZATION_TAB);
+    },
   }));
-  options.push({ key: "new", label: "+ New", onPress: () => choose({ page: "newOrganization" }) });
+  options.push({ key: "new", label: "+ New", onPress: () => { organizations.select(false); go({ page: "newOrganization" }); } });
   return (
     <YStack>
       <Dropdown label="Organization" listLabel="Organizations" shown={label} open={open} onToggle={() => organizations.select(!open)} options={options} />
       {place.page === "organization" && !open && listed ? (
         <TabStrip
           label={`Organization ${place.name}`}
-          tabs={ORGANIZATION_TABS.map((tab) => ({ key: tab, label: ORGANIZATION_TAB_PAGES[tab].label, selected: place.tab === tab, onPress: () => go({ page: "organization", name: place.name, tab }) }))}
+          tabs={ORGANIZATION_TABS.map((tab) => ({ key: tab, label: ORGANIZATION_TAB_PAGES[tab].label, selected: place.tab === tab,
+            onPress: () => { if (place.tab !== tab) openOrganization(place.name, tab); } }))}
         />
       ) : null}
     </YStack>
@@ -101,9 +106,10 @@ export function OrganizationsStrip({ place: opened, go, organizations }: { reado
 }
 
 /** What is chosen in the selector: one organization, or the form that creates one. */
-export function OrganizationsPage({ place: opened, go, organizations, sections, connectorSelections, onConnectorSelectionChange }: {
+export function OrganizationsPage({ place: opened, go, openOrganization, organizations, sections, connectorSelections, onConnectorSelectionChange }: {
   readonly place: OrganizationsPlace;
   readonly go: (place: Place) => void;
+  readonly openOrganization: (name: string, tab: OrganizationTab) => void;
   readonly organizations: Organizations;
   readonly sections: ReactNode;
   readonly connectorSelections: ReadonlyMap<string, ConnectorSelection>;
@@ -111,7 +117,7 @@ export function OrganizationsPage({ place: opened, go, organizations, sections, 
 }) {
   const { state, onCreated, onLeft, selecting } = organizations;
   const place = chosenOf(opened, state);
-  const header = <YStack>{sections}<OrganizationsStrip place={opened} go={go} organizations={organizations} /></YStack>;
+  const header = <YStack>{sections}<OrganizationsStrip place={opened} go={go} openOrganization={openOrganization} organizations={organizations} /></YStack>;
   if (place.page === "organization" && place.tab === "workflows" && state.status === "shown") {
     const organization = state.organizations.find(({ name }) => name === place.name);
     if (organization !== undefined) return (
@@ -119,7 +125,8 @@ export function OrganizationsPage({ place: opened, go, organizations, sections, 
         layoutFallback={(retry) => <Page header={header}><PageColumn wide>{retry}</PageColumn></Page>}>
         <OrganizationWorkflows organization={organization} workflowFocus={place.workflow}
           onWorkflowFocusChange={(workflow) => go({ ...place, workflow })}
-          layout={(selector, content) => <Page header={<YStack>{header}{selecting ? null : selector}</YStack>}>
+          layout={(selector, content) => <Page key={place.workflow === undefined ? "all" : "workflow:" + place.workflow.workflow}
+            header={<YStack>{header}{selecting ? null : selector}</YStack>}>
             <PageColumn dimmed={selecting} wide>
               <YStack role="group" aria-label={`Organization ${place.name}`}>{content}</YStack>
             </PageColumn>

@@ -24,7 +24,7 @@ import type { Organization } from "../session";
 import { useAppearance } from "../theme";
 import { ActionButton, ErrorText, Value } from "../theme/components";
 import { Dropdown, type DropdownOption } from "../theme/Dropdown";
-import { Dim, Row, RowAction, RowName, RowTop, Segmented, Tag } from "../theme/rows";
+import { DenseRow, Dim, Row, RowName, Segmented } from "../theme/rows";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { WorkflowDiagram, type TappedElement } from "../workflowDiagram";
 import { AddConnector, CommitLink } from "./AddConnector";
@@ -39,6 +39,7 @@ import { WorkflowAgentQueues } from "./WorkflowAgentQueues";
 import { endedText, fileWritesText, limitText, medianText, mostStoppedText, runOutputText, runOutputsText, runText, stepStopsText, stopReasonsText, taskPartsText, taskTotalText, taskTotalsOf, type TaskTotals } from "./workflowRunTexts";
 
 const addLabel = "+ Add workflow";
+const allLabel = "All workflows";
 
 /** The ref of a workflow package's main branch, the version that stands for today's when the workflow isn't installed. */
 const MAIN_BRANCH = "main";
@@ -58,7 +59,6 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
 }) {
   const { name } = organization;
   const read = useInstalledWorkflows(organization);
-  const admission = useOrganizationWorkflowPause(organization);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [connector, setConnector] = useState<{ readonly kind: string; readonly workflowLabel: string }>();
@@ -70,9 +70,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
   const publicIndex = useLiveQuery(api.packageIndex.list, showAdd ? { kind: "workflow" } : "skip");
   const catalog = useWorkflowCatalog({ name, enabled: showAdd });
   const workflows = read.status === "success" ? read.data : [];
-  const chosen = workflows.find((workflow) => workflow.name === workflowFocus?.workflow) ?? workflows[0];
-  // A workflow the address names that this organization doesn't install, shown from its proposals.
-  const notInstalled = workflowFocus !== undefined && read.status === "success" && !workflows.some((workflow) => workflow.name === workflowFocus.workflow) ? workflowFocus.workflow : undefined;
+  const chosen = workflows.find((workflow) => workflow.name === workflowFocus?.workflow);
   const inFlight = useRef(false);
   const [receipt, setReceipt] = useState<DependencyCommit>();
   const additions = useDependencyAdditions({ organization, enabled: showAdd && receipt !== undefined });
@@ -92,12 +90,19 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
     }
   };
 
-  const options: DropdownOption[] = workflows.map((workflow) => ({
+  const select = (workflow?: string) => {
+    onWorkflowFocusChange(workflow === undefined ? undefined : { workflow, version: CURRENT_VERSION });
+    setOpen(false);
+    close();
+  };
+  const options: DropdownOption[] = [{
+    key: "all", label: allLabel, selected: !showAdd && workflowFocus === undefined, onPress: () => select(),
+  }, ...workflows.map((workflow) => ({
     key: "workflow:" + workflow.name,
     label: workflow.name,
-    selected: !showAdd && notInstalled === undefined && workflow.name === chosen?.name,
-    onPress: () => { onWorkflowFocusChange({ workflow: workflow.name, version: CURRENT_VERSION }); setOpen(false); close(); },
-  }));
+    selected: !showAdd && workflow.name === chosen?.name,
+    onPress: () => select(workflow.name),
+  }))];
   if (canAdd) options.push({
     key: "add-workflow", label: addLabel, selected: showAdd,
     onPress: () => { setAdding(true); setOpen(false); },
@@ -107,25 +112,15 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
   const packages = publicIndex.status === "success" ? publicIndex.data.filter(({ name }) => name.startsWith(workflowPrefix)).map(({ name, npmUrl }) =>
     (catalog.status === "success" ? catalog.data.packages.find((item) => item.name === name) : undefined) ??
     { name, npmUrl, version: null, status: "pending" as const, workflows: [] }) : undefined;
-  const selector = options.length > 0 ? <Dropdown label="Organization workflow" listLabel="Organization workflows"
-      shown={showAdd && connector !== undefined ? "+ Add connector" : notInstalled ?? (showAdd || (canAdd && chosen === undefined) ? addLabel : chosen?.name ?? "Workflows")}
+  const selector = <Dropdown label="Organization workflow" listLabel="Organization workflows"
+      shown={showAdd ? connector === undefined ? addLabel : "+ Add connector" : workflowFocus?.workflow ?? allLabel}
       open={open} onToggle={() => {
         if (connector !== undefined || inFlight.current) return;
-        if (canAdd && chosen === undefined && !showAdd) setAdding(true);
-        else setOpen(!open);
-      }} options={options} /> : null;
+        setOpen(!open);
+      }} options={options} />;
   const content = <>
-    {!showAdd && !open && organization.convexServer !== undefined ? <WorkflowErrorBoundary message="Workflow admission couldn’t open." retryLabel="Retry workflow admission">
-      <OrganizationWorkflowPause key={name} organization={organization} canManage={groups?.canConnect === true} read={admission} />
-    </WorkflowErrorBoundary> : null}
-    {!showAdd && !open && read.status === "success" ? <WorkflowErrorBoundary message="The spending limit couldn’t open." retryLabel="Retry spending limit">
-      <OrganizationSpendingLimit organization={organization} canManage={groups?.canConnect === true} admissionOpen={admission.status === "success" && !admission.data} />
-    </WorkflowErrorBoundary> : null}
-    {!showAdd && !open && read.status === "success" && workflows.length > 0 ? <WorkflowErrorBoundary message="The workflow list couldn’t open." retryLabel="Retry workflow list">
-      <WorkflowList organization={organization} workflows={workflows} canManage={groups?.canConnect === true}
-        shown={notInstalled === undefined ? chosen?.name : undefined}
-        onOpen={(workflow) => onWorkflowFocusChange({ workflow, version: CURRENT_VERSION })} />
-    </WorkflowErrorBoundary> : null}
+    {!showAdd && !open && workflowFocus === undefined && organization.convexServer !== undefined
+      ? <OrganizationWorkflowControls organization={organization} canManage={groups?.canConnect === true} /> : null}
     {showAdd && receipt !== undefined && !open ? <YStack px="4" py="3" gap="3">
       <RowName>{receipt.package}</RowName>
       <Value>{deployed ? "Deployed" : "Deploying"}</Value>
@@ -145,18 +140,26 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
         </Row> : null}
     </> : open ? null : read.status === "error" ? <Row><ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText></Row>
       : read.status === "pending" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
-        : workflowFocus !== undefined && notInstalled !== undefined
-          ? <WorkflowErrorBoundary key={notInstalled}>
-            <OpenWorkflow organization={organization} name={notInstalled} groups={groups} focus={workflowFocus} onFocus={onWorkflowFocusChange} />
-          </WorkflowErrorBoundary>
-          : chosen === undefined ? <Row><Dim>None</Dim></Row>
-            : <WorkflowErrorBoundary key={chosen.name}>
-              <OpenWorkflow organization={organization} name={chosen.name} workflow={chosen} groups={groups}
-                focus={workflowFocus?.workflow === chosen.name ? workflowFocus : { workflow: chosen.name, version: CURRENT_VERSION }}
-                onFocus={onWorkflowFocusChange} />
-            </WorkflowErrorBoundary>}
+        : workflowFocus === undefined
+          ? workflows.length === 0 ? <Row><Dim>None</Dim></Row> : <WorkflowOverview workflows={workflows} onOpen={select} />
+          : <WorkflowErrorBoundary key={workflowFocus.workflow}>
+            <OpenWorkflow organization={organization} name={workflowFocus.workflow} workflow={chosen} groups={groups}
+              focus={workflowFocus} onFocus={onWorkflowFocusChange} />
+          </WorkflowErrorBoundary>}
   </>;
   return layout === undefined ? <>{selector}{content}</> : layout(selector, content);
+}
+
+function OrganizationWorkflowControls({ organization, canManage }: { readonly organization: Organization; readonly canManage: boolean }) {
+  const admission = useOrganizationWorkflowPause(organization);
+  return <>
+    <WorkflowErrorBoundary message="Workflow admission couldn’t open." retryLabel="Retry workflow admission">
+      <OrganizationWorkflowPause organization={organization} canManage={canManage} read={admission} />
+    </WorkflowErrorBoundary>
+    <WorkflowErrorBoundary message="The spending limit couldn’t open." retryLabel="Retry spending limit">
+      <OrganizationSpendingLimit organization={organization} canManage={canManage} admissionOpen={admission.status === "success" && !admission.data} />
+    </WorkflowErrorBoundary>
+  </>;
 }
 
 /** What the version switch shows: the version running, a proposal, or both beside each other. */
@@ -235,7 +238,10 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
 
   return (
     <YStack role="group" aria-label={"Workflow " + name}>
-      {workflow !== undefined ? <WorkflowFigures workflow={workflow} requirements={requirements.status === "success" ? requirements.data : undefined} groups={groups} />
+      {workflow !== undefined ? <>
+        <WorkflowSummary organization={organization} workflow={workflow} graph={running} canManage={groups?.canConnect === true} />
+        <WorkflowFigures workflow={workflow} requirements={requirements.status === "success" ? requirements.data : undefined} groups={groups} />
+      </>
         : <Row><Value>Not installed in this organization</Value>
           <Dim>{allProposals.some((one) => one.ref === MAIN_BRANCH) ? "Today’s version is its package’s main branch. It has no tasks here." : proposalsRead.status === "pending" ? "Looking for its versions" : "No version of it is kept here."}</Dim></Row>}
       {workflow !== undefined && runningGraph !== undefined ? <WorkflowRunFigures organization={organization} workflow={name} graph={runningGraph} /> : null}
@@ -437,7 +443,7 @@ function useProposedSubWorkflows(organization: Organization, graph: WorkflowGrap
   return graphs;
 }
 
-/** The connections a workflow's resources are bound to; its tasks are in the list above. */
+/** The connections a workflow's resources are bound to. */
 function WorkflowFigures({ workflow, requirements, groups }: {
   readonly workflow: Pick<InstalledWorkflow, "name">;
   readonly requirements?: ReadonlyArray<ResourceRequirement>;
@@ -459,42 +465,40 @@ function WorkflowFigures({ workflow, requirements, groups }: {
   </YStack>;
 }
 
-/** Every installed workflow, each with its tasks now and its newest runs, live; the one drawn below is marked. */
-function WorkflowList({ organization, workflows, canManage, shown, onOpen }: {
-  readonly organization: Organization;
+function WorkflowOverview({ workflows, onOpen }: {
   readonly workflows: ReadonlyArray<InstalledWorkflow>;
-  /** Whether the signed-in person is an owner, who may change limits. */
-  readonly canManage: boolean;
-  readonly shown: string | undefined;
   readonly onOpen: (workflow: string) => void;
+}) {
+  return <YStack role="list" aria-label="Workflows">
+    {workflows.map(({ name, registered }) => {
+      const tasks = registered === null ? "Not registered yet" : taskTotalText(taskTotalsOf(registered).total);
+      return <DenseRow key={name} role="listitem" aria-label={name} py="0">
+        <XStack role="button" tabIndex={0} aria-label={`Open ${name}, ${tasks}`} onPress={() => onOpen(name)}
+          cursor="pointer" items="center" justify="space-between" gap="2" minH={44} py="2">
+          <RowName shrink={1}>{name}</RowName>
+          <Dim>{tasks} ›</Dim>
+        </XStack>
+      </DenseRow>;
+    })}
+  </YStack>;
+}
+
+function WorkflowSummary({ organization, workflow, graph, canManage }: {
+  readonly organization: Organization;
+  readonly workflow: InstalledWorkflow;
+  readonly graph: OrganizationServerRead<{ readonly graph: WorkflowGraphData } | null>;
+  readonly canManage: boolean;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  return <YStack role="list" aria-label="Workflows">
-    {workflows.map((workflow) => <WorkflowListItem key={workflow.name} organization={organization} workflow={workflow} canManage={canManage} shown={workflow.name === shown} now={now} onOpen={() => onOpen(workflow.name)} />)}
-  </YStack>;
-}
-
-function WorkflowListItem({ organization, workflow, canManage, shown, now, onOpen }: {
-  readonly organization: Organization;
-  readonly workflow: InstalledWorkflow;
-  readonly canManage: boolean;
-  readonly shown: boolean;
-  readonly now: number;
-  readonly onOpen: () => void;
-}) {
   const figures = workflow.registered;
-  const graph = useRegisteredGraph(organization, figures === null ? undefined : workflow.name);
-  const steps = graph.status !== "success" ? undefined : graph.data === null ? [] : (graph.data.graph as WorkflowGraph).steps.map(({ id }) => id);
+  const steps = figures === null || graph.status !== "success" ? undefined : graph.data === null ? [] : (graph.data.graph as WorkflowGraph).steps.map(({ id }) => id);
   const runs = useRecentRuns(organization, { workflow: workflow.name, steps });
-  return <Row role="listitem" aria-label={workflow.name}>
-    <RowTop>
-      <RowName>{workflow.name}</RowName>
-      {shown ? <Tag>Shown below</Tag> : null}
-    </RowTop>
+  return <Row role="group" aria-label="Workflow summary">
+    <RowName>{workflow.name}</RowName>
     {figures === null ? <Value>Not registered yet</Value> : <>
       <TaskTotal totals={taskTotalsOf(figures)} />
       {figures.runLimit !== undefined || workflow.usesAgents || workflow.usesCode ? <WorkflowLimits organization={organization} workflow={workflow.name} budgets={figures.budgets} runLimit={figures.runLimit}
@@ -508,7 +512,6 @@ function WorkflowListItem({ organization, workflow, canManage, shown, now, onOpe
         : runs.data.length === 0 ? <Value>None</Value>
         : runs.data.map((run) => <Value key={run.step + run.task + run.call}>{runText({ run, now })}</Value>)}
     </>}
-    {shown ? null : <RowAction label={"Open " + workflow.name} onPress={onOpen}>Open</RowAction>}
   </Row>;
 }
 

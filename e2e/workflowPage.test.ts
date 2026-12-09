@@ -109,6 +109,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     const runLimitCalls: Array<{ workflow: string; limit: number | null }> = [];
     let brokenGraph = false;
     let unavailableWorkflowList = false;
+    const graphReads = new Set<string>();
     const runOverrides = new Map<string, number>([["skillRefinement", 3]]);
     const runLimitOf = (workflow: string) => ({
       inProgress: workflow === "skillRefinement" ? 2 : 0,
@@ -194,6 +195,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             break;
           case "workflows:requirements": value = []; break;
           case "workflowView:workflow":
+            graphReads.add(args.workflow);
             value = brokenGraph && args.workflow === "skillRefinement" ? { graph: { name: args.workflow }, version: "v1" }
               : args.workflow === "workerCheck" ? { graph: workerCheck, version: "v1" }
               : args.workflow === "computeCheck" ? { graph: computeCheck, version: "v1" }
@@ -243,8 +245,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     });
 
     if (!installed) yield* inBrowser("open skill refinement, which isn't installed, from its link", async () => {
-      await page.goto(origin + "/organizations?name=" + name + "&tab=workflows&workflow=skillRefinement&version=" + encodeURIComponent(ref));
-      await page.getByText("Not installed in this organization", { exact: true }).waitFor();
+      const overview = origin + "/organizations?name=" + name + "&tab=workflows";
+      await page.goto(overview);
       const admission = page.getByRole("group", { name: "Workflow admission" });
       await admission.getByText("⏸ New work stopped", { exact: true }).waitFor();
       expect(await admission.getByRole("button").count()).toBe(0);
@@ -252,9 +254,14 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       const spending = page.getByRole("group", { name: "Organization spending limit" });
       await spending.getByText("Limit: 500", { exact: true }).waitFor();
       expect(await spending.getByRole("button").count()).toBe(0);
-      const memberLimit = page.getByRole("listitem", { name: "computeCheck" }).getByRole("group", { name: "Run limit" });
+      await page.getByRole("button", { name: "Open computeCheck, 0 tasks" }).click();
+      const memberLimit = page.getByRole("group", { name: "Workflow computeCheck", exact: true }).getByRole("group", { name: "Run limit" });
       await memberLimit.getByText("Runs: 0 in progress · No overall limit", { exact: true }).waitFor();
       expect(await memberLimit.getByRole("button").count()).toBe(0);
+      expect(await spending.count()).toBe(0);
+      await page.goto(overview + "&workflow=skillRefinement&version=" + encodeURIComponent(ref));
+      await page.getByText("Not installed in this organization", { exact: true }).waitFor();
+      expect(await page.getByRole("listitem", { name: "computeCheck" }).count()).toBe(0);
       expect(await page.getByRole("group", { name: "Where runs stopped" }).count()).toBe(0);
       expect(await page.getByRole("group", { name: "What runs produced" }).count()).toBe(0);
       await page.locator(".jive-added-tag").first().waitFor({ timeout: 30_000 });
@@ -274,12 +281,12 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     if (installed) yield* inBrowser("read the workflow, switch to the proposal, and comment on a step", async () => {
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows");
       const workflowTabs = page.getByRole("tablist", { name: "Organization workflow", exact: true });
-      const picker = workflowTabs.getByRole("tab", { name: "skillRefinement", exact: true, selected: true });
+      const picker = workflowTabs.getByRole("tab", { name: "All workflows", exact: true, selected: true });
+      const options = page.getByRole("list", { name: "Organization workflows", exact: true });
       await picker.click();
       expect(await picker.getAttribute("aria-expanded")).toBe("true");
-      await page.getByRole("list", { name: "Organization workflows", exact: true }).getByRole("button", { name: "skillRefinement", exact: true }).click();
+      await options.getByRole("button", { name: "All workflows", exact: true, pressed: true }).click();
       expect(await picker.getAttribute("aria-expanded")).toBe("false");
-      const refinement = page.getByRole("listitem", { name: "skillRefinement" });
       const spending = page.getByRole("group", { name: "Organization spending limit" });
       await spending.getByText("Limit: 500", { exact: true }).waitFor();
       const admission = page.getByRole("group", { name: "Workflow admission" });
@@ -326,7 +333,19 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await spending.getByText("Limit: 550.5", { exact: true }).waitFor();
       expect(await hold.count()).toBe(0);
       expect(spendingCalls).toEqual([550.5]);
+      const rows = page.getByRole("list", { name: "Workflows", exact: true }).getByRole("listitem");
+      expect(await rows.count()).toBe(2);
+      expect(await page.getByText("Recent runs", { exact: true }).count()).toBe(0);
+      expect(await page.getByRole("group", { name: "Workflow summary" }).count()).toBe(0);
+      expect([...graphReads]).toEqual([]);
+      await shot("all-workflows");
+      await rows.getByRole("button", { name: "Open skillRefinement, 11 tasks" }).click();
+      const workflow = page.getByRole("group", { name: "Workflow skillRefinement", exact: true });
+      const refinement = workflow.getByRole("group", { name: "Workflow summary" });
       await refinement.getByText("11 tasks", { exact: true }).waitFor();
+      expect(await rows.count()).toBe(0);
+      expect(await spending.count()).toBe(0);
+      expect(await admission.count()).toBe(0);
       expect(await refinement.evaluate((row, strip) => {
         for (let parent = row.parentElement; parent !== null; parent = parent.parentElement) {
           if (["scroll", "auto"].includes(getComputedStyle(parent).overflowY)) return !parent.contains(strip);
@@ -335,19 +354,13 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       }, await workflowTabs.elementHandle())).toBe(true);
       await refinement.getByRole("img", { name: "8 ended · 2 running · 1 waiting" }).waitFor();
       await refinement.getByText("installed 8", { exact: true }).waitFor();
-      await refinement.getByText("Shown below", { exact: true }).waitFor();
       await refinement.getByText(/^judge · ▶ Running · .* · 2 minutes ago$/).waitFor();
       await refinement.getByText(/^judge · ■ a candidate wins · .* · 9 minutes ago$/).waitFor();
-      const other = page.getByRole("listitem", { name: "computeCheck" });
-      await other.getByText("0 tasks", { exact: true }).waitFor();
-      expect(await other.getByRole("img").count()).toBe(0);
-      await other.getByRole("button", { name: "Open computeCheck" }).waitFor();
-      expect(await other.getByText("Recent runs", { exact: true }).count()).toBe(1);
+      expect([...graphReads]).toEqual(["skillRefinement"]);
+      expect(await page.getByText("computeCheck", { exact: true }).count()).toBe(0);
       // Each workflow shows only the limit of the kind of step it has; an owner changes it by one.
       await refinement.getByText("Agents: 1 running of 3", { exact: true }).waitFor();
       expect(await refinement.getByText(/^CPU:/).count()).toBe(0);
-      await other.getByText("CPU: 0 running of 1", { exact: true }).waitFor();
-      expect(await other.getByText(/^Agents:/).count()).toBe(0);
       await refinement.getByRole("button", { name: "Raise skillRefinement's agent limit" }).click();
       await refinement.getByText("Agents: 1 running of 4", { exact: true }).waitFor();
       expect(budgetCalls).toEqual([{ workflow: "skillRefinement", budgets: { agents: 4, cpu: 0 } }]);
@@ -368,17 +381,12 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await runLimit.getByRole("button", { name: "Use definition" }).click();
       await runLimit.getByText("Runs: 2 in progress · No overall limit", { exact: true }).waitFor();
       await runLimit.getByText("Definition limit: 1 per group", { exact: true }).waitFor();
-      const computeLimit = other.getByRole("group", { name: "Run limit" });
-      await computeLimit.getByRole("button", { name: "Set run limit" }).click();
-      await computeLimit.getByText("Runs: 0 in progress of 1", { exact: true }).waitFor();
       expect(runLimitCalls).toEqual([
         { workflow: "skillRefinement", limit: 2 }, { workflow: "skillRefinement", limit: 1 },
         { workflow: "skillRefinement", limit: 2 }, { workflow: "skillRefinement", limit: null },
-        { workflow: "computeCheck", limit: 1 },
       ]);
 
       // Where the shown workflow's runs stopped, step by step, adding up.
-      const workflow = page.getByRole("group", { name: "Workflow skillRefinement", exact: true });
       const resources = workflow.getByText("No connectors", { exact: true });
       const stopped = workflow.getByRole("group", { name: "Where runs stopped" });
       await stopped.getByText("Most stopped at judge: 5 of 12 runs", { exact: true }).waitFor();
@@ -510,14 +518,31 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         expect(await page.locator(".djs-shape").count()).toBe(0);
       }
 
-      await other.getByRole("button", { name: "Open computeCheck" }).click();
-      const empty = page.getByRole("group", { name: "Workflow computeCheck", exact: true })
-        .getByRole("group", { name: "Where runs stopped" });
+      await workflowTabs.getByRole("tab", { name: "skillRefinement", exact: true }).click();
+      await options.getByRole("button", { name: "computeCheck", exact: true }).click();
+      const compute = page.getByRole("group", { name: "Workflow computeCheck", exact: true });
+      const empty = compute.getByRole("group", { name: "Where runs stopped" });
+      await compute.getByText("0 tasks", { exact: true }).waitFor();
+      expect(await compute.getByRole("img").count()).toBe(0);
+      await compute.getByText("Recent runs", { exact: true }).waitFor();
+      await compute.getByText("CPU: 0 running of 1", { exact: true }).waitFor();
+      expect(await compute.getByText(/^Agents:/).count()).toBe(0);
+      expect(await page.getByText("skillRefinement", { exact: true }).count()).toBe(0);
+      const computeLimit = compute.getByRole("group", { name: "Run limit" });
+      await computeLimit.getByRole("button", { name: "Set run limit" }).click();
+      await computeLimit.getByText("Runs: 0 in progress of 1", { exact: true }).waitFor();
+      expect(runLimitCalls.at(-1)).toEqual({ workflow: "computeCheck", limit: 1 });
       await empty.getByText("No runs kept yet", { exact: true }).waitFor();
       await empty.getByRole("listitem", { name: "check" }).getByText("0 runs", { exact: true }).waitFor();
       expect(await empty.getByText(/^Median /).count()).toBe(0);
       await page.getByRole("group", { name: "What runs produced" }).getByText("No runs kept yet", { exact: true }).waitFor();
       await page.getByRole("group", { name: "Retention", exact: true }).getByText("Timer tasks use the workflow values at each end state.").waitFor();
+      await shot("selected-workflow");
+      const orgTabs = page.getByRole("tablist", { name: "Organization " + name, exact: true });
+      await orgTabs.getByRole("tab", { name: "Connectors", exact: true }).click();
+      await orgTabs.getByRole("tab", { name: "Workflows", exact: true }).click();
+      await page.waitForURL(/workflow=computeCheck$/);
+      await compute.waitFor();
       await page.getByRole("button", { name: "Open Confirm" }).click();
       await page.waitForURL(/workflow=computeCheck&subworkflow=confirm$/);
       const current = page.getByRole("group", { name: "Sub-workflow Confirm", exact: true });
@@ -526,11 +551,18 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await current.getByRole("group", { name: "Where runs stopped" }).getByRole("listitem", { name: "recordResult" }).waitFor();
       expect(await current.getByRole("group", { name: "Queued for agent steps" }).count()).toBe(0);
       await current.locator(".djs-shape").filter({ hasText: /^Record result$/ }).first().waitFor();
+      await workflowTabs.getByRole("tab", { name: "computeCheck", exact: true }).click();
+      await options.getByRole("button", { name: "All workflows", exact: true }).click();
+      await spending.getByText("Limit: 550.5", { exact: true }).waitFor();
+      await orgTabs.getByRole("tab", { name: "Connectors", exact: true }).click();
+      await orgTabs.getByRole("tab", { name: "Workflows", exact: true }).click();
+      await picker.waitFor();
+      expect(await rows.count()).toBe(2);
     });
     expect(pageErrors).toEqual([]);
     if (installed && width === 390 && scheme === "light") yield* inBrowser("keep the picker usable after a workflow render failure and retry", async () => {
       brokenGraph = true;
-      await page.goto(origin + "/organizations?name=" + name + "&tab=workflows");
+      await page.goto(origin + "/organizations?name=" + name + "&tab=workflows&workflow=skillRefinement");
       await page.getByText("Workflows couldn’t open.", { exact: true }).waitFor();
       await page.getByRole("tab", { name: "Connectors", exact: true }).waitFor();
       const picker = page.getByRole("tablist", { name: "Organization workflow", exact: true });
@@ -539,16 +571,15 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await options.getByRole("button", { name: "computeCheck", exact: true }).click();
       await page.getByRole("group", { name: "Workflow computeCheck", exact: true })
         .getByText("No runs kept yet", { exact: true }).first().waitFor();
-      await page.getByText("The workflow list couldn’t open.", { exact: true }).waitFor();
       await picker.getByRole("tab", { name: "computeCheck", exact: true }).click();
       await options.getByRole("button", { name: "skillRefinement", exact: true }).click();
       await page.getByText("Workflows couldn’t open.", { exact: true }).waitFor();
       brokenGraph = false;
       await page.getByRole("button", { name: "Retry", exact: true }).click();
       await page.getByText("Most stopped at judge: 5 of 12 runs", { exact: true }).waitFor();
-      await page.getByRole("button", { name: "Retry workflow list", exact: true }).click();
+      await picker.getByRole("tab", { name: "skillRefinement", exact: true }).click();
+      await options.getByRole("button", { name: "All workflows", exact: true }).click();
       await page.getByRole("listitem", { name: "skillRefinement", exact: true }).waitFor();
-      expect(await page.getByText("The workflow list couldn’t open.", { exact: true }).count()).toBe(0);
       unavailableWorkflowList = true;
       await page.reload();
       await page.getByText("Failed", { exact: true }).waitFor();

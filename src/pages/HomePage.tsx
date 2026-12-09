@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { isAccountPlace, isCommunityPlace, usePlace, type AccountPlace, type CommunityPlace, type OrganizationsPlace, type Place } from "../place";
+import { CURRENT_VERSION, isAccountPlace, isCommunityPlace, usePlace, type AccountPlace, type CommunityPlace, type OrganizationsPlace, type OrganizationTab, type Place } from "../place";
 import { type Account } from "../session";
 import { TabStrip } from "../theme/TabStrip";
 import { KeychainPage } from "./KeychainPage";
@@ -26,13 +26,22 @@ export function HomePage({ account, onLogOut }: {
     community: { page: "communityWorkflows" },
   });
   const [connectorSelections, setConnectorSelections] = useState<ReadonlyMap<string, ConnectorSelection>>(() => new Map());
+  const workflowSelections = useRef(new Map<string, string>());
 
   useEffect(() => {
     if (isAccountPlace(place)) lastPlace.current.account = place;
     else if (isCommunityPlace(place)) lastPlace.current.community = place;
     else lastPlace.current.organizations = place;
+    if (place.page === "organization" && place.tab === "workflows") {
+      if (place.workflow === undefined) workflowSelections.current.delete(place.name);
+      else workflowSelections.current.set(place.name, place.workflow.workflow);
+    }
   }, [place]);
 
+  const openOrganization = (name: string, tab: OrganizationTab) => {
+    const workflow = tab === "workflows" ? workflowSelections.current.get(name) : undefined;
+    go({ page: "organization", name, tab, ...(workflow === undefined ? {} : { workflow: { workflow, version: CURRENT_VERSION } }) });
+  };
   const rememberConnector = (name: string, selection: ConnectorSelection) =>
     setConnectorSelections((previous) => new Map(previous).set(name, selection));
   const sections = (
@@ -48,7 +57,7 @@ export function HomePage({ account, onLogOut }: {
     />
   );
   if (communityPlace) return <CommunityHome place={place} go={go} sections={sections} />;
-  if (!accountPlace) return <OrganizationsHome place={place} go={go} sections={sections}
+  if (!accountPlace) return <OrganizationsHome place={place} go={go} openOrganization={openOrganization} sections={sections}
     connectorSelections={connectorSelections} onConnectorSelectionChange={rememberConnector} />;
   const header = (
     <YStack>
@@ -77,16 +86,17 @@ export function HomePage({ account, onLogOut }: {
 }
 
 /** Leaving Organizations discards its snapshot. Reopening the section reads the current memberships. */
-function OrganizationsHome({ place, go, sections, connectorSelections, onConnectorSelectionChange }: {
+function OrganizationsHome({ place, go, openOrganization, sections, connectorSelections, onConnectorSelectionChange }: {
   readonly place: OrganizationsPlace;
   readonly go: (place: Place) => void;
+  readonly openOrganization: (name: string, tab: OrganizationTab) => void;
   readonly sections: React.ReactNode;
   readonly connectorSelections: ReadonlyMap<string, ConnectorSelection>;
   readonly onConnectorSelectionChange: (name: string, selection: ConnectorSelection) => void;
 }) {
   const organizations = useOrganizations({ go });
   return (
-    <OrganizationsPage place={place} go={go} organizations={organizations} sections={sections}
+    <OrganizationsPage place={place} go={go} openOrganization={openOrganization} organizations={organizations} sections={sections}
       connectorSelections={connectorSelections} onConnectorSelectionChange={onConnectorSelectionChange} />
   );
 }

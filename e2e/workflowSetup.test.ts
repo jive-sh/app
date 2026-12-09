@@ -108,15 +108,16 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
       const dropdown = page.getByRole("tablist", { name: "Organization workflow", exact: true }).getByRole("tab");
       const list = page.getByRole("list", { name: "Organization workflows", exact: true });
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows");
+      await page.getByRole("listitem", { name: "Skill refinement" }).getByRole("button", { name: /^Open Skill refinement,/ }).click();
       await page.getByText("Installed 8", { exact: true }).waitFor();
       await page.getByText("No connectors", { exact: true }).waitFor();
       await shot("installed");
       await dropdown.click();
-      expect(await list.getByRole("button").allTextContents()).toEqual(["Skill refinement", "Another workflow", ...(ORGANIZATION_DEPENDENCY_ADD_ENABLED ? ["+ Add workflow"] : [])]);
+      expect(await list.getByRole("button").allTextContents()).toEqual(["All workflows", "Skill refinement", "Another workflow", ...(ORGANIZATION_DEPENDENCY_ADD_ENABLED ? ["+ Add workflow"] : [])]);
       await shot("installed-list");
       await list.getByRole("button", { name: "Another workflow", exact: true }).click();
       await page.getByRole("group", { name: "Workflow Another workflow", exact: true }).waitFor();
-      await page.getByRole("listitem", { name: "Another workflow", exact: true }).getByText("Rejected 12", { exact: true }).waitFor();
+      await page.getByRole("group", { name: "Workflow Another workflow", exact: true }).getByText("Rejected 12", { exact: true }).waitFor();
       if (!ORGANIZATION_DEPENDENCY_ADD_ENABLED) return;
       await dropdown.click();
       await list.getByRole("button", { name: "+ Add workflow", exact: true }).click();
