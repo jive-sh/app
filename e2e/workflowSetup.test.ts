@@ -78,9 +78,13 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
               }] }],
             }] };
             break;
-          case "organizations:connectorGroups": case "connectors:groups":
-            value = fixtureGitHubGroup({ connected, owner: true, repositories: ["org/primary", "org/alternate"] });
+          case "organizations:connectorGroups": case "connectors:groups": {
+            const groups = fixtureGitHubGroup({ connected, owner: true, repositories: ["org/primary", "org/alternate"] });
+            value = { ...groups, categories: groups.categories.map((group) => ({
+              ...group, connectors: group.connectors.map((connector) => ({ ...connector, mount: "github" })),
+            })) };
             break;
+          }
           case "packageIndex:list":
             value = args?.kind === "workflow" ? [{ name: packageName, kind: "workflow", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + packageName }] : publicIndex(args?.kind);
             break;
@@ -129,12 +133,12 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
       await shot("missing-connector");
       await button("Add git host connector").click();
       await button("Back to Example").waitFor();
-      expect(await button("Kind").innerText()).toContain("Git host");
+      expect(await button("Kind").innerText()).toContain("git-host");
       await shot("add-connector");
       await button("Back to Example").click();
       await page.getByText("Needs a git-host account that can write to org/primary", { exact: true }).waitFor();
       await button("Add git host connector").click();
-      await button("Connect GitHub").click();
+      await button("Connect github").click();
       const github = page.getByRole("group", { name: "GitHub", exact: true });
       await github.getByText("✓ GitHub", { exact: true }).waitFor();
       expect(await github.getByText("Git host", { exact: true }).count()).toBe(1);
