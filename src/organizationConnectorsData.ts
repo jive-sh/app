@@ -1,6 +1,7 @@
 import { api } from "@jive-sh/server-client";
 import type { ConvexReactClient } from "convex/react";
 import { makeFunctionReference, type FunctionReference } from "convex/server";
+import { ConvexError, convexToJson } from "convex/values";
 import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import type { ConnectorConnectDeclaration, ConnectorSignInResult, WaitingForConnector } from "./connectorSignIn";
 import { useLiveQuery } from "./liveQueries";
@@ -92,10 +93,12 @@ export function useOrganizationServerQuery<Args extends Record<string, unknown>,
       raw = result;
       read = result === undefined ? PENDING : { status: "success", data: result };
     } catch (cause) {
-      raw = cause;
-      read = { status: "error", error: cause instanceof Error ? cause : new Error(String(cause)) };
+      const error = cause instanceof Error ? cause : new Error(String(cause));
+      // Convex creates a new Error each time the same failed query is read.
+      raw = JSON.stringify([error.name, error.message, error instanceof ConvexError ? convexToJson(error.data) : null]);
+      read = { status: "error", error };
     }
-    if (last.current !== undefined && last.current.raw === raw) return last.current.read;
+    if (last.current?.read.status === read.status && last.current.raw === raw) return last.current.read;
     last.current = { raw, read };
     return read;
   };
