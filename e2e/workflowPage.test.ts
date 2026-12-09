@@ -184,7 +184,13 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
               : args.workflow === "computeCheck" ? { graph: computeCheck, version: "v1" }
               : args.workflow === "skillRefinement" && installed ? { graph: graphs.today, version: "v1" } : null;
             break;
-          case "workflowView:counts": value = counts; break;
+          case "workflowView:counts":
+            value = args.workflow === "skillRefinement" && scheme === "light" ? { ...counts, lines: [
+              { line: "step.classify.classified>step.draft", tasks: 3 },
+              { line: "step.ab.written>step.judge", tasks: 2 },
+              { line: "step.judge.a candidate wins>step.install", tasks: 4 },
+            ] } : counts;
+            break;
           case "workflowView:tasksAt": value = { page: [], isDone: true, continueCursor: "" }; break;
           case "workflowView:stepRuns":
             value = { page: args.workflow === "skillRefinement" && args.step === "judge" ? stepRuns : [], isDone: true, continueCursor: "" };
@@ -351,6 +357,17 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await outputs.getByRole("listitem").count()).toBe(2);
       await outputs.evaluate((section) => section.scrollIntoView({ block: "center" }));
       await shot("what-runs-produced");
+      const agentQueues = workflow.getByRole("group", { name: "Queued for agent steps" });
+      if (scheme === "light") {
+        await agentQueues.getByText("5 queue entries", { exact: true }).waitFor();
+        await agentQueues.getByText("3 queued", { exact: true }).waitFor();
+        await agentQueues.getByText("2 queued", { exact: true }).waitFor();
+        expect(await agentQueues.getByText("Install", { exact: true }).count()).toBe(0);
+      } else {
+        await agentQueues.getByText("No entries waiting for agent steps", { exact: true }).waitFor();
+      }
+      await agentQueues.evaluate((section) => section.scrollIntoView({ block: "center" }));
+      await shot("agent-queues");
       await page.locator(".djs-element").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -459,6 +476,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await current.getByText("computeCheck › Confirm", { exact: true }).waitFor();
       await current.getByRole("group", { name: "Retention", exact: true }).getByText("1 day · at least 1 run per step", { exact: true }).waitFor();
       await current.getByRole("group", { name: "Where runs stopped" }).getByRole("listitem", { name: "recordResult" }).waitFor();
+      expect(await current.getByRole("group", { name: "Queued for agent steps" }).count()).toBe(0);
       await current.locator(".djs-shape").filter({ hasText: /^Record result$/ }).first().waitFor();
     });
     expect(pageErrors).toEqual([]);

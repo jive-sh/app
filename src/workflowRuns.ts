@@ -1,4 +1,16 @@
-/** A workflow's runs as the Workflows page lists them, apart from how they are read, so they can be tested without React Native. */
+import type { WorkflowGraph } from "@jive-sh/workflow-platform";
+
+/** Entries on lines entering agent steps, including a line that consumes an end state. */
+export function queuedAgentSteps(graph: Pick<WorkflowGraph, "steps" | "lines">, counts: ReadonlyArray<{ readonly line: string; readonly tasks: number }>) {
+  const byLine = new Map(counts.map(({ line, tasks }) => [line, tasks]));
+  const steps = new Map(graph.steps.filter(({ kind }) => kind === "agent").map(({ id }) => [id, 0]));
+  for (const { id, to } of graph.lines) {
+    if (!("step" in to)) continue;
+    const current = steps.get(to.step);
+    if (current !== undefined) steps.set(to.step, current + (byLine.get(id) ?? 0));
+  }
+  return [...steps].flatMap(([step, queued]) => queued === 0 ? [] : [{ step, queued }]);
+}
 
 /** One run of one step on one task, as `workflowView:stepRuns` gives it, with the step it ran. */
 export interface RecentRun {

@@ -1,8 +1,26 @@
 import { expect, test } from "bun:test";
-import { mostStopped, runOutputs, type StepRunStats, whereRunsStopped } from "./workflowRuns";
+import { mostStopped, queuedAgentSteps, runOutputs, type StepRunStats, whereRunsStopped } from "./workflowRuns";
 import { fileWritesText, medianText, mostStoppedText, runOutputText, runOutputsText, stepStopsText, stopReasonsText } from "./pages/workflowRunTexts";
 
 const stats = (input: Partial<StepRunStats>): StepRunStats => ({ calls: 0, running: 0, failed: 0, endStates: [], filesWritten: 0, tasks: 0, perTask: { wallSeconds: { median: 0 } }, ...input });
+
+test("agent queues sum incoming line counts, including a consumed end state", () => {
+  expect(queuedAgentSteps({
+    steps: [
+      { id: "draft", kind: "agent", endStates: [] },
+      { id: "review", kind: "agent", endStates: [] },
+      { id: "install", kind: "code", endStates: [] },
+    ],
+    lines: [
+      { id: "start", from: { event: "arrived" }, to: { step: "draft" } },
+      { id: "resume", from: { end: "parked" }, to: { step: "draft" } },
+      { id: "install", from: { step: "draft", endState: "done" }, to: { step: "install" } },
+    ],
+  }, [
+    { line: "start", tasks: 2 }, { line: "resume", tasks: 3 },
+    { line: "install", tasks: 50 }, { line: "unknown", tasks: 70 },
+  ])).toEqual([{ step: "draft", queued: 5 }]);
+});
 
 // draft → judge; judge wins → install, loses → the workflow's end; install done → end "installed", which review takes from.
 const lines = [

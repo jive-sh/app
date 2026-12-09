@@ -33,6 +33,7 @@ import { OrganizationSpendingLimit } from "./OrganizationSpendingLimit";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { UNKNOWN } from "./organizationTexts";
 import { WorkflowSetup } from "./WorkflowSetup";
+import { WorkflowAgentQueues } from "./WorkflowAgentQueues";
 import { endedText, fileWritesText, limitText, medianText, mostStoppedText, runOutputText, runOutputsText, runText, stepStopsText, stopReasonsText, taskPartsText, taskTotalText, taskTotalsOf, type TaskTotals } from "./workflowRunTexts";
 
 const addLabel = "+ Add workflow";
@@ -671,5 +672,7 @@ function WorkflowRunFigures({ organization, workflow, graph }: {
           <Dim>Every run the server keeps</Dim>
         </>}
       </>}
-  </YStack></>;
+  </YStack>
+  {graph.steps.some(({ kind }) => kind === "agent") ? <WorkflowAgentQueues organization={organization} workflow={workflow} graph={graph} /> : null}
+  </>;
 }

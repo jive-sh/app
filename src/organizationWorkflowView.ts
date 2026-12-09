@@ -90,6 +90,9 @@ const addComment = makeFunctionReference<"mutation", { workflow: string; version
 const setBudgets = makeFunctionReference<"mutation", { workflow: string; budgets: { agents: number; cpu: number } }, null>("workflowView:setBudgets");
 const setRunLimit = makeFunctionReference<"mutation", { workflow: string; limit: number | null }, null>("workflowView:setRunLimit");
 const spendingLimit = makeFunctionReference<"query", Record<string, never>, SpendingLimit.SpendingLimitState>("workflowView:spendingLimit");
+const workflowCounts = makeFunctionReference<"query", { workflow: string }, {
+  readonly lines: ReadonlyArray<{ readonly line: string; readonly tasks: number }>;
+}>("workflowView:counts");
 const setSpendingLimit = makeFunctionReference<"mutation", { limit: number }, null>("workflowView:setSpendingLimit");
 const react = makeFunctionReference<"mutation", { comment: string; emoji: string; on: boolean }, null>("workflowComments:react");
 
@@ -192,6 +195,11 @@ export async function setWorkflowRunLimit(organization: Org, input: { readonly w
 export function useOrganizationSpendingLimit(organization: Org) {
   const client = organizationServerOf(organization);
   return unavailable(useOrganizationServerQuery({ client, query: spendingLimit, enabled: true }), client, true);
+}
+
+export function useWorkflowCounts(organization: Org, workflow: string) {
+  const client = organizationServerOf(organization);
+  return unavailable(useOrganizationServerQuery({ client, query: workflowCounts, enabled: true, args: { workflow } }), client, true);
 }
 
 export async function setOrganizationSpendingLimit(organization: Org, limit: number): Promise<void> {
