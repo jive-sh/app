@@ -46,6 +46,7 @@
     "react-native": "0.88.0",
     "react-native-passkeys": "0.4.2",
     "react-native-web": "0.21.4",
+    "react-native-webview": "14.0.1",
     "tamagui": "3.3.3",
     "tiny-svg": "4.1.4"
   },
