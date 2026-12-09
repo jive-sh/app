@@ -188,7 +188,6 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             value = args.workflow === "skillRefinement" && scheme === "light" ? { ...counts, lines: [
               { line: "step.classify.classified>step.draft", tasks: 3 },
               { line: "step.ab.written>step.judge", tasks: 2 },
-              { line: "step.judge.a candidate wins>step.install", tasks: 4 },
             ] } : counts;
             break;
           case "workflowView:tasksAt": value = { page: [], isDone: true, continueCursor: "" }; break;
