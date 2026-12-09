@@ -16,13 +16,14 @@ import { ConnectorConnection } from "./ConnectorConnection";
 import { NpmTrustedPublishing } from "./NpmTrustedPublishing";
 import type { OrganizationPageProps } from "./organizationTabs";
 
-/** The connector whose page is open, by the account type it signs in to (`github`), and which of its accounts is shown. */
-export type ConnectorSelection = { readonly system?: string; readonly account?: string };
+/** The open connector is identified by its mount, or by its package before installation. */
+export type ConnectorSelection = { readonly entryId?: string; readonly account?: string };
 
 /** A connector on the Connectors tab: installed on the organization's server, or only published as `jive-connector-<system>`. */
-type ConnectorEntry = { readonly system: string; readonly name: string; readonly packageName: string; readonly connector: Connector | undefined };
+type ConnectorEntry = { readonly id: string; readonly name: string; readonly packageName: string; readonly connector: Connector | undefined };
 
 const connectorPackagePrefix = "jive-connector-";
+const packageEntryId = (name: string) => `package:${name}`;
 
 export function OrganizationConnectors({ organization, connectorSelection, onConnectorSelectionChange }: OrganizationPageProps) {
   const read = useOrganizationConnectorGroups({ organization });
@@ -32,10 +33,14 @@ export function OrganizationConnectors({ organization, connectorSelection, onCon
   if (error !== undefined) return <Row><ErrorText mt="0" text="left">{failureOf(error)}</ErrorText></Row>;
   if (read.status !== "success" || abstracts.status !== "success" || packages.status !== "success") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
   const entries = connectorEntries({ groups: read.data, kinds: connectorKinds(abstracts.data), packages: packages.data });
-  const open = entries.find(({ system }) => system === connectorSelection?.system);
-  if (open === undefined) return <ConnectorList entries={entries} onOpen={(system) => onConnectorSelectionChange({ system })} />;
-  return <ConnectorPage key={open.system} organization={organization} catalog={read.data} entry={open} account={connectorSelection?.account}
-    onAccount={(account) => onConnectorSelectionChange({ system: open.system, account })}
+  const selectedId = connectorSelection?.entryId;
+  // The package entry disappears when installation adds a mount. Follow it only if the package identifies one entry.
+  const installedForPackage = entries.filter(({ packageName }) => packageEntryId(packageName) === selectedId);
+  const open = entries.find(({ id }) => id === selectedId)
+    ?? (installedForPackage.length === 1 ? installedForPackage[0] : undefined);
+  if (open === undefined) return <ConnectorList entries={entries} onOpen={(entryId) => onConnectorSelectionChange({ entryId })} />;
+  return <ConnectorPage key={open.id} organization={organization} catalog={read.data} entry={open} account={connectorSelection?.account}
+    onAccount={(account) => onConnectorSelectionChange({ entryId: open.id, account })}
     onBack={() => onConnectorSelectionChange({})} />;
 }
 
@@ -49,14 +54,20 @@ function connectorEntries(input: {
   readonly kinds: ReadonlyArray<string>;
   readonly packages: ReadonlyArray<{ readonly name: string }>;
 }): ReadonlyArray<ConnectorEntry> {
-  const installed: Array<ConnectorEntry> = installedConnectors(input.groups).map((connector) => ({
-    system: connector.system, name: connector.name, packageName: connectorPackagePrefix + connector.system, connector,
+  const mounted = installedConnectors(input.groups);
+  const installed = mounted.map((connector) => ({
+    id: `mount:${connector.mount}`,
+    name: mounted.some((other) => other.mount !== connector.mount && other.name === connector.name)
+      ? `${connector.name} (${connector.mount})` : connector.name,
+    packageName: connectorPackagePrefix + connector.system,
+    connector,
   }));
   const published = input.packages.flatMap(({ name }) => {
     if (!name.startsWith(connectorPackagePrefix)) return [];
     const system = name.slice(connectorPackagePrefix.length);
     const perKind = input.kinds.some((kind) => system.startsWith(kind + "-"));
-    return system === "" || perKind || installed.some((entry) => entry.system === system) ? [] : [{ system, name: system, packageName: name, connector: undefined }];
+    return system === "" || perKind || mounted.some((connector) => connector.system === system)
+      ? [] : [{ id: packageEntryId(name), name: system, packageName: name, connector: undefined }];
   });
   return [...installed, ...published].sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -64,11 +75,11 @@ function connectorEntries(input: {
 const connectionState = (connector: Connector | undefined) =>
   connector === undefined ? "Not installed" : connector.connections.length === 0 ? "Not connected" : "Connected";
 
-function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<ConnectorEntry>; readonly onOpen: (system: string) => void }) {
+function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<ConnectorEntry>; readonly onOpen: (entryId: string) => void }) {
   if (entries.length === 0) return <Row><Dim>None</Dim></Row>;
-  return <>{entries.map(({ system, name, connector }) => {
+  return <>{entries.map(({ id, name, connector }) => {
     const state = connectionState(connector);
-    return <XStack key={system} role="button" tabIndex={0} aria-label={`Open ${name}, ${state}`} onPress={() => onOpen(system)} cursor="pointer"
+    return <XStack key={id} role="button" tabIndex={0} aria-label={`Open ${name}, ${state}`} onPress={() => onOpen(id)} cursor="pointer"
       borderBottomWidth={1} borderColor="line-color" px="4" minH={52} items="center" gap="3">
       <Text fontSize={16} flex={1}>{name}</Text>
       <Dim>{state} ›</Dim>

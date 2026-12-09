@@ -31,10 +31,13 @@ const installed = [
     offer("compute", "worker", "Droplets", "Create and delete Droplets."),
   ] },
 ] as const;
+const legacyGitHub = { mount: "gitHostGithub", system: "github", connectorName: "GitHub", connect: deviceCode, code: "LEGACY-2222", offers: [
+  offer("git-host", "repository", "Repositories", "Write repositories through the legacy GitHub connector."),
+] };
 const jira = { mount: "jira", system: "jira", connectorName: "Jira", connect: deviceCode, code: "JIRA-3333", offers: [
   offer("task-board", "board", "Boards", "Read and edit the site's boards and issues."),
 ] };
-const connectors = [...installed, jira];
+const connectors = [...installed, jira, legacyGitHub];
 const requestedResource = v.object({ provider: v.string(), resourceType: v.string() });
 type Requested = ReadonlyArray<{ readonly provider: string; readonly resourceType: string }>;
 
@@ -55,7 +58,11 @@ export const groups = queryGeneric({
     if (role === null) throw new Error("This organization's server answers only its members.");
     const connections = await ctx.db.query("connections").collect();
     const deployment = await ctx.db.query("dependencyDeployments").unique();
-    const available = deployment?.deployed ? connectors : installed;
+    const available = [
+      ...installed,
+      ...(deployment?.deployed ? [jira] : []),
+      ...(connections.some(({ mount }) => mount === legacyGitHub.mount) ? [legacyGitHub] : []),
+    ];
     const categories = new Map<string, { kind: string; name: string; connectors: Array<unknown> }>();
     for (const { mount, system, connectorName, connect, offers } of available) {
       for (const kind of new Set(offers.map(({ provider }) => provider))) {

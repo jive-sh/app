@@ -108,7 +108,7 @@ afterAll(async () => {
   await stopServer?.();
 });
 
-const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-blocked") => Effect.scoped(Effect.gen(function* () {
+const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-blocked" | "coexistence") => Effect.scoped(Effect.gen(function* () {
   const role = scenario === "member" ? "member" : "owner";
   const client = new ConvexHttpClient(serverUrl);
   const { origin } = yield* serveWebsite();
@@ -139,6 +139,9 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
     if (scenario === "install-blocked") await client.mutation(publish, { deployed: false, installBlocked: lockBlocked });
     if (scenario === "sign-in") await client.mutation(connect, { mount: "cloudflare", accountName: "fixture-cloudflare", enabled: [
       { provider: "domain-host", resourceType: "zone" }, { provider: "domain-host", resourceType: "dns-record" },
+    ] });
+    if (scenario === "coexistence") await client.mutation(connect, { mount: "gitHostGithub", accountName: "legacy-github", enabled: [
+      { provider: "git-host", resourceType: "repository" },
     ] });
     await page.route("**/*", async (route) => {
       const request = route.request();
@@ -179,9 +182,11 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
     const connected = scenario === "sign-in" ? "Connected" : "Not connected";
     await button(`Open Cloudflare, ${connected}`).waitFor();
     expect(tokensAsked[0]).toEqual({ sessionToken, organization });
-    // One row per account type, sorted by name; the per-kind packages aren't offered.
+    const githubRows = scenario === "coexistence"
+      ? ["Open GitHub (gitHostGithub), Connected", "Open GitHub (github), Not connected"].sort((a, b) => a.localeCompare(b))
+      : ["Open GitHub, Not connected"];
     expect(await page.getByRole("button", { name: /^Open / }).evaluateAll((rows) => rows.map((row) => row.getAttribute("aria-label"))))
-      .toEqual([`Open Cloudflare, ${connected}`, "Open DigitalOcean, Not connected", "Open GitHub, Not connected", "Open jira, Not installed"]);
+      .toEqual([`Open Cloudflare, ${connected}`, "Open DigitalOcean, Not connected", ...githubRows, "Open jira, Not installed"]);
     await capture("0-connectors");
   });
 
@@ -194,6 +199,43 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
       await openConnector("jira", "Not installed");
       await page.getByText(`jira isn’t installed in ${organization}.`, { exact: true }).waitFor();
       expect(await button("+ Install connector").count()).toBe(0);
+      expect(pageErrors).toEqual([]);
+    });
+    return;
+  }
+
+  if (scenario === "coexistence") {
+    yield* inBrowser("keep offers and sign-ins attached to their GitHub mounts", async () => {
+      const repositories = [{ provider: "git-host", resourceType: "repository" }];
+      const pages = [{ provider: "static-site-host", resourceType: "site" }];
+      await openConnector("GitHub (gitHostGithub)", "Connected");
+      await enabledRow("Repositories", "Git host").waitFor();
+      await expectUnchecked(["Repositories"]);
+      expect(await box("Pages sites").count()).toBe(0);
+      await box("Repositories").click();
+      await page.getByText("Write repositories through the legacy GitHub connector.", { exact: true }).waitFor();
+      await button("Create new token").click();
+      await page.getByText("LEGACY-2222", { exact: true }).waitFor();
+      expect(await client.query(started, {})).toEqual([{ mount: "gitHostGithub", requested: repositories }]);
+      await client.mutation(approve, { mount: "gitHostGithub" });
+      await page.getByText("LEGACY-2222", { exact: true }).waitFor({ state: "detached" });
+      await expectUnchecked(["Repositories"]);
+      await back();
+
+      await openConnector("GitHub (github)", "Not connected");
+      expect(await enabledRow("Repositories", "Git host").count()).toBe(0);
+      await expectUnchecked(["Repositories", "Organizations", "Pages sites"]);
+      await box("Pages sites").click();
+      await page.getByText("Publish the repositories' Pages sites.", { exact: true }).waitFor();
+      await button("Sign in to GitHub").click();
+      await page.getByText("GHUB-1111", { exact: true }).waitFor();
+      expect(await client.query(started, {})).toEqual([{ mount: "github", requested: pages }]);
+      await client.mutation(approve, { mount: "github" });
+      await enabledRow("Pages sites", "Static site host").waitFor();
+      expect(await client.query(held, {})).toEqual([
+        { mount: "gitHostGithub", connectionId: "gitHostGithub:connection-1", enabled: repositories },
+        { mount: "github", connectionId: "github:connection-1", enabled: pages },
+      ]);
       expect(pageErrors).toEqual([]);
     });
     return;
@@ -317,6 +359,10 @@ test("a member sees the organization's connectors and changes nothing", async ()
 
 test("an owner signs in for the checked resources, then replaces a token with a different set", async () => {
   await Effect.runPromise(visitConnectors("sign-in"));
+}, TIMEOUT);
+
+test("legacy and replacement GitHub mounts open their own offers and sign in with their own permissions", async () => {
+  await Effect.runPromise(visitConnectors("coexistence"));
 }, TIMEOUT);
 
 test.skipIf(!ORGANIZATION_DEPENDENCY_ADD_ENABLED)("an owner installs an indexed connector and reaches its sign-in after deployment", async () => {
