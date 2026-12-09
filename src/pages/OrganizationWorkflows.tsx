@@ -115,7 +115,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
         else setOpen(!open);
       }} options={options} /> : null;
   const content = <>
-    {!showAdd && !open && read.status === "success" ? <WorkflowErrorBoundary message="Workflow admission couldn’t open." retryLabel="Retry workflow admission">
+    {!showAdd && !open && organization.convexServer !== undefined ? <WorkflowErrorBoundary message="Workflow admission couldn’t open." retryLabel="Retry workflow admission">
       <OrganizationWorkflowPause key={name} organization={organization} canManage={groups?.canConnect === true} read={admission} />
     </WorkflowErrorBoundary> : null}
     {!showAdd && !open && read.status === "success" ? <WorkflowErrorBoundary message="The spending limit couldn’t open." retryLabel="Retry spending limit">

@@ -57,9 +57,9 @@ const verifyCaseWorkflow = childCheck("verifyCaseWorkflow");
 const name = "jive-sh";
 const ref = "mock/skill-refinement-proposed";
 /** Two runs of Judge, the newest still running; the page lists every workflow's newest runs across its steps. */
-const stepRuns = [
-  { task: "task-2", call: 1, status: "running", startedAt: Date.now() - 2 * 60_000, spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
-  { task: "task-1", call: 1, status: "ended", startedAt: Date.now() - 9 * 60_000, endedAt: Date.now() - 8 * 60_000, endState: "a candidate wins", spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
+const stepRunsAt = (now: number) => [
+  { task: "task-2", call: 1, status: "running", startedAt: now - 2 * 60_000, spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
+  { task: "task-1", call: 1, status: "ended", startedAt: now - 9 * 60_000, endedAt: now - 8 * 60_000, endState: "a candidate wins", spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
 ];
 const emptyStats: StepRunStats = { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, perTask: { wallSeconds: { median: 0 } } };
 const writtenStats: StepRunStats = {
@@ -93,6 +93,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
     });
     const deadline = Date.now() + 90_000;
+    const stepRuns = stepRunsAt(Date.now());
     const folder = `.e2e/workflow-page`;
     mkdirSync(folder, { recursive: true });
     const shot = (frame: string) => page.screenshot({ path: `${folder}/${width}-${scheme}-${installed ? "" : "not-installed-"}${frame}.png` });
@@ -107,6 +108,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     const spendingReading = scheme === "dark" ? null : { used: 520, readAt: spendingReadAt };
     const runLimitCalls: Array<{ workflow: string; limit: number | null }> = [];
     let brokenGraph = false;
+    let unavailableWorkflowList = false;
     const runOverrides = new Map<string, number>([["skillRefinement", 3]]);
     const runLimitOf = (workflow: string) => ({
       inProgress: workflow === "skillRefinement" ? 2 : 0,
@@ -182,6 +184,9 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             value = null;
             break;
           case "workflowView:list":
+            if (unavailableWorkflowList) return await route.fulfill({
+              status: 200, headers, json: { status: "error", errorMessage: "Fixture workflow list unavailable", logLines: [] },
+            });
             value = installed ? [
               { name: "skillRefinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: counts.ends, budgets: { agents: { inUse: 1, limit: agentLimit }, cpu: { inUse: 0, limit: 0 } }, runLimit: runLimitOf("skillRefinement") } },
               computeWorkflow(),
@@ -544,6 +549,13 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await page.getByRole("button", { name: "Retry workflow list", exact: true }).click();
       await page.getByRole("listitem", { name: "skillRefinement", exact: true }).waitFor();
       expect(await page.getByText("The workflow list couldn’t open.", { exact: true }).count()).toBe(0);
+      unavailableWorkflowList = true;
+      await page.reload();
+      await page.getByText("Failed", { exact: true }).waitFor();
+      const admission = page.getByRole("group", { name: "Workflow admission" });
+      await admission.getByRole("button", { name: "Stop everything", exact: true }).click();
+      await admission.getByRole("button", { name: "Resume", exact: true }).click();
+      await admission.getByText("▶ New work allowed", { exact: true }).waitFor();
     });
   })));
 }, 120_000);
