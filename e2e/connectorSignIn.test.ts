@@ -245,7 +245,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
     expect(await page.getByText("GitHub will grant", { exact: true }).count()).toBe(0);
     expect(await page.getByRole("button", { name: /^Sign in/ }).count()).toBe(0);
     await capture("1-github-unchecked");
-    await box("Repositories").click();
+    await box("Repositories").press("Space");
     await box("Pages sites").click();
     expect(await box("Repositories").getAttribute("aria-checked")).toBe("true");
     await page.getByText("GitHub will grant", { exact: true }).waitFor();

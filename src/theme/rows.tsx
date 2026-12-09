@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Text } from "./components";
-import { XStack, YStack, styled } from "./tamagui";
+import { Checkbox, XStack, YStack, styled } from "./tamagui";
 import { BORDER_WIDTH, RADIUS_CONTROL, RADIUS_SMALL, WEIGHT_STRONG, WEIGHT_TEXT } from "./shape";
 
 /** The pieces a page under the tabs is built from: full-width rows between lines, with plain text actions. */
@@ -100,15 +100,15 @@ export function CheckboxRow({ name, checked, disabled, onPress }: {
   readonly onPress: () => void;
 }) {
   return (
-    <XStack role="checkbox" tabIndex={disabled ? -1 : 0} aria-label={name} aria-checked={checked}
-      aria-disabled={disabled} onPress={disabled ? undefined : onPress} cursor={disabled ? "default" : "pointer"}
-      borderBottomWidth={1} borderColor="line-color" px="4" minH={48} items="center" gap="3">
+    <Checkbox unstyled aria-label={name} aria-disabled={disabled} checked={checked} disabled={disabled}
+      onCheckedChange={onPress} cursor={disabled ? "default" : "pointer"} bg="transparent"
+      borderBottomWidth={1} borderColor="line-color" px="4" minH={48} flexDirection="row" items="center" justify="flex-start" gap="3">
       <XStack w={22} h={22} rounded={RADIUS_SMALL} borderWidth={2} borderColor={checked ? "primary-background" : "border-color"}
         bg={checked ? "primary-background" : "transparent"} items="center" justify="center" opacity={disabled ? 0.55 : 1}>
         {checked ? <Text color="primary-color" fontSize={14} fontWeight={WEIGHT_STRONG}>✓</Text> : null}
       </XStack>
       <Text fontSize={16} flex={1}>{name}</Text>
-    </XStack>
+    </Checkbox>
   );
 }
 
