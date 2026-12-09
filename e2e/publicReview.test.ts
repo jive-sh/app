@@ -42,11 +42,27 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         const style = getComputedStyle(element);
         return { visibility: style.visibility, dashes: style.strokeDasharray };
       })).toEqual({ visibility: "visible", dashes: "none" });
+      const selection = await outline.boundingBox();
+      const frame = await page.locator(".jive-canvas").boundingBox();
+      if (selection === null || frame === null) throw new Error("The selected element or diagram frame is missing");
+      await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
+      await page.mouse.wheel(
+        (selection.x + selection.width / 2 - frame.x - frame.width / 2) / 0.75,
+        (selection.y + selection.height / 2 - frame.y - frame.height / 2) / 0.75,
+      );
+      await page.waitForFunction(() => {
+        const selection = document.querySelector(".jive-selected.djs-shape")?.getBoundingClientRect();
+        const frame = document.querySelector(".jive-canvas")?.getBoundingClientRect();
+        return selection && frame && selection.left >= frame.left && selection.right <= frame.right
+          && selection.top >= frame.top && selection.bottom <= frame.bottom;
+      });
       await shot("tapped");
       await bar.getByRole("button", { name: "Close", exact: true }).click();
       await page.locator(".djs-shape").filter({ hasText: /^Draft$/ }).dispatchEvent("click");
       await page.getByRole("navigation", { name: "Workflows shown" }).getByText("New workflow", { exact: true }).waitFor();
-      await page.locator(".djs-shape.jive-added").first().waitFor({ state: "attached" });
+      expect(await page.locator(".djs-shape.jive-added .djs-visual > :first-child").first().evaluate(
+        (element) => getComputedStyle(element).strokeDasharray,
+      )).toBe("10px, 5px");
       expect(await page.getByText("New workflow", { exact: true }).count()).toBe(1);
       expect(await page.locator(".jive-mark-tag").count()).toBe(0);
       await shot("draft");
@@ -68,6 +84,7 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
           return { x: matrix.e, y: matrix.f, scale: matrix.a };
         }));
         for (const side of [0, 1]) {
+          await viewports.nth(side).locator("..").focus();
           const canvas = await page.locator(".jive-canvas").nth(side).boundingBox();
           if (canvas === null) throw new Error("The diagram canvas is missing");
           const before = await positions();
