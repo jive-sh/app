@@ -383,6 +383,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await hold.count()).toBe(0);
       expect(spendingCalls).toEqual([550.5]);
       const rows = page.getByRole("list", { name: "Workflows", exact: true }).getByRole("listitem");
+      await rows.nth(1).waitFor();
       expect(await rows.count()).toBe(2);
       expect(await page.getByText("Recent runs", { exact: true }).count()).toBe(0);
       expect(await page.getByRole("group", { name: "Workflow summary" }).count()).toBe(0);
@@ -632,6 +633,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await orgTabs.getByRole("tab", { name: "Connectors", exact: true }).click();
       await orgTabs.getByRole("tab", { name: "Workflows", exact: true }).click();
       await picker.waitFor();
+      await rows.nth(1).waitFor();
       expect(await rows.count()).toBe(2);
     });
     expect(pageErrors).toEqual([]);
