@@ -1,0 +1,38 @@
+name: In-app diagrams bootstrap
+# From the 0.5.0 production APK to the newest production build, counting every tap a person would make.
+on:
+  push:
+    branches: [in-app-diagrams-bootstrap]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@v2
+      - run: |
+          curl -sSfL -o old.apk https://expo.dev/artifacts/eas/h86g6holSV-zjQh213AtHfXi8LMP3qB44xlHMIL-roc.apk
+          curl -sS https://jive.sh/install-links.json
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 3072M
+          cores: 4
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb shell wm size 1170x2532
+            adb shell wm density 480
+            bun .github/in-app-diagrams-check/bootstrap.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: bootstrap, path: out, retention-days: 14 }
