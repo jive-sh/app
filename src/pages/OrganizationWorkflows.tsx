@@ -31,6 +31,7 @@ import { AddConnector, CommitLink } from "./AddConnector";
 import { CommentSheet, elementWords } from "./CommentSheet";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { UNKNOWN } from "./organizationTexts";
+import { WorkflowErrorBoundary } from "./WorkflowErrorBoundary";
 import { WorkflowSetup } from "./WorkflowSetup";
 import { endedText, fileWritesText, limitText, medianText, mostStoppedText, runOutputText, runOutputsText, runText, stepStopsText, stopReasonsText, taskPartsText, taskTotalText, taskTotalsOf, type TaskTotals } from "./workflowRunTexts";
 
@@ -110,9 +111,11 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
         else setOpen(!open);
       }} options={options} /> : null;
   const content = <>
-    {!showAdd && !open && read.status === "success" && workflows.length > 0 ? <WorkflowList organization={organization} workflows={workflows} canManage={groups?.canConnect === true}
-      shown={notInstalled === undefined ? chosen?.name : undefined}
-      onOpen={(workflow) => onWorkflowFocusChange({ workflow, version: CURRENT_VERSION })} /> : null}
+    {!showAdd && !open && read.status === "success" && workflows.length > 0 ? <WorkflowErrorBoundary message="The workflow list couldn’t open." retryLabel="Retry workflow list">
+      <WorkflowList organization={organization} workflows={workflows} canManage={groups?.canConnect === true}
+        shown={notInstalled === undefined ? chosen?.name : undefined}
+        onOpen={(workflow) => onWorkflowFocusChange({ workflow, version: CURRENT_VERSION })} />
+    </WorkflowErrorBoundary> : null}
     {showAdd && receipt !== undefined && !open ? <YStack px="4" py="3" gap="3">
       <RowName>{receipt.package}</RowName>
       <Value>{deployed ? "Deployed" : "Deploying"}</Value>
@@ -132,12 +135,16 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
         </Row> : null}
     </> : open ? null : read.status === "error" ? <Row><ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText></Row>
       : read.status === "pending" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
-        : workflowFocus !== undefined && !workflows.some((workflow) => workflow.name === workflowFocus.workflow)
-          ? <OpenWorkflow key={workflowFocus.workflow} organization={organization} name={workflowFocus.workflow} groups={groups} focus={workflowFocus} onFocus={onWorkflowFocusChange} />
-        : chosen === undefined ? <Row><Dim>None</Dim></Row>
-          : <OpenWorkflow key={chosen.name} organization={organization} name={chosen.name} workflow={chosen} groups={groups}
-            focus={workflowFocus?.workflow === chosen.name ? workflowFocus : { workflow: chosen.name, version: CURRENT_VERSION }}
-            onFocus={onWorkflowFocusChange} />}
+        : workflowFocus !== undefined && notInstalled !== undefined
+          ? <WorkflowErrorBoundary key={notInstalled}>
+            <OpenWorkflow organization={organization} name={notInstalled} groups={groups} focus={workflowFocus} onFocus={onWorkflowFocusChange} />
+          </WorkflowErrorBoundary>
+          : chosen === undefined ? <Row><Dim>None</Dim></Row>
+            : <WorkflowErrorBoundary key={chosen.name}>
+              <OpenWorkflow organization={organization} name={chosen.name} workflow={chosen} groups={groups}
+                focus={workflowFocus?.workflow === chosen.name ? workflowFocus : { workflow: chosen.name, version: CURRENT_VERSION }}
+                onFocus={onWorkflowFocusChange} />
+            </WorkflowErrorBoundary>}
   </>;
   return layout === undefined ? <>{selector}{content}</> : layout(selector, content);
 }

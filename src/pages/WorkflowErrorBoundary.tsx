@@ -1,0 +1,23 @@
+import { Component, type ReactNode } from "react";
+import { ActionButton, ErrorText } from "../theme/components";
+import { Row } from "../theme/rows";
+
+export class WorkflowErrorBoundary extends Component<{
+  readonly children: ReactNode;
+  readonly message?: string;
+  readonly retryLabel?: string;
+  readonly layoutFallback?: (retry: ReactNode) => ReactNode;
+}, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    const { message = "Workflows couldn’t open.", retryLabel = "Retry" } = this.props;
+    const retry = <Row>
+      <ErrorText mt="0" text="left">{message}</ErrorText>
+      <ActionButton emphasis="secondary" size="small" label={retryLabel} onPress={() => this.setState({ failed: false })}>Retry</ActionButton>
+    </Row>;
+    return this.props.layoutFallback === undefined ? retry : this.props.layoutFallback(retry);
+  }
+}

@@ -165,7 +165,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             break;
           case "workflows:requirements": value = []; break;
           case "workflowView:workflow":
-            value = brokenGraph ? { graph: { name: args.workflow }, version: "v1" }
+            value = brokenGraph && args.workflow === "skillRefinement" ? { graph: { name: args.workflow }, version: "v1" }
               : args.workflow === "workerCheck" ? { graph: workerCheck, version: "v1" }
               : args.workflow === "computeCheck" ? { graph: computeCheck, version: "v1" }
               : args.workflow === "skillRefinement" && installed ? { graph: graphs.today, version: "v1" } : null;
@@ -429,14 +429,27 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await current.locator(".djs-shape").filter({ hasText: /^Record result$/ }).first().waitFor();
     });
     expect(pageErrors).toEqual([]);
-    if (installed && width === 390 && scheme === "light") yield* inBrowser("contain a workflow render failure and retry", async () => {
+    if (installed && width === 390 && scheme === "light") yield* inBrowser("keep the picker usable after a workflow render failure and retry", async () => {
       brokenGraph = true;
       await page.goto(origin + "/organizations?name=" + name + "&tab=workflows");
       await page.getByText("Workflows couldn’t open.", { exact: true }).waitFor();
       await page.getByRole("tab", { name: "Connectors", exact: true }).waitFor();
+      const picker = page.getByRole("tablist", { name: "Organization workflow", exact: true });
+      const options = page.getByRole("list", { name: "Organization workflows", exact: true });
+      await picker.getByRole("tab", { name: "skillRefinement", exact: true }).click();
+      await options.getByRole("button", { name: "computeCheck", exact: true }).click();
+      await page.getByRole("group", { name: "Workflow computeCheck", exact: true })
+        .getByText("No runs kept yet", { exact: true }).first().waitFor();
+      await page.getByText("The workflow list couldn’t open.", { exact: true }).waitFor();
+      await picker.getByRole("tab", { name: "computeCheck", exact: true }).click();
+      await options.getByRole("button", { name: "skillRefinement", exact: true }).click();
+      await page.getByText("Workflows couldn’t open.", { exact: true }).waitFor();
       brokenGraph = false;
       await page.getByRole("button", { name: "Retry", exact: true }).click();
-      await page.getByRole("tab", { name: "skillRefinement", exact: true }).waitFor();
+      await page.getByText("Most stopped at judge: 5 of 12 runs", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Retry workflow list", exact: true }).click();
+      await page.getByRole("listitem", { name: "skillRefinement", exact: true }).waitFor();
+      expect(await page.getByText("The workflow list couldn’t open.", { exact: true }).count()).toBe(0);
     });
   })));
 }, 120_000);
