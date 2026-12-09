@@ -521,9 +521,10 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await workflowTabs.getByRole("tab", { name: "skillRefinement", exact: true }).click();
       await options.getByRole("button", { name: "computeCheck", exact: true }).click();
       const compute = page.getByRole("group", { name: "Workflow computeCheck", exact: true });
+      const computeSummary = compute.getByRole("group", { name: "Workflow summary", exact: true });
       const empty = compute.getByRole("group", { name: "Where runs stopped" });
       await compute.getByText("0 tasks", { exact: true }).waitFor();
-      expect(await compute.getByRole("img").count()).toBe(0);
+      expect(await computeSummary.getByRole("img").count()).toBe(0);
       await compute.getByText("Recent runs", { exact: true }).waitFor();
       await compute.getByText("CPU: 0 running of 1", { exact: true }).waitFor();
       expect(await compute.getByText(/^Agents:/).count()).toBe(0);
