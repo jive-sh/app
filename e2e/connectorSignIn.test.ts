@@ -289,7 +289,10 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
     await page.getByText("New token replaces the current one", { exact: true }).waitFor();
     await page.getByText("Edit zones. Edit Workers scripts and D1 databases. DNS records stop working, because they aren’t checked.", { exact: true }).waitFor();
     await capture("4-cloudflare-checked");
-    await button("Create new token").click();
+    const createToken = button("Create new token");
+    await createToken.scrollIntoViewIfNeeded();
+    await capture("4-cloudflare-warning-and-button");
+    await createToken.click();
     await page.getByText("CFLR-4444", { exact: true }).waitFor();
     const replacement = [{ provider: "domain-host", resourceType: "zone" }, { provider: "backend-host", resourceType: "server" }];
     expect(await client.query(started, {})).toEqual([{ mount: "cloudflare", requested: replacement }]);
