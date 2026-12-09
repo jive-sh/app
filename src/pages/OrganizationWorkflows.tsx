@@ -11,7 +11,7 @@ import { addDependency, useDependencyAdditions, useInstallAvailability, type Dep
 import { useOrganizationConnectorGroups, type ConnectorGroups, type OrganizationServerRead } from "../organizationConnectorsData";
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../organizationDependencyAdd";
 import {
-  commentCountsOf, commentVersionOf, readProposalGraph, setWorkflowBudgets, setWorkflowRunLimit, useInstalledWorkflows, useProposal, useRegisteredGraph, useWorkflowComments,
+  commentCountsOf, commentVersionOf, readProposalGraph, setWorkflowBudgets, setWorkflowRunLimit, useInstalledWorkflows, useOrganizationWorkflowPause, useProposal, useRegisteredGraph, useWorkflowComments,
   useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement, type WorkflowBudgets, type WorkflowGraphData, type WorkflowRunLimit,
 } from "../organizationWorkflowView";
 import { useRecentRuns, useStepRunStats } from "../organizationWorkflowRuns";
@@ -58,6 +58,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
 }) {
   const { name } = organization;
   const read = useInstalledWorkflows(organization);
+  const admission = useOrganizationWorkflowPause(organization);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [connector, setConnector] = useState<{ readonly kind: string; readonly workflowLabel: string }>();
@@ -115,10 +116,10 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
       }} options={options} /> : null;
   const content = <>
     {!showAdd && !open && read.status === "success" ? <WorkflowErrorBoundary message="Workflow admission couldn’t open." retryLabel="Retry workflow admission">
-      <OrganizationWorkflowPause key={name} organization={organization} canManage={groups?.canConnect === true} />
+      <OrganizationWorkflowPause key={name} organization={organization} canManage={groups?.canConnect === true} read={admission} />
     </WorkflowErrorBoundary> : null}
     {!showAdd && !open && read.status === "success" ? <WorkflowErrorBoundary message="The spending limit couldn’t open." retryLabel="Retry spending limit">
-      <OrganizationSpendingLimit organization={organization} canManage={groups?.canConnect === true} />
+      <OrganizationSpendingLimit organization={organization} canManage={groups?.canConnect === true} admissionOpen={admission.status === "success" && !admission.data} />
     </WorkflowErrorBoundary> : null}
     {!showAdd && !open && read.status === "success" && workflows.length > 0 ? <WorkflowErrorBoundary message="The workflow list couldn’t open." retryLabel="Retry workflow list">
       <WorkflowList organization={organization} workflows={workflows} canManage={groups?.canConnect === true}

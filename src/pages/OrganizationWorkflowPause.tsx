@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { setOrganizationWorkflowPause, useOrganizationWorkflowPause } from "../organizationWorkflowView";
+import type { OrganizationServerRead } from "../organizationConnectorsData";
+import { setOrganizationWorkflowPause } from "../organizationWorkflowView";
 import { failureOf } from "../problem";
 import type { Organization } from "../session";
 import { ActionButton, ErrorText, Value } from "../theme/components";
@@ -8,11 +9,11 @@ import { XStack } from "../theme/tamagui";
 
 const heading = "Workflow admission";
 
-export function OrganizationWorkflowPause({ organization, canManage }: {
+export function OrganizationWorkflowPause({ organization, canManage, read }: {
   readonly organization: Organization;
   readonly canManage: boolean;
+  readonly read: OrganizationServerRead<boolean>;
 }) {
-  const read = useOrganizationWorkflowPause(organization);
   const inFlight = useRef(false);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string>();

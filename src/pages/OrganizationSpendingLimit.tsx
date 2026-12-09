@@ -12,9 +12,10 @@ const amount = (value: number) => value.toLocaleString("en-US", { maximumSignifi
 const date = (at: number) => new Date(at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 
 /** The organization server reports the reading and decides whether it holds agent steps. */
-export function OrganizationSpendingLimit({ organization, canManage }: {
+export function OrganizationSpendingLimit({ organization, canManage, admissionOpen }: {
   readonly organization: Organization;
   readonly canManage: boolean;
+  readonly admissionOpen: boolean;
 }) {
   const read = useOrganizationSpendingLimit(organization);
   const [draft, setDraft] = useState<string>();
@@ -55,7 +56,7 @@ export function OrganizationSpendingLimit({ organization, canManage }: {
       <Dim>{`Read ${date(reading.readAt)}${reading.resetsAt === undefined ? "" : ` · Resets ${date(reading.resetsAt)}`}`}</Dim>
     </>}
     {failedSince === null ? null : <Dim>{`⚠ Latest reading failed · ${date(failedSince.at)}`}</Dim>}
-    {holds ? <Value>⏸ New agent steps held · Code steps continue</Value> : null}
+    {holds ? <Value>{admissionOpen ? "⏸ New agent steps held · Code steps continue" : "⏸ Spending limit holds new agent steps"}</Value> : null}
     {!canManage ? null : edit ? <YStack gap="2">
       <Dim>Limit</Dim>
       <TextField aria-label="Limit" value={draft} onChangeText={setDraft} keyboardType="decimal-pad" disabled={saving} />

@@ -282,6 +282,10 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await admission.getByRole("button", { name: "Stop everything", exact: true }).click();
       await admission.getByText("⏸ New work stopped", { exact: true }).waitFor();
       await admission.getByText("Queued work stays in place. Running steps can finish.", { exact: true }).waitFor();
+      if (spendingReading !== null) {
+        await spending.getByText("⏸ Spending limit holds new agent steps", { exact: true }).waitFor();
+        expect(await spending.getByText("⏸ New agent steps held · Code steps continue", { exact: true }).count()).toBe(0);
+      }
       await admission.scrollIntoViewIfNeeded();
       await shot("workflows-stopped");
       await page.reload();
