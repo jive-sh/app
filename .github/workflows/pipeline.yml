@@ -42,4 +42,4 @@ jobs:
             exit 1
           fi
           cat .e2e/result.txt
-          rg -q "draw the member's wide workflow once the view expands:" .e2e/result.txt
+          grep -Fq "draw the member's wide workflow once the view expands:" .e2e/result.txt
