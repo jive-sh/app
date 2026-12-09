@@ -1,0 +1,21 @@
+name: Inspect existing Android build
+on:
+  push:
+    branches: [in-app-diagrams-eas-check]
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read the existing EAS build
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          BUILD_ID: 7de5e7b6-7a6d-408c-848f-91176cd1e245
+        run: |
+          query='query ExistingBuild($id: ID!) { builds { byId(buildId: $id) { id status platform buildProfile distribution runtime { version } gitCommitHash completedAt updateChannel { name } error { errorCode message } artifacts { buildUrl applicationArchiveUrl } } } }'
+          payload=$(jq -nc --arg query "$query" --arg id "$BUILD_ID" '{query: $query, variables: {id: $id}}')
+          response=$(curl -fsS --max-time 30 -H "Authorization: Bearer $EXPO_TOKEN" -H 'Content-Type: application/json' --data "$payload" https://api.expo.dev/graphql)
+          build=$(jq -ce '.data.builds.byId // error((.errors // []) | tostring)' <<< "$response")
+          jq '{id, status, platform, buildProfile, distribution, runtime, gitCommitHash, completedAt, updateChannel, error, hasArtifact: ((.artifacts.applicationArchiveUrl // .artifacts.buildUrl // "") != "")}' <<< "$build"
+          jq -e --arg id "$BUILD_ID" '.id == $id and .platform == "ANDROID" and .runtime.version == "0.7.0" and .buildProfile == "production" and .gitCommitHash == "30b09bc8d90d455bbc6b202a9bab13d3587db1bd"' <<< "$build"
