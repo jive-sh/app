@@ -17,3 +17,31 @@ jobs:
     permissions:
       contents: read
       id-token: write
+  browser:
+    name: Verify browser suites and Android export
+    if: github.ref == 'refs/heads/check/workflow-canvas-browser'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run jive:cicd:build
+      - run: bunx playwright install-deps chromium
+      - name: Browser suites
+        run: |
+          mkdir -p .e2e-home .e2e/tmp
+          HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/tmp" bun run test:e2e
+      - name: Android export
+        run: bunx expo export --platform android --output-dir .e2e/android-canvas
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workflow-canvas-at-390
+          path: .e2e/workflow-page/390-light-expanded-from-collapsed.png
+          include-hidden-files: true
+          retention-days: 14
