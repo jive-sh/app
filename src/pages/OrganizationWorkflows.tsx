@@ -29,6 +29,7 @@ import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { WorkflowDiagram, type TappedElement } from "../workflowDiagram";
 import { AddConnector, CommitLink } from "./AddConnector";
 import { CommentSheet, elementWords } from "./CommentSheet";
+import { OrganizationSpendingLimit } from "./OrganizationSpendingLimit";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { UNKNOWN } from "./organizationTexts";
 import { WorkflowSetup } from "./WorkflowSetup";
@@ -101,6 +102,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
     (catalog.status === "success" ? catalog.data.packages.find((item) => item.name === name) : undefined) ??
     { name, npmUrl, version: null, status: "pending" as const, workflows: [] }) : undefined;
   return <>
+    {!showAdd && !open && read.status === "success" ? <OrganizationSpendingLimit organization={organization} canManage={groups?.canConnect === true} /> : null}
     {!showAdd && !open && read.status === "success" && workflows.length > 0 ? <WorkflowList organization={organization} workflows={workflows} canManage={groups?.canConnect === true}
       shown={notInstalled === undefined ? chosen?.name : undefined}
       onOpen={(workflow) => onWorkflowFocusChange({ workflow, version: CURRENT_VERSION })} /> : null}
