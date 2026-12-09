@@ -66,53 +66,31 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
     if (canvas.current === null || panel.current === null || picker.current === null || pie.current === null) return;
     if (props.source.kind === "live" && connection.current === undefined) return;
     const elements = { canvas: canvas.current, panel: panel.current, picker: picker.current, pie: pie.current };
-    const frame = elements.canvas.parentElement;
-    if (frame === null) return;
     let cancelled = false;
-    let waitingForLayout = true;
-    let client: ConvexClient | undefined;
+    const client = props.source.kind === "live" && connection.current !== undefined ? connection.current.open() : undefined;
+    const common = {
+      workflow: props.workflow,
+      elements,
+      dark: props.dark,
+      // Fitted to its pane whatever its width, with pinch, Fit and the mouse's own zoom and drag: one look on every screen.
+      touch: true,
+      ...(props.compare === undefined ? {} : { compare: { differences: graphDifferences({ current: props.compare.current, proposed: props.compare.proposed }), side: props.compare.side } }),
+      ...(routesSubWorkflows ? { onOpenSubWorkflow: (step: string) => onOpenSubWorkflow.current?.(step) } : {}),
+      comments: { counts: counts.current as ReadonlyMap<never, number>, onOpen: (tapped: TappedElement) => onElement.current(tapped) },
+    };
     onProblem.current(undefined);
-
-    const mountWhenLaidOut = () => {
-      // During the Android WebView's first layout, the 75% touch frame rounds down to zero at a height of one pixel.
-      if (!waitingForLayout || frame.clientWidth === 0 || window.innerHeight < 2) return;
-      stopWaitingForLayout();
-      client = props.source.kind === "live" ? connection.current?.open() : undefined;
-      const common = {
-        workflow: props.workflow,
-        elements,
-        dark: props.dark,
-        touch: true,
-        ...(props.compare === undefined ? {} : { compare: { differences: graphDifferences({ current: props.compare.current, proposed: props.compare.proposed }), side: props.compare.side } }),
-        ...(routesSubWorkflows ? { onOpenSubWorkflow: (step: string) => onOpenSubWorkflow.current?.(step) } : {}),
-        comments: { counts: counts.current as ReadonlyMap<never, number>, onOpen: (tapped: TappedElement) => onElement.current(tapped) },
-      };
-      const mounting = client !== undefined ? mountWorkflowView({ ...common, client, queries: QUERIES }) : props.source.kind === "static" ? mountWorkflowView({ ...common, graphs: props.source.graphs }) : undefined;
-      mounting?.then(
-        (mounted) => {
-          if (cancelled) mounted.destroy();
-          else {
-            view.current = mounted;
-            mounted.setCommentCounts({ workflow: props.workflow, counts: counts.current as ReadonlyMap<never, number> });
-          }
-        },
-        (cause: unknown) => {
-          if (!cancelled) onProblem.current(cause instanceof Error ? cause.message : String(cause));
-        },
-      );
-    };
-    const observer = new ResizeObserver(mountWhenLaidOut);
-    const stopWaitingForLayout = () => {
-      waitingForLayout = false;
-      observer.disconnect();
-      window.removeEventListener("resize", mountWhenLaidOut);
-    };
-    observer.observe(frame);
-    window.addEventListener("resize", mountWhenLaidOut);
-    mountWhenLaidOut();
+    const mounting = client !== undefined ? mountWorkflowView({ ...common, client, queries: QUERIES }) : props.source.kind === "static" ? mountWorkflowView({ ...common, graphs: props.source.graphs }) : undefined;
+    mounting?.then(
+      (mounted) => {
+        if (cancelled) mounted.destroy();
+        else view.current = mounted;
+      },
+      (cause: unknown) => {
+        if (!cancelled) onProblem.current(cause instanceof Error ? cause.message : String(cause));
+      },
+    );
     return () => {
       cancelled = true;
-      stopWaitingForLayout();
       view.current?.destroy();
       view.current = null;
       void client?.close();
