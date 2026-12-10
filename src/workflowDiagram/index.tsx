@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useWindowDimensions } from "react-native";
 import { organizationServers } from "../server";
 import { useAppearance } from "../theme";
 import type { WorkflowDiagramProps } from "./interface";
@@ -12,6 +13,7 @@ export type { TappedElement, WorkflowDiagramProps } from "./interface";
  */
 export function WorkflowDiagram(props: WorkflowDiagramProps) {
   const { palette } = useAppearance();
+  const { height } = useWindowDimensions();
   const commentCounts = useMemo(() => Object.fromEntries(props.commentCounts), [props.commentCounts]);
   const url = props.organization?.convexServer?.url;
   const organization = props.organization?.name;
@@ -23,6 +25,8 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
       getAccessToken={(name) => organizationServers.accessTokenFor(name)}
       onElement={async (tapped) => props.onElement(tapped)}
       {...(props.onOpenSubWorkflow === undefined ? {} : { onOpenSubWorkflow: async (step: string) => props.onOpenSubWorkflow?.(step) })}
-      dom={{ useExpoDOMWebView: false, matchContents: true, nestedScrollEnabled: true, scrollEnabled: false }} />
+      dom={{ useExpoDOMWebView: false, matchContents: true, nestedScrollEnabled: true, scrollEnabled: false,
+        // The diagram measures its viewport before it can draw. Give it a frame before Expo measures its content.
+        containerStyle: { width: "100%", minHeight: Math.round(height / 2) } }} />
   );
 }

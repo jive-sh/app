@@ -67,3 +67,28 @@ jobs:
     permissions:
       contents: read
       id-token: write
+  browser:
+    name: Browser suite shard ${{ matrix.shard }}
+    if: startsWith(github.ref, 'refs/heads/check/workflows-android-fixed')
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run jive:cicd:build
+      - run: bunx playwright install-deps chromium
+      - name: Browser tests
+        run: |
+          mkdir -p .e2e-home .e2e/tmp
+          export HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/tmp" PLAYWRIGHT_BROWSERS_PATH="$PWD/.e2e/browsers"
+          bunx playwright install --only-shell chromium
+          bun test --shard=${{ matrix.shard }}/4 e2e
