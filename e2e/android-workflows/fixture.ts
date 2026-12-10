@@ -5,6 +5,7 @@ const origin = "http://127.0.0.1:8765";
 const workspace = ".e2e/android-workflows";
 const updateDirectory = join(workspace, "update");
 const graph = await Bun.file(join(workspace, "comment-answering.json")).json();
+const appConfig = await Bun.file("app.json").json();
 const metadata = (await Bun.file(join(updateDirectory, "metadata.json")).json()).fileMetadata.android;
 const updateId = randomUUID();
 const assets = new Map<string, ReturnType<typeof Bun.file>>();
@@ -21,7 +22,7 @@ const contentTypes: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", json: "application/json", ttf: "font/ttf",
 };
 const manifest = {
-  id: updateId, createdAt: new Date().toISOString(), runtimeVersion: "0.8.0",
+  id: updateId, createdAt: new Date().toISOString(), runtimeVersion: appConfig.expo.version,
   launchAsset,
   assets: await Promise.all(metadata.assets.map(({ path, ext }: { path: string; ext: string }) =>
     assetFor(path, "." + ext, contentTypes[ext] ?? "application/octet-stream"))),

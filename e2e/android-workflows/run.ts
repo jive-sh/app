@@ -79,10 +79,13 @@ function evaluate(socketAddress: string, expression: string): Promise<unknown> {
 interface DrawnDiagram {
   url: string;
   ready: string;
+  rootChildren: number;
+  hostOS: string | undefined;
   width: number;
   height: number;
   bodyHeight: number;
   shapes: number;
+  visibleShapes: number;
   canvas: { width: number; height: number; top: number; bottom: number } | undefined;
   text: string;
 }
@@ -95,12 +98,20 @@ async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
   const page = pages.find(({ url }) => url.startsWith("file:")) ?? pages[0];
   if (!page) return;
   return await evaluate(page.webSocketDebuggerUrl, [
-    "({ url: location.href, ready: document.readyState, width: innerWidth, height: innerHeight, bodyHeight: document.body?.clientHeight,",
-    "shapes: document.querySelectorAll('.djs-shape').length,",
-    "canvas: document.querySelector('.jive-canvas')?.getBoundingClientRect().toJSON(),",
-    "text: document.body?.innerText.slice(0, 1500) })",
+    "(() => {",
+    "const canvas = document.querySelector('.jive-canvas')?.getBoundingClientRect();",
+    "const shapes = [...document.querySelectorAll('.jive-canvas .djs-shape .djs-visual')];",
+    "const visibleShapes = canvas ? shapes.filter((shape) => { const rect = shape.getBoundingClientRect();",
+    "return rect.width > 0 && rect.height > 0 && rect.bottom > Math.max(0, canvas.top) && rect.top < Math.min(innerHeight, canvas.bottom)",
+    "&& rect.right > Math.max(0, canvas.left) && rect.left < Math.min(innerWidth, canvas.right); }).length : 0;",
+    "return { url: location.href, ready: document.readyState, rootChildren: document.getElementById('root')?.childElementCount,",
+    "hostOS: window.$$EXPO_DOM_HOST_OS, width: innerWidth, height: innerHeight, bodyHeight: document.body?.clientHeight,",
+    "shapes: shapes.length, visibleShapes, canvas: canvas?.toJSON(), text: document.body?.innerText.slice(0, 1500) }; })()",
   ].join(" ")) as DrawnDiagram | undefined;
 }
+
+const drawsInFrame = (diagram: DrawnDiagram | undefined) => diagram !== undefined && diagram.visibleShapes > 0 &&
+  diagram.canvas !== undefined && diagram.canvas.height >= 120 && diagram.canvas.width > 0;
 
 async function waitForDiagram() {
   const deadline = Date.now() + 35000;
@@ -108,8 +119,7 @@ async function waitForDiagram() {
   while (Date.now() < deadline) {
     try {
       latest = await inspectDiagram() ?? latest;
-      if (latest?.shapes && latest.canvas && latest.canvas.width > 0 && latest.canvas.height >= 120 &&
-        latest.canvas.top >= 0 && latest.canvas.top < latest.height && latest.text.includes("Decide")) break;
+      if (drawsInFrame(latest)) break;
     } catch (error) {
       console.log(String(error));
     }
@@ -137,7 +147,7 @@ try {
   console.log("Native workflow diagram", JSON.stringify({ graphReads, diagram }));
   const xml = await capture("comment-answering");
   const topHasFigure = centerOf(xml, "Fit the whole diagram") !== undefined || centerOf(xml, "Fit") !== undefined;
-  if (!diagram?.shapes || !diagram.canvas || diagram.canvas.height < 120 || diagram.canvas.width <= 0 || !topHasFigure) {
+  if (graphReads < 2 || !drawsInFrame(diagram) || !topHasFigure) {
     for (let step = 0; step < 5; step++) await shell("input", "swipe", "410", "1500", "410", "650", "350");
     await capture("comment-answering-figures");
     throw new Error("The registered commentAnswering diagram is absent from the top of the 412 × 915 Android screen");
