@@ -41,11 +41,14 @@ function centerOf(xml: string, label: string) {
 async function tap(label: string) {
   const deadline = Date.now() + 25000;
   while (Date.now() < deadline) {
-    const center = centerOf(await tree(), label);
-    if (center) {
-      await shell("input", "tap", ...center.map(String));
-      return;
-    }
+    const xml = await tree();
+    const center = centerOf(xml, label);
+    const closeLauncher = label === "Organizations" && xml.includes("Pixel Launcher isn")
+      ? centerOf(xml, "Close app") : undefined;
+    const target = center ?? closeLauncher;
+    if (target) await shell("input", "tap", ...target.map(String));
+    if (center) return;
+    if (closeLauncher) console.log("Dismissed the emulator's Pixel Launcher error dialog");
     await Bun.sleep(400);
   }
   throw new Error("The Android screen never showed " + label);
