@@ -1,12 +1,16 @@
+import type { Option } from "effect";
+
 /**
- * Whether a build of the app newer than the installed one exists: one that runs a newer runtime, so it brings native
- * code an over-the-air update can't. The app fetches it by itself (`index.ts`); `install` fetches it again.
+ * Whether jive.sh names a build of the app that runs a newer runtime than the installed APK, so no over-the-air update
+ * can reach this install. While one is named, the app shows nothing but the page asking to update it.
  */
 export type BuildUpdate =
   | { readonly kind: "none" }
-  | { readonly kind: "available"; readonly runtimeVersion: string; readonly install: () => void };
-
-/** What the line at the bottom of every page adds while a newer build waits to be installed. */
-export function buildUpdateText(update: BuildUpdate): string | undefined {
-  return update.kind === "available" ? `New app build ${update.runtimeVersion}` : undefined;
-}
+  | {
+    readonly kind: "required";
+    readonly runtimeVersion: string;
+    /** Opening the new build's download failed, said in plain words; none until a try fails. */
+    readonly downloadProblem: Option.Option<string>;
+    /** Hands the new build's APK to the browser, which downloads it and opens its download page. */
+    readonly download: () => void;
+  };

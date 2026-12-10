@@ -48,7 +48,7 @@ and `index.ts` for the app, which Metro picks by platform:
 | `src/deviceCheckIn` | A browser: its name and system, and a secret of its own in `localStorage` | A phone: its model, a secret of its own in the platform keystore, and its push token when it may already notify |
 | `src/place` | The page's address (`/`, `/keychain`, `/preferences`, `/organizations`, `/organizations?name=<name>`, `/organizations?name=<name>&tab=workflows`, with `&workflow=`, `&version=`, `&element=` and `&comment=` for an open workflow, `/organizations/new`), pushed when a tab, an organization, a workflow, a version or an element is chosen | Kept in memory, starting at Sessions |
 | `src/appUpdate` | Nothing to do: the website runs what it was served | On launch and each return to the front: checks, downloads and restarts into a newer version by itself, once per update, never while a sign-in request, a passkey prompt or a form with text is open (`useHoldRestart`, `withoutRestart`); the version line says which of these it is doing, and each finished check is reported in the device's check-in |
-| `src/appBuildUpdate` | Nothing to do | On launch and each return to the front: reads `https://jive.sh/install-links.json`, and when the build it names runs a newer runtime than the installed APK, fetches that build once by itself, never while a sign-in request, a passkey prompt or a form with text is open: the app's own installer hands it to Android's package installer in builds that carry one (`JiveAppInstaller`), and older builds open its APK in the browser. Every page then ends with **Install the new app build** and the version line reads New app build <runtime>; the device's check-in reports `newBuildFetched` |
+| `src/appBuildUpdate` | Nothing to do | On launch and each return to the front: reads `https://jive.sh/install-links.json`, and when the build it names runs a newer runtime than the installed APK, so no over-the-air update can reach it, every page is replaced by **Please update the app** and one button, **Download the update** (`src/pages/UpdateRequiredPage.tsx`). The app hands that build's APK to the browser with `Linking.openURL` once by itself (the device's check-in then reports `newBuildFetched`) and again on each tap; the browser downloads it and opens its download page, where installing it is one tap. When the browser can't be handed it, the page says so under the button. An install-links file that names no newer build, or doesn't decode, shows the app; one that can't be read leaves the screen as it was |
 | `src/runningVersion` | This package's version | This package's version, the runtime version and channel, and the running update's id and publish time (`expo-updates`) |
 | `src/siteHeader` | Jive's header above every page: the mark (`jiveMark.ts`) and "Jive", in the theme's text colour | None: Android shows the mark as the app's icon |
 
@@ -180,15 +180,16 @@ Build of the `production` profile when no build exists for the app version (`run
 version bump in `app.json` makes a new APK), then publishes the JavaScript as an EAS Update to channel `production`,
 which installed apps pick up. A project's first build generates the Android keystore EAS holds.
 
-The app version, and so the runtime, is 0.7.0: its APK carries react-native-webview, for the workflow diagram, and the
-app's own installer (`modules/app-installer`, a local Expo module). JavaScript that needs native code an APK lacks would
+The app version, and so the runtime, is 0.8.0: its APK carries react-native-webview, for the workflow diagram, Jive's
+icon and splash, and the app's own installer (`modules/app-installer`, a local Expo module), which no JavaScript calls
+any more because its install confirmation never opened on a phone; the next native build deletes it, since removing
+native code takes a new APK. JavaScript that needs native code an APK lacks would
 crash it, so `package.json` pins every package with native code to the exact version it was built with,
 `src/theme/tamagui.ts` is the only place Tamagui is imported from and never imports its Sheet (which loads
 `react-native-safe-area-context`), and an override keeps `react-native-reanimated` and `react-native-worklets`
 uninstalled. A change of runtime reaches installed phones by itself (`src/appBuildUpdate`): the deploy waits for the new
 build, then names it in `/install-links.json`, and each phone still on the old runtime takes that file's word on its next
-launch. The 0.5.0 APK (EAS build b9715ece) opens the new APK in the browser, since it has no installer; from 0.7.0 on,
-the installer downloads it and hands it to Android, which asks for one tap, and none once this app installed itself.
+launch: it shows only the page asking to update and hands the new APK to the browser.
 The last update for runtime 0.5.0 is 0.59.0. 0.11.0 to 0.13.0 were published for runtime 0.6.0, whose APK (EAS build
 dac8e237) gets no further updates.
 

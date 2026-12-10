@@ -1,7 +1,7 @@
 import Constants from "expo-constants";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Keyboard, Platform, StatusBar, TextInput, View, type ScrollView as NativeScrollView } from "react-native";
-import { buildUpdateText, useBuildUpdate, type BuildUpdate } from "../appBuildUpdate";
+import { useBuildUpdate } from "../appBuildUpdate";
 import { updateStatusText, useAppUpdate } from "../appUpdate";
 import { topInset } from "../insets/topInset";
 import { RevealContext } from "../keyboard/context";
@@ -9,8 +9,9 @@ import { coveredBy, revealBy } from "../keyboard/reveal";
 import { runningVersion, runningVersionText } from "../runningVersion";
 import { SiteHeader } from "../siteHeader";
 import { useAppearance, type Scheme } from "../theme";
-import { ActionButton, ErrorText, Text } from "../theme/components";
+import { ErrorText, Text } from "../theme/components";
 import { ScrollView, YStack } from "../theme/tamagui";
+import { UpdateRequiredPage } from "./UpdateRequiredPage";
 
 /**
  * Android draws the app under its status bar and its navigation bar. React Native reports the status bar's height and
@@ -28,7 +29,6 @@ const REVEAL_AFTER_MS = 120;
 const STATUS_BAR_STYLES: Readonly<Record<Scheme, "dark-content" | "light-content">> = { light: "dark-content", dark: "light-content" };
 
 const VersionTextContext = createContext("");
-const BuildUpdateContext = createContext<BuildUpdate>({ kind: "none" });
 const SessionProblemContext = createContext<string | undefined>(undefined);
 
 /** Where Android's keyboard begins, from the top of the screen; undefined while it is closed. Android draws it over the app. */
@@ -47,28 +47,28 @@ function useKeyboardTop(): number | undefined {
 
 /**
  * What every page is drawn in: the theme's background behind the whole screen and Android's bars. It keeps the app on
- * its newest version (`appUpdate`), so it is drawn once and stays while the page inside it changes.
+ * its newest version (`appUpdate`), so it is drawn once and stays while the page inside it changes. While jive.sh names
+ * a build no over-the-air update can reach (`appBuildUpdate`), it draws only the page asking to update the app.
  */
 export function Screen({ children, sessionProblem }: { readonly children: ReactNode; readonly sessionProblem?: string | undefined }) {
   const { scheme, palette } = useAppearance();
   const buildUpdate = useBuildUpdate();
   const appUpdate = useAppUpdate(palette);
-  // A newer build is what the phone needs next; an update check on the old one says nothing it can act on.
-  const updateText = buildUpdate.kind === "available" ? buildUpdateText(buildUpdate) : updateStatusText(appUpdate);
+  const updateText = updateStatusText(appUpdate);
   const version = runningVersionText(runningVersion);
   const keyboardTop = useKeyboardTop();
   const [appBottom, setAppBottom] = useState(0);
   const covered = coveredBy({ appBottom, keyboardTop });
   return (
     <KeyboardTopContext.Provider value={keyboardTop}>
-    <BuildUpdateContext.Provider value={buildUpdate}>
     <VersionTextContext.Provider value={updateText === undefined ? version : `${version} · ${updateText}`}>
       <YStack flex={1} bg="background" pb={Math.max(BOTTOM_INSET, covered)} onLayout={({ nativeEvent }) => setAppBottom(nativeEvent.layout.y + nativeEvent.layout.height)}>
         <StatusBar barStyle={STATUS_BAR_STYLES[scheme]} />
-        <SessionProblemContext.Provider value={sessionProblem}>{children}</SessionProblemContext.Provider>
+        {buildUpdate.kind === "required"
+          ? <YStack flex={1} pt={TOP_INSET}><UpdateRequiredPage update={buildUpdate} /></YStack>
+          : <SessionProblemContext.Provider value={sessionProblem}>{children}</SessionProblemContext.Provider>}
       </YStack>
     </VersionTextContext.Provider>
-    </BuildUpdateContext.Provider>
     </KeyboardTopContext.Provider>
   );
 }
@@ -80,7 +80,6 @@ export function Screen({ children, sessionProblem }: { readonly children: ReactN
  */
 export function Page({ header, children }: { readonly header?: ReactNode; readonly children: ReactNode }) {
   const versionText = useContext(VersionTextContext);
-  const buildUpdate = useContext(BuildUpdateContext);
   const sessionProblem = useContext(SessionProblemContext);
   const keyboardTop = useContext(KeyboardTopContext);
   const scroller = useRef<ComponentRef<typeof NativeScrollView>>(null);
@@ -114,9 +113,6 @@ export function Page({ header, children }: { readonly header?: ReactNode; readon
           {sessionProblem === undefined ? null : <ErrorText px="4" self="center">{sessionProblem}</ErrorText>}
           {children}
         </YStack></RevealContext.Provider>
-        {buildUpdate.kind === "available" ? <YStack px="6" pt="4" items="center">
-          <ActionButton emphasis="primary" size="small" onPress={buildUpdate.install}>Install the new app build</ActionButton>
-        </YStack> : null}
         <Text aria-label="Version" select="text" color="muted-color" fontSize={12} pb="6" px="6" pt="4" text="center">{versionText}</Text>
       </ScrollView>
       </View>
