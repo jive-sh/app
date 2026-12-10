@@ -27,14 +27,19 @@ async function tree(name?: string) {
   return xml;
 }
 
+function boundsOf(node: string) {
+  const match = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
+  if (!match) return;
+  const [left, top, right, bottom] = match.slice(1).map(Number);
+  if (right! > left! && bottom! > top!) return { left: left!, top: top!, right: right!, bottom: bottom! };
+}
+
 function centerOf(xml: string, label: string) {
   for (const [node] of xml.matchAll(/<node [^>]*>/g)) {
     const labels = [...node.matchAll(/(?:text|content-desc)="([^"]*)"/g)].map(([, value]) => value);
     if (!labels.some((value) => value === label || value?.startsWith(label + ", "))) continue;
-    const bounds = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
-    if (!bounds) continue;
-    const [, x1, y1, x2, y2] = bounds.map(Number);
-    if (x2! > x1! && y2! > y1!) return [Math.round((x1! + x2!) / 2), Math.round((y1! + y2!) / 2)];
+    const bounds = boundsOf(node);
+    if (bounds) return [Math.round((bounds.left + bounds.right) / 2), Math.round((bounds.top + bounds.bottom) / 2)];
   }
 }
 
@@ -113,8 +118,10 @@ async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
   ].join(" ")) as DrawnDiagram | undefined;
 }
 
-const drawsInFrame = (diagram: DrawnDiagram | undefined) => diagram !== undefined && diagram.visibleShapes > 0 &&
-  diagram.canvas !== undefined && diagram.canvas.height >= 120 && diagram.canvas.width > 0;
+const visibleCanvasHeight = 120;
+
+const drawsInFrame = (diagram: DrawnDiagram | undefined) => diagram !== undefined && diagram.visibleShapes > 2 &&
+  diagram.canvas !== undefined && diagram.canvas.height >= visibleCanvasHeight && diagram.canvas.width > 0;
 
 async function waitForDiagram() {
   const deadline = Date.now() + 35000;
@@ -149,7 +156,10 @@ try {
   await Bun.write(evidence + "diagram.json", JSON.stringify({ updateId: fixture.updateId, graphReads, diagram }, null, 2));
   console.log("Native workflow diagram", JSON.stringify({ graphReads, diagram }));
   const xml = await capture("comment-answering");
-  const topHasFigure = centerOf(xml, "Fit the whole diagram") !== undefined || centerOf(xml, "Fit") !== undefined;
+  // Android's accessibility tree exposes the WebView's visible bounds, but not its embedded controls.
+  const webView = boundsOf(xml.match(/<node [^>]*class="android\.webkit\.WebView"[^>]*>/)?.[0] ?? "");
+  const topHasFigure = webView !== undefined && diagram?.canvas !== undefined &&
+    (webView.bottom - webView.top) / ((webView.right - webView.left) / diagram.width) - diagram.canvas.top >= visibleCanvasHeight;
   if (graphReads < 2 || !drawsInFrame(diagram) || !topHasFigure) {
     for (let step = 0; step < 5; step++) await shell("input", "swipe", "410", "1500", "410", "650", "350");
     await capture("comment-answering-figures");

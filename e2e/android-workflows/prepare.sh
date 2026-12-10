@@ -21,7 +21,7 @@ sed -i '/^import .*@jive-sh\/server-client/ a\const convexUrl = "http://127.0.0.
 sed -i 's|^import { convexUrl } from "@jive-sh/server-client";|const convexUrl = "http://127.0.0.1:8765";|' src/liveQueries.ts
 sed -i 's|^import { convexSiteUrl } from "@jive-sh/server-client";|const convexSiteUrl = "http://127.0.0.1:8765";|' src/deviceCheckIn/checkIns.ts
 sed -i '/readStoredToken: async () =>/c\  readStoredToken: async () => "android-workflows-fixture",' src/device/index.ts
-sed -i '/dom={{ useExpoDOMWebView:/ s/dom={{ /dom={{ webviewDebuggingEnabled: true, /' src/workflowDiagram/index.tsx
+sed -i '/dom={{/ s/dom={{/dom={{ webviewDebuggingEnabled: true,/' src/workflowDiagram/index.tsx
 grep -Fq 'webviewDebuggingEnabled: true' src/workflowDiagram/index.tsx
 
 bunx expo prebuild --platform android --no-install --clean
