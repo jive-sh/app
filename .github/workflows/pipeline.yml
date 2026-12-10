@@ -10,11 +10,22 @@ on:
   workflow_dispatch:
 
 jobs:
-  android-workflows:
-    name: Workflows diagram on Android
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/check/')
+  pipeline:
+    name: Pipeline
+    uses: jive-sh/jive/.github/workflows/reusable-pipeline.yml@main
+    secrets: inherit
+    permissions:
+      contents: read
+      id-token: write
+  browser:
+    name: Browser suite shard ${{ matrix.shard }}
+    if: startsWith(github.ref, 'refs/heads/check/workflow-canvas-full-')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     permissions:
       contents: read
     steps:
@@ -22,48 +33,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
       - run: bun install --frozen-lockfile
-      - name: Room for the build and the emulator
+      - run: bun run jive:cicd:build
+      - run: bunx playwright install-deps chromium
+      - name: Browser tests
         run: |
-          for directory in /usr/share/dotnet /opt/ghc /usr/local/.ghcup; do
-            if test -d "$directory"; then sudo rm -r -- "$directory"; fi
-          done
-          df -h .
-      - name: Build the fixture APK and OTA
-        run: bash e2e/android-workflows/prepare.sh
-      - name: Enable Android emulator acceleration
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          ram-size: 3072M
-          cores: 4
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/runner-temp" bun e2e/android-workflows/run.ts
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: android-workflows-412x915
-          path: .e2e/android-workflows/evidence
-          include-hidden-files: true
-          retention-days: 14
-  pipeline:
-    name: Pipeline
-    needs: android-workflows
-    uses: jive-sh/jive/.github/workflows/reusable-pipeline.yml@main
-    secrets: inherit
-    permissions:
-      contents: read
-      id-token: write
+          mkdir -p .e2e-home .e2e/tmp
+          export HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/tmp" PLAYWRIGHT_BROWSERS_PATH="$PWD/.e2e/browsers"
+          bunx playwright install --only-shell chromium
+          bun test --shard=${{ matrix.shard }}/4 e2e
