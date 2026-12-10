@@ -494,12 +494,8 @@ test("Organization Billing and Workflows update open pages as new managed server
   ] } });
   yield* inBrowser("show the next billing sample without reloading", () => thisMonth(MANAGED).getByText("1,234,567", { exact: true }).waitFor());
   expect(yield* inBrowser("read the month", () => thisMonth(MANAGED).textContent())).toContain("Function calls1,234,567");
-  const zero = thisMonth(MANAGED).getByRole("button", { name: "Zero usage", exact: true });
-  const egress = thisMonth(MANAGED).getByRole("group", { name: "Data egress", exact: true });
-  expect(yield* inBrowser("zero usage is collapsed", () => egress.count())).toBe(0);
-  yield* inBrowser("expand zero usage", () => zero.click());
-  expect(yield* inBrowser("zero usage keeps labels and amounts", () => egress.textContent())).toBe("Data egress0 GB");
-  yield* inBrowser("collapse zero usage", () => zero.click());
+  expect(yield* inBrowser("list every line in the server's order, the one used none of in its place", () => thisMonth(MANAGED).getByRole("group").allTextContents()))
+    .toEqual(["Action compute, Convex0.4 GB-hours", "Database I/O12.5 GB", "Function calls1,234,567", "Data egress0 GB"]);
   yield* screenshot("organization-managed");
   yield* inBrowser("open the dropdown", () => tab(MANAGED).click());
   yield* expectNothingOverlaps("an organization's page with the dropdown open");
