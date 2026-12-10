@@ -2,7 +2,7 @@ import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { fixtureGitHubGroup } from "./support/connectorGroups";
+import { chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
 import { serveWebsite } from "./support/website";
 
 test("signing out discards the owner's organization list and its pending refresh", async () => {
@@ -54,7 +54,7 @@ test("signing out discards the owner's organization list and its pending refresh
                 ownerRefresh.resolve();
                 await releaseOwner.promise;
               }
-              value = [{ name: ownerReads === 1 ? organizationName : staleOrganization, codeRepositories: [{ owner: "private-owner", name: "private-repository" }] }];
+              value = [{ name: ownerReads === 1 ? organizationName : staleOrganization, convexServer: { hosting: "managed", url: convexUrl }, codeRepositories: [{ owner: "private-owner", name: "private-repository" }] }];
             } else if (token === nonmemberToken) {
               nonmemberRead.resolve();
               await releaseNonmember.promise;
@@ -63,8 +63,14 @@ test("signing out discards the owner's organization list and its pending refresh
               return await route.abort();
             }
             break;
-          case "organizations:connectorGroups":
+          case "organizations:accessToken":
             if (token !== ownerToken) return await route.abort();
+            value = { token: "fixture-org-access", expiresAt: Date.now() + 60_000 };
+            break;
+          case "packageIndex:list":
+            value = publicIndex(Reflect.get(body.args[0] ?? {}, "kind"));
+            break;
+          case "connectors:groups":
             value = fixtureGitHubGroup({ connected: true, owner: false, repositories: ["private-owner/private-repository"] });
             break;
           case "sessions:signOut":
@@ -97,6 +103,7 @@ test("signing out discards the owner's organization list and its pending refresh
       }));
       const tab = (name: string) => page.getByRole("tab", { name, exact: true });
       yield* inBrowser("open the owner's Organizations", () => tab("Organizations").click());
+      yield* inBrowser("open GitHub", () => chooseGitHub(page));
       yield* inBrowser("wait for the owner's private list and details", () => page.getByText("private-owner/private-repository", { exact: true }).waitFor());
       yield* inBrowser("close and reopen Organizations", async () => {
         await tab("Account").click();
