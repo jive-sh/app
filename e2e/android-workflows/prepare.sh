@@ -29,6 +29,6 @@ sed -i 's/<application /<application android:usesCleartextTraffic="true" /' andr
 grep -Fq 'android:usesCleartextTraffic="true"' android/app/src/main/AndroidManifest.xml
 (
   cd android
-  ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+  ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --info
 )
 bunx expo export --platform android --output-dir .e2e/android-workflows/update
