@@ -29,6 +29,12 @@ sed -i 's/<application /<application android:usesCleartextTraffic="true" /' andr
 grep -Fq 'android:usesCleartextTraffic="true"' android/app/src/main/AndroidManifest.xml
 (
   cd android
-  ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+  build_apk() { ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon "$@"; }
+  log=../.e2e/android-workflows/evidence/gradle.log
+  if ! build_apk 2>&1 | tee "$log"; then
+    # The CI runner can fail to resolve this published plugin before Gradle compiles any code.
+    if ! grep -Fq "could not resolve plugin artifact 'org.gradle.toolchains.foojay-resolver-convention:" "$log"; then exit 1; fi
+    build_apk --refresh-dependencies --info
+  fi
 )
 bunx expo export --platform android --output-dir .e2e/android-workflows/update
