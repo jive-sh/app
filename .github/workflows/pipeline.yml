@@ -12,8 +12,42 @@ on:
 jobs:
   pipeline:
     name: Pipeline
+    if: github.ref != 'refs/heads/check/workflow-canvas-0613-fixtures'
     uses: jive-sh/jive/.github/workflows/reusable-pipeline.yml@main
     secrets: inherit
     permissions:
       contents: read
       id-token: write
+  browser:
+    name: Verify Workflows member fixtures and Android export
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/check/workflow-canvas-0613-fixtures'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: 0ded3e704cd46ede5489fe1714ab801df4822eb5
+      - name: Verify the candidate checkout
+        run: test "$(git rev-parse HEAD)" = 0ded3e704cd46ede5489fe1714ab801df4822eb5
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run jive:cicd:build
+      - name: Android export
+        run: bunx expo export --platform android --output-dir .e2e/android-canvas
+      - run: bunx playwright install-deps chromium
+      - name: Workflows browser fixtures
+        run: |
+          mkdir -p .e2e-home .e2e/tmp
+          export HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/tmp" PLAYWRIGHT_BROWSERS_PATH="$PWD/.e2e/browsers"
+          bunx playwright install --only-shell chromium
+          bun test e2e/workflowPage.test.ts e2e/workflowSetup.test.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workflow-canvas-at-390
+          path: .e2e/workflow-page/390-light-expanded-from-collapsed.png
+          include-hidden-files: true
+          retention-days: 14
