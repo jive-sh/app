@@ -63,7 +63,7 @@ draws it from there, and the images below were rendered from the same drawing:
 | File | Where it shows |
 | --- | --- |
 | `assets/icon.png` | The launcher icon on Androids without adaptive icons: the light mark on #111111 |
-| `assets/adaptive-icon-foreground.png`, `assets/adaptive-icon-monochrome.png` | The adaptive icon over #111111, and the single-colour layer Android tints for themed icons |
+| `assets/adaptive-icon-foreground.png`, `assets/adaptive-icon-monochrome.png` | The adaptive icon over #111111, and the single-colour layer Android tints for themed icons. The mark is drawn at 0.478 of the 108 dp canvas, centred on its bounding box, so no point of it is more than 30 dp from the centre: inside Android's 66 dp safe zone, with the same margin as T3 Code's icon, so circle, squircle and rounded-square masks never cut it |
 | `assets/splash-light.png`, `assets/splash-dark.png` | The splash (`expo-splash-screen`), on the light (#ffffff) or dark (#121212) background |
 | `public/favicon.ico` | The website's favicon at 16, 32 and 48 px, drawn with heavier strokes so it stays readable at 16 px |
 
@@ -182,17 +182,17 @@ Build of the `production` profile when no build exists for the app version (`run
 version bump in `app.json` makes a new APK), then publishes the JavaScript as an EAS Update to channel `production`,
 which installed apps pick up. A project's first build generates the Android keystore EAS holds.
 
-The workflow diagram uses Expo’s own DOM WebView on Android. The runtime 0.8.0 APK already contains it, so the change goes out over the air.
-The APK also carries Jive's icon and splash and the app's own installer (`modules/app-installer`, a local Expo module), which no JavaScript calls
-any more because its install confirmation never opened on a phone; the next native build deletes it, since removing
-native code takes a new APK. JavaScript that needs native code an APK lacks would
+The workflow diagram uses Expo’s own DOM WebView on Android. The app version, and so the runtime, is 0.9.0: its APK
+carries that WebView and Jive's icon and splash. 0.9.0 removed the app's own installer (`modules/app-installer`, a local
+Expo module whose install confirmation never opened on a phone), with its permissions to install packages.
+JavaScript that needs native code an APK lacks would
 crash it, so `package.json` pins every package with native code to the exact version it was built with,
 `src/theme/tamagui.ts` is the only place Tamagui is imported from and never imports its Sheet (which loads
 `react-native-safe-area-context`), and an override keeps `react-native-reanimated` and `react-native-worklets`
 uninstalled. A change of runtime reaches installed phones by itself (`src/appBuildUpdate`): the deploy waits for the new
 build, then names it in `/install-links.json`, and each phone still on the old runtime takes that file's word on its next
 launch: it shows only the page asking to update and hands the new APK to the browser.
-The last update for runtime 0.5.0 is 0.59.0. 0.11.0 to 0.13.0 were published for runtime 0.6.0, whose APK (EAS build
+The last update for runtime 0.8.0 is 0.61.6, and for runtime 0.5.0 0.59.0. 0.11.0 to 0.13.0 were published for runtime 0.6.0, whose APK (EAS build
 dac8e237) gets no further updates.
 
 Until 0.3.0 this package was also the backend, a Cloudflare Worker with D1 and KV; that code is in git history

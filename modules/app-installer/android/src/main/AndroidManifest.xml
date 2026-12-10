@@ -1,9 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <!-- Lets the app hand a newer build of itself to Android's package installer. -->
-  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-  <!-- Android 12+: once the app installed itself, it may update itself without asking again. -->
-  <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
-  <application>
-    <receiver android:name="sh.jive.appinstaller.InstallStatusReceiver" android:exported="false" />
-  </application>
-</manifest>
