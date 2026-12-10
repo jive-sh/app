@@ -77,6 +77,8 @@ function evaluate(socketAddress: string, expression: string): Promise<unknown> {
 }
 
 interface DrawnDiagram {
+  url: string;
+  ready: string;
   width: number;
   height: number;
   bodyHeight: number;
@@ -85,15 +87,15 @@ interface DrawnDiagram {
   text: string;
 }
 async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
-  const sockets = await shell("cat", "/proc/net/unix");
-  const endpoint = sockets.match(/@?(webview_devtools_remote_\d+)/)?.[1];
-  if (!endpoint) return;
+  const pid = (await shell("pidof", app)).trim().split(/\s+/)[0];
+  if (!pid) return;
+  const endpoint = "webview_devtools_remote_" + pid;
   await adb("forward", "tcp:9222", "localabstract:" + endpoint);
   const pages = await fetch("http://127.0.0.1:9222/json", { signal: AbortSignal.timeout(3000) }).then((r) => r.json()) as Array<{ url: string; webSocketDebuggerUrl: string }>;
-  const page = pages.find(({ url }) => url.startsWith("file:"));
+  const page = pages.find(({ url }) => url.startsWith("file:")) ?? pages[0];
   if (!page) return;
   return await evaluate(page.webSocketDebuggerUrl, [
-    "({ width: innerWidth, height: innerHeight, bodyHeight: document.body?.clientHeight,",
+    "({ url: location.href, ready: document.readyState, width: innerWidth, height: innerHeight, bodyHeight: document.body?.clientHeight,",
     "shapes: document.querySelectorAll('.djs-shape').length,",
     "canvas: document.querySelector('.jive-canvas')?.getBoundingClientRect().toJSON(),",
     "text: document.body?.innerText.slice(0, 1500) })",

@@ -21,7 +21,7 @@ sed -i '/^import .*@jive-sh\/server-client/ a\const convexUrl = "http://127.0.0.
 sed -i 's|^import { convexUrl } from "@jive-sh/server-client";|const convexUrl = "http://127.0.0.1:8765";|' src/liveQueries.ts
 sed -i 's|^import { convexSiteUrl } from "@jive-sh/server-client";|const convexSiteUrl = "http://127.0.0.1:8765";|' src/deviceCheckIn/checkIns.ts
 sed -i '/readStoredToken: async () =>/c\  readStoredToken: async () => "android-workflows-fixture",' src/device/index.ts
-sed -i 's/useExpoDOMWebView: false,/useExpoDOMWebView: false, webviewDebuggingEnabled: true,/' src/workflowDiagram/index.tsx
+sed -i 's/useExpoDOMWebView: false,/useExpoDOMWebView: false, webviewDebuggingEnabled: true, onLayout: (event) => console.info("Workflow WebView layout", JSON.stringify(event.nativeEvent.layout)), onLoadStart: (event) => console.info("Workflow WebView start", event.nativeEvent.url), onLoadEnd: (event) => console.info("Workflow WebView load", event.nativeEvent.url), onError: (event) => console.info("Workflow WebView error", JSON.stringify(event.nativeEvent)),/' src/workflowDiagram/index.tsx
 grep -Fq 'webviewDebuggingEnabled: true' src/workflowDiagram/index.tsx
 
 bunx expo prebuild --platform android --no-install --clean
