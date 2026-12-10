@@ -8,7 +8,7 @@ import { DiagramCanvas } from "./DiagramCanvas";
 import type { TappedElement } from "./interface";
 
 /**
- * The app's diagram: a DOM component, which Expo bundles with each update and the app shows in react-native-webview, so
+ * The app's diagram: a DOM component, which Expo bundles with each update and the app shows in a WebView, so
  * the website's own renderer (`DiagramCanvas`) draws it. Props cross from the app as JSON and its functions as async
  * calls back into the app. The webview holds no session: its client asks the app for each ten-minute token for the
  * organization's server, so the session token stays in the app's keystore.
