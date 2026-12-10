@@ -30,7 +30,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Room for the build and the emulator
         run: |
-          sudo rm -r /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          for directory in /usr/share/dotnet /opt/ghc /usr/local/.ghcup; do
+            if test -d "$directory"; then sudo rm -r -- "$directory"; fi
+          done
           df -h .
       - name: Build the fixture APK and OTA
         run: bash e2e/android-workflows/prepare.sh
