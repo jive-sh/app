@@ -10,11 +10,18 @@ from urllib.request import urlopen
 
 event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
 pr = event["pull_request"]
+def build_without_pair():
+    Path("paired-preview.json").unlink(missing_ok=True)
+    print("No paired server PR. Building for audit only.", flush=True)
+    os.execvp("jive-app-expo", ["jive-app-expo", "cicd", "build"])
+
 if pr["head"]["repo"]["full_name"] != "jive-sh/app":
-    raise SystemExit("Only a same-repository PR may build a paired preview")
+    build_without_pair()
 query = urlencode({"head": "jive-sh:" + pr["head"]["ref"], "state": "open"})
 with urlopen("https://api.github.com/repos/jive-sh/server/pulls?" + query, timeout=30) as response:
     matches = [p for p in json.load(response) if p["head"]["repo"]["full_name"] == "jive-sh/server"]
+if not matches:
+    build_without_pair()
 if len(matches) != 1:
     raise SystemExit("Open a same-branch jive-sh/server PR and deploy its preview first.")
 sha = matches[0]["head"]["sha"]
