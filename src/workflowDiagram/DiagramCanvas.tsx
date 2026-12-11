@@ -83,6 +83,8 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
         elements,
         dark: props.dark,
         touch: true,
+        // The page heads itself with the workflow's description, so the diagram leaves its own copy out.
+        showDescription: false,
         ...(props.compare === undefined ? {} : {
           compare: {
             differences: graphDifferences({ current: props.compare.current, proposed: props.compare.proposed }),

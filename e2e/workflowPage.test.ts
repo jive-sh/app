@@ -3,28 +3,38 @@ import type { WorkflowGraph } from "@jive-sh/workflow-platform";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
+import type { Locator } from "playwright";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
 import type { StepRunStats } from "../src/workflowRuns";
 import { serveWebsite } from "./support/website";
 import type { WorkflowResourceUse } from "../src/organizationWorkflowView";
 
+/** Each version's description, which heads the page once; computeCheck's is blank, so it shows none. */
+const descriptions = {
+  today: "Turns one piece of feedback into a tested change to a skill.",
+  proposed: "Turns one piece of feedback into a skill change that beats today's skill in a judged comparison.",
+  draft: "Writes the changed skill and checks every case it names.",
+};
 const graphs = {
-  today,
+  today: { ...today, description: descriptions.today },
   proposed: {
     ...proposed,
+    description: descriptions.proposed,
     retention: { days: 14 },
     steps: proposed.steps.map((step) => step.id === "judge" ? { ...step, retention: { days: 30 } }
       : step.id === "ab" ? { ...step, retention: { keepAtLeastRuns: 500 } } : step),
   },
   draft: {
     ...proposedDraft,
+    description: descriptions.draft,
     steps: proposedDraft.steps.map((step) => step.id === "verifyCase"
       ? { ...step, kind: "workflow" as const, workflow: { name: "verifyCaseWorkflow" } } : step),
   },
 };
 const computeCheck: WorkflowGraph = {
   name: "computeCheck",
+  description: " \n ",
   events: [{ id: "arrives", kind: "timer", everyMs: 60_000 }],
   steps: [
     { id: "check", kind: "code", endStates: ["checked"] },
@@ -39,7 +49,7 @@ const computeCheck: WorkflowGraph = {
   budgets: { agents: 0, cpu: 1 },
 };
 const childCheck = (name: string): WorkflowGraph => ({
-  ...computeCheck, name,
+  ...computeCheck, name, description: undefined,
   events: [{ id: "arrives", kind: "task" }],
   steps: [{ id: "recordResult", kind: "code", endStates: ["recorded"] }],
   lines: [
@@ -98,6 +108,14 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     const folder = `.e2e/workflow-page`;
     mkdirSync(folder, { recursive: true });
     const shot = (frame: string) => page.screenshot({ path: `${folder}/${width}-${scheme}-${installed ? "" : "not-installed-"}${frame}.png` });
+    /** `section` shows `text` as its description, and the page shows it nowhere else: the diagram leaves its copy out. */
+    const expectDescription = async (section: Locator, text: string) => {
+      await section.getByRole("group", { name: "Description", exact: true }).getByText(text, { exact: true }).waitFor();
+      expect(await page.getByText(text, { exact: true }).count()).toBe(1);
+      expect(await page.locator(".jive-description").count()).toBe(0);
+    };
+    /** The description is the first thing in a workflow's section, above its Version, Retention and diagram. */
+    const descriptionFirstIn = (section: Locator) => section.evaluate((group) => group.firstElementChild?.getAttribute("aria-label"));
     // An owner's limit changes, as the organization's server receives them; the list reads the new limit back.
     const budgetCalls: Array<{ workflow: string; budgets: { agents: number; cpu: number } }> = [];
     let agentLimit = 3;
@@ -316,11 +334,15 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await page.locator(".jive-added-tag").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       await shot("proposed");
+      const notInstalled = page.getByRole("group", { name: "Workflow skillRefinement", exact: true });
+      await expectDescription(notInstalled, descriptions.proposed);
+      expect(await descriptionFirstIn(notInstalled)).toBe("Description");
       await page.getByRole("radio", { name: "Today (main)", exact: true }).click();
       await page.waitForURL(/version=main/);
       await page.locator(".djs-element").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       await shot("today");
+      await expectDescription(notInstalled, descriptions.today);
       if (width >= 1000) {
         await page.getByRole("radio", { name: "Side by side", exact: true }).click();
         await page.waitForTimeout(1500);
@@ -479,6 +501,11 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await page.waitForTimeout(800);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await shot("current");
+      await expectDescription(workflow, descriptions.today);
+      expect(await descriptionFirstIn(workflow)).toBe("Description");
+      // A step counts the tasks running in it, and an end state only its number.
+      expect(await page.locator(".jive-badge[data-element='step_judge']").textContent()).toBe("2 running");
+      expect(await page.locator(".jive-badge[data-element='end_installed']").textContent()).toBe("8");
       const retention = workflow.getByRole("group", { name: "Retention", exact: true });
       await retention.getByText("7 days · at least 10,000 runs per step", { exact: true }).waitFor();
       expect(await retention.getByText("Step overrides", { exact: true }).count()).toBe(0);
@@ -489,6 +516,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await page.locator(".jive-added-tag").count()).toBeGreaterThan(0);
       await page.waitForTimeout(500);
       await shot("proposed");
+      await expectDescription(workflow, descriptions.proposed);
       await retention.getByText("14 days · at least 10,000 runs per step", { exact: true }).waitFor();
       await retention.getByText("30 days · at least 10,000 runs", { exact: true }).waitFor();
       await retention.getByText("14 days · at least 500 runs", { exact: true }).waitFor();
@@ -502,6 +530,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await retention.getByText("14 days · at least 10,000 runs per step", { exact: true }).waitFor();
         await page.waitForTimeout(1500);
         await shot("side-by-side");
+        await expectDescription(workflow, descriptions.today);
+        expect(await page.getByText(descriptions.proposed, { exact: true }).count()).toBe(0);
         await page.getByRole("radio", { name: "Proposed", exact: true }).click();
         await page.waitForTimeout(1000);
       }
@@ -539,6 +569,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await draft.locator(".djs-shape").filter({ hasText: /^Write$/ }).first().waitFor();
         await draft.getByRole("button", { name: "Copy link" }).scrollIntoViewIfNeeded();
         await shot("sub-workflow");
+        await expectDescription(draft, descriptions.draft);
+        expect(await draft.getByRole("group", { name: "Description", exact: true }).evaluate((node) => node.previousElementSibling?.textContent?.startsWith("skillRefinement › Draft"))).toBe(true);
         await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
         await draft.getByRole("button", { name: "Copy link" }).click();
         await draft.getByRole("button", { name: "Copied" }).waitFor();
@@ -551,6 +583,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await nested.getByText("skillRefinement › Draft › Verify case", { exact: true }).waitFor();
         const record = nested.locator(".djs-shape").filter({ hasText: /^Record result$/ }).first();
         await record.waitFor();
+        // A workflow with no description shows none.
+        expect(await nested.getByRole("group", { name: "Description", exact: true }).count()).toBe(0);
         await record.dispatchEvent("click");
         await page.waitForURL(nestedUrl + "&element=step%3ArecordResult");
         const childComments = page.getByRole("dialog", { name: "Comments on Step: Record result" });
@@ -613,6 +647,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await empty.getByText(/^Median /).count()).toBe(0);
       await page.getByRole("group", { name: "What runs produced" }).getByText("No runs kept yet", { exact: true }).waitFor();
       await page.getByRole("group", { name: "Retention", exact: true }).getByText("Timer tasks use the workflow values at each end state.").waitFor();
+      // Its description is only blank, so it shows none.
+      expect(await compute.getByRole("group", { name: "Description", exact: true }).count()).toBe(0);
       await shot("selected-workflow");
       const orgTabs = page.getByRole("tablist", { name: "Organization " + name, exact: true });
       await orgTabs.getByRole("tab", { name: "Connectors", exact: true }).click();

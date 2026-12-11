@@ -167,7 +167,8 @@ function OrganizationWorkflowControls({ organization, canManage }: { readonly or
 type Showing = "current" | "proposed" | "both";
 
 /**
- * One workflow: its diagram first, current or proposed, with comments on its elements, then its tasks now and what it uses.
+ * One workflow: its description first, then its diagram, current or proposed, with comments on its elements, then its
+ * tasks now and what it uses.
  * A workflow the organization doesn't install (`workflow` absent) has no tasks; its proposal under `main`, the workflow
  * package's main branch, stands for today's version, and the others are compared with it.
  */
@@ -226,6 +227,8 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
     onFocus({ workflow: name, version: versionOfSide(side), element: element.key });
   };
   const sides: ReadonlyArray<"current" | "proposed"> = showing === "both" ? ["current", "proposed"] : [showing === "proposed" && compared !== undefined ? "proposed" : "current"];
+  // The page is headed by the shown version's description; side by side, by today's.
+  const describedGraph = sides[0] === "proposed" ? proposedGraph : runningGraph;
   const versionOptions = [
     { option: "current" as const, label: installed ? "Current" : "Today (main)" },
     ...(compared === undefined ? [] : [{ option: "proposed" as const, label: "Proposed" }]),
@@ -239,6 +242,7 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
 
   return (
     <YStack role="group" aria-label={"Workflow " + name}>
+      <WorkflowDescription graph={describedGraph} />
       {workflow === undefined ? <Row><Value>Not installed in this organization</Value>
           <Dim>{allProposals.some((one) => one.ref === MAIN_BRANCH) ? "Today’s version is its package’s main branch. It has no tasks here." : proposalsRead.status === "pending" ? "Looking for its versions" : "No version of it is kept here."}</Dim></Row> : null}
       <YStack px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
@@ -279,6 +283,15 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
         onClose={() => onFocus({ workflow: name, version: focus.version })} /> : null}
     </YStack>
   );
+}
+
+/** What the workflow does, in its graph's own words (`description`), heading its page; nothing when it has none or only blank text. */
+function WorkflowDescription({ graph }: { readonly graph: WorkflowGraph | undefined }) {
+  const description = graph?.description?.trim() ?? "";
+  if (description === "") return null;
+  return <YStack role="group" aria-label="Description" px="4" py="3" borderBottomWidth={1} borderColor="line-color">
+    <Value>{description}</Value>
+  </YStack>;
 }
 
 /** One version's diagram: the running one live, or the proposal from its graphs, with its comment counts. */
@@ -411,6 +424,7 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
       : !ready ? <Row><Value>Sub-workflow unavailable</Value>
         <Dim>{loadFailed ? "Couldn’t load this sub-workflow." : "This step is unavailable in the linked version."}</Dim></Row>
         : <>
+          <WorkflowDescription graph={graph} />
           {live ? <WorkflowRunFigures organization={organization} workflow={child} graph={graph} /> : null}
           <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
             <YStack flex={1} minW={wide ? 0 : "100%"}>
