@@ -10,18 +10,21 @@ fi
 branch=$(jq -er '.pull_request.head.ref' "$event")
 app=$(jq -er '.pull_request.head.sha | select(test("^[0-9a-f]{40}$"))' "$event")
 pr=$(jq -er '.pull_request.number | numbers' "$event")
-matches=$(curl -fsS --max-time 30 -G https://api.github.com/repos/jive-sh/server/pulls \
-  --data-urlencode "head=jive-sh:$branch" --data-urlencode state=open)
-server=$(jq -er --arg branch "$branch" '
-  map(select(.head.repo.full_name == "jive-sh/server" and .head.ref == $branch)) |
-  if length == 0 then "unpaired"
-  elif length == 1 then .[0].head.sha | select(test("^[0-9a-f]{40}$"))
-  else error("Multiple open server PRs for this branch") end' <<<"$matches")
-if [[ $server == unpaired ]]; then
+source ci/public-preview-pr.sh
+candidates=$(server_pr_candidates "$branch")
+server=
+while read -r number; do
+  [[ -n $number ]] || continue
+  candidate=$(public_pr server "$number")
+  if jq -e --arg branch "$branch" '.open and .repo == "jive-sh/server" and .branch == $branch' <<<"$candidate" >/dev/null; then
+    [[ -z $server ]] || { echo "Multiple open server PRs for $branch" >&2; exit 1; }
+    server=$(jq -er '.sha' <<<"$candidate")
+    server_pr=$number
+  fi
+done < <(jq -r '.[]' <<<"$candidates")
+if [[ -z $server ]]; then
   exec jive-app-expo cicd build
 fi
-
-server_pr=$(jq -er --arg sha "$server" '.[] | select(.head.sha == $sha) | .number' <<<"$matches")
 
 registry=https://registry.npmjs.org/@jive-sh/server-client
 tmp=$(mktemp -d)
