@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { droppedResourcesText, enabledResources, offerGroups, requestedResources, resourceKey, type ConnectorOffer } from "./connectorResources";
+import { asksForRequiredResource, droppedResourcesText, enabledResources, offerGroups, requestedResources, resourceKey, type ConnectorOffer } from "./connectorResources";
 
 const offer = (provider: string, resourceType: string, label: string): ConnectorOffer =>
   ({ provider, resourceType, label, description: "", permissions: [] });
@@ -41,4 +41,16 @@ test.each([
 ])("say what stops working when $name", ({ checked, text }) => {
   const enabled = enabledResources({ offers, enabled: offers });
   expect(droppedResourcesText({ enabled, requested: checked })).toBe(text);
+});
+
+test.each([
+  { name: "an owner, with the infrastructure repository unchosen", role: "owner" as const, chosen: false, asks: true },
+  { name: "an owner, with it chosen", role: "owner" as const, chosen: true, asks: false },
+  { name: "a member, with it unchosen", role: "member" as const, chosen: false, asks: false },
+])("the organization's page asks $name: $asks", ({ role, chosen, asks }) => {
+  expect(asksForRequiredResource({ role, resources: [{ chosen }] })).toBe(asks);
+});
+
+test("an organization with no required resources asks nothing", () => {
+  expect(asksForRequiredResource({ role: "owner", resources: [] })).toBe(false);
 });

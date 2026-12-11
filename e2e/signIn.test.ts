@@ -461,7 +461,8 @@ test("the selector under Organizations drops the organizations on Jive; choosing
   yield* inBrowser("open Organizations", () => tab("Organizations").click());
   yield* expectAddress("/organizations");
   expect(yield* inBrowser("read the Organizations tab", () => tab("Organizations").getAttribute("aria-selected"))).toBe("true");
-  for (const title of ["Jive", "Organization"]) expect(yield* inBrowser(`count the titles ${title}`, () => browser.page.getByText(title, { exact: true }).count())).toBe(0);
+  expect(yield* inBrowser("show the site name only in the header", () => browser.page.getByText("Jive", { exact: true }).count())).toBe(1);
+  expect(yield* inBrowser("show no redundant Organization title", () => browser.page.getByText("Organization", { exact: true }).count())).toBe(0);
   yield* inBrowser("drop the list of organizations", () => selector().click());
   yield* inBrowser("choose the organization", () => browser.page.getByRole("button", { name: "e2e-organization", exact: true }).click());
   yield* expectAddress("/organizations?name=e2e-organization");
@@ -542,7 +543,7 @@ test("a passkey prompt the person closes shows nothing", Effect.gen(function* ()
   expect(yield* inBrowser("read the page again", () => browser.page.locator("body").innerText())).toBe(before);
 }));
 
-test("+ New refuses a managed organization until billing exists, and creates a self-hosted one for any account, then opens its page", Effect.gen(function* () {
+test("+ New refuses a managed organization until billing exists, and creates a self-hosted one for any account", Effect.gen(function* () {
   yield* inBrowser("open Organizations", () => browser.page.goto(`${website.origin}/organizations`));
   yield* inBrowser("drop the list", () => selector().click());
   yield* inBrowser("choose + New", () => browser.page.getByRole("button", { name: "+ New", exact: true }).click());
@@ -652,6 +653,10 @@ test("Preferences: every theme applies at once, survives a reload, fits a small 
 
 test("+ New creates a managed organization for a platform admin: a project of its name with a production deployment in Jive's team, then opens its page; a retry reuses the deployment", Effect.gen(function* () {
   const name = `e2e-new-managed-${RUN}`;
+  // An uninitialized target may keep the authenticated subscription pending indefinitely.
+  yield* inBrowser("hold the organization subscription open", () => browser.page.routeWebSocket(
+    /^wss:\/\/fake-otter-\d+\.convex\.cloud\//, () => {},
+  ));
   const adminToken = yield* sessionToken();
   const admin = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: adminToken! }));
   yield* grantPlatformAdmin({ username: admin!.username });
@@ -663,7 +668,15 @@ test("+ New creates a managed organization for a platform admin: a project of it
     yield* inBrowser("create it", () => browser.page.getByRole("button", { name: "Create", exact: true }).click());
   });
   yield* openForm;
+  yield* inBrowser("ask for its infrastructure repository", () => browser.page.getByRole("group", { name: "New organization", exact: true }).getByText("Infrastructure repository", { exact: true }).waitFor());
+  yield* inBrowser("defer setup", () => browser.page.getByRole("button", { name: "Set up later" }).click());
   yield* expectAddress(`/organizations?name=${name}`);
+  yield* inBrowser("reload the organization", () => browser.page.reload());
+  yield* inBrowser("resume repository setup", () => browser.page.getByRole("group", { name: "Required resources", exact: true }).getByText("Infrastructure repository").waitFor());
+  const setup = browser.page.getByRole("group", { name: "Required resources", exact: true });
+  yield* inBrowser("finish waiting for connectors", () => setup.getByText("Organization connector unavailable").waitFor({ timeout: 20_000 }));
+  yield* inBrowser("retry without leaving the organization", () => setup.getByRole("button", { name: "Retry" }).click());
+  yield* inBrowser("check again", () => setup.getByText("Checking organization connectors…").waitFor());
   const project = fakeProjects.get(name);
   expect(project?.deployments.map(({ deploymentType, kind, region, reference, isDefault }) => ({ deploymentType, kind, region, reference, isDefault }))).toEqual([{ deploymentType: "prod", kind: "cloud", region: "aws-us-east-1", reference: "production", isDefault: true }]);
   yield* inBrowser("open its billing", () => tab("Billing").click());
@@ -675,6 +688,8 @@ test("+ New creates a managed organization for a platform admin: a project of it
   expect(FAKE_TEAM).toBe(4242);
   yield* screenshot("new-organization-managed");
   yield* openForm;
+  yield* inBrowser("ask for its infrastructure repository", () => browser.page.getByRole("group", { name: "New organization", exact: true }).getByText("Infrastructure repository", { exact: true }).waitFor());
+  yield* inBrowser("defer setup", () => browser.page.getByRole("button", { name: "Set up later" }).click());
   yield* expectAddress(`/organizations?name=${name}`);
   expect(fakeProjects.get(name)).toBe(project!);
   expect(project!.deployments).toHaveLength(1);

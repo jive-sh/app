@@ -205,9 +205,30 @@ export const held = queryGeneric({
 export const reset = mutationGeneric({
   args: {},
   handler: async (ctx) => {
-    for (const table of ["signIns", "connections", "dependencyDeployments"]) {
+    for (const table of ["signIns", "connections", "dependencyDeployments", "repositories"]) {
       for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
     }
     return null;
+  },
+});
+
+export const publishRepository = mutationGeneric({
+  args: { id: v.string(), name: v.string(), defaultBranch: v.string() },
+  handler: async (ctx, repository) => { await ctx.db.insert("repositories", repository); return null; },
+});
+
+export const availableRepositories = queryGeneric({
+  args: {},
+  handler: async (ctx) => (await ctx.db.query("repositories").collect()).map(({ id, name, defaultBranch }) => ({ id, name, defaultBranch })),
+});
+
+export const repositoryChoices = actionGeneric({
+  args: { resource: v.string(), connection: v.string() },
+  handler: async (ctx, args) => {
+    if (roleOf(await ctx.auth.getUserIdentity()) !== "owner" || args.resource !== "infrastructureRepository") return refused("Not allowed");
+    const connections = await ctx.runQuery(makeFunctionReference<"query">("connectors:held"), {});
+    if (!connections.some((account: { connectionId: string }) => account.connectionId === args.connection)) return refused("Unknown connection");
+    const repositories = await ctx.runQuery(makeFunctionReference<"query">("connectors:availableRepositories"), {});
+    return repositories.length === 0 ? refused("Repositories unavailable") : { status: "listed", repositories };
   },
 });

@@ -34,6 +34,8 @@ export interface OrganizationServerAccess {
 export interface OrganizationServers {
   /** The one client for the organization's server at `url`; a new address replaces the organization's old client. */
   clientFor(address: OrganizationServerAddress): ConvexReactClient;
+  /** Reauthenticate the current client after its server becomes available. Existing watches keep their client. */
+  refreshAuth(address: OrganizationServerAddress): void;
   /**
    * A client for code outside React that subscribes by itself, such as the workflow platform's diagram, signed in the
    * same way; its owner closes it when done.
@@ -63,14 +65,21 @@ export function createOrganizationServers(access: OrganizationServerAccess): Org
     clients.clear();
   });
 
+  const authenticate = (client: ConvexReactClient, organization: string) =>
+    client.setAuth(() => Effect.runPromise(accessTokenFor(organization)));
+
   return {
+    refreshAuth({ organization, url }) {
+      const existing = clients.get(organization);
+      if (existing?.url === url) authenticate(existing.client, organization);
+    },
     clientFor({ organization, url }) {
       const existing = clients.get(organization);
       if (existing !== undefined && existing.url === url) return existing.client;
       if (existing !== undefined) void existing.client.close();
       const client = new ConvexReactClient(url);
       // Convex's client calls this whenever it needs a token: the runtime boundary.
-      client.setAuth(() => Effect.runPromise(accessTokenFor(organization)));
+      authenticate(client, organization);
       clients.set(organization, { url, client });
       return client;
     },

@@ -2,11 +2,12 @@ import { useState } from "react";
 import { Spinner, YStack } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
 import { problemOf } from "../problem";
-import { createOrganization } from "../session";
+import { createOrganization, type Organization } from "../session";
 import { ActionButton, ErrorText, TextField } from "../theme/components";
 import { Field, Segmented } from "../theme/rows";
 import { showsBilling } from "../billingTexts";
 import { BillingField, useMyBilling } from "./BillingDetails";
+import { RequiredResourcesStep } from "./RequiredResourcesStep";
 
 type Hosting = "managed" | "selfHosted";
 
@@ -18,7 +19,8 @@ const HOSTINGS: ReadonlyArray<{ readonly option: Hosting; readonly label: string
 /**
  * "+ New": creates an organization (Alex, 2026-11-29: "jive gives that option when i create a new org"). The person
  * names it and chooses its Convex server: Managed, a server Jive creates for it, or Self-hosted, their own server's
- * address and admin key. Create calls `organizations:create`; on success the new organization's page opens. Once billing
+ * address and admin key. Create calls `organizations:create`; then the person chooses each resource every organization
+ * requires (`RequiredResourcesStep`), and once none is left the new organization's page opens. Once billing
  * details are required, Managed shows the account's card or the step that saves one, and Create waits for it
  * (`BillingDetails.tsx`).
  */
@@ -27,7 +29,11 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
   const [hosting, setHosting] = useState<Hosting>("managed");
   const [url, setUrl] = useState("");
   const [adminKey, setAdminKey] = useState("");
-  const [state, setState] = useState<{ readonly status: "editing"; readonly problem?: string | undefined } | { readonly status: "creating" }>({ status: "editing" });
+  const [state, setState] = useState<
+    | { readonly status: "editing"; readonly problem?: string | undefined }
+    | { readonly status: "creating" }
+    | { readonly status: "requiring"; readonly organization: Pick<Organization, "name" | "convexServer"> }
+  >({ status: "editing" });
   useHoldRestart(state.status === "creating" || [name, url, adminKey].some((text) => text !== ""));
   const billing = useMyBilling();
   const billingShown = hosting === "managed" && showsBilling(billing);
@@ -37,13 +43,18 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
     setState({ status: "creating" });
     try {
       const trimmedName = name.trim();
-      await createOrganization({ name: trimmedName, convexServer: hosting === "managed" ? { hosting } : { hosting, url: url.trim(), adminKey: adminKey.trim() } });
-      await onCreated(trimmedName);
+      const organization = await createOrganization({ name: trimmedName, convexServer: hosting === "managed" ? { hosting } : { hosting, url: url.trim(), adminKey: adminKey.trim() } });
+      setAdminKey("");
+      if (organization.convexServer.hosting === "managed") setState({ status: "requiring", organization });
+      else await onCreated(organization.name);
     } catch (cause) {
       setState({ status: "editing", problem: problemOf(cause) });
     }
   };
 
+  if (state.status === "requiring") {
+    return <YStack role="group" aria-label="New organization"><RequiredResourcesStep organization={state.organization} onDone={() => onCreated(state.organization.name)} /><ActionButton emphasis="secondary" size="small" onPress={() => void onCreated(state.organization.name)}>Set up later</ActionButton></YStack>;
+  }
   return (
     <YStack role="group" aria-label="New organization">
       <Field name="Name"><TextField aria-label="Name" value={name} onChangeText={setName} autoCapitalize="none" maxLength={80} /></Field>

@@ -13,6 +13,7 @@ import { NewOrganizationForm } from "./NewOrganizationForm";
 import type { ConnectorSelection } from "./OrganizationConnectors";
 import { ORGANIZATION_TAB_PAGES } from "./organizationTabs";
 import { OrganizationWorkflows } from "./OrganizationWorkflows";
+import { RequiredResourcesAsk } from "./RequiredResourcesStep";
 import { Page } from "./Screen";
 import { WorkflowErrorBoundary } from "./WorkflowErrorBoundary";
 
@@ -128,7 +129,7 @@ export function OrganizationsPage({ place: opened, go, openOrganization, organiz
           layout={(selector, content) => <Page key={place.workflow === undefined ? "all" : "workflow:" + place.workflow.workflow}
             header={<YStack>{header}{selecting ? null : selector}</YStack>}>
             <PageColumn dimmed={selecting} wide>
-              <YStack role="group" aria-label={`Organization ${place.name}`}>{content}</YStack>
+              <YStack role="group" aria-label={`Organization ${place.name}`}><RequiredResourcesAsk organization={organization} />{content}</YStack>
             </PageColumn>
           </Page>} />
       </WorkflowErrorBoundary>
@@ -161,6 +162,7 @@ function OrganizationDetails({ place, organizations, onLeft, connectorSelection,
   const { Page } = ORGANIZATION_TAB_PAGES[tab];
   return (
     <YStack role="group" aria-label={`Organization ${name}`}>
+      <RequiredResourcesAsk organization={organization} />
       <Page key={`${tab} ${name}`} organization={organization} onLeft={onLeft}
         connectorSelection={connectorSelection} onConnectorSelectionChange={onConnectorSelectionChange}
         workflowFocus={place.workflow} onWorkflowFocusChange={onWorkflowFocusChange} />

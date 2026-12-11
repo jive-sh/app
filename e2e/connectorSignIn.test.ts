@@ -60,10 +60,10 @@ function localUrl(): string {
   return url;
 }
 
-async function signedToken(role: "owner" | "member"): Promise<string> {
+async function signedToken(role: "owner" | "member", audience = organization): Promise<string> {
   const iat = Math.floor(Date.now() / 1000);
   const unsigned = encode({ alg: "ES256", typ: "jive-organization-access+jwt", kid: "test-key" }) + "." + encode({
-    iss: "https://api.jive.sh", aud: `jive-organization-access:${organization}`, sub: "account-of-" + role,
+    iss: "https://api.jive.sh", aud: `jive-organization-access:${audience}`, sub: "account-of-" + role,
     iat, exp: iat + 600, organization, role,
   });
   const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signingKey, new TextEncoder().encode(unsigned));
@@ -108,13 +108,16 @@ afterAll(async () => {
   await stopServer?.();
 });
 
-const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-blocked" | "coexistence") => Effect.scoped(Effect.gen(function* () {
+const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-blocked" | "coexistence" | "picker") => Effect.scoped(Effect.gen(function* () {
   const role = scenario === "member" ? "member" : "owner";
   const client = new ConvexHttpClient(serverUrl);
   const { origin } = yield* serveWebsite();
   const { page, pageErrors } = yield* openWebsiteInBrowser({
     origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
   });
+  let acceptsIdentity = scenario !== "picker";
+  let saves = 0;
+  let chosen = false;
   const tokensAsked: Array<unknown> = [];
   mkdirSync(".e2e/layout", { recursive: true });
   const capture = async (name: string) => {
@@ -160,9 +163,23 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
         case "accounts:preferences": value = { appearance: "system", tabStyle: "flat" }; break;
         case "organizations:list": value = [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: serverUrl } }]; break;
+        case "organizationMemberships:list": value = { role, users: [] }; break;
+        case "organizations:requiredResources": value = scenario === "picker" ? [{
+          name: "infrastructureRepository", provider: "git-host", type: "repository", label: "Infrastructure repository", chosen,
+        }] : []; break;
+        case "organizations:chooseRequiredResource":
+          if (scenario !== "picker" || args?.sessionToken !== sessionToken || args?.name !== organization ||
+              args?.resource !== "infrastructureRepository" || args?.connection !== "github:connection-1" || args?.instance !== "repo-42") {
+            return await route.abort();
+          }
+          saves++;
+          chosen = saves === 2;
+          value = chosen ? { status: "recorded", repository: { owner: organization, name: "infra" } }
+            : { status: "refused", reason: "Try again" };
+          break;
         case "organizations:accessToken":
           tokensAsked.push(args);
-          value = { token: await signedToken(role), expiresAt: Date.now() + 600_000 };
+          value = { token: await signedToken(role, acceptsIdentity ? organization : "other-fixture-org"), expiresAt: Date.now() + 600_000 };
           break;
         case "packageIndex:list": {
           const kind = args?.kind;
@@ -174,9 +191,18 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
       }
       await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
     });
-    await page.goto(origin + "/organizations");
+    await page.goto(origin + "/organizations?name=" + encodeURIComponent(organization));
     await page.evaluate((token) => sessionStorage.setItem("jive.session.token", token), sessionToken);
     await page.reload();
+    if (scenario === "picker") {
+      const setup = page.getByRole("group", { name: "Required resources", exact: true });
+      await setup.getByText("Organization connector unavailable").waitFor();
+      const previousRequests = tokensAsked.length;
+      acceptsIdentity = true;
+      await setup.getByRole("button", { name: "Retry", exact: true }).click();
+      await setup.getByRole("button", { name: "Connect GitHub", exact: true }).waitFor();
+      expect(tokensAsked.length).toBeGreaterThan(previousRequests);
+    }
     const connected = scenario === "sign-in" ? "Connected" : "Not connected";
     await button(`Open Cloudflare, ${connected}`).waitFor();
     expect(tokensAsked[0]).toEqual({ sessionToken, organization });
@@ -187,6 +213,38 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
       .toEqual([`Open Cloudflare, ${connected}`, "Open DigitalOcean, Not connected", ...githubRows, "Open jira, Not installed"]);
     await capture("0-connectors");
   });
+
+  if (scenario === "picker") {
+    yield* inBrowser("choose the infrastructure repository with the organization's GitHub connection", async () => {
+      const setup = page.getByRole("group", { name: "Required resources", exact: true });
+      const action = (name: string) => setup.getByRole("button", { name, exact: true });
+      await action("Connect GitHub").click();
+      await setup.getByText("GHUB-1111").waitFor();
+      expect(await client.query(started, {})).toEqual([{ mount: "github", requested: [{ provider: "git-host", resourceType: "repository" }] }]);
+      await client.mutation(approve, { mount: "github" });
+      await setup.getByText("Repositories unavailable").waitFor();
+      await client.mutation(makeFunctionReference<"mutation">("connectors:publishRepository"), {
+        id: "repo-42", name: organization + "/infra", defaultBranch: "main",
+      });
+      await action("Retry").click();
+      await action("Repository").click();
+      await action(organization + "/infra").click();
+      await action("Choose").evaluate((element) => {
+        (element as HTMLElement).click();
+        (element as HTMLElement).click();
+      });
+      await setup.getByText("Try again").waitFor();
+      expect(saves).toBe(1);
+      await action("Choose").click();
+      await setup.waitFor({ state: "detached" });
+      await page.reload();
+      await button("Open GitHub, Connected").waitFor();
+      expect(await setup.count()).toBe(0);
+      expect(saves).toBe(2);
+      expect(pageErrors).toEqual([]);
+    });
+    return;
+  }
 
   if (role === "member") {
     yield* inBrowser("a member sees each connector's resources and can't change them", async () => {
@@ -368,4 +426,9 @@ test.skipIf(!ORGANIZATION_DEPENDENCY_ADD_ENABLED)("an owner installs an indexed 
 
 test("an owner sees the lockfile blocker without being offered an installation", async () => {
   await Effect.runPromise(visitConnectors("install-blocked"));
+}, TIMEOUT);
+
+
+test("an owner connects GitHub and retries listing and recording the required repository", async () => {
+  await Effect.runPromise(visitConnectors("picker"));
 }, TIMEOUT);

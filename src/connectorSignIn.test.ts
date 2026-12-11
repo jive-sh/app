@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { connectorApprovalUrl, connectorInputs, type ConnectorInput } from "./connectorSignIn";
+import { connectionOf, connectorApprovalUrl, connectorInputs, type ConnectorInput } from "./connectorSignIn";
 
 const timing = { expiresAt: 10_000, pollAfterMs: 250 };
 const fields: ReadonlyArray<ConnectorInput> = [
@@ -26,4 +26,12 @@ test("prefer a prefilled device link and accept a server-issued OAuth link", () 
 
 test.each(["http://example.com/approve", "javascript:void(0)", "https://somebody@example.com/approve", "not an address"])("reject an invalid approval URL %s", (authorizationUrl) => {
   expect(() => connectorApprovalUrl({ ...timing, kind: "oauth-pkce", authorizationUrl })).toThrow("Invalid address");
+});
+
+test.each([
+  { name: "the connector's own connection id", mount: "gitHostGithub", connectionId: "gitHostGithub:k57abc", expected: "k57abc" },
+  { name: "another connector's connection", mount: "gitHostGithub", connectionId: "packageRegistryNpm:k57abc", expected: undefined },
+  { name: "a mount that is only a prefix", mount: "gitHost", connectionId: "gitHostGithub:k57abc", expected: undefined },
+])("a completed sign-in's connection: $name", ({ mount, connectionId, expected }) => {
+  expect(connectionOf({ mount, connectionId })).toBe(expected);
 });

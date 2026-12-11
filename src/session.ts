@@ -258,8 +258,8 @@ export type ConvexServerChoice =
   | { readonly hosting: "selfHosted"; readonly url: string; readonly adminKey: string };
 
 /** Creates an organization and its Convex server (`organizations:create`). */
-export async function createOrganization(input: { readonly name: string; readonly convexServer: ConvexServerChoice }): Promise<void> {
-  await server.action(api.organizations.create, { sessionToken: await signedInToken(), name: input.name, convexServer: input.convexServer });
+export async function createOrganization(input: { readonly name: string; readonly convexServer: ConvexServerChoice }) {
+  return await server.action(api.organizations.create, { sessionToken: await signedInToken(), name: input.name, convexServer: input.convexServer });
 }
 
 /** What each managed organization the account owns used this calendar month (UTC), as its deployment reports it (`organizations:usage`). */

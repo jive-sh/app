@@ -66,3 +66,10 @@ export function droppedResourcesText(input: {
   const names = dropped.length === 1 ? dropped[0] : `${dropped.slice(0, -1).join(", ")} and ${dropped.at(-1)}`;
   return `${names} stop working, because they aren’t checked.`;
 }
+
+/**
+ * Whether an organization's page asks its viewer to choose a resource every organization requires
+ * (`organizations:requiredResources`): only an owner may choose, and only while one is still unchosen.
+ */
+export const asksForRequiredResource = (input: { readonly role: "owner" | "member"; readonly resources: ReadonlyArray<{ readonly chosen: boolean }> }): boolean =>
+  input.role === "owner" && input.resources.some(({ chosen }) => !chosen);
