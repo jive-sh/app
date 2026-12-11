@@ -111,7 +111,8 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
           "organizationMemberships:list": { role: "owner", users: [{ username: "test-account", role: "owner", you: true }, { username: longMember, role: "member", you: false }] },
           "workflows:list": [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }],
           "feedback:listPosts": { page: [], isDone: true, continueCursor: "" },
-          "signInRequests:describe": data?.args?.[0]?.requestId === "expired" ? null : { status: "pending", expiresAt: now + 60_000, callers: [{ programs: ["jive login"] }], machine: { name: "Layout laptop", keyName: "fixture-machine-key", trusted: false } },
+          "signInRequests:describe": ["expired", "missing"].includes(data?.args?.[0]?.requestId ?? "") ? null : { status: "pending", expiresAt: now + 60_000, callers: [{ programs: ["jive login"] }], machine: { name: "Layout laptop", keyName: "fixture-machine-key", trusted: false } },
+          "signInRequests:expiredDetails": data?.args?.[0]?.requestId === "expired" ? { requestedAt: now, callers: [{ programs: ["retained-program"] }] } : null,
           "signInRequests:refuse": null,
         };
         if (!path || !(path in answers)) return await route.abort();
@@ -140,7 +141,8 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
         { path: "/community", shown: workflow, label: "community" },
         { path: "/community/feedback", shown: "New post", label: "feedback" },
         { path: requestPath, shown: "Refuse", label: "approval" },
-        { path: "/login?request=expired", shown: "Expired", label: "expired" },
+        { path: "/login?request=missing", shown: "Request unavailable", label: "missing" },
+        { path: "/login?request=expired&approval=layout-fixture", shown: "Expired", label: "expired" },
       ];
       for (const style of ["flat", "boxed"]) {
         tabStyle = style;
@@ -148,6 +150,12 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
           await page.goto(origin + path);
           if (label === "connectors") await chooseGitHub(page);
           await text(shown).waitFor();
+          if (label === "expired") {
+            await text("retained-program").waitFor();
+            expect(await button("Approve").count()).toBe(0);
+            expect(await button("Refuse").count()).toBe(0);
+            expect(await page.getByRole("checkbox").count()).toBe(0);
+          }
           await capture(label);
           if (label === "keychain") {
             await button("Add a passkey").screenshot({ path: ".e2e/layout/labels-" + engine.name() + "-" + width + "-" + style + "-add-a-passkey.png" });
