@@ -13,6 +13,7 @@ import { ActionButton, Actions, ErrorText } from "../theme/components";
 import { Dim, RowName } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
 import { ConnectorConnection } from "./ConnectorConnection";
+import { SelfHostedRepositorySetup } from "./SelfHostedRepositorySetup";
 import { ConnectorField } from "./ConnectorField";
 
 type OrganizationServer = Pick<Organization, "name" | "convexServer">;
@@ -33,6 +34,7 @@ type Step =
  */
 export function RequiredResourcesStep({ organization, onDone }: { readonly organization: OrganizationServer; readonly onDone: () => Promise<void> }) {
   const [attempt, retry] = useState(0);
+  if (organization.convexServer?.hosting === "selfHosted") return <SelfHostedRepositorySetup key={organization.name} name={organization.name} onDone={onDone} />;
   return <ResourceSelection key={JSON.stringify([organization.name, organization.convexServer?.url, attempt])}
     organization={organization} onDone={onDone} retry={() => retry(attempt + 1)} />;
 }

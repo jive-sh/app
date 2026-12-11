@@ -45,15 +45,18 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
       const trimmedName = name.trim();
       const organization = await createOrganization({ name: trimmedName, convexServer: hosting === "managed" ? { hosting } : { hosting, url: url.trim(), adminKey: adminKey.trim() } });
       setAdminKey("");
-      if (organization.convexServer.hosting === "managed") setState({ status: "requiring", organization });
-      else await onCreated(organization.name);
+      setState({ status: "requiring", organization });
     } catch (cause) {
       setState({ status: "editing", problem: problemOf(cause) });
     }
   };
 
   if (state.status === "requiring") {
-    return <YStack role="group" aria-label="New organization"><RequiredResourcesStep organization={state.organization} onDone={() => onCreated(state.organization.name)} /><ActionButton emphasis="secondary" size="small" onPress={() => void onCreated(state.organization.name)}>Set up later</ActionButton></YStack>;
+    return <YStack role="group" aria-label="New organization">
+      <RequiredResourcesStep organization={state.organization} onDone={() => onCreated(state.organization.name)} />
+      {state.organization.convexServer?.hosting === "managed" ? <ActionButton emphasis="secondary" size="small"
+        onPress={() => void onCreated(state.organization.name)}>Set up later</ActionButton> : null}
+    </YStack>;
   }
   return (
     <YStack role="group" aria-label="New organization">

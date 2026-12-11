@@ -175,3 +175,109 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
     expect(pageErrors).toEqual([]);
   })));
 }, 45_000);
+
+test.each(["recorded", "lost response", "interrupted setup"])("self-hosted repository verification: %s", async scenario => {
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { origin } = yield* serveWebsite();
+    const { page } = yield* openWebsiteInBrowser({
+      origin, productionServerUrl: convexUrl, localServerUrl: origin,
+      productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
+    });
+    const name = "fixture-selfhost";
+    const organization = { name, codeRepositories: [], convexServer: { hosting: "selfHosted", url: "https://example.invalid" } };
+    const sessionToken = "fixture-session";
+    let created = false;
+    let chosen = false;
+    let starts = 0;
+    let allowRecording = false;
+    const lost = Promise.withResolvers<void>();
+    const polling = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    yield* inBrowser("verify against fixture GitHub responses", async () => {
+      await page.route("**/*", async route => {
+        const req = route.request();
+        const url = new URL(req.url());
+        if (url.origin === origin) return await route.continue();
+        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
+        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
+        if (req.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
+        const body = req.postDataJSON();
+        let value: unknown;
+        switch (body?.path?.replace(".js:", ":")) {
+          case "sessions:renew": value = { username: "fixture", sessionExpiresAt: Date.now() + 60_000 }; break;
+          case "accounts:me": value = { username: "fixture", createdAt: 0, passkeys: [] }; break;
+          case "accounts:preferences": value = {}; break;
+          case "organizationMemberships:list": value = { role: "owner", users: [] }; break;
+          case "organizations:list": value = created ? [organization] : []; break;
+          case "organizations:create": created = true; value = organization; break;
+          case "organizations:requiredResources":
+            value = [{ name: "infrastructureRepository", label: "Infrastructure repository", provider: "git-host", type: "repository", chosen }];
+            break;
+          case "organizations:startSelfHostedRepositoryProof":
+            expect(body.args[0]).toEqual({ sessionToken, name, resource: "infrastructureRepository", owner: "fixture", repository: "infra" });
+            starts++;
+            value = starts === 1 ? { status: "refused", reason: "Access denied" }
+              : { status: "started", proofId: "fixture-proof", verificationUrl: "https://github.com/login/device", userCode: "FIXT-CODE", expiresAt: Date.now() + 60000, intervalMs: 1000 };
+            break;
+          case "organizations:pollSelfHostedRepositoryProof":
+            expect(body.args[0]).toEqual({ sessionToken, proofId: "fixture-proof" });
+            if (scenario === "recorded" && !allowRecording) {
+              polling.resolve();
+              await release.promise;
+              value = { status: "pending", intervalMs: 1000 };
+              break;
+            }
+            if (allowRecording) {
+              chosen = true;
+              if (scenario === "lost response") { await route.abort(); lost.resolve(); return; }
+              value = { status: "recorded", repository: { owner: "fixture", name: "infra" } };
+            } else value = { status: "pending", intervalMs: 1000 };
+            break;
+          default: return await route.abort();
+        }
+        await route.fulfill({ headers, json: { status: "success", value, logLines: [] } });
+      });
+      await page.addInitScript(token => sessionStorage.setItem("jive.session.token", token), sessionToken);
+      await page.goto(origin + "/organizations/new");
+      let form = page.getByRole("group", { name: "New organization", exact: true });
+      const button = (name: string) => form.getByRole("button", { name, exact: true });
+      await form.getByLabel("Name", { exact: true }).fill(name);
+      await form.getByRole("radio", { name: "Self-hosted" }).click();
+      await form.getByLabel("Server address").fill(organization.convexServer.url);
+      await form.getByLabel("Admin key").fill("fixture-admin-key");
+      await button("Create").click();
+      await form.getByLabel("GitHub repository").fill("fixture/infra");
+      expect(await button("Set up later").count()).toBe(0);
+      await button("Verify repository").click();
+      await form.getByText("Access denied").waitFor();
+      await button("Retry").click();
+      await button("Back").click();
+      await button("Verify repository").click();
+      await button("Copy code").click();
+      await button("Copied").waitFor();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("FIXT-CODE");
+      expect(new URL(page.url()).pathname).toBe("/organizations/new");
+      if (scenario === "interrupted setup") {
+        await page.goto(origin + "/organizations?name=" + name);
+        form = page.getByRole("group", { name: "Required resources", exact: true });
+        await form.getByLabel("GitHub repository").fill("fixture/infra");
+        await button("Verify repository").click();
+        await form.getByText("FIXT-CODE", { exact: true }).waitFor();
+      }
+      if (scenario === "recorded") {
+        await polling.promise;
+        expect(await button("Back").isDisabled()).toBe(true);
+        expect(await form.getByLabel("GitHub repository").isEditable()).toBe(false);
+        release.resolve();
+        await button("Back").click({ trial: true });
+      }
+      allowRecording = true;
+      if (scenario === "lost response") {
+        await lost.promise;
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      }
+      if (scenario === "interrupted setup") await form.waitFor({ state: "detached" });
+      await page.waitForURL(origin + "/organizations?name=" + name);
+    });
+  })));
+}, 45_000);
