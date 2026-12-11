@@ -8,11 +8,11 @@
   "main": "index.ts",
   "scripts": {
     "jive:cicd:get-config": "jive-app-expo cicd get-config",
-    "jive:cicd:build": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then python3 ci/build-preview.py; else jive-app-expo cicd build; fi",
+    "jive:cicd:build": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then bash ci/build-preview.sh; else jive-app-expo cicd build; fi",
     "jive:cicd:audit": "tsc --noEmit -p tsconfig.json && bun test src && jive-app-expo cicd audit",
     "jive:cicd:deploy:plan": "sh ci/preview-plan.sh",
     "jive:cicd:upload-artifacts": "jive-app-expo cicd upload-artifacts",
-    "jive:cicd:deploy": "jive-app-expo cicd deploy && if [ \"$JIVE_DEPLOY_ENVIRONMENT\" = Preview ]; then bunx playwright install chromium && node ci/preview-smoke.mjs; fi",
+    "jive:cicd:deploy": "if [ \"$JIVE_DEPLOY_ENVIRONMENT\" = Preview ]; then bash ci/check-preview-heads.sh || exit 1; fi; jive-app-expo cicd deploy && if [ \"$JIVE_DEPLOY_ENVIRONMENT\" = Preview ]; then bunx playwright install chromium && node ci/preview-smoke.mjs; fi",
     "dev": "jive-app-expo dev",
     "start": "expo start --web",
     "test:e2e": "PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers playwright install --only-shell chromium && PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers bun test e2e"
