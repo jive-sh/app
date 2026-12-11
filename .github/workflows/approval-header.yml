@@ -1,0 +1,19 @@
+name: Approval header browser verification
+on:
+  push:
+    branches: [verification/approval-header-home-0631]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bunx expo export --platform web --output-dir dist/web/Production
+      - run: bunx playwright install --with-deps --only-shell chromium
+      - name: Click the logo and name, then Tab and Enter from approval to home
+        run: bun test e2e/signedOutAppearance.test.ts
