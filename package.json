@@ -9,7 +9,7 @@
   "scripts": {
     "jive:cicd:get-config": "jive-app-expo cicd get-config",
     "jive:cicd:build": "jive-app-expo cicd build",
-    "jive:cicd:audit": "tsc --noEmit -p tsconfig.json && bun test src && jive-app-expo cicd audit",
+    "jive:cicd:audit": "tsc --noEmit -p tsconfig.json && bun test src && jive-app-expo cicd audit && PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers playwright install --with-deps --only-shell chromium && PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers bun test e2e/organizationGitHub.test.ts",
     "jive:cicd:deploy:plan": "jive-app-expo cicd deploy-plan",
     "jive:cicd:upload-artifacts": "jive-app-expo cicd upload-artifacts",
     "jive:cicd:deploy": "jive-app-expo cicd deploy",
