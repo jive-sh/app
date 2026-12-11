@@ -44,6 +44,23 @@ test("every signed-out route uses the system palette and leaves preferences insi
       if (value === undefined) return await route.abort();
       await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
     }));
+    yield* inBrowser("follow the approval header home by logo, name and keyboard", async () => {
+      const home = page.getByRole("banner").getByRole("link", { name: "Jive home", exact: true });
+      for (const input of ["logo", "name", "keyboard"]) {
+        await page.goto(origin + "/login?request=fixture&approval=fixture-secret");
+        await page.getByRole("button", { name: "Approve", exact: true }).waitFor();
+        expect(await home.getAttribute("href")).toBe("/");
+        if (input === "logo") await home.locator("svg").click();
+        else if (input === "name") await home.getByText("Jive", { exact: true }).click();
+        else {
+          await page.keyboard.press("Tab");
+          expect(await home.evaluate(link => link === document.activeElement)).toBe(true);
+          await page.keyboard.press("Enter");
+        }
+        await page.waitForURL(origin + "/");
+        await page.getByText("The Jive app", { exact: true }).waitFor();
+      }
+    });
     const background = () => page.getByLabel("Version", { exact: true }).evaluate((element) => {
       let current: Element | null = element;
       while (current !== null && getComputedStyle(current).backgroundColor === "rgba(0, 0, 0, 0)") current = current.parentElement;
