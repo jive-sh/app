@@ -67,7 +67,12 @@ type ListedGroups = Omit<ConnectorGroups, "categories"> & {
 };
 
 const groups = makeFunctionReference<"query", Record<string, never>, ListedGroups>("connectors:groups");
-const startSignIn = makeFunctionReference<"action", { mount: string; inputs: Record<string, string>; requested: ReadonlyArray<RequestedResource> }, ConnectorSignInResult>("connectors:startSignIn");
+type SignInRequest = {
+  readonly inputs: Record<string, string>;
+  readonly requested: ReadonlyArray<RequestedResource>;
+  readonly expectedConnectionId?: string;
+};
+const startSignIn = makeFunctionReference<"action", SignInRequest & { mount: string }, ConnectorSignInResult>("connectors:startSignIn");
 const request = makeFunctionReference<"query", { mount: string; requested: ReadonlyArray<RequestedResource> }, { warning: string }>("connectors:request");
 const pollSignIn = makeFunctionReference<"action", { mount: string; requestId: string }, ConnectorSignInResult>("connectors:pollSignIn");
 const reassign = makeFunctionReference<"mutation", { mount: string; repositoryId: string; connectionId: string }, boolean>("repositoryAccounts:reassign");
@@ -213,10 +218,11 @@ export function connectorSignIn(input: { readonly organization: Pick<Organizatio
     return found;
   };
   return {
-    start: (asked: { readonly inputs: Record<string, string>; readonly requested: ReadonlyArray<RequestedResource> }) =>
+    start: (asked: SignInRequest) =>
       client().action(startSignIn, {
         mount: input.mount, inputs: asked.inputs,
         requested: resourceTypes(asked.requested),
+        ...(asked.expectedConnectionId === undefined ? {} : { expectedConnectionId: asked.expectedConnectionId }),
       }),
     poll: ({ requestId }: WaitingForConnector) => client().action(pollSignIn, { mount: input.mount, requestId }),
   };

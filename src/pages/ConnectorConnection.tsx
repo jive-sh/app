@@ -188,7 +188,13 @@ function SignIn({ organization, mount, name, account, declaration, requested, fi
       const signedIn = await sessionIsCurrent(session);
       if (!activeForm.current) return;
       if (!signedIn) return fail("Session changed. Start again.");
-      const reply = await signIn.start({ inputs, requested });
+      if (register && account !== undefined && !connectionOf({ mount, connectionId: account.connectionId })) {
+        return fail("Connection changed. Start again.");
+      }
+      const reply = await signIn.start({
+        inputs, requested,
+        ...(register && account !== undefined ? { expectedConnectionId: account.connectionId } : {}),
+      });
       const current = await sessionIsCurrent(session);
       if (!activeForm.current) return;
       if (!current) return fail("Session changed. Start again.");
@@ -205,7 +211,8 @@ function SignIn({ organization, mount, name, account, declaration, requested, fi
   const unavailable = form.registration.status === "unavailable"
     ? <Dim>{`This connection can’t register ${organization.name}’s SSH key.`}</Dim> : null;
   const hostAccount = account?.accountName ? `${name} account ${account.accountName}` : `${name} account you want to connect`;
-  const approval = `The ${name} account you approve receives ${organization.name}’s public key for SSH authentication and commit signing if it’s missing.`;
+  const recipient = account === undefined ? `The ${name} account you approve` : `Only the selected ${name} account`;
+  const approval = `${recipient} receives ${organization.name}’s public key for SSH authentication and commit signing if it’s missing.`;
   if (state.status === "starting") return <><RowName>{title}</RowName><Spinner color="color" self="flex-start" /></>;
   if (state.status === "waiting") {
     const { step } = state.request;

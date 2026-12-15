@@ -35,7 +35,8 @@ test.each([
     const polls: unknown[] = [];
     const listings: unknown[] = [];
     let owner = true;
-    let connected = scenario === "existing account";
+    const reconnect = scenario === "existing account";
+    let connected = reconnect;
     let replaced = false;
     let answer: ConnectorSignInResult | undefined;
     const pending = () => ({
@@ -106,13 +107,17 @@ test.each([
     const consent = page.getByRole("checkbox", { name: approval, exact: true });
     const code = page.getByText("CODE-4321", { exact: true });
     const ordinary = { mount, requested: [repository], inputs: {} };
-    const optedIn = { ...ordinary, inputs: { registerOrganizationSshKey: approval } };
+    const optedIn = {
+      ...ordinary, inputs: { registerOrganizationSshKey: approval },
+      ...(reconnect ? { expectedConnectionId: connectionId } : {}),
+    };
+    const recipient = reconnect ? "Only the selected Forge account" : "The Forge account you approve";
     const submit = async () => {
       await consent.click();
       await button("Connect Forge").click();
       await code.waitFor();
       expect(starts.at(-1)).toEqual(optedIn);
-      await page.getByText(/Approve on the Forge account .*The Forge account you approve receives studio’s public key/).waitFor();
+      await page.getByText(new RegExp(`Approve on the Forge account .*${recipient} receives studio’s public key`)).waitFor();
       expect(await page.getByText(/private-request-|fixture-access|fixture-session/).count()).toBe(0);
     };
     yield* inBrowser("choose only repositories", async () => {
@@ -132,7 +137,7 @@ test.each([
       await page.getByText("Read repositories on Forge.", { exact: true }).waitFor();
       expect(warnings.at(-1)).toEqual({ mount, requested: [repository] });
       await page.getByText("Register studio’s SSH key", { exact: true }).waitFor();
-      await page.getByText(/The Forge account you approve receives studio’s public key for SSH authentication and commit signing/).waitFor();
+      await page.getByText(new RegExp(`${recipient} receives studio’s public key for SSH authentication and commit signing`)).waitFor();
       expect(await consent.getAttribute("aria-checked")).toBe("false");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(starts).toEqual([]);
@@ -176,6 +181,16 @@ test.each([
     } else if (scenario === "existing account") {
       yield* inBrowser("a different account never silently replaces the selection", async () => {
         await page.getByText("Selected Forge account · studio-bot", { exact: true }).waitFor();
+        await button("Connect without registering").click();
+        await code.waitFor();
+        expect(starts).toEqual([ordinary]);
+        answer = { status: "refused", reason: "denied" };
+        await page.getByText("Approval declined", { exact: true }).waitFor();
+        await submit();
+        answer = { status: "refused", reason: "The selected connector account did not match." };
+        await page.getByText("Different Forge account. Start again with the selected account.").waitFor();
+        expect(await consent.getAttribute("aria-checked")).toBe("false");
+        expect(polls.at(-1)).toEqual({ mount, requestId: "private-request-2" });
         await submit();
         answer = { status: "completed", step: { kind: "done", connectionId: mount + ":other" } };
         await page.getByText("Different account approved. Check studio’s key on Forge.").waitFor();
@@ -189,7 +204,7 @@ test.each([
         expect(await other.getAttribute("aria-checked")).toBe("false");
         await other.click();
         await page.getByText("other-bot · Connected", { exact: true }).waitFor();
-        expect(starts).toEqual([optedIn]);
+        expect(starts).toEqual([ordinary, optedIn, optedIn]);
       });
     } else if (!legacy) {
       yield* inBrowser("decline, retry with fresh consent and distinguish partial registration from sign-in", async () => {

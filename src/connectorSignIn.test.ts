@@ -95,6 +95,8 @@ test.each([
 
 test("only safe sign-in labels reach the owner", () => {
   const name = "Example Host";
+  expect(signInRefusal({ name, reason: "The selected connector account did not match." }))
+    .toBe("Different Example Host account. Start again with the selected account.");
   expect(signInRefusal({ name, reason: "Example Host authorization was declined." })).toBe("Approval declined");
   expect(signInRefusal({ name, reason: "This connector sign-in expired. Start it again." })).toBe("Expired");
   expect(signInRefusal({ name, reason: "Only an owner of this organization may connect it." })).toBe("Owners only");

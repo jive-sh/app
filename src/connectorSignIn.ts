@@ -51,6 +51,9 @@ export function signInInputs(input: {
 }
 
 export function signInRefusal({ reason, name }: { readonly reason: string; readonly name: string }): string {
+  if (reason === "The selected connector account did not match.") {
+    return `Different ${name} account. Start again with the selected account.`;
+  }
   if (reason === "Connected, but another account already uses this organization key. SSH is unavailable.") {
     return "Connected. Another account uses this organization’s key. SSH is unavailable.";
   }
