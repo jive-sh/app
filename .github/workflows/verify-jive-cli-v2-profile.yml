@@ -1,0 +1,57 @@
+name: Jive CLI v2 Profile
+
+on:
+  push:
+    branches: [verify/jive-cli-v2-profile-20261215]
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    if: github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.5'
+          no-cache: true
+          token: ''
+
+      - name: Install frozen dependencies and headless Chromium
+        run: |
+          bun install --frozen-lockfile --ignore-scripts --linker hoisted
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/browsers" node_modules/.bin/playwright install --with-deps --only-shell chromium
+
+      - name: Typecheck, run unit tests and exercise the exported website on loopback
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/profile-home" "$RUNNER_TEMP/profile-temp"
+          # Give the app, Metro and Chromium only loopback, even if a fixture misses a request.
+          # Drop back to the runner before executing any checkout code.
+          sudo unshare --net -- bash -euc '
+            ip link set lo up
+            exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --clear-groups --no-new-privs \
+              env -i PATH="$1" HOME="$2/profile-home" TMPDIR="$2/profile-temp" \
+              PLAYWRIGHT_BROWSERS_PATH="$2/browsers" CI=1 EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 \
+              bash -euo pipefail
+          ' bash "$PATH" "$RUNNER_TEMP" <<'CHECKS'
+          node_modules/.bin/tsc --noEmit -p tsconfig.json
+          bun test src
+
+          node_modules/.bin/expo export --platform web --output-dir dist/web/Production
+          test -s dist/web/Production/index.html
+          printf '%s\n' '{"android":null}' > dist/web/Production/install-links.json
+          bun test ./e2e/labels.test.ts ./e2e/profile.test.ts ./e2e/sessionEnded.test.ts
+          test -s .e2e/layout/labels-chromium-360-flat-profile.png
+          test -s .e2e/layout/username-profile-412-boxed.png
+          test -s .e2e/layout/session-ended-profile.png
+          CHECKS

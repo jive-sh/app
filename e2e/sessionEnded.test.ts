@@ -13,7 +13,7 @@ const paths = [
   { name: "linked devices", path: "/", shown: "Sessions" },
   { name: "keychain", path: "/keychain", shown: "Keychain" },
   { name: "preferences", path: "/preferences", shown: "Preferences" },
-  { name: "profile", path: "/profile", shown: "Git username" },
+  { name: "profile", path: "/profile", shown: "private-account" },
   { name: "connectors", path: `/organizations?name=${organization}`, shown: "Connectors" },
   { name: "workflows", path: `/organizations?name=${organization}&tab=workflows`, shown: "Workflows" },
   { name: "billing", path: `/organizations?name=${organization}&tab=billing`, shown: "Billing" },
@@ -68,9 +68,6 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
             if (expired) { validating.resolve(); await validation.promise; }
             value = expired ? null : { username: "private-account", createdAt: 0, passkeys: [] };
             break;
-          case "accounts:gitIdentity":
-            value = { gitUsername: "private-git-author", gitEmail: "private@example.com" };
-            break;
           case "accounts:preferences":
             value = {};
             break;
@@ -87,6 +84,9 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
           case "organizations:list":
             value = name === "no organizations" ? [] : [{ name: organization, codeRepositories: [], ...(name === "connector" ? { convexServer: { hosting: "managed", url: convexUrl } } : {}) }];
             break;
+          case "organizations:requiredResources":
+            value = [];
+            break;
           case "organizations:accessToken":
             value = { token: "fixture-org-access", expiresAt: Date.now() + 60_000 };
             break;
@@ -102,8 +102,8 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
           case "connectors:startSignIn":
             value = { status: "refused", reason: DEAD_SESSION };
             break;
-          case "organizations:workflowsSnapshot":
-            value = { status: "read", workflows: [] };
+          case "billing:mine":
+            value = { required: false, managed: { status: "comingSoon" } };
             break;
           case "organizations:billingSnapshot":
             value = { hosting: "none" };
@@ -137,6 +137,12 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
         return;
       }
       if (shown === "Name") yield* inBrowser("type part of a new organization", () => page.getByLabel("Name", { exact: true }).fill("private-draft"));
+      if (name === "profile") {
+        yield* inBrowser("start editing the Jive username", async () => {
+          await page.getByRole("button", { name: "Change username", exact: true }).click();
+          await page.getByRole("textbox", { name: "New username", exact: true }).fill("private-draft");
+        });
+      }
 
       if (name === "offline form" || name === "offline approval") {
         const readsBefore = accountReads;
@@ -190,6 +196,7 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
           yield* inBrowser("hide private content until the answer", async () => {
             if (shown === "Name") await page.getByLabel("Name", { exact: true }).waitFor({ state: "hidden" });
             else await page.getByText(shown, { exact: true }).first().waitFor({ state: "hidden" });
+            if (name === "profile") await page.getByRole("textbox", { name: "New username", exact: true }).waitFor({ state: "hidden" });
           });
         }
         validation.resolve();
@@ -200,6 +207,7 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
         expect(await page.getByRole("tab").count()).toBe(0);
         expect(await page.getByText("Signed out", { exact: true }).count()).toBe(0);
         expect(await page.locator("body").innerText()).not.toContain("private-");
+        if (name === "profile") expect(await page.getByLabel("New username", { exact: true }).count()).toBe(0);
         expect(await page.getByRole("heading", { name: "Approve Sign-In?", exact: true }).count()).toBe(0);
         await page.screenshot({ path: `.e2e/layout/session-ended-${name.replaceAll(" ", "-")}.png` });
       });
