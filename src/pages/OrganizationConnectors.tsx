@@ -350,13 +350,16 @@ function RepositoryUsage({ repositories, connectionId, reassign }: {
       <ConnectorField name="Use this account for" value={chosen?.name ?? "Choose a repository"} selected={chosen?.id}
         options={working ? [] : alternatives.map(({ id, name }) => ({ key: id, label: name }))}
         onChoose={(id) => { select(id); setProblem(undefined); }} />
-      {chosen === undefined ? null : <Actions>
-        <ActionButton emphasis="primary" size="small" disabled={working} onPress={() => {
-          setWorking(true);
-          setProblem(undefined);
-          void reassign(chosen.id).then(() => select(undefined), (error) => setProblem(failureOf(error))).finally(() => setWorking(false));
-        }}>{working ? "Saving…" : "Use this account"}</ActionButton>
-      </Actions>}
+      {chosen === undefined ? null : <>
+        <Text fontSize={15}>This account choice is shared across the repository. It applies to CI jobs that use this setting and grants no permissions.</Text>
+        <Actions>
+          <ActionButton emphasis="primary" size="small" disabled={working} onPress={() => {
+            setWorking(true);
+            setProblem(undefined);
+            void reassign(chosen.id).then(() => select(undefined), (error) => setProblem(failureOf(error))).finally(() => setWorking(false));
+          }}>{working ? "Saving…" : "Use this account"}</ActionButton>
+        </Actions>
+      </>}
     </>}
     {problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>}
   </YStack>;
