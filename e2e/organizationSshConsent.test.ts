@@ -20,6 +20,7 @@ test.each([
   { scenario: "required repository" },
   { scenario: "existing account" },
   { scenario: "owner change" },
+  { scenario: "missing host approval" },
   { scenario: "legacy deployment" },
 ])("organization SSH consent for $scenario", async ({ scenario }) => {
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -29,11 +30,13 @@ test.each([
     });
     const setup = scenario === "required repository";
     const legacy = scenario === "legacy deployment";
+    const warnings: unknown[] = [];
     const starts: unknown[] = [];
     const polls: unknown[] = [];
     const listings: unknown[] = [];
     let owner = true;
     let connected = scenario === "existing account";
+    let replaced = false;
     let answer: ConnectorSignInResult | undefined;
     const pending = () => ({
       status: "waiting", requestId: `private-request-${starts.length}`,
@@ -74,14 +77,17 @@ test.each([
               mount, system: "forge", name: "Forge", connectHosts: ["app"], resourceTypes: ["repository"],
               offers: [{ ...repository, label: "Repositories", description: "Git repositories", permissions: ["read"] }],
               connect: { inputs: legacy ? [] : [choice], steps: [{ kind: "device-code" }, { kind: "done" }] },
-              connections: connected ? [{ connectionId, accountName: "studio-bot", enabled: [repository], resources: null }] : [],
+              connections: connected ? [{
+                connectionId: replaced ? mount + ":other" : connectionId, accountName: replaced ? "other-bot" : "studio-bot",
+                enabled: [repository], resources: null,
+              }] : [],
             }] }] };
             break;
-          case "connectors:request": value = { warning: "Read repositories on Forge." }; break;
+          case "connectors:request": warnings.push(args); value = { warning: "Read repositories on Forge." }; break;
           case "connectors:startSignIn":
             starts.push(args);
             answer = undefined;
-            value = pending();
+            value = scenario === "missing host approval" ? { status: "completed", step: { kind: "done", connectionId } } : pending();
             break;
           case "connectors:pollSignIn": polls.push(args); value = answer ?? pending(); break;
           case "connectors:repositoryChoices":
@@ -102,11 +108,11 @@ test.each([
     const ordinary = { mount, requested: [repository], inputs: {} };
     const optedIn = { ...ordinary, inputs: { registerOrganizationSshKey: approval } };
     const submit = async () => {
-      await consent.check();
+      await consent.click();
       await button("Connect Forge").click();
       await code.waitFor();
       expect(starts.at(-1)).toEqual(optedIn);
-      await page.getByText(/Approve on the Forge account .* to add studio’s public key/).waitFor();
+      await page.getByText(/Approve on the Forge account .*The Forge account you approve receives studio’s public key/).waitFor();
       expect(await page.getByText(/private-request-|fixture-access|fixture-session/).count()).toBe(0);
     };
     yield* inBrowser("choose only repositories", async () => {
@@ -124,15 +130,16 @@ test.each([
         return;
       }
       await page.getByText("Read repositories on Forge.", { exact: true }).waitFor();
+      expect(warnings.at(-1)).toEqual({ mount, requested: [repository] });
       await page.getByText("Register studio’s SSH key", { exact: true }).waitFor();
-      await page.getByText(/studio’s public key for SSH authentication and commit signing/).waitFor();
+      await page.getByText(/The Forge account you approve receives studio’s public key for SSH authentication and commit signing/).waitFor();
       expect(await consent.getAttribute("aria-checked")).toBe("false");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(starts).toEqual([]);
     });
     if (scenario === "owner change") {
       yield* inBrowser("discard consent on demotion and refuse a replaced session", async () => {
-        await consent.check();
+        await consent.click();
         owner = false;
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await page.getByText("Owners only", { exact: true }).waitFor();
@@ -140,11 +147,20 @@ test.each([
         owner = true;
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         expect(await consent.getAttribute("aria-checked")).toBe("false");
-        await consent.check();
+        await consent.click();
         await page.evaluate(() => sessionStorage.setItem("jive.session.token", "replaced-session"));
         await button("Connect Forge").click();
         await page.getByText("Session changed. Start again.").waitFor();
         expect(starts).toEqual([]);
+      });
+    } else if (scenario === "missing host approval") {
+      yield* inBrowser("reject an immediate completion without the host step", async () => {
+        await consent.click();
+        await button("Connect Forge").click();
+        await page.getByText("Host approval unconfirmed. Start again.").waitFor();
+        expect(await consent.getAttribute("aria-checked")).toBe("false");
+        expect(starts).toEqual([optedIn]);
+        expect(polls).toEqual([]);
       });
     } else if (setup) {
       yield* inBrowser("wait for approved registration before listing repositories", async () => {
@@ -159,11 +175,20 @@ test.each([
       });
     } else if (scenario === "existing account") {
       yield* inBrowser("a different account never silently replaces the selection", async () => {
-        await page.getByText(/Approve on the Forge account studio-bot/).waitFor();
+        await page.getByText("Selected Forge account · studio-bot", { exact: true }).waitFor();
         await submit();
         answer = { status: "completed", step: { kind: "done", connectionId: mount + ":other" } };
-        await page.getByText("Account changed. Check the connection.").waitFor();
+        await page.getByText("Different account approved. Check studio’s key on Forge.").waitFor();
         expect(await consent.getAttribute("aria-checked")).toBe("false");
+        await consent.click();
+        replaced = true;
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await page.getByText("Account changed. Choose an account.").waitFor();
+        expect(await consent.count()).toBe(0);
+        const other = page.getByRole("radio", { name: "other-bot", exact: true });
+        expect(await other.getAttribute("aria-checked")).toBe("false");
+        await other.click();
+        await page.getByText("other-bot · Connected", { exact: true }).waitFor();
         expect(starts).toEqual([optedIn]);
       });
     } else if (!legacy) {

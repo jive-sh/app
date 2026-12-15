@@ -173,6 +173,10 @@ export function installedConnectors(groups: ConnectorGroups): ReadonlyArray<Conn
   return [...byMount.values()];
 }
 
+// A workflow can supply full offers. Both the warning and the action take only the selected resource types.
+const resourceTypes = (selected: ReadonlyArray<RequestedResource>) =>
+  selected.map(({ provider, resourceType }) => ({ provider, resourceType }));
+
 /** What a sign-in asking for `requested` lets the new credential do, in the outside system's terms, before it starts. */
 export function useConnectorRequestWarning(input: {
   readonly organization: Pick<Organization, "name" | "convexServer">;
@@ -182,7 +186,7 @@ export function useConnectorRequestWarning(input: {
   const client = organizationServerOf(input.organization);
   return useOrganizationServerQuery({
     client, query: request, enabled: input.requested !== undefined,
-    args: { mount: input.mount, requested: input.requested ?? [] },
+    args: { mount: input.mount, requested: resourceTypes(input.requested ?? []) },
   });
 }
 
@@ -212,7 +216,7 @@ export function connectorSignIn(input: { readonly organization: Pick<Organizatio
     start: (asked: { readonly inputs: Record<string, string>; readonly requested: ReadonlyArray<RequestedResource> }) =>
       client().action(startSignIn, {
         mount: input.mount, inputs: asked.inputs,
-        requested: asked.requested.map(({ provider, resourceType }) => ({ provider, resourceType })),
+        requested: resourceTypes(asked.requested),
       }),
     poll: ({ requestId }: WaitingForConnector) => client().action(pollSignIn, { mount: input.mount, requestId }),
   };

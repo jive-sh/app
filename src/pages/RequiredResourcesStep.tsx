@@ -101,7 +101,7 @@ function ResourceSelection({ organization, onDone, retry }: {
   if (step.status === "loading" || step.status === "recording") return <YStack gap="3"><Spinner color="color" self="flex-start" />{error}</YStack>;
   if (step.status === "choosingConnector" || step.status === "connecting") {
     const { resource } = step;
-    const connectors = groups.status === "success" && open?.name === resource.name &&
+    const connectors = groups.status === "success" && open !== undefined && open.name === resource.name &&
       open.provider === resource.provider && open.type === resource.type
       ? (groups.data.categories.find(({ kind }) => kind === resource.provider)?.connectors ?? [])
         .filter(signsInHere).filter(({ offers }) => offers.some(({ provider, resourceType }) => provider === resource.provider && resourceType === resource.type))

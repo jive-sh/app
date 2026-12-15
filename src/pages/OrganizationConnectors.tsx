@@ -39,7 +39,7 @@ export function OrganizationConnectors({ organization, connectorSelection, onCon
   const open = entries.find(({ id }) => id === selectedId)
     ?? (installedForPackage.length === 1 ? installedForPackage[0] : undefined);
   if (open === undefined) return <ConnectorList entries={entries} onOpen={(entryId) => onConnectorSelectionChange({ entryId })} />;
-  return <ConnectorPage key={JSON.stringify({ id: open.id, url: organization.convexServer?.url, owner: read.data.canConnect })}
+  return <ConnectorPage key={JSON.stringify({ id: open.id, organization: organization.name, url: organization.convexServer?.url, owner: read.data.canConnect })}
     organization={organization} catalog={read.data} entry={open} account={connectorSelection?.account}
     onAccount={(account) => onConnectorSelectionChange({ entryId: open.id, account })}
     onBack={() => onConnectorSelectionChange({})} />;
@@ -106,8 +106,11 @@ function ConnectorPage({ organization, catalog, entry, account: selectedAccount,
   const { connector } = entry;
   // A connection can appear in the subscription before the separate SSH registration result arrives.
   const [addingAccount, setAddingAccount] = useState(false);
-  const account = addingAccount ? undefined
-    : connector?.connections.find(({ connectionId }) => connectionId === selectedAccount) ?? connector?.connections[0];
+  const [initialAccount] = useState(connector?.connections[0]?.connectionId);
+  const selected = selectedAccount ?? initialAccount;
+  const account = addingAccount ? undefined : selected === undefined ? connector?.connections[0]
+    : connector?.connections.find(({ connectionId }) => connectionId === selected);
+  const missing = !addingAccount && account === undefined && selected !== undefined && !!connector?.connections.length;
   return <>
     <YStack px="4" pt="3" gap="1">
       <XStack role="link" tabIndex={0} aria-label="Back to Connectors" onPress={onBack} cursor="pointer" self="flex-start" minH={32} items="center">
@@ -119,10 +122,11 @@ function ConnectorPage({ organization, catalog, entry, account: selectedAccount,
     {connector === undefined
       ? <InstallConnector organization={organization} label={entry.name} name={entry.packageName} catalog={catalog} />
       : <>
-        {account === undefined ? null : <ConnectorAccounts connector={connector} account={account} onChoose={(id) => { setAddingAccount(false); onAccount(id); }} />}
-        <ResourceChoices key={account?.connectionId ?? "new"} organization={organization} connector={connector} account={account}
+        {account === undefined && !missing ? null : <ConnectorAccounts connector={connector} account={account} onChoose={onAccount} />}
+        {missing ? <Row><ErrorText mt="0" text="left">Account changed. Choose an account.</ErrorText></Row>
+          : <ResourceChoices key={account?.connectionId ?? "new"} organization={organization} connector={connector} account={account}
           onAddingAccount={setAddingAccount}
-          canConnect={catalog.canConnect} onConnected={(connectionId) => { setAddingAccount(false); onAccount(connectionId); }} />
+          canConnect={catalog.canConnect} onConnected={(connectionId) => { setAddingAccount(false); onAccount(connectionId); }} />}
         {account?.resources && account.resources.length > 0 ? <YStack>
           <RowLabel>Connected resources</RowLabel>
           {account.resources.map(({ type, id, name }) => <DenseRow key={type + "/" + id}><Value>{name}</Value></DenseRow>)}
@@ -136,10 +140,10 @@ function ConnectorPage({ organization, catalog, entry, account: selectedAccount,
 /** The connected account, or each one with the shown one marked ✓ when the organization connected several. */
 function ConnectorAccounts({ connector, account, onChoose }: {
   readonly connector: Connector;
-  readonly account: ConnectorAccount;
+  readonly account: ConnectorAccount | undefined;
   readonly onChoose: (connectionId: string) => void;
 }) {
-  if (connector.connections.length === 1) return <XStack borderBottomWidth={1} borderColor="line-color" px="4" py="3" gap="3" items="center">
+  if (account !== undefined && connector.connections.length === 1) return <XStack borderBottomWidth={1} borderColor="line-color" px="4" py="3" gap="3" items="center">
     <Text fontSize={15} flex={1}>Account</Text>
     <Dim>{account.accountName === null ? "Connected" : `${account.accountName} · Connected`}</Dim>
   </XStack>;

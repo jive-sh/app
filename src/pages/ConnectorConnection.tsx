@@ -66,14 +66,14 @@ function OwnerConnection(props: SignInProps) {
   const users = useOrganizationUsers(organization.name);
   const owner = users.status === "success" && users.data.role === "owner";
   const warning = useConnectorRequestWarning({ organization, mount, requested: owner ? requested : undefined });
-  if (!owner || warning.status !== "success") return <>
+  if (!owner || warning.status !== "success" || !warning.data.warning.trim()) return <>
     {users.status === "pending" || (owner && warning.status === "pending") ? <Spinner color="color" self="flex-start" />
       : <ErrorText mt="0" text="left">{users.status === "success" && !owner ? "Owners only" : "Sign-in unavailable"}</ErrorText>}
     <Actions><ActionButton emphasis="secondary" size="small" onPress={props.onCancel}>{props.cancelLabel}</ActionButton></Actions>
   </>;
   return <>
     {warningShown ? null : <Value>{warning.data.warning}</Value>}
-    <SignIn {...props} />
+    <SignIn key={warning.data.warning} {...props} />
   </>;
 }
 
@@ -110,8 +110,13 @@ function SignIn({ organization, mount, name, account, declaration, requested, fi
         setState({ status: "waiting", request: reply });
         break;
       case "completed":
-        if (form.registration.status === "available" && (!connectionOf({ mount, connectionId: reply.step.connectionId }) ||
-            (account !== undefined && account.connectionId !== reply.step.connectionId))) return fail("Account changed. Check the connection.");
+        if (register && request === undefined) return fail("Host approval unconfirmed. Start again.");
+        if (form.registration.status === "available") {
+          if (!connectionOf({ mount, connectionId: reply.step.connectionId })) return fail("Connection unconfirmed. Start again.");
+          if (account !== undefined && account.connectionId !== reply.step.connectionId) {
+            return fail(register ? `Different account approved. Check ${organization.name}’s key on ${name}.` : "Different account approved. Check the connection.");
+          }
+        }
         onConnected(reply.step.connectionId);
         break;
       case "refused":
@@ -180,8 +185,9 @@ function SignIn({ organization, mount, name, account, declaration, requested, fi
     setState({ status: "starting" });
     onProgress?.(true);
     try {
-      if (!await sessionIsCurrent(session)) return fail("Session changed. Start again.");
+      const signedIn = await sessionIsCurrent(session);
       if (!activeForm.current) return;
+      if (!signedIn) return fail("Session changed. Start again.");
       const reply = await signIn.start({ inputs, requested });
       const current = await sessionIsCurrent(session);
       if (!activeForm.current) return;
@@ -199,6 +205,7 @@ function SignIn({ organization, mount, name, account, declaration, requested, fi
   const unavailable = form.registration.status === "unavailable"
     ? <Dim>{`This connection can’t register ${organization.name}’s SSH key.`}</Dim> : null;
   const hostAccount = account?.accountName ? `${name} account ${account.accountName}` : `${name} account you want to connect`;
+  const approval = `The ${name} account you approve receives ${organization.name}’s public key for SSH authentication and commit signing if it’s missing.`;
   if (state.status === "starting") return <><RowName>{title}</RowName><Spinner color="color" self="flex-start" /></>;
   if (state.status === "waiting") {
     const { step } = state.request;
@@ -206,7 +213,7 @@ function SignIn({ organization, mount, name, account, declaration, requested, fi
     return <>
       <RowName>{title}</RowName>
       {unavailable}
-      {register ? <Value>{`Approve on the ${hostAccount} to add ${organization.name}’s public key for SSH authentication and commit signing.`}</Value> : null}
+      {register ? <Value>{`Approve on the ${hostAccount}. ${approval}`}</Value> : null}
       {code === undefined ? null : <YStack borderWidth={BORDER_WIDTH} rounded={RADIUS_CONTROL} borderStyle="dashed" borderColor="border-color" items="center" p="3">
         <Value fontSize={24} letterSpacing={3}>{code}</Value>
       </YStack>}
@@ -235,7 +242,8 @@ function SignIn({ organization, mount, name, account, declaration, requested, fi
     {unavailable}
     {form.registration.status === "available" ? <YStack gap="2">
       <RowName>{`Register ${organization.name}’s SSH key`}</RowName>
-      <Value>{`Approve on the ${hostAccount}. Jive adds ${organization.name}’s public key for SSH authentication and commit signing if it’s missing.`}</Value>
+      {account?.accountName ? <Dim>{`Selected ${name} account · ${account.accountName}`}</Dim> : null}
+      <Value>{approval}</Value>
       <CheckboxRow name={form.registration.approval} checked={register} onPress={() => {
         setRegister(!register);
         setProblem(undefined);

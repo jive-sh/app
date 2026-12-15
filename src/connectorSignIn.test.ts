@@ -63,13 +63,19 @@ test.each([
   { name: "legacy declaration", inputs: [] },
   { name: "duplicate choices", inputs: [registration, registration] },
   { name: "free text", inputs: [{ name: registration.name, input: { _tag: "FreeText" as const } }] },
-  ...[["No"], [approval, "No"], ["No", "No"], ["No", "  "], ["No", approval, "Yes"]].map((options) => ({
+  ...[["No"], [approval, "No"], ["No", "No"], ["No", " no "], ["No", "  "], ["No", approval, "Yes"]].map((options) => ({
     name: JSON.stringify(options), inputs: [{ name: registration.name, input: { _tag: "Choice" as const, options } }],
   })),
 ])("unsupported registration never accepts an approval or prompts for a raw field ($name)", ({ inputs }) => {
   const form = connectorForm({ declaration: { ...device, inputs }, requested: [repository] });
   expect(form).toEqual({ fields: [], registration: { status: "unavailable" } });
   expect(signInInputs({ form, values: new Map(), register: false })).toEqual({});
+  expect(signInInputs({ form, values: new Map(), register: true })).toBeUndefined();
+});
+
+test("registration requires the mounted host approval step", () => {
+  const form = connectorForm({ declaration: { steps: [{ kind: "done" }], inputs: [registration] }, requested: [repository] });
+  expect(form.registration).toEqual({ status: "unavailable" });
   expect(signInInputs({ form, values: new Map(), register: true })).toBeUndefined();
 });
 
@@ -92,5 +98,11 @@ test("only safe sign-in labels reach the owner", () => {
   expect(signInRefusal({ name, reason: "Example Host authorization was declined." })).toBe("Approval declined");
   expect(signInRefusal({ name, reason: "This connector sign-in expired. Start it again." })).toBe("Expired");
   expect(signInRefusal({ name, reason: "Only an owner of this organization may connect it." })).toBe("Owners only");
+  expect(signInRefusal({ name, reason: "Connected, but another account already uses this organization key. SSH is unavailable." }))
+    .toBe("Connected. Another account uses this organization’s key. SSH is unavailable.");
+  expect(signInRefusal({ name, reason: "Connected, but organization SSH registration could not be confirmed." }))
+    .toBe("Connected. SSH registration unconfirmed. Check authentication and signing on Example Host before retrying.");
+  expect(signInRefusal({ name, reason: "Organization SSH registration requires a current owner, a provisioned key and repositories." }))
+    .toBe("Registration requires a current owner, an organization key and repository access.");
   expect(signInRefusal({ name, reason: "private provider diagnostics" })).toBe("Not allowed");
 });

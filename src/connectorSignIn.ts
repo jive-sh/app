@@ -29,8 +29,10 @@ export function connectorForm(input: {
     return { fields, registration: { status: "notRequested" } };
   }
   const choice = inputs.find(({ name }) => name === registrationInput)?.input;
-  if (inputs.length !== fields.length + 1 || choice?._tag !== "Choice" || choice.options.length !== 2 ||
-      choice.options[0] !== "No" || !choice.options[1]?.trim() || choice.options[1].trim() === "No") {
+  if (input.declaration.steps[0].kind !== "device-code" || inputs.length !== fields.length + 1 ||
+      choice?._tag !== "Choice" || !Array.isArray(choice.options) || choice.options.length !== 2 ||
+      choice.options[0] !== "No" || typeof choice.options[1] !== "string" ||
+      !choice.options[1].trim() || choice.options[1].trim().toLowerCase() === "no") {
     return { fields, registration: { status: "unavailable" } };
   }
   return { fields, registration: { status: "available", approval: choice.options[1] } };
@@ -60,7 +62,7 @@ export function signInRefusal({ reason, name }: { readonly reason: string; reado
   }
   if (reason === "This connector sign-in is unavailable.") return "Sign-in unavailable. Start again.";
   if (reason === "expired" || reason === "This connector sign-in expired. Start it again.") return "Expired";
-  if (reason === "denied" || reason === `${name} authorization was declined.`) return "Approval declined";
+  if (reason === "denied" || reason.endsWith(" authorization was declined.")) return "Approval declined";
   if (reason === "Only an owner of this organization may connect it.") return "Owners only";
   if (reason === "additional accounts are unavailable until activated for this organization") return "Additional accounts aren’t enabled for this organization";
   if (reason.includes("couldn't start authorization")) return `Couldn’t start ${name} sign-in. Try again.`;
