@@ -1,3 +1,4 @@
+import type { RequestedResource } from "./connectorResources";
 import { Problem } from "./problem";
 
 export type ConnectorInput = {
@@ -9,6 +10,64 @@ export interface ConnectorConnectDeclaration {
   readonly inputs: ReadonlyArray<ConnectorInput>;
   readonly steps: readonly [Approval, { readonly kind: "done" }] | readonly [{ readonly kind: "done" }];
 }
+
+const registrationInput = "registerOrganizationSshKey";
+
+export type RegistrationChoice =
+  | { readonly status: "notRequested" }
+  | { readonly status: "unavailable" }
+  | { readonly status: "available"; readonly approval: string };
+
+/** The optional Git host choice is never a free-form field or a resource grant. */
+export function connectorForm(input: {
+  readonly declaration: ConnectorConnectDeclaration;
+  readonly requested: ReadonlyArray<RequestedResource>;
+}): { readonly fields: ReadonlyArray<ConnectorInput>; readonly registration: RegistrationChoice } {
+  const { inputs } = input.declaration;
+  const fields = inputs.filter(({ name }) => name !== registrationInput);
+  if (!input.requested.some(({ provider, resourceType }) => provider === "git-host" && resourceType === "repository")) {
+    return { fields, registration: { status: "notRequested" } };
+  }
+  const choice = inputs.find(({ name }) => name === registrationInput)?.input;
+  if (inputs.length !== fields.length + 1 || choice?._tag !== "Choice" || choice.options.length !== 2 ||
+      choice.options[0] !== "No" || !choice.options[1]?.trim() || choice.options[1].trim() === "No") {
+    return { fields, registration: { status: "unavailable" } };
+  }
+  return { fields, registration: { status: "available", approval: choice.options[1] } };
+}
+
+export function signInInputs(input: {
+  readonly form: ReturnType<typeof connectorForm>;
+  readonly values: ReadonlyMap<string, string>;
+  readonly register: boolean;
+}) {
+  const { fields, registration } = input.form;
+  const inputs = connectorInputs(fields, input.values);
+  if (!input.register || inputs === undefined) return inputs;
+  if (registration.status !== "available") return undefined;
+  return { ...inputs, [registrationInput]: registration.approval };
+}
+
+export function signInRefusal({ reason, name }: { readonly reason: string; readonly name: string }): string {
+  if (reason === "Connected, but another account already uses this organization key. SSH is unavailable.") {
+    return "Connected. Another account uses this organization’s key. SSH is unavailable.";
+  }
+  if (reason === "Connected, but organization SSH registration could not be confirmed.") {
+    return `Connected. SSH registration unconfirmed. Check authentication and signing on ${name} before retrying.`;
+  }
+  if (reason === "Organization SSH registration requires a current owner, a provisioned key and repositories.") {
+    return "Registration requires a current owner, an organization key and repository access.";
+  }
+  if (reason === "This connector sign-in is unavailable.") return "Sign-in unavailable. Start again.";
+  if (reason === "expired" || reason === "This connector sign-in expired. Start it again.") return "Expired";
+  if (reason === "denied" || reason === `${name} authorization was declined.`) return "Approval declined";
+  if (reason === "Only an owner of this organization may connect it.") return "Owners only";
+  if (reason === "additional accounts are unavailable until activated for this organization") return "Additional accounts aren’t enabled for this organization";
+  if (reason.includes("couldn't start authorization")) return `Couldn’t start ${name} sign-in. Try again.`;
+  if (reason.includes("sign-in is already in progress")) return "Sign-in in progress. Wait for the code to expire before retrying.";
+  return "Not allowed";
+}
+
 type Timing = { readonly expiresAt: number; readonly pollAfterMs: number };
 export type WaitingForConnector = {
   readonly status: "waiting";
@@ -46,6 +105,7 @@ export function connectorInputs(fields: ReadonlyArray<ConnectorInput>, values: R
 
 /** A completed sign-in names its connection `<mount>:<connection>`; the connector's functions take the second part. */
 export const connectionOf = (input: { readonly mount: string; readonly connectionId: string }): string | undefined =>
-  input.connectionId.startsWith(`${input.mount}:`) ? input.connectionId.slice(input.mount.length + 1) : undefined;
+  input.mount !== "" && input.connectionId.startsWith(`${input.mount}:`) && input.connectionId.length > input.mount.length + 1
+    ? input.connectionId.slice(input.mount.length + 1) : undefined;
 
 export const connectorLabel = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll("-", " ");

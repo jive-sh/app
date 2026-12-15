@@ -39,7 +39,8 @@ export function OrganizationConnectors({ organization, connectorSelection, onCon
   const open = entries.find(({ id }) => id === selectedId)
     ?? (installedForPackage.length === 1 ? installedForPackage[0] : undefined);
   if (open === undefined) return <ConnectorList entries={entries} onOpen={(entryId) => onConnectorSelectionChange({ entryId })} />;
-  return <ConnectorPage key={open.id} organization={organization} catalog={read.data} entry={open} account={connectorSelection?.account}
+  return <ConnectorPage key={JSON.stringify({ id: open.id, url: organization.convexServer?.url, owner: read.data.canConnect })}
+    organization={organization} catalog={read.data} entry={open} account={connectorSelection?.account}
     onAccount={(account) => onConnectorSelectionChange({ entryId: open.id, account })}
     onBack={() => onConnectorSelectionChange({})} />;
 }
@@ -103,6 +104,7 @@ function ConnectorPage({ organization, catalog, entry, account: selectedAccount,
   readonly onBack: () => void;
 }) {
   const { connector } = entry;
+  // A connection can appear in the subscription before the separate SSH registration result arrives.
   const [addingAccount, setAddingAccount] = useState(false);
   const account = addingAccount ? undefined
     : connector?.connections.find(({ connectionId }) => connectionId === selectedAccount) ?? connector?.connections[0];
@@ -119,6 +121,7 @@ function ConnectorPage({ organization, catalog, entry, account: selectedAccount,
       : <>
         {account === undefined ? null : <ConnectorAccounts connector={connector} account={account} onChoose={(id) => { setAddingAccount(false); onAccount(id); }} />}
         <ResourceChoices key={account?.connectionId ?? "new"} organization={organization} connector={connector} account={account}
+          onAddingAccount={setAddingAccount}
           canConnect={catalog.canConnect} onConnected={(connectionId) => { setAddingAccount(false); onAccount(connectionId); }} />
         {account?.resources && account.resources.length > 0 ? <YStack>
           <RowLabel>Connected resources</RowLabel>
@@ -151,11 +154,12 @@ function ConnectorAccounts({ connector, account, onChoose }: {
   </>;
 }
 
-function ResourceChoices({ organization, connector, account, canConnect, onConnected }: {
+function ResourceChoices({ organization, connector, account, canConnect, onAddingAccount, onConnected }: {
   readonly organization: Organization;
   readonly connector: Connector;
   readonly account: ConnectorAccount | undefined;
   readonly canConnect: boolean;
+  readonly onAddingAccount: (adding: boolean) => void;
   readonly onConnected: (connectionId: string) => void;
 }) {
   const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set());
@@ -174,16 +178,24 @@ function ResourceChoices({ organization, connector, account, canConnect, onConne
     return next;
   });
   const replacing = account !== undefined;
+  const start = (resources: ReadonlyArray<RequestedResource>) => {
+    if (!replacing) onAddingAccount(true);
+    setSigningInFor(resources);
+  };
+  const cancel = () => {
+    setSigningInFor(undefined);
+    onAddingAccount(false);
+  };
   const groupLabel = (name: string) => <RowLabel textTransform="uppercase" letterSpacing={0.8} pb="1">{name}</RowLabel>;
   if (!selectsResources) {
     if (replacing || !canConnect) return null;
     return <YStack px="4" py="3" gap="3">
       {!signsInHere(connector) ? <Dim>Sign-in unavailable</Dim>
         : signingInFor !== undefined ? <ConnectorConnection organization={organization} mount={connector.mount} name={connector.name} declaration={connector.connect}
-          requested={[]} fields={null} cancelLabel="Cancel" startAtOnce onCancel={() => setSigningInFor(undefined)}
+          requested={[]} fields={null} cancelLabel="Cancel" startAtOnce onCancel={cancel}
           onConnected={(connectionId) => { setSigningInFor(undefined); onConnected(connectionId); }} />
         : <Actions>
-          <ActionButton emphasis="primary" onPress={() => setSigningInFor([])}>{`Sign in to ${connector.name}`}</ActionButton>
+          <ActionButton emphasis="primary" onPress={() => start([])}>{`Sign in to ${connector.name}`}</ActionButton>
         </Actions>}
     </YStack>;
   }
@@ -212,10 +224,10 @@ function ResourceChoices({ organization, connector, account, canConnect, onConne
       </YStack>
       {!signsInHere(connector) ? <Dim>Sign-in unavailable</Dim>
         : signingInFor !== undefined ? <ConnectorConnection organization={organization} mount={connector.mount} name={connector.name} declaration={connector.connect}
-          requested={signingInFor} fields={null} cancelLabel="Cancel" startAtOnce onCancel={() => setSigningInFor(undefined)}
+          requested={signingInFor} account={account} warningShown fields={null} cancelLabel="Cancel" startAtOnce onCancel={cancel}
           onConnected={(connectionId) => { setSigningInFor(undefined); setChecked(new Set()); onConnected(connectionId); }} />
         : <Actions>
-          <ActionButton emphasis="primary" disabled={warning.status !== "success"} onPress={() => setSigningInFor(requested)}>
+          <ActionButton emphasis="primary" disabled={warning.status !== "success"} onPress={() => start(requested)}>
             {replacing ? "Create new token" : `Sign in to ${connector.name}`}
           </ActionButton>
         </Actions>}

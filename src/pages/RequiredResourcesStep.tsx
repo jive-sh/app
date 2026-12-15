@@ -1,7 +1,7 @@
 import { api } from "@jive-sh/server-client";
 import { useEffect, useRef, useState } from "react";
 import { useLiveQuery, useLiveSession } from "../liveQueries";
-import { signsInHere, useOrganizationConnectorGroups, type Connector } from "../organizationConnectorsData";
+import { signsInHere, useOrganizationConnectorGroups } from "../organizationConnectorsData";
 import { organizationServers } from "../server";
 import type { Organization } from "../session";
 import { useOrganizationUsers } from "../organizationUsersData";
@@ -16,11 +16,10 @@ import { ConnectorConnection } from "./ConnectorConnection";
 import { ConnectorField } from "./ConnectorField";
 
 type OrganizationServer = Pick<Organization, "name" | "convexServer">;
-type DeviceConnector = Connector & { readonly connect: NonNullable<Connector["connect"]> };
 
 type Step =
   | { readonly status: "choosingConnector"; readonly resource: RequiredResource }
-  | { readonly status: "connecting"; readonly resource: RequiredResource; readonly connector: DeviceConnector }
+  | { readonly status: "connecting"; readonly resource: RequiredResource; readonly mount: string }
   | { readonly status: "choosingInstance"; readonly resource: RequiredResource; readonly connection: string; readonly choices: ReadonlyArray<RequiredResourceChoice> }
   | { readonly status: "listing"; readonly resource: RequiredResource; readonly mount: string; readonly connection: string }
   | { readonly status: "recording" };
@@ -100,20 +99,18 @@ function ResourceSelection({ organization, onDone, retry }: {
   </YStack>;
   if (step.status === "loading" && query.status === "error") return <YStack>{error}{retryButton}</YStack>;
   if (step.status === "loading" || step.status === "recording") return <YStack gap="3"><Spinner color="color" self="flex-start" />{error}</YStack>;
-  if (step.status === "choosingConnector") {
+  if (step.status === "choosingConnector" || step.status === "connecting") {
     const { resource } = step;
-    const connectors = groups.status === "success"
+    const connectors = groups.status === "success" && open?.name === resource.name &&
+      open.provider === resource.provider && open.type === resource.type
       ? (groups.data.categories.find(({ kind }) => kind === resource.provider)?.connectors ?? [])
         .filter(signsInHere).filter(({ offers }) => offers.some(({ provider, resourceType }) => provider === resource.provider && resourceType === resource.type))
       : [];
     const only = connectors.length === 1 ? connectors[0]?.mount : undefined;
-    const connector = connectors.find(({ mount }) => mount === (chosenConnector ?? only));
-    const connectedAccounts = connector?.connections.filter(({ enabled }) => enabled.some(
-      ({ provider, resourceType }) => provider === resource.provider && resourceType === resource.type,
-    )) ?? [];
-    const account = connectedAccounts.find(({ connectionId }) => connectionId === chosenAccount)
-      ?? (connectedAccounts.length === 1 ? connectedAccounts[0] : undefined);
-    if (groups.status !== "success" || !groups.data.canConnect || connectors.length === 0) return <YStack gap="3">
+    const target = step.status === "connecting" ? step.mount : chosenConnector ?? only;
+    const connector = connectors.find(({ mount }) => mount === target);
+    if (groups.status !== "success" || !groups.data.canConnect || connectors.length === 0 ||
+        (step.status === "connecting" && connector === undefined)) return <YStack gap="3">
       <RowName>{resource.label}</RowName>
       {groups.status === "pending" && !timedOut ? <Dim>Checking organization connectors…</Dim>
         : <Dim>{groups.status === "success" && !groups.data.canConnect ? "Owners only" : "Organization connector unavailable"}</Dim>}
@@ -123,32 +120,34 @@ function ResourceSelection({ organization, onDone, retry }: {
         retry();
       }}>Retry</ActionButton>
     </YStack>;
+    if (step.status === "connecting" && connector !== undefined) return <YStack gap="3">
+      <ConnectorConnection organization={organization} mount={connector.mount} name={connector.name} declaration={connector.connect}
+        requested={[{ provider: resource.provider, resourceType: resource.type }]} fields={null} cancelLabel="Back" startAtOnce
+        onConnected={(connectionId) => void connected(resource, connector.mount, connectionId)}
+        onCancel={() => setWorking(undefined)} />
+      {error}
+    </YStack>;
+    const connectedAccounts = connector?.connections.filter(({ enabled }) => enabled.some(
+      ({ provider, resourceType }) => provider === resource.provider && resourceType === resource.type,
+    )) ?? [];
+    const account = chosenAccount === undefined && connectedAccounts.length === 1 ? connectedAccounts[0]
+      : connectedAccounts.find(({ connectionId }) => connectionId === chosenAccount);
     return <YStack gap="3">
       <RowName>{resource.label}</RowName>
       <ConnectorField name="Connector" value={connector?.name ?? "Choose a connector"} selected={connector?.mount}
         options={connectors.map(({ mount, name }) => ({ key: mount, label: name }))} onChoose={(mount) => { setChosenConnector(mount); setChosenAccount(undefined); }} />
-      {connectedAccounts.length > 1 ? <ConnectorField name="Connected account" value={account?.accountName ?? "Choose an account"}
+      {connectedAccounts.length > 0 ? <ConnectorField name="Connected account" value={account?.accountName ?? account?.connectionId ?? "Choose an account"}
         selected={account?.connectionId} options={connectedAccounts.map((item) => ({ key: item.connectionId, label: item.accountName ?? item.connectionId }))}
         onChoose={setChosenAccount} /> : null}
       <Actions>
-        <ActionButton emphasis="primary" size="small" disabled={connector === undefined || (connectedAccounts.length > 1 && account === undefined)}
+        <ActionButton emphasis="primary" size="small" disabled={connector === undefined || (connectedAccounts.length > 0 && account === undefined)}
           onPress={() => {
             if (connector === undefined) return;
             setProblem(undefined);
-            if (account === undefined) setWorking({ status: "connecting", resource, connector });
+            if (account === undefined) setWorking({ status: "connecting", resource, mount: connector.mount });
             else void connected(resource, connector.mount, account.connectionId);
           }}>{connector !== undefined && connectedAccounts.length === 0 ? `Connect ${connector.name}` : "Continue"}</ActionButton>
       </Actions>
-      {error}
-    </YStack>;
-  }
-  if (step.status === "connecting") {
-    const { resource, connector } = step;
-    return <YStack gap="3">
-      <ConnectorConnection organization={organization} mount={connector.mount} name={connector.name} declaration={connector.connect}
-        requested={[{ provider: resource.provider, resourceType: resource.type }]} fields={null} cancelLabel="Back" startAtOnce={connector.connect.inputs.length === 0}
-        onConnected={(connectionId) => void connected(resource, connector.mount, connectionId)}
-        onCancel={() => setWorking({ status: "choosingConnector", resource })} />
       {error}
     </YStack>;
   }
