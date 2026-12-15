@@ -30,8 +30,6 @@ export const ErrorText = styled(Text, { color: "error-color", fontSize: 14, mt: 
 
 export const Value = styled(Text, { color: "color", fontSize: 14 });
 
-export const PublicKeyText = styled(Text, { color: "color", fontFamily: "mono", fontSize: 13, maxW: 360 });
-
 /** Bold beside the ✓, so trusted reads at a glance; the symbol and words carry it for anyone who can't see green. */
 export const TrustedLabel = styled(Text, { color: "trusted-color", fontSize: 14, fontWeight: WEIGHT_STRONG });
 

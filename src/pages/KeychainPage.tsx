@@ -2,16 +2,14 @@ import { api } from "@jive-sh/server-client";
 import { useState } from "react";
 import { useLiveQuery, useLiveSession } from "../liveQueries";
 import { useHoldRestart } from "../appUpdate";
-import { clipboard } from "../clipboard";
 import { addPasskey, askToRemovePasskey, removePasskey, renamePasskey, type PasskeyRemoval } from "../session";
 import { failureOf, problemOf } from "../problem";
-import { ActionButton, ErrorText, PublicKeyText, TextField } from "../theme/components";
+import { ActionButton, ErrorText, TextField } from "../theme/components";
 import { Dim, PageColumn, Row, RowAction, RowActions, RowLabel, RowName } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
 import { passkeyText } from "./deviceTexts";
 
 type Interaction = {
-  readonly copied?: boolean;
   readonly editing?: { readonly passkeyId: string; readonly name: string };
   /** A passkey about to be removed, and what that signs out. */
   readonly removing?: PasskeyRemoval;
@@ -19,10 +17,8 @@ type Interaction = {
 };
 
 /**
- * Account, Keychain (`keychain:list`): the account's SSH public key, which the server holds and signs commits and pushes
- * with, shown in full as one OpenSSH line so the person can add it to GitHub, with Copy; and the account's passkeys, each
- * with its name, when it was added and last used, Rename and, when it isn't the only one, Remove, which says what it signs
- * out before another passkey says yes; and Add a passkey, which asks for one the account already has.
+ * Keychain lists the account's passkeys. Adding a passkey requires an existing one.
+ * Before removal, the person sees which sessions will end and confirms with another passkey.
  */
 export function KeychainPage() {
   const token = useLiveSession();
@@ -33,7 +29,7 @@ export function KeychainPage() {
 
   if (query.status === "pending") return <PageColumn><Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row></PageColumn>;
   if (query.status === "error") return <PageColumn><Row><ErrorText mt="0">{failureOf(query.error)}</ErrorText></Row></PageColumn>;
-  const { sshPublicKey, passkeys } = query.data;
+  const { passkeys } = query.data;
   const { editing, removing, ...rest } = state;
 
   const change = async (previous: Interaction, action: () => Promise<void>) => {
@@ -50,33 +46,18 @@ export function KeychainPage() {
     }
   };
 
-  const copy = async () => {
-    try {
-      await clipboard.write(sshPublicKey);
-      setState((current) => ({ ...current, copied: true }));
-    } catch {
-      setState((current) => ({ ...current, problem: "Not copied" }));
-    }
-  };
-
   const ask = async (passkeyId: string) => {
-    const { problem: _, ...before } = rest;
     setWorking(true);
     try {
-      setState({ ...before, removing: await askToRemovePasskey(passkeyId) });
+      setState({ removing: await askToRemovePasskey(passkeyId) });
     } catch (cause) {
-      setState({ ...before, problem: problemOf(cause) });
+      setState({ problem: problemOf(cause) });
     } finally {
       setWorking(false);
     }
   };
   return (
     <PageColumn>
-      <RowLabel>SSH key</RowLabel>
-      <Row role="group" aria-label="SSH key">
-        <PublicKeyText aria-label="SSH public key" select="text" maxW="100%">{sshPublicKey}</PublicKeyText>
-        <RowActions><RowAction onPress={() => void copy()}>{state.copied === true ? "Copied" : "Copy"}</RowAction></RowActions>
-      </Row>
       <RowLabel>Passkeys</RowLabel>
       {passkeys.map((passkey) => {
         const name = passkey.name ?? "Passkey";

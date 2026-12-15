@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { HistoryEntry } from "../session";
+import type { HistoryEntry, Passkey } from "../session";
 import { activeText, agoText, deviceDetail, deviceNameOf, historyTexts, passkeyText } from "./deviceTexts";
 
 const now = new Date(2026, 10, 30, 12, 0).getTime();
@@ -61,5 +61,6 @@ test.each([
   { name: "used before that", lastUsedAt: at, usedByThisDevice: false, text: "Added Nov 28 · Used Nov 28" },
   { name: "not used since the server records it", lastUsedAt: undefined, usedByThisDevice: true, text: "Added Nov 28" },
 ])("a passkey $name", ({ lastUsedAt, usedByThisDevice, text }) => {
-  expect(passkeyText({ passkey: { addedAt: at, usedByThisDevice, ...(lastUsedAt === undefined ? {} : { lastUsedAt }) }, now })).toBe(text);
+  const passkey: Passkey = { passkeyId: "first", addedAt: at, usedByThisDevice, ...(lastUsedAt === undefined ? {} : { lastUsedAt }) };
+  expect(passkeyText({ passkey, now })).toBe(text);
 });

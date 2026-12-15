@@ -32,7 +32,6 @@ export const openWebsiteInBrowser = Effect.fn(function* (input: {
     (browser) => Effect.promise(() => browser.close()),
   );
   const context = yield* inBrowser("open a context", () => browser.newContext());
-  yield* inBrowser("allow the clipboard", () => context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: input.origin }));
   const page = yield* inBrowser("open a page", () => context.newPage());
   const pageErrors: Array<string> = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));

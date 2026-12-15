@@ -11,7 +11,7 @@ through its published client, `@jive-sh/server-client`, whose `convexUrl` is the
 | --- | --- |
 | The home page | Signed out, Create an account or Sign in with a `jive.sh` passkey. Signed in, **Account**, **Organizations** and **Community** are the main tabs. Account contains **Sessions**, **Keychain**, **Preferences** and **Profile**. Organizations has a selector and **Connectors**, **Workflows**, **Billing** and **Users**. The website stores the page in its address. The app opens on Sessions. |
 | `/`, Account › Sessions | The current device appears first. Each row has its name, its live session's start time when there is one, and **Online now** or **Last seen**. Computer trust, keys, Rename and History remain in the row. The current device always has **Log out**. Its **Session admin** switch asks for a passkey when turned on. Session admins can log out or forget another device. Forget asks for confirmation and removes the device from the list. |
-| `/keychain`, Account › Keychain | From `keychain:list`: the account's SSH public key, in full as one OpenSSH line, with Copy; and its passkeys, each with its name, when it was added and last used, Rename and, when it isn't the only one, Remove, which names the devices it signs out before another passkey says yes. **Add a passkey** asks for one the account already has, then makes a new one on this device. |
+| `/keychain`, Account › Keychain | View and rename your passkeys. Each entry shows when you added it and when you last used it, if known. **Add a passkey** asks you to confirm with an existing passkey before creating one on this device. **Remove** shows which devices will sign out and asks you to confirm with another passkey. You can’t remove your last passkey. |
 | `/preferences`, Account › Preferences | Choose **Tab style** (Flat or Boxed), **Appearance** (System, Light or Dark) and **Theme** (Ink, Slate, Paper, Terminal, Bloom or Bold). Flat tabs underline the active tab. Boxed tabs fill it. System follows the device setting. Each theme has a live preview and a font and palette for both light and dark modes (`tamagui.config.ts`, `src/theme/palettes.ts`). Changes apply immediately and follow your Jive account across devices. |
 | `/profile`, Account › Profile | View and change your Jive **Username**. Changing it leaves Git commit names and email addresses alone. |
 | `/review/skill-refinement`, anyone | A workflow design to review, signed in or not: today's skill refinement and the proposed one, drawn by `@jive-sh/workflow-platform`'s renderer from their graphs (`src/reviews`), with **Today**, **Proposed** and, 1000 px wide or more, **Side by side**. What the proposal adds, removes and changes is tagged NEW, REMOVED and CHANGED with an outline of its own. On a phone it opens readable on the flow's start, two fingers pinch, and **Fit** shows it all. Tapping an element names it at the foot of the screen with **Comment**, which opens its comments on jive-sh's Workflows tab (sign-in needed there), where each comment goes to the comment-answering workflow. Website only. |
@@ -44,7 +44,7 @@ and `index.ts` for the app, which Metro picks by platform:
 | `src/phoneApproval` | Not supported | Notification permission, the `sign-in-requests` channel, the Expo push token registered with `approvalDevices:enable` |
 | `src/signInRequestLink` | The page's URL | App Links and the last notification tap |
 | `src/thisDevice` | "This browser" | The phone's model (`expo-device`) |
-| `src/clipboard` | The browser's clipboard | React Native's own clipboard, whose native half the installed APK carries |
+| `src/clipboard` | Copy connector sign-in codes and workflow links with the browser’s clipboard | Copy the same items with React Native’s clipboard |
 | `src/preferenceStorage` | Account preferences cached in `sessionStorage` | Account preferences cached in the platform keystore (`expo-secure-store`) |
 | `src/deviceCheckIn` | A browser: its name and system, and a secret of its own in `localStorage` | A phone: its model, a secret of its own in the platform keystore, and its push token when it may already notify |
 | `src/place` | The page's address (`/`, `/keychain`, `/preferences`, `/profile`, `/organizations`, `/organizations?name=<name>`, `/organizations?name=<name>&tab=workflows`, with `&workflow=`, `&version=`, `&element=` and `&comment=` for an open workflow, `/organizations/new`), pushed when a tab, an organization, a workflow, a version or an element is chosen | Kept in memory, starting at Sessions |
@@ -117,12 +117,17 @@ The package audit runs the route tests in `src/place/parse.test.ts`. The separat
 tab styles. It checks that only the Jive username is editable, that cancelling makes no change and that saving
 sends only the username and session token. It also checks for unexpected account calls, including reads of Git settings.
 
+`e2e/keychain.test.ts` covers both a passkeys-only response from `keychain:list` and an older response that includes
+an SSH public key. In both cases, Keychain shows only passkeys. The test renames one, checks which sessions would
+end on removal, then cancels and checks that both passkeys remain.
+
 `bun run test:e2e` (`e2e/signIn.test.ts`) drives the web export the deploy uploads (`dist/web/Production`, written by
 `jive:cicd:build`) in headless Chromium with Chrome's virtual passkey authenticator, against `@jive-sh/server` on an
 anonymous local Convex backend. The server is cloned into the gitignored `.e2e/` at the commit the installed
 `@jive-sh/server-client` was generated from (its `deployment.sourceCommitSha`), and the page's calls to the client's
 `convexUrl` are answered by the local backend, so the bundle runs unchanged. It creates an account on `/login`, lands on
-Sessions, shows the key `ssh:publicKey` returns on Keychain, copies it, and approves a program's sign-in request that ends on `/`.
+Sessions, lists the new passkey in Keychain, and approves a program's sign-in request that ends on `/`.
+The test uses the credential ID from registration to check that the browser and the program signed in to the same account.
 Its check-in is answered by the local backend too, so nothing reaches production.
 Then it opens requests the way `jive-daemon` does, signed with a test machine key at the backend's
 `POST /sign-in-requests`, and checks each field: the programs, the machine with its key name, ⚠ Not trusted, the place (from a fake location service the local server is pointed at) and the address;

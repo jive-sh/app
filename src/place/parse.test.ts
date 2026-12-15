@@ -2,10 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { isAccountPlace, pathOfPlace, placeOfUrl, type Place } from "./parse";
 
 describe("the place an address names", () => {
-  test("Profile stays in Account even with organization parameters in the link", () => {
-    const profile = placeOfUrl("https://jive.sh/profile?name=acme&tab=connectors");
-    expect(isAccountPlace(profile)).toBe(true);
-    expect(pathOfPlace(profile)).toBe("/profile");
+  test.each([
+    { name: "Profile", path: "/profile" },
+    { name: "Keychain", path: "/keychain" },
+  ])("$name stays in Account even with organization parameters in the link", ({ path }) => {
+    const place = placeOfUrl(`https://jive.sh${path}?name=acme&tab=connectors`);
+    expect(isAccountPlace(place)).toBe(true);
+    expect(pathOfPlace(place)).toBe(path);
   });
 
   test.each<{ readonly name: string; readonly place: Place; readonly path: string }>([

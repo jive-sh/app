@@ -11,7 +11,7 @@ const DEAD_SESSION = "The session token opens no live session. Sign in again.";
 const organization = "private-organization";
 const paths = [
   { name: "linked devices", path: "/", shown: "Sessions" },
-  { name: "keychain", path: "/keychain", shown: "Keychain" },
+  { name: "keychain", path: "/keychain", shown: "private-passkey" },
   { name: "preferences", path: "/preferences", shown: "Preferences" },
   { name: "profile", path: "/profile", shown: "private-account" },
   { name: "connectors", path: `/organizations?name=${organization}`, shown: "Connectors" },
@@ -20,7 +20,7 @@ const paths = [
   { name: "users", path: `/organizations?name=${organization}&tab=users`, shown: "Users" },
   { name: "form", path: "/organizations/new", shown: "Name" },
   { name: "approval", path: "/login?request=fixture-request", shown: "Refuse" },
-  { name: "background", path: "/keychain", shown: "Keychain" },
+  { name: "background", path: "/keychain", shown: "private-passkey" },
   { name: "request", path: "/login?request=fixture-request", shown: "Refuse" },
   { name: "connector", path: `/organizations?name=${organization}`, shown: "Connectors" },
   { name: "navigate", path: "/preferences", shown: "Preferences" },
@@ -79,7 +79,7 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
               validating.resolve(); await validation.promise;
               return await route.fulfill({ status: 200, headers, json: { status: "error", errorData: DEAD_SESSION, errorMessage: DEAD_SESSION, logLines: [] } });
             }
-            value = { sshPublicKey: "fixture-public-key", passkeys: [] };
+            value = { passkeys: [{ passkeyId: "first", name: "private-passkey", addedAt: 0, usedByThisDevice: true }] };
             break;
           case "organizations:list":
             value = name === "no organizations" ? [] : [{ name: organization, codeRepositories: [], ...(name === "connector" ? { convexServer: { hosting: "managed", url: convexUrl } } : {}) }];

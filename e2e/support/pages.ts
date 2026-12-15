@@ -119,8 +119,9 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* inBrowser("show the phone's code", () => page.getByLabel("QR code that signs in the Jive app on your phone").waitFor());
   yield* each({ name: "account, Add a phone's code", required: ["This device", "Log out", "QR code that signs in the Jive app on your phone", "Version"] });
   yield* goto("/keychain");
-  yield* inBrowser("show the key", () => page.getByLabel("SSH public key").waitFor());
-  yield* each({ name: "keychain", required: ["Account", "Sessions", "Keychain", "SSH key", "SSH public key", "Copy", "Passkeys", "Add a passkey", "Version"] });
+  const keychain = ["Account", "Sessions", "Keychain", "Preferences", "Passkeys", "Rename Passkey", "Add a passkey", "Version"];
+  yield* inBrowser("show the first passkey", () => button("Rename Passkey").waitFor());
+  yield* each({ name: "keychain", required: keychain });
   yield* inBrowser("start renaming a passkey", () => button("Rename Passkey").click());
   yield* each({ name: "keychain, renaming a passkey", required: ["Name for Passkey", "Save", "Cancel", "Add a passkey", "Version"] });
   yield* goto("/preferences");
@@ -130,8 +131,8 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* inBrowser("choose Boxed", () => page.getByRole("radio", { name: "Boxed", exact: true }).click());
   yield* each({ name: "preferences, boxed", required: preferences });
   yield* goto("/keychain");
-  yield* inBrowser("show the key", () => page.getByLabel("SSH public key").waitFor());
-  yield* each({ name: "keychain, boxed", required: ["Account", "Sessions", "Keychain", "Preferences", "SSH public key", "Version"] });
+  yield* inBrowser("show the first passkey", () => button("Rename Passkey").waitFor());
+  yield* each({ name: "keychain, boxed", required: keychain });
   if (input.tabs) {
     yield* goto("/organizations");
     yield* inBrowser("show an organization", () => page.getByRole("tablist", { name: "Organization", exact: true }).waitFor());

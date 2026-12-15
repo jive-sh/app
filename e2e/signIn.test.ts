@@ -13,9 +13,9 @@ import { serveWebsite } from "./support/website";
 
 /**
  * jive.sh end to end, before any deploy: the exported website in a real browser with a software passkey, against
- * `@jive-sh/server` on a local backend. Creating an account on the login page lands on the home page, which shows
- * the key `ssh:publicKey` returns; a program's sign-in request approved on the login page also ends on the home page,
- * and the program's claim gets a session for the same account. A request from a machine, opened as `jive-daemon` opens
+ * `@jive-sh/server` on a local backend. Creating an account lands on Sessions. Keychain shows the new passkey.
+ * After a program's sign-in request is approved, the browser and the program both have sessions for that account.
+ * A request from a machine, opened as `jive-daemon` opens
  * it, shows the programs, the machine, its trust and its address, and approving it with and without "Trust this
  * machine" sets the trust the next request shows.
  */
@@ -53,9 +53,22 @@ afterAll(async () => {
   if (scope !== undefined) await Effect.runPromise(Scope.close(scope, Exit.void));
 });
 
-const shownPublicKey = () => inBrowser("read the shown key", () => browser.page.getByLabel("SSH public key").textContent());
 const sessionToken = () => inBrowser("read the session token", () =>
   browser.page.evaluate((key) => sessionStorage.getItem(key), SESSION_TOKEN_KEY));
+
+const accountForSession = Effect.fn(function* (token: string | null) {
+  if (!token?.startsWith("jive_")) throw new Error("Expected a Jive session");
+  const account = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: token }));
+  if (account === null) throw new Error("Expected a signed-in account");
+  return account;
+});
+
+// The username can change during this suite. The credential created at registration stays on the account.
+let registrationCredentialId: string;
+const expectRegisteredAccount = Effect.fn(function* (token: string | null) {
+  const account = yield* accountForSession(token);
+  expect(account.passkeys.some(({ credentialId }) => credentialId === registrationCredentialId)).toBe(true);
+});
 
 /** The home page, signed in: at `/`, on Sessions, with the account's handle in this device's row. */
 const expectHomeSignedIn = Effect.fn(function* () {
@@ -64,11 +77,11 @@ const expectHomeSignedIn = Effect.fn(function* () {
   expect(yield* inBrowser("read the Sessions tab", () => browser.page.getByRole("tab", { name: "Sessions", exact: true }).getAttribute("aria-selected"))).toBe("true");
 });
 
-/** Account, Keychain, reached by its tab, once it shows the key. */
+/** Account, Keychain, reached by its tab once the passkey list has loaded. */
 const openKeychain = Effect.fn(function* () {
   yield* inBrowser("open Keychain", () => browser.page.getByRole("tab", { name: "Keychain", exact: true }).click());
   yield* inBrowser("be at Keychain's address", () => browser.page.waitForURL(`${website.origin}/keychain`));
-  yield* inBrowser("show the key", () => browser.page.getByLabel("SSH public key").waitFor());
+  yield* inBrowser("show the account's passkeys", () => browser.page.getByRole("group", { name: /^Passkey / }).first().waitFor());
 });
 
 /** A request's login page, once it shows the request (its Sign in button). */
@@ -111,31 +124,19 @@ const expectNothingOverlaps = Effect.fn(function* (where: string) {
 /** Saves the page as it looks now to `.e2e/screenshots/<name>.png`, the evidence of what a person sees. */
 const screenshot = (name: string) => inBrowser(`screenshot ${name}`, () => browser.page.screenshot({ path: resolve(SCREENSHOTS_DIR, `${name}.png`), fullPage: true }));
 
-let publicKey: string;
-
-test("creating an account on the login page lands on the home page, which shows the account's SSH key", Effect.gen(function* () {
+test("creating an account lands on Sessions and lists its first passkey in Keychain", Effect.gen(function* () {
   yield* inBrowser("open the login page", () => browser.page.goto(`${website.origin}/login`));
   yield* inBrowser("offer Create an account", () => browser.page.getByRole("button", { name: "Create an account" }).waitFor());
   expect(yield* inBrowser("count the tabs signed out", () => browser.page.getByRole("tab").count())).toBe(0);
   yield* inBrowser("create an account", () => browser.page.getByRole("button", { name: "Create an account" }).click());
   yield* expectHomeSignedIn();
 
-  const token = yield* sessionToken();
-  expect(token).toStartWith("jive_");
-  const account = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: token! }));
-
-  const fromServer = yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: token! }));
-  publicKey = fromServer.publicKey;
-  expect(publicKey).toMatch(/^ssh-ed25519 [A-Za-z0-9+/]+=* jive\.sh$/);
+  const account = yield* accountForSession(yield* sessionToken());
+  expect(account.passkeys).toHaveLength(1);
+  registrationCredentialId = account.passkeys[0]!.credentialId;
   yield* openKeychain();
-  expect(yield* shownPublicKey()).toBe(publicKey);
-}));
-
-test("Copy puts the whole key line on the clipboard", Effect.gen(function* () {
-  yield* inBrowser("copy the key", () => browser.page.getByRole("button", { name: "Copy" }).click());
-  yield* inBrowser("confirm the copy", () => browser.page.getByRole("button", { name: "Copied" }).waitFor());
-  const copied = yield* inBrowser("read the clipboard", () => browser.page.evaluate(() => navigator.clipboard.readText()));
-  expect(copied).toBe(publicKey);
+  expect(yield* inBrowser("count the first passkey", () => browser.page.getByRole("group", { name: /^Passkey / }).count())).toBe(1);
+  yield* inBrowser("offer to add another passkey", () => browser.page.getByRole("button", { name: "Add a passkey", exact: true }).waitFor());
 }));
 
 test("approving a program's sign-in request on the login page ends on the home page, and the program gets the account's session", Effect.gen(function* () {
@@ -148,13 +149,12 @@ test("approving a program's sign-in request on the login page ends on the home p
   yield* inBrowser("sign in", () => browser.page.getByRole("button", { name: "Approve", exact: true }).click());
   yield* expectHomeSignedIn();
   yield* openKeychain();
-  expect(yield* shownPublicKey()).toBe(publicKey);
+  yield* expectRegisteredAccount(yield* sessionToken());
 
   const claimed = yield* Effect.promise(() => server.action(api.signInRequests.claim, { requestId: request.requestId, claimSecret: request.claimSecret }));
   expect(claimed.status).toBe("approved");
   if (claimed.status !== "approved") return;
-  const programKey = yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: claimed.sessionToken }));
-  expect(programKey.publicKey).toBe(publicKey);
+  yield* expectRegisteredAccount(claimed.sessionToken);
 }));
 
 const MACHINE_OS_NAME = "E2E MacBook Pro";
@@ -173,7 +173,7 @@ const expectMachineClaimsSession = Effect.fn(function* (request: MachineSignInRe
   const claimed = yield* Effect.promise(() => server.action(api.signInRequests.claim, { requestId: request.requestId, claimSecret: request.claimSecret, signature }));
   expect(claimed.status).toBe("approved");
   if (claimed.status !== "approved") throw new Error(claimed.status);
-  expect((yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: claimed.sessionToken }))).publicKey).toBe(publicKey);
+  yield* expectRegisteredAccount(claimed.sessionToken);
   return claimed.sessionToken;
 });
 

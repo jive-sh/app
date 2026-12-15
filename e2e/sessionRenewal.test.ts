@@ -17,6 +17,7 @@ test("the website renews on visible activity and returns to sign in when renewal
     });
     let renewals = 0;
     let keychainReads = 0;
+    const passkey = page.getByRole("group", { name: "Passkey This browser", exact: true });
     let expired = false;
     let offline = false;
     const expiry = (number: number) => 4_000_000_000_000 + number;
@@ -54,7 +55,7 @@ test("the website renews on visible activity and returns to sign in when renewal
           case "linkedDevices:list": value = { activeWithinMs: 300_000, devices: [] }; break;
           case "keychain:list":
             ++keychainReads;
-            value = { sshPublicKey: "fixture-public-key", passkeys: [] };
+            value = { passkeys: [{ passkeyId: "first", name: "This browser", addedAt: 0, usedByThisDevice: true }] };
             break;
           default: return await route.abort();
         }
@@ -68,7 +69,8 @@ test("the website renews on visible activity and returns to sign in when renewal
       await page.getByRole("tab", { name: "Sessions" }).waitFor();
       await expectExpiry(1);
       await page.getByRole("tab", { name: "Keychain" }).click();
-      await page.getByText("SSH key", { exact: true }).waitFor();
+      await passkey.waitFor();
+      expect(await passkey.getByRole("button", { name: /^Remove / }).count()).toBe(0);
       expect(renewals).toBe(1);
     });
 
@@ -80,12 +82,12 @@ test("the website renews on visible activity and returns to sign in when renewal
         window.history.pushState({}, "", "/keychain");
         window.dispatchEvent(new PopStateEvent("popstate"));
       });
-      await page.getByText("SSH key", { exact: true }).waitFor();
+      await passkey.waitFor();
       expect(keychainReads).toBe(2);
       expect(renewals).toBe(1);
       await setForeground(page, true);
       await expectExpiry(2);
-      await page.getByText("SSH key", { exact: true }).waitFor();
+      await passkey.waitFor();
       expect(renewals).toBe(2);
     });
 
@@ -95,7 +97,7 @@ test("the website renews on visible activity and returns to sign in when renewal
       await expectExpiry(3);
       await page.getByRole("tab", { name: "Sessions" }).waitFor();
       await page.getByRole("tab", { name: "Keychain" }).click();
-      await page.getByText("SSH key", { exact: true }).waitFor();
+      await passkey.waitFor();
       expect(renewals).toBe(3);
     });
 
@@ -104,7 +106,7 @@ test("the website renews on visible activity and returns to sign in when renewal
       await setForeground(page, false);
       await setForeground(page, true);
       await page.getByText("Offline", { exact: true }).waitFor();
-      await page.getByText("SSH key", { exact: true }).waitFor();
+      await passkey.waitFor();
       expect(await page.evaluate((key) => sessionStorage.getItem(key), EXPIRY)).toBe(String(expiry(3)));
       expect(renewals).toBe(4);
       offline = false;

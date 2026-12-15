@@ -97,7 +97,7 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
           "accounts:preferences": { tabStyle, appearance: "dark", theme: "slate" },
           "linkedDevices:list": { activeWithinMs: 300_000, devices: [device, { ...device, thisDevice: false, deviceId: "other", name: "A device with a longer name", kind: "computer", trusted: true, activeNow: false }] },
           "linkedDevices:history": [{ at: now, event: "request", outcome: "approved", programs: [["jive login"]], approvedBy: { deviceId: "browser", name: "This browser" } }],
-          "keychain:list": { sshPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestingKeyTextForLabelLayout example", passkeys: [passkey, { ...passkey, passkeyId: "second", name: "A second passkey", usedByThisDevice: false }] },
+          "keychain:list": { passkeys: [passkey, { ...passkey, passkeyId: "second", name: "A second passkey", usedByThisDevice: false }] },
           "organizations:list": [{ name: organization, codeRepositories: [repository], convexServer: { hosting: "managed", url: convexUrl } }],
           "organizations:requiredResources": [],
           "organizations:accessToken": { token: "fixture-org-access", expiresAt: now + 120_000 },
@@ -152,6 +152,8 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
           await text(shown).waitFor();
           await capture(label);
           if (label === "keychain") {
+            await text("Passkeys").waitFor();
+            await button("Remove A second passkey").waitFor();
             await button("Add a passkey").screenshot({ path: ".e2e/layout/labels-" + engine.name() + "-" + width + "-" + style + "-add-a-passkey.png" });
             await button("Rename Google Password Manager").click();
             await page.getByRole("textbox", { name: "Name for Google Password Manager" }).waitFor();

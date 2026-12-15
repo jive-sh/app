@@ -48,7 +48,7 @@ test("Profile edits only the Jive username and fits all four account tabs", asyn
           value = { activeWithinMs: 300_000, devices: [] };
           break;
         case "keychain:list":
-          value = { sshPublicKey: "fixture-public-key", passkeys: [] };
+          value = { passkeys: [] };
           break;
         case "accounts:setUsername": {
           const maybeChange = decodeUsernameChange(body.args[0]);

@@ -50,8 +50,12 @@ jobs:
           node_modules/.bin/expo export --platform web --output-dir dist/web/Production
           test -s dist/web/Production/index.html
           printf '%s\n' '{"android":null}' > dist/web/Production/install-links.json
-          bun test ./e2e/labels.test.ts ./e2e/profile.test.ts ./e2e/sessionEnded.test.ts
+          bun test ./e2e/labels.test.ts ./e2e/profile.test.ts ./e2e/keychain.test.ts \
+            ./e2e/sessionEnded.test.ts ./e2e/sessionRenewal.test.ts
           test -s .e2e/layout/labels-chromium-360-flat-profile.png
+          test -s .e2e/layout/labels-chromium-360-flat-keychain.png
+          test -s .e2e/layout/labels-chromium-412-boxed-rename-passkey.png
           test -s .e2e/layout/username-profile-412-boxed.png
           test -s .e2e/layout/session-ended-profile.png
+          test -s .e2e/layout/session-ended-keychain.png
           CHECKS
