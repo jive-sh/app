@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 import { makeFunctionReference } from "convex/server";
 import { useHoldRestart } from "../appUpdate";
 import { onForeground } from "../foreground";
@@ -22,10 +22,15 @@ const startFirstRelease = makeFunctionReference<"action", { connectionId: string
 const pollFirstRelease = makeFunctionReference<"action", { connectionId: string; requestId: string }, Reply>("npmTrust:pollFirstRelease");
 const cancelFirstRelease = makeFunctionReference<"action", { connectionId: string; requestId: string }, boolean>("npmTrust:cancelFirstRelease");
 
-function npmUrl(value: string) {
-  const url = new URL(value);
-  if (url.origin !== "https://www.npmjs.com" || url.username || url.password || url.hash) throw new Error("npm approval could not be opened.");
-  return url.href;
+/** npm's approval page, or none when the server sent an address that isn't one of npm's own pages. */
+function npmUrl(value: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  return url.origin !== "https://www.npmjs.com" || url.username || url.password || url.hash ? undefined : url.href;
 }
 
 type PublishingProps = {
@@ -120,22 +125,30 @@ function NpmPublishingFlow({ organization, connectionId, children, firstRelease 
 
   const error = problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>;
   if (pending !== undefined) {
+    const address = pending.status === "waiting" ? npmUrl(pending.url) : undefined;
+    // On the website npm's page is a real link, so its address can be copied into another browser profile.
+    const openNpm = address === undefined || cancelling ? null : Platform.OS === "web"
+      ? <Value self="center" render={<a href={address} target="_blank" rel="noopener noreferrer" />} textDecorationLine="underline">Open npm</Value>
+      : <Value self="center" role="link" textDecorationLine="underline" onPress={() => {
+        void Linking.openURL(address).then(() => setProblem(undefined), () => setProblem("npm approval could not be opened."));
+      }}>Open npm</Value>;
     return <YStack px="4" py="3" gap="2">
       <RowName>Approve on npm</RowName>
       <XStack justify="space-between" gap="2"><Dim>Packages</Dim><Value>{pending.count}</Value></XStack>
       <XStack justify="space-between" gap="2"><Dim>Account</Dim><Value>{pending.account}</Value></XStack>
       <Actions>
-        <ActionButton emphasis="primary" size="small" disabled={pending.status !== "waiting" || cancelling} onPress={() => {
-          if (pending.status === "waiting") void Promise.resolve().then(() => Linking.openURL(npmUrl(pending.url)))
-            .then(() => setProblem(undefined), () => setProblem("npm approval could not be opened."));
-        }}>Open npm</ActionButton>
+        {openNpm}
         <ActionButton emphasis="secondary" size="small" disabled={cancelling} onPress={() => void stop()}>Cancel</ActionButton>
         {pending.status === "working" ? <Spinner color="color" /> : null}
       </Actions>
+      {address === undefined ? null : <YStack gap="1">
+        <Dim>Address</Dim>
+        <Value aria-label="npm address" select="text" overflowWrap="anywhere">{address}</Value>
+      </YStack>}
       <Dim>{firstRelease
         ? "Approve on npm using your npm passkey or security key, then return to Jive."
         : `On npm, choose “Skip two-factor authentication for the next 5 minutes” to approve all ${pending.count} at once.`}</Dim>
-      {error}
+      {pending.status === "waiting" && address === undefined ? <ErrorText mt="0" text="left">npm approval could not be opened.</ErrorText> : error}
     </YStack>;
   }
 
