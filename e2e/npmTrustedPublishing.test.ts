@@ -12,7 +12,8 @@ const sessionToken = "npm-trust-fixture";
 const connectionId = "public:fixture-npm";
 const loginUrl = "https://www.npmjs.com/login?next=/login/cli/3f1c2a9e-5b7d-4c8e-9a1f-2b3c4d5e6f70";
 const secondFactorUrl = "https://www.npmjs.com/auth/cli/8d2e4f6a-1b3c-4d5e-8f7a-9b0c1d2e3f4a";
-const firstReleaseUrl = "https://www.npmjs.com/login?next=/login/cli/5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
+const expiredReason = "The npm sign-in link expired. Start again to get a new link.";
+const firstReleaseUrl ="https://www.npmjs.com/login?next=/login/cli/5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
 
 /** The approval control must be a real anchor to the npm page, so its address can be copied into another browser profile. */
 async function expectNpmLink(page: Page, url: string) {
@@ -34,7 +35,8 @@ test.each([360, 412])("npm trusted publishing opens npm through a link at %p px"
     const { page, pageErrors } = yield* openWebsiteInBrowser({
       origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
     });
-    let trustStage: "login" | "second-factor" | "done" = "login";
+    let trustStage: "login" | "second-factor" | "expired" | "done" = "login";
+    let starts = 0;
     let firstReleaseCancelled = false;
     const offer = { provider: "package-registry", resourceType: "package", label: "Packages", description: "Packages", permissions: ["publish"] };
     const waiting = (url: string) => ({ status: "waiting", requestId: "trust-request", url, account: "fixture-npm", count: 2, pollAfterMs: 250 });
@@ -91,10 +93,13 @@ test.each([360, 412])("npm trusted publishing opens npm through a link at %p px"
           case "npmTrust:firstRelease": value = { packageName: "jive-connector-cloudflare", verified: false }; break;
           case "npmTrust:start":
             expect(args).toEqual({ connectionId });
+            starts++;
+            if (trustStage === "expired") trustStage = "login";
             value = waiting(loginUrl);
             break;
           case "npmTrust:poll":
-            value = trustStage === "login" ? waiting(loginUrl) : trustStage === "second-factor" ? waiting(secondFactorUrl) : { status: "done" };
+            value = trustStage === "login" ? waiting(loginUrl) : trustStage === "second-factor" ? waiting(secondFactorUrl)
+              : trustStage === "expired" ? { status: "refused", reason: expiredReason } : { status: "done" };
             break;
           case "npmTrust:startFirstRelease": value = waiting(firstReleaseUrl); break;
           case "npmTrust:pollFirstRelease": value = firstReleaseCancelled ? { status: "done" } : waiting(firstReleaseUrl); break;
@@ -111,7 +116,26 @@ test.each([360, 412])("npm trusted publishing opens npm through a link at %p px"
       await button("Set up trusted publishing (2)").waitFor();
     });
 
+    yield* inBrowser("an ended npm sign-in keeps its panel, says why and starts again", async () => {
+      await button("Set up trusted publishing (2)").click();
+      await expectNpmLink(page, loginUrl);
+      trustStage = "expired";
+      await page.getByText(expiredReason, { exact: true }).waitFor();
+      expect(await page.getByText("Approve on npm", { exact: true }).count()).toBe(1);
+      expect(await page.getByRole("link", { name: "Open npm", exact: true }).count()).toBe(0);
+      await capture("ended");
+      await button("Start again").click();
+      await expectNpmLink(page, loginUrl);
+      expect(starts).toBe(2);
+      trustStage = "expired";
+      await page.getByText(expiredReason, { exact: true }).waitFor();
+      await button("Close").click();
+      await button("Set up trusted publishing (2)").waitFor();
+      expect(await page.getByText(expiredReason, { exact: true }).count()).toBe(0);
+    });
+
     yield* inBrowser("link npm's sign-in page, then its repeated two-factor page", async () => {
+      trustStage = "login";
       await button("Set up trusted publishing (2)").click();
       await expectNpmLink(page, loginUrl);
       await capture("login");

@@ -13,6 +13,7 @@ type Package = { packageName: string; repository: string; workflowFile: string; 
 type Active = { requestId: string; count: number; account: string; pollAfterMs: number };
 type Pending = Active & ({ status: "waiting"; url: string } | { status: "working" });
 type Reply = Pending | { status: "done" } | { status: "refused"; reason: string };
+type Ended = Pick<Active, "count" | "account"> & { reason: string };
 const list = makeFunctionReference<"query", Record<string, never>, Record<string, Package[]>>("npmTrust:list");
 const start = makeFunctionReference<"action", { connectionId: string }, Reply>("npmTrust:start");
 const poll = makeFunctionReference<"action", { connectionId: string; requestId: string }, Reply>("npmTrust:poll");
@@ -53,6 +54,8 @@ function NpmPublishingFlow({ organization, connectionId, children, firstRelease 
   const packages = useOrganizationServerQuery({ client, query: list, enabled: !firstRelease });
   const bootstrap = useOrganizationServerQuery({ client, query: firstReleaseTarget, args: { connectionId }, enabled: firstRelease });
   const [pending, setPending] = useState<Pending>();
+  // An approval that npm or Jive ended keeps its panel, saying why, until the owner starts again or closes it.
+  const [ended, setEnded] = useState<Ended>();
   const [starting, setStarting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -60,11 +63,22 @@ function NpmPublishingFlow({ organization, connectionId, children, firstRelease 
   const closing = useRef(false);
   useHoldRestart(starting || pending !== undefined);
 
+  const fail = (reason: string) => {
+    const shown = pending ?? ended;
+    setPending(undefined);
+    if (shown === undefined) setProblem(reason);
+    else setEnded({ reason, count: shown.count, account: shown.account });
+  };
+
   const apply = (reply: Reply) => {
-    if (reply.status === "waiting" || reply.status === "working") setPending(reply);
+    if (reply.status === "waiting" || reply.status === "working") {
+      setEnded(undefined);
+      setPending(reply);
+    } else if (reply.status === "refused") fail(reply.reason);
     else {
       setPending(undefined);
-      setProblem(reply.status === "refused" ? reply.reason : undefined);
+      setEnded(undefined);
+      setProblem(undefined);
     }
   };
 
@@ -99,7 +113,7 @@ function NpmPublishingFlow({ organization, connectionId, children, firstRelease 
     try {
       apply(await client.action(firstRelease ? startFirstRelease : start, { connectionId }));
     } catch {
-      setProblem("npm approval could not be started.");
+      fail("npm approval could not be started.");
     } finally {
       busy.current = false;
       setStarting(false);
@@ -149,6 +163,19 @@ function NpmPublishingFlow({ organization, connectionId, children, firstRelease 
         ? "Approve on npm using your npm passkey or security key, then return to Jive."
         : `On npm, choose “Skip two-factor authentication for the next 5 minutes” to approve all ${pending.count} at once.`}</Dim>
       {pending.status === "waiting" && address === undefined ? <ErrorText mt="0" text="left">npm approval could not be opened.</ErrorText> : error}
+    </YStack>;
+  }
+
+  if (ended !== undefined) {
+    return <YStack px="4" py="3" gap="2">
+      <RowName>Approve on npm</RowName>
+      <XStack justify="space-between" gap="2"><Dim>Packages</Dim><Value>{ended.count}</Value></XStack>
+      <XStack justify="space-between" gap="2"><Dim>Account</Dim><Value>{ended.account}</Value></XStack>
+      <ErrorText mt="0" text="left">{ended.reason}</ErrorText>
+      <Actions>
+        <ActionButton emphasis="primary" size="small" disabled={starting} onPress={() => void begin()}>Start again</ActionButton>
+        <ActionButton emphasis="secondary" size="small" disabled={starting} onPress={() => setEnded(undefined)}>Close</ActionButton>
+      </Actions>
     </YStack>;
   }
 
