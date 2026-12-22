@@ -1,4 +1,5 @@
 import { api } from "@jive-sh/server-client";
+import { makeFunctionReference } from "convex/server";
 import { useLiveQuery } from "../liveQueries";
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
@@ -11,6 +12,8 @@ import { ActionButton, ErrorText, Heading, Note, PageContent, Panel } from "../t
 import { Page } from "./Screen";
 import { SignInRequestDetails, type SignInRequestShown } from "./SignInRequestDetails";
 import { TrustThisMachine, type TrustChoice } from "./TrustThisMachine";
+
+const expiredDetails = makeFunctionReference<"query", { requestId: string; sessionToken: string }, SignInRequestShown | null>("signInRequests:expiredDetails");
 
 type State =
   | { readonly status: "starting" }
@@ -29,6 +32,8 @@ export function ApproveSignInRequestPage({ visit, sessionToken, onApproved }: {
   const { requestId, openedFrom, approvalLinkSecret } = visit;
   const signedIn = sessionToken !== undefined;
   const requestRead = useLiveQuery(api.signInRequests.describe, { requestId });
+  const inactive = requestRead.status === "success" && requestRead.data === null;
+  const history = useLiveQuery(expiredDetails, inactive && sessionToken !== undefined ? { requestId, sessionToken } : "skip");
   const devices = useLiveQuery(api.linkedDevices.list, sessionToken === undefined ? "skip" : { sessionToken });
   const admin = devices.status === "success" ? devices.data.devices.some((device) => device.thisDevice && device.sessionAdmin)
     : devices.status === "error" ? false : undefined;
@@ -43,7 +48,7 @@ export function ApproveSignInRequestPage({ visit, sessionToken, onApproved }: {
       if (current.status === "working" || current.status === "refused") return current;
       if (requestError !== undefined) return { status: "failed", message: failureOf(requestError) };
       if (request === undefined) return current;
-      if (request === null) return { status: "failed", message: "Expired" };
+      if (request === null) return { status: "starting" };
       if (request.status !== "pending") return { status: "failed", message: "✓ Already approved" };
       return { status: "ready", request, ...(current.status === "ready" ? { problem: current.problem } : {}) };
     });
@@ -79,15 +84,26 @@ export function ApproveSignInRequestPage({ visit, sessionToken, onApproved }: {
 
   const [autoStarted, setAutoStarted] = useState(false);
   useEffect(() => {
-    if (openedFrom !== "notification" || !admin || state.status !== "ready" || autoStarted) return;
+    if (request?.status !== "pending" || openedFrom !== "notification" || !admin || state.status !== "ready" || autoStarted) return;
     setAutoStarted(true);
     void approve(state.request);
-  }, [admin, openedFrom, state, autoStarted, approve]);
+  }, [request, admin, openedFrom, state, autoStarted, approve]);
 
   const shownRequest = state.status === "ready" || state.status === "working" ? state.request : undefined;
   const trustOffer = shownRequest === undefined ? undefined : trustOfferOf(shownRequest.machine);
   const canApprove = admin || approvalLinkSecret !== undefined;
   const trustedMachineName = trustOffer !== undefined && trustChoice.trusted ? trustChoice.machineName : undefined;
+
+  if (inactive && state.status !== "refused") {
+    const details = sessionToken !== undefined && history.status === "success" ? history.data : null;
+    return <Page><PageContent>
+      <Heading>Sign-in request</Heading>
+      {sessionToken !== undefined && history.status === "pending" ? <Spinner color="color" />
+        : history.status === "error" ? <ErrorText>{failureOf(history.error)}</ErrorText>
+        : details === null ? <Note>Request unavailable</Note>
+        : <Panel><Note>Expired</Note><SignInRequestDetails request={details} /></Panel>}
+    </PageContent></Page>;
+  }
 
   return (
     <Page><PageContent>
