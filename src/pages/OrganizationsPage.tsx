@@ -126,7 +126,8 @@ export function OrganizationsPage({ place: opened, go, openOrganization, organiz
         layoutFallback={(retry) => <Page header={header}><PageColumn wide>{retry}</PageColumn></Page>}>
         <OrganizationWorkflows organization={organization} workflowFocus={place.workflow}
           onWorkflowFocusChange={(workflow) => go({ ...place, workflow })}
-          layout={(selector, content) => <Page key={place.workflow === undefined ? "all" : "workflow:" + place.workflow.workflow}
+          layout={(selector, content, showingDiagram) => <Page keepDiagramInPlace={showingDiagram && !selecting}
+            key={place.workflow === undefined ? "all" : "workflow:" + place.workflow.workflow}
             header={<YStack>{header}{selecting ? null : selector}</YStack>}>
             <PageColumn dimmed={selecting} wide>
               <YStack role="group" aria-label={`Organization ${place.name}`}><RequiredResourcesAsk organization={organization} />{content}</YStack>

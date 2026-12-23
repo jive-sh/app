@@ -56,7 +56,7 @@ const atSubSteps = ({ workflow, version }: WorkflowFocus, subSteps: ReadonlyArra
   ({ workflow, version, ...(subSteps.length === 0 ? {} : { subSteps }) });
 
 export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowFocusChange, layout }: Pick<OrganizationPageProps, "organization" | "workflowFocus" | "onWorkflowFocusChange"> & {
-  readonly layout?: (selector: ReactNode, content: ReactNode) => ReactNode;
+  readonly layout?: (selector: ReactNode, content: ReactNode, showingDiagram: boolean) => ReactNode;
 }) {
   const { name } = organization;
   const read = useInstalledWorkflows(organization);
@@ -148,7 +148,8 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
               focus={workflowFocus} onFocus={onWorkflowFocusChange} />
           </WorkflowErrorBoundary>}
   </>;
-  return layout === undefined ? <>{selector}{content}</> : layout(selector, content);
+  const showingDiagram = !open && !showAdd && read.status === "success" && workflowFocus !== undefined && workflowFocus.element === undefined;
+  return layout === undefined ? <>{selector}{content}</> : layout(selector, content, showingDiagram);
 }
 
 function OrganizationWorkflowControls({ organization, canManage }: { readonly organization: Organization; readonly canManage: boolean }) {

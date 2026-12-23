@@ -34,6 +34,8 @@ function boundsOf(node: string) {
   if (right! > left! && bottom! > top!) return { left: left!, top: top!, right: right!, bottom: bottom! };
 }
 
+const webViewIn = (xml: string) => boundsOf(xml.match(/<node [^>]*class="android\.webkit\.WebView"[^>]*>/)?.[0] ?? "");
+
 function centerOf(xml: string, label: string) {
   for (const [node] of xml.matchAll(/<node [^>]*>/g)) {
     const labels = [...node.matchAll(/(?:text|content-desc)="([^"]*)"/g)].map(([, value]) => value);
@@ -134,11 +136,13 @@ async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
 
 const visibleCanvasHeight = 120;
 
-const drawsInFrame = (diagram: DrawnDiagram | undefined) => diagram !== undefined && diagram.hasRuntime && diagram.entryVisible && diagram.visibleShapes > 2 &&
+// Wait for Expo to match the document height before using screen coordinates for gestures.
+const drawsInFrame = (diagram: DrawnDiagram | undefined) => diagram !== undefined && diagram.hasRuntime &&
+  Math.abs(diagram.height - diagram.bodyHeight) <= 1 && diagram.entryVisible && diagram.visibleShapes > 2 &&
   diagram.canvas !== undefined && diagram.canvas.height >= visibleCanvasHeight && diagram.canvas.width > 0;
 
 async function waitForDiagram(ready: (diagram: DrawnDiagram) => boolean = drawsInFrame) {
-  const deadline = Date.now() + 35000;
+  const deadline = Date.now() + 60000;
   let latest: DrawnDiagram | undefined;
   while (Date.now() < deadline) {
     try {
@@ -171,8 +175,8 @@ try {
   await Bun.write(evidence + "diagram.json", JSON.stringify({ updateId: fixture.updateId, graphReads, activityReads, diagram }, null, 2));
   console.log("Native workflow diagram", JSON.stringify({ graphReads, activityReads, diagram }));
   const xml = await capture("comment-answering");
-  // Android's accessibility tree exposes the WebView's visible bounds, but not its embedded controls.
-  const webView = boundsOf(xml.match(/<node [^>]*class="android\.webkit\.WebView"[^>]*>/)?.[0] ?? "");
+  // Use the outer WebView's visible bounds, available even before the accessibility tree includes its controls.
+  const webView = webViewIn(xml);
   const topHasFigure = webView !== undefined && diagram?.canvas !== undefined &&
     (webView.bottom - webView.top) / ((webView.right - webView.left) / diagram.width) - diagram.canvas.top >= visibleCanvasHeight;
   if (graphReads < 1 || activityReads < 1 || !drawsInFrame(diagram) || !topHasFigure || !webView || !diagram?.canvas || !diagram.zoomIn) {
@@ -188,13 +192,22 @@ try {
   await shell("input", "swipe", x, screenY(diagram.canvas.top + 100), x, screenY(diagram.canvas.top + 20), "350");
   const panned = await waitForDiagram(frame => frame.scrollTop > diagram.scrollTop);
   if (!panned || !(panned.scrollTop > diagram.scrollTop)) throw new Error("Swiping inside the diagram did not pan it");
+  const afterPan = webViewIn(await tree("panned"));
+  if (afterPan?.top !== webView.top) throw new Error("Swiping inside the diagram moved the Android page");
   await shell("input", "tap", String(Math.round(webView.left + diagram.zoomIn.x * pixels)), screenY(diagram.zoomIn.y));
   const zoomed = await waitForDiagram(frame => frame.scale > diagram.scale);
   await Bun.write(evidence + "gestures.json", JSON.stringify({ panned, zoomed }, null, 2));
   if (!zoomed || !(zoomed.scale > diagram.scale)) throw new Error("Tapping Zoom in did not enlarge the workflow");
-  const after = await capture("zoomed");
-  const bounds = boundsOf(after.match(/<node [^>]*class="android\.webkit\.WebView"[^>]*>/)?.[0] ?? "");
-  if (bounds?.top !== webView.top) throw new Error("A diagram gesture moved the Android page");
+  const afterZoom = webViewIn(await capture("zoomed"));
+  if (afterZoom?.top !== webView.top) throw new Error("Tapping Zoom in moved the Android page");
+
+  const beside = String(Math.round(webView.left / 2));
+  await shell("input", "swipe", beside, screenY(diagram.canvas.top + 100), beside, screenY(diagram.canvas.top + 20), "350");
+  const afterSwipe = webViewIn(await capture("page-scrolled"));
+  const scrolled = await inspectDiagram();
+  console.log("Android gestures", { pan: panned.scrollTop, zoom: zoomed.scale, webView, afterPan, afterZoom, afterSwipe });
+  if (!afterSwipe || afterSwipe.top >= webView.top) throw new Error("Swiping beside the diagram did not scroll the Android page");
+  if (scrolled?.scrollTop !== zoomed.scrollTop || scrolled.scale !== zoomed.scale) throw new Error("A page swipe changed the diagram");
 } catch (error) {
   await capture("failure").catch(() => undefined);
   console.error(error);

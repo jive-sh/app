@@ -1,6 +1,6 @@
 import Constants from "expo-constants";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { Keyboard, Platform, StatusBar, TextInput, View, type ScrollView as NativeScrollView } from "react-native";
+import { AccessibilityInfo, Keyboard, Platform, StatusBar, TextInput, View, type ScrollView as NativeScrollView } from "react-native";
 import { useBuildUpdate } from "../appBuildUpdate";
 import { updateStatusText, useAppUpdate } from "../appUpdate";
 import { topInset } from "../insets/topInset";
@@ -78,13 +78,34 @@ export function Screen({ children, sessionProblem }: { readonly children: ReactN
  * Android's status bar, and content that scrolls below them. The page ends with the line naming the code that runs
  * (`runningVersion`) and, in the app, what it is doing about a newer version.
  */
-export function Page({ header, children }: { readonly header?: ReactNode; readonly children: ReactNode }) {
+export function Page({ header, children, keepDiagramInPlace }: {
+  readonly header?: ReactNode;
+  readonly children: ReactNode;
+  readonly keepDiagramInPlace?: boolean;
+}) {
   const versionText = useContext(VersionTextContext);
   const sessionProblem = useContext(SessionProblemContext);
   const keyboardTop = useContext(KeyboardTopContext);
   const scroller = useRef<ComponentRef<typeof NativeScrollView>>(null);
   const area = useRef<ComponentRef<typeof View>>(null);
   const offset = useRef(0);
+
+  // Android otherwise aligns the entire WebView with the top of the page when a zoom button takes focus.
+  // Keep native focus scrolling for assistive navigation and whenever an input is in use.
+  const diagram = Platform.OS === "android" && keepDiagramInPlace;
+  const [screenReader, setScreenReader] = useState(true);
+  useEffect(() => {
+    if (!diagram) return;
+    let awaitingInitialValue = true;
+    const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", enabled => {
+      awaitingInitialValue = false;
+      setScreenReader(enabled);
+    });
+    void AccessibilityInfo.isScreenReaderEnabled().then(enabled => {
+      if (awaitingInitialValue) setScreenReader(enabled);
+    });
+    return () => { awaitingInitialValue = false; subscription.remove(); };
+  }, [diagram]);
 
   const reveal = useCallback(() => {
     // Browsers bring the field into view themselves.
@@ -108,7 +129,9 @@ export function Page({ header, children }: { readonly header?: ReactNode; readon
     <>
       <YStack pt={TOP_INSET} bg={header === undefined ? "background" : "strip-background"}><SiteHeader />{header}</YStack>
       <View ref={area} style={{ flex: 1 }}>
-      <ScrollView ref={scroller as never} flex={1} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }} scrollEventThrottle={16} onScroll={({ nativeEvent }) => { offset.current = nativeEvent.contentOffset.y; }}>
+      <ScrollView ref={scroller as never} flex={1} keyboardShouldPersistTaps="handled"
+        {...(diagram && !screenReader && keyboardTop === undefined ? { scrollsChildToFocus: false } : {})}
+        contentContainerStyle={{ flexGrow: 1 }} scrollEventThrottle={16} onScroll={({ nativeEvent }) => { offset.current = nativeEvent.contentOffset.y; }}>
         <RevealContext.Provider value={reveal}><YStack grow={1} shrink={0}>
           {sessionProblem === undefined ? null : <ErrorText px="4" self="center">{sessionProblem}</ErrorText>}
           {children}
