@@ -1,4 +1,4 @@
-import { convexUrl } from "@jive-sh/server-client";
+import { convexUrl } from "./serverEndpoints";
 import { ConvexReactClient, useQuery_experimental as useQuery } from "convex/react";
 import type { FunctionArgs, FunctionReference } from "convex/server";
 import { createContext, useContext, useEffect } from "react";

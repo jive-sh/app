@@ -1,4 +1,5 @@
-import { api, convexUrl } from "@jive-sh/server-client";
+import { convexUrl } from "./serverEndpoints";
+import { api } from "@jive-sh/server-client";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
 import { Effect, Option } from "effect";

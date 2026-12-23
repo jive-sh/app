@@ -1,4 +1,4 @@
-import { convexSiteUrl } from "@jive-sh/server-client";
+import { convexSiteUrl } from "../serverEndpoints";
 import { useEffect } from "react";
 import { flushCrashReports } from "../crashReports";
 import { finishedChecks } from "../appUpdate";
