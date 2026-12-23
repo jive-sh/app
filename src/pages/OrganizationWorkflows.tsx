@@ -13,7 +13,7 @@ import { useOrganizationConnectorGroups, type ConnectorGroups, type Organization
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../organizationDependencyAdd";
 import {
   commentCountsOf, commentVersionOf, readProposalGraph, setWorkflowBudgets, setWorkflowRunLimit, useInstalledWorkflows, useOrganizationWorkflowPause, useProposal, useRegisteredGraph, useWorkflowComments,
-  useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement, type WorkflowBudgets, type WorkflowGraphData, type WorkflowRunLimit,
+  useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement, type WorkflowBudgets, type WorkflowRunLimit,
 } from "../organizationWorkflowView";
 import { useRecentRuns, useStepRunStats } from "../organizationWorkflowRuns";
 import { mostStopped, runOutputs, whereRunsStopped } from "../workflowRuns";
@@ -27,7 +27,7 @@ import { ActionButton, ErrorText, Value } from "../theme/components";
 import { Dropdown, type DropdownOption } from "../theme/Dropdown";
 import { DenseRow, Dim, Row, RowName, Segmented } from "../theme/rows";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
-import { WorkflowDiagram, type TappedElement } from "../workflowDiagram";
+import { WorkflowDiagram, type TappedElement, type WorkflowDiagramProps } from "../workflowDiagram";
 import { AddConnector, CommitLink } from "./AddConnector";
 import { CommentSheet, elementWords } from "./CommentSheet";
 import { OrganizationSpendingLimit } from "./OrganizationSpendingLimit";
@@ -200,10 +200,9 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
   const proposed = useProposal(organization, proposalRef === undefined ? undefined : { workflow: name, ref: proposalRef });
   const running = useRegisteredGraph(organization, installed ? name : undefined);
   const main = useProposal(organization, installed ? undefined : { workflow: name, ref: MAIN_BRANCH });
-  const proposedGraph = proposed.status === "success" && proposed.data !== null ? proposed.data.graph as WorkflowGraph : undefined;
-  const runningGraph = installed
-    ? running.status === "success" && running.data !== null ? running.data.graph as WorkflowGraph : undefined
-    : main.status === "success" && main.data !== null ? main.data.graph as WorkflowGraph : undefined;
+  const currentRead = installed ? running : main;
+  const proposedGraph = proposed.status === "success" && proposed.data !== null ? proposed.data.graph : undefined;
+  const runningGraph = currentRead.status === "success" ? currentRead.data?.graph : undefined;
   const innerGraphs = useProposedSubWorkflows(organization, subSteps.length === 0 ? proposedGraph : undefined, proposalRef);
   const [pickingProposal, setPickingProposal] = useState(false);
 
@@ -237,7 +236,7 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
   if (subSteps.length > 0) {
     const current = focus.version === currentVersion;
     return <SubWorkflowAtStep organization={organization} focus={focus} onFocus={onFocus} live={current && installed}
-      parentRead={current ? installed ? running : main : proposed} trail={[name]} parentSteps={[]} remaining={subSteps} dark={scheme === "dark"} wide={wide} />;
+      parentRead={current ? currentRead : proposed} trail={[name]} parentSteps={[]} remaining={subSteps} dark={scheme === "dark"} wide={wide} />;
   }
 
   return (
@@ -258,13 +257,18 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
       </YStack>
       <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
         {sides.map((side) => {
+          const read = side === "current" ? currentRead : proposed;
           return <YStack key={side} flex={1} minW={wide ? 0 : "100%"} borderRightWidth={sides.length > 1 && side === "current" ? 1 : 0} borderColor="line-color">
             {sides.length > 1 ? <Row><RowName>{side === "current" ? installed ? "Current" : "Today (main)" : "Proposed"}</RowName></Row> : null}
-            <SideDiagram organization={organization} workflow={name} live={installed} side={side} dark={scheme === "dark"}
+            {read.status === "pending" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
+              : read.status === "error" ? <Row><ErrorText>Couldn’t load this workflow.</ErrorText></Row>
+              : read.data === null ? <Row><Dim>This workflow version is unavailable.</Dim></Row>
+              : <SideDiagram organization={organization} workflow={name} live={installed} side={side} dark={scheme === "dark"} graph={read.data.graph}
               address={workflowAddress(organization.name, { ...focus, version: versionOfSide(side) })}
-              runningGraph={runningGraph} proposedGraph={proposedGraph} innerGraphs={innerGraphs} marked={showing !== "current"}
+              compare={showing !== "current" && runningGraph && proposedGraph ? { current: runningGraph, proposed: proposedGraph, side } : undefined}
+              innerGraphs={innerGraphs}
               version={versionOfSide(side)} onElement={open(side)}
-              onOpenSubWorkflow={(step) => onFocus(atSubSteps({ workflow: name, version: versionOfSide(side) }, [step]))} />
+              onOpenSubWorkflow={(step) => onFocus(atSubSteps({ workflow: name, version: versionOfSide(side) }, [step]))} />}
           </YStack>;
         })}
         {focus.element !== undefined && wide ? <YStack w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">
@@ -304,24 +308,19 @@ function SideDiagram(props: {
   readonly version: string;
   readonly dark: boolean;
   readonly address: string;
-  readonly runningGraph?: WorkflowGraph;
-  readonly proposedGraph?: WorkflowGraph;
+  readonly graph: WorkflowGraph;
+  readonly compare?: WorkflowDiagramProps["compare"];
   readonly innerGraphs: Readonly<Record<string, WorkflowGraph>>;
-  readonly marked: boolean;
   readonly onElement: (element: TappedElement) => void;
   readonly onOpenSubWorkflow: (step: string) => void;
 }) {
   const comments = useWorkflowComments(props.organization, { workflow: props.workflow, version: commentVersionOf(props.version) });
   const counts = useMemo(() => (comments.status === "success" ? commentCountsOf(comments.data) : new Map<string, number>()), [comments]);
-  const compare = props.marked && props.runningGraph !== undefined && props.proposedGraph !== undefined
-    ? { current: props.runningGraph, proposed: props.proposedGraph, side: props.side } : undefined;
-  const graph = props.side === "proposed" ? props.proposedGraph : props.runningGraph;
-  if ((props.side === "proposed" || !props.live) && graph === undefined) return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
-  const source = props.side === "current" && props.live ? { kind: "live" as const }
-    : { kind: "static" as const, graphs: { ...(props.side === "proposed" ? props.innerGraphs : {}), [props.workflow]: graph! } };
-  const subWorkflows = graph?.steps.filter((step) => step.workflow !== undefined) ?? [];
+  const { graph, compare } = props;
+  const source = props.side === "current" && props.live ? { kind: "live" as const, graph }
+    : { kind: "static" as const, graphs: { ...(props.side === "proposed" ? props.innerGraphs : {}), [props.workflow]: graph } };
+  const subWorkflows = graph.steps.filter((step) => step.workflow !== undefined);
   return <>
-    {graph === undefined ? null : <WorkflowRetention graph={graph} />}
     {subWorkflows.length === 0 ? null : <YStack role="group" aria-label="Sub-workflows" px="4" py="3" gap="2">
       <Dim>Sub-workflows</Dim>
       <XStack flexWrap="wrap" gap="2">
@@ -332,6 +331,7 @@ function SideDiagram(props: {
     <WorkflowDiagram organization={props.organization} workflow={props.workflow} source={source}
       {...(compare === undefined ? {} : { compare })} commentCounts={counts} onElement={props.onElement}
       onOpenSubWorkflow={props.onOpenSubWorkflow} dark={props.dark} address={props.address} />
+    <WorkflowRetention graph={graph} />
   </>;
 }
 
@@ -365,7 +365,7 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
   readonly focus: WorkflowFocus;
   readonly onFocus: (focus: WorkflowFocus) => void;
   readonly live: boolean;
-  readonly parentRead: OrganizationServerRead<{ readonly graph: WorkflowGraphData } | null>;
+  readonly parentRead: OrganizationServerRead<{ readonly graph: WorkflowGraph } | null>;
   readonly trail: ReadonlyArray<string>;
   readonly parentSteps: ReadonlyArray<string>;
   readonly remaining: ReadonlyArray<string>;
@@ -374,12 +374,12 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
 }) {
   const [step, ...rest] = remaining;
   const child = parentRead.status === "success" && parentRead.data !== null
-    ? (parentRead.data.graph as WorkflowGraph).steps.find(({ id }) => id === step)?.workflow?.name
+    ? parentRead.data.graph.steps.find(({ id }) => id === step)?.workflow?.name
     : undefined;
   const registered = useRegisteredGraph(organization, live ? child : undefined);
   const proposed = useProposal(organization, live || child === undefined ? undefined : { workflow: child, ref: focus.version });
   const read = live ? registered : proposed;
-  const graph = read.status === "success" && read.data !== null ? read.data.graph as WorkflowGraph : undefined;
+  const graph = read.status === "success" && read.data !== null ? read.data.graph : undefined;
   const label = workflowWords(step ?? "") || "Sub-workflow";
   const path = [...parentSteps, step ?? ""];
   const nextTrail = [...trail, label];
@@ -429,8 +429,8 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
           <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
             <YStack flex={1} minW={wide ? 0 : "100%"}>
               <SideDiagram organization={organization} workflow={child} live={live} side={live ? "current" : "proposed"} version={focus.version}
-                dark={dark} address={address} runningGraph={live ? graph : undefined} proposedGraph={live ? undefined : graph}
-                innerGraphs={innerGraphs} marked={false}
+                dark={dark} address={address} graph={graph}
+                innerGraphs={innerGraphs}
                 onOpenSubWorkflow={(next) => onFocus(atSubSteps(focus, [...path, next]))}
                 onElement={(element) => onFocus({ ...atSubSteps(focus, path), element: element.key })} />
             </YStack>
@@ -451,7 +451,7 @@ function useProposedSubWorkflows(organization: Organization, graph: WorkflowGrap
     let current = true;
     void Promise.all(names.map(async (name) => [name, await readProposalGraph(organization, { workflow: name, ref }).catch(() => null)] as const)).then((found) => {
       if (!current) return;
-      setGraphs(Object.fromEntries(found.flatMap(([name, inner]) => (inner === null ? [] : [[name, inner as WorkflowGraph]]))));
+      setGraphs(Object.fromEntries(found.flatMap(([name, inner]) => (inner === null ? [] : [[name, inner]]))));
     });
     return () => { current = false; };
   }, [key, organization.name]);
@@ -511,7 +511,7 @@ function WorkflowOverview({ workflows, onOpen }: {
 function WorkflowSummary({ organization, workflow, graph, canManage }: {
   readonly organization: Organization;
   readonly workflow: InstalledWorkflow;
-  readonly graph: OrganizationServerRead<{ readonly graph: WorkflowGraphData } | null>;
+  readonly graph: OrganizationServerRead<{ readonly graph: WorkflowGraph } | null>;
   readonly canManage: boolean;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -520,7 +520,7 @@ function WorkflowSummary({ organization, workflow, graph, canManage }: {
     return () => clearInterval(timer);
   }, []);
   const figures = workflow.registered;
-  const steps = figures === null || graph.status !== "success" ? undefined : graph.data === null ? [] : (graph.data.graph as WorkflowGraph).steps.map(({ id }) => id);
+  const steps = figures === null || graph.status !== "success" ? undefined : graph.data === null ? [] : graph.data.graph.steps.map(({ id }) => id);
   const runs = useRecentRuns(organization, { workflow: workflow.name, steps });
   return <Row role="group" aria-label="Workflow summary">
     <RowName>{workflow.name}</RowName>

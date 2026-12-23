@@ -8,7 +8,7 @@ import { ActionButton, Value } from "../theme/components";
 import { elementWords } from "../pages/CommentSheet";
 import { Dim, PageColumn, Row, RowName, Segmented } from "../theme/rows";
 import { XStack, YStack } from "../theme/tamagui";
-import { WorkflowDiagram } from "../workflowDiagram";
+import { WorkflowDiagram, type TappedElement } from "../workflowDiagram";
 
 const REVIEW_PATH = "/review/";
 
@@ -23,11 +23,12 @@ export function usePublicReview(): ReactElement | null {
 const WIDE = 1000;
 
 type Showing = "today" | "proposed" | "both";
+type ReviewSelection = TappedElement & { readonly side: "today" | "proposed" };
 
 /**
  * One workflow's design for review: today's version and the proposed one, drawn by the workflow platform's renderer from
- * their graphs, with what the proposal adds, removes and changes marked by tag and outline. It fits the screen; two
- * fingers pinch, one moves it once zoomed, and Fit goes back.
+ * their graphs, with what the proposal adds, removes and changes marked by tag and outline. The inspection view supports
+ * pinch, pan and Fit.
  */
 function PublicReviewPage({ review }: { readonly review: PublicReview }) {
   const { width } = useWindowDimensions();
@@ -35,7 +36,7 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
   const { scheme } = useAppearance();
   const [chosen, setChosen] = useState<Showing>("proposed");
   const [panGroup] = useState<DiagramPanGroup>(() => new Set());
-  const [tapped, setTapped] = useState<{ readonly key: string; readonly label: string; readonly side: "today" | "proposed" }>();
+  const [tapped, setTapped] = useState<ReviewSelection>();
   const showing: Showing = chosen === "both" && !wide ? "proposed" : chosen;
   const current = review.today[review.workflow]!;
   const proposed = review.proposed[review.workflow]!;
@@ -46,7 +47,7 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
         <RowName>{review.title}</RowName>
         <Segmented name="Version" chosen={showing} onChoose={setChosen}
           options={[{ option: "today", label: "Today" }, { option: "proposed", label: "Proposed" }, ...(wide ? [{ option: "both" as const, label: "Side by side" }] : [])]} />
-        <Dim>Marked: NEW (dashed outline), REMOVED (dotted, struck through), CHANGED (thick outline). Pinch to zoom; Fit shows it all.</Dim>
+        <Dim>Marked: NEW (dashed outline), REMOVED (dotted, struck through), CHANGED (thick outline). Inspect definition and access to zoom or fit the diagram.</Dim>
       </YStack>
       <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
         {sides.map((side) => (
@@ -56,7 +57,7 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
               compare={{ current, proposed, side: side === "today" ? "current" : "proposed", otherGraphs: side === "today" ? review.proposed : review.today }}
               {...(showing === "both" ? { panGroup } : {})}
               commentCounts={NO_COMMENTS} dark={scheme === "dark"} address={window.location.href}
-              onElement={(element) => { if (element.workflow === review.workflow) setTapped({ key: element.key, label: element.label, side }); }} />
+              onElement={(element) => { if (element.workflow === review.workflow || element.subSteps) setTapped({ ...element, side }); }} />
           </YStack>
         ))}
       </XStack>
@@ -73,12 +74,12 @@ const NO_COMMENTS: ReadonlyMap<string, number> = new Map();
  */
 function CommentBar({ review, tapped, onClose }: {
   readonly review: PublicReview;
-  readonly tapped: { readonly key: string; readonly label: string; readonly side: "today" | "proposed" };
+  readonly tapped: ReviewSelection;
   readonly onClose: () => void;
 }) {
   const address = pathOfPlace({
     page: "organization", name: review.comments.organization, tab: "workflows",
-    workflow: { workflow: review.workflow, version: tapped.side === "today" ? review.comments.today : review.comments.proposed, element: tapped.key },
+    workflow: { workflow: review.workflow, version: tapped.side === "today" ? review.comments.today : review.comments.proposed, element: tapped.key, subSteps: tapped.subSteps },
   });
   return (
     <XStack role="region" aria-label="Tapped element" style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20 }}

@@ -1,11 +1,10 @@
 "use dom";
 
-import type { WorkflowGraph } from "@jive-sh/workflow-platform";
 import { ConvexClient } from "convex/browser";
 import type { DOMProps } from "expo/dom";
 import { useEffect, useMemo, useState } from "react";
 import { DiagramCanvas } from "./DiagramCanvas";
-import type { TappedElement } from "./interface";
+import type { TappedElement, WorkflowDiagramProps } from "./interface";
 
 /**
  * The app's diagram: a DOM component, which Expo bundles with each update and the app shows in a WebView, so
@@ -17,8 +16,8 @@ export default function WorkflowDiagramDom(props: {
   readonly workflow: string;
   /** The organization's server, for a live source. */
   readonly server?: { readonly organization: string; readonly url: string };
-  readonly source: { readonly kind: "live" } | { readonly kind: "static"; readonly graphs: Readonly<Record<string, WorkflowGraph>> };
-  readonly compare?: { readonly current: WorkflowGraph; readonly proposed: WorkflowGraph; readonly side: "current" | "proposed" };
+  readonly source: WorkflowDiagramProps["source"];
+  readonly compare?: WorkflowDiagramProps["compare"];
   readonly commentCounts: Readonly<Record<string, number>>;
   readonly dark: boolean;
   /** The page's own colours, so the webview reads as part of it. */

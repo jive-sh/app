@@ -94,6 +94,8 @@ interface DrawnDiagram {
   bodyHeight: number;
   shapes: number;
   visibleShapes: number;
+  entryVisible: boolean;
+  hasRuntime: boolean;
   canvas: { width: number; height: number; top: number; bottom: number } | undefined;
   text: string;
 }
@@ -107,20 +109,24 @@ async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
   if (!page) return;
   return await evaluate(page.webSocketDebuggerUrl, [
     "(() => {",
-    "const canvas = document.querySelector('.jive-canvas')?.getBoundingClientRect();",
-    "const shapes = [...document.querySelectorAll('.jive-canvas .djs-shape .djs-visual')];",
+    "const root = document.querySelector('.jive-activity > div')?.shadowRoot;",
+    "const canvas = root?.querySelector('.canvas')?.getBoundingClientRect();",
+    "const entry = root?.querySelector('.flow:not(.measuring) [data-step=decide]')?.getBoundingClientRect();",
+    "const entryVisible = !!(entry && canvas && entry.left >= canvas.left && entry.right <= canvas.right && entry.top >= canvas.top && entry.bottom <= canvas.bottom);",
+    "const hasRuntime = !!root?.querySelector('.workflow-summary')?.textContent.includes('0 arrivals') && !root?.querySelector('.flow.measuring');",
+    "const shapes = [...(root?.querySelectorAll('.flow:not(.measuring) > :not(.wires)') ?? [])];",
     "const visibleShapes = canvas ? shapes.filter((shape) => { const rect = shape.getBoundingClientRect();",
     "return rect.width > 0 && rect.height > 0 && rect.bottom > Math.max(0, canvas.top) && rect.top < Math.min(innerHeight, canvas.bottom)",
     "&& rect.right > Math.max(0, canvas.left) && rect.left < Math.min(innerWidth, canvas.right); }).length : 0;",
     "return { url: location.href, ready: document.readyState, rootChildren: document.getElementById('root')?.childElementCount,",
     "hostOS: window.$$EXPO_DOM_HOST_OS, width: innerWidth, height: innerHeight, bodyHeight: document.body?.clientHeight,",
-    "shapes: shapes.length, visibleShapes, canvas: canvas?.toJSON(), text: document.body?.innerText.slice(0, 1500) }; })()",
+    "shapes: shapes.length, visibleShapes, entryVisible, hasRuntime, canvas: canvas?.toJSON(), text: root?.querySelector('.editor')?.innerText.slice(0, 1500) }; })()",
   ].join(" ")) as DrawnDiagram | undefined;
 }
 
 const visibleCanvasHeight = 120;
 
-const drawsInFrame = (diagram: DrawnDiagram | undefined) => diagram !== undefined && diagram.visibleShapes > 2 &&
+const drawsInFrame = (diagram: DrawnDiagram | undefined) => diagram !== undefined && diagram.hasRuntime && diagram.entryVisible && diagram.visibleShapes > 2 &&
   diagram.canvas !== undefined && diagram.canvas.height >= visibleCanvasHeight && diagram.canvas.width > 0;
 
 async function waitForDiagram() {
@@ -153,14 +159,15 @@ try {
   await tap("Open commentAnswering");
   const diagram = await waitForDiagram();
   const graphReads = fixture.graphReads();
-  await Bun.write(evidence + "diagram.json", JSON.stringify({ updateId: fixture.updateId, graphReads, diagram }, null, 2));
-  console.log("Native workflow diagram", JSON.stringify({ graphReads, diagram }));
+  const activityReads = fixture.activityReads();
+  await Bun.write(evidence + "diagram.json", JSON.stringify({ updateId: fixture.updateId, graphReads, activityReads, diagram }, null, 2));
+  console.log("Native workflow diagram", JSON.stringify({ graphReads, activityReads, diagram }));
   const xml = await capture("comment-answering");
   // Android's accessibility tree exposes the WebView's visible bounds, but not its embedded controls.
   const webView = boundsOf(xml.match(/<node [^>]*class="android\.webkit\.WebView"[^>]*>/)?.[0] ?? "");
   const topHasFigure = webView !== undefined && diagram?.canvas !== undefined &&
     (webView.bottom - webView.top) / ((webView.right - webView.left) / diagram.width) - diagram.canvas.top >= visibleCanvasHeight;
-  if (graphReads < 2 || !drawsInFrame(diagram) || !topHasFigure) {
+  if (graphReads < 1 || activityReads < 1 || !drawsInFrame(diagram) || !topHasFigure) {
     for (let step = 0; step < 5; step++) await shell("input", "swipe", "410", "1500", "410", "650", "350");
     await capture("comment-answering-figures");
     throw new Error("The registered commentAnswering diagram is absent from the top of the 412 × 915 Android screen");

@@ -1,5 +1,5 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
-import type { WorkflowGraph } from "@jive-sh/workflow-platform";
+import { activityOfGraph, activityRuntime, jev, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
@@ -37,7 +37,9 @@ const computeCheck: WorkflowGraph = {
   description: " \n ",
   events: [{ id: "arrives", kind: "timer", everyMs: 60_000 }],
   steps: [
-    { id: "check", kind: "code", endStates: ["checked"] },
+    { id: "check", kind: "code", endStates: ["checked"], activity: {
+      title: "Check", description: "Classify the result.", kind: "decision", classifiers: [jev],
+    } },
     { id: "confirm", kind: "workflow", workflow: { name: "workerCheck" }, endStates: ["confirmed"] },
   ],
   endStates: ["done"],
@@ -50,8 +52,11 @@ const computeCheck: WorkflowGraph = {
 };
 const childCheck = (name: string): WorkflowGraph => ({
   ...computeCheck, name, description: undefined,
-  events: [{ id: "arrives", kind: "task" }],
-  steps: [{ id: "recordResult", kind: "code", endStates: ["recorded"] }],
+  events: [{ id: "arrives", kind: "task", source: { resource: "worker", eventTypes: ["ready"] } }],
+  steps: [{ id: "recordResult", kind: "code", endStates: ["recorded"], activity: {
+    title: "Record result", description: "Keep a result for the next check.",
+    effects: [{ op: "action", resource: "worker", name: "archiveResult" }],
+  } }],
   lines: [
     { id: "arrive", from: { event: "arrives" }, to: { step: "recordResult" } },
     { id: "finish", from: { step: "recordResult", endState: "recorded" }, to: { end: "done" } },
@@ -130,6 +135,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     let brokenGraph = false;
     let unavailableWorkflowList = false;
     const graphReads = new Set<string>();
+    const activityReads = new Set<string>();
+    let pendingActivity: Promise<void> | undefined;
     let computeUse: WorkflowResourceUse | undefined;
     let computeUnbound = false;
     const runOverrides = new Map<string, number>([["skillRefinement", 3]]);
@@ -240,6 +247,35 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
               : args.workflow === "computeCheck" ? { graph: computeCheck, version: "v1" }
               : args.workflow === "skillRefinement" && installed ? { graph: graphs.today, version: "v1" } : null;
             break;
+          case "workflowView:activityRuntime": {
+            const { asOf, workflow } = args;
+            expect(Number.isSafeInteger(asOf)).toBe(true);
+            activityReads.add(workflow);
+            if (workflow === "computeCheck" && scheme === "dark") return await route.fulfill({
+              status: 200, headers, json: { status: "error", errorMessage: "No measurements available", logLines: [] },
+            });
+            const refinement = workflow === "skillRefinement";
+            if (refinement && pendingActivity) await pendingActivity;
+            const graph = refinement ? graphs.today : workflow === "computeCheck" ? computeCheck : workerCheck;
+            const finished = { taskId: "completed", runId: "run-1", endedAt: asOf - 1000 };
+            value = activityRuntime({
+              workflow: activityOfGraph(graph), asOf,
+              running: refinement ? [
+                { id: "in-progress", step: "judge", title: "Review the example", since: asOf - 5000 },
+                { id: "checking", step: "judge", title: "Compare the replies", since: asOf - 3000 },
+              ] : [],
+              queued: refinement && scheme === "light" ? [
+                { id: "pending", edge: "step.ab.written>step.judge", title: "Review the next case", since: asOf - 6000 },
+                { id: "waiting", edge: "step.ab.written>step.judge", title: "Check the next reply", since: asOf - 4000 },
+              ] : [],
+              attempts: refinement ? [{ ...finished, step: "judge", startedAt: asOf - 3000, cpuMs: 250, usage: [
+                { provider: "First", model: "Metered", unit: "usd", value: 0.25 },
+                { provider: "Second", model: "Included", unit: "percent", subscription: "Team", window: "Weekly", value: 1.5 },
+              ] }] : [],
+              completions: refinement ? [{ ...finished, queuedAt: asOf - 8000, end: "installed" }] : [],
+            });
+            break;
+          }
           case "workflowView:counts":
             value = args.workflow === "skillRefinement" && scheme === "light" ? { ...counts, lines: [
               { line: "step.classify.classified>step.draft", tasks: 3 },
@@ -290,6 +326,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await page.goto(workflowUrl);
       const workflow = page.getByRole("group", { name: "Workflow skillRefinement", exact: true });
       const diagram = workflow.locator(".jive-workflow-diagram");
+      await diagram.getByRole("button", { name: "Inspect runs and access" }).dispatchEvent("click");
       await diagram.getByRole("combobox", { name: "Figure" }).waitFor({ state: "attached" });
       await workflow.getByRole("group", { name: "Retention", exact: true }).waitFor({ state: "attached" });
       expect(await diagram.locator(".djs-container").count()).toBe(0);
@@ -309,6 +346,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await shot("expanded-from-collapsed");
       canManage = true;
       graphReads.clear();
+      activityReads.clear();
     });
 
     if (!installed) yield* inBrowser("open skill refinement, which isn't installed, from its link", async () => {
@@ -331,7 +369,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await page.getByRole("listitem", { name: "computeCheck" }).count()).toBe(0);
       expect(await page.getByRole("group", { name: "Where runs stopped" }).count()).toBe(0);
       expect(await page.getByRole("group", { name: "What runs produced" }).count()).toBe(0);
-      await page.locator(".jive-added-tag").first().waitFor({ timeout: 30_000 });
+      await page.locator(".jive-activity .jive-added").first().waitFor({ timeout: 30_000 });
+      expect(activityReads.has("skillRefinement")).toBe(false);
       await page.waitForTimeout(800);
       await shot("proposed");
       const notInstalled = page.getByRole("group", { name: "Workflow skillRefinement", exact: true });
@@ -339,7 +378,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await descriptionFirstIn(notInstalled)).toBe("Description");
       await page.getByRole("radio", { name: "Today (main)", exact: true }).click();
       await page.waitForURL(/version=main/);
-      await page.locator(".djs-element").first().waitFor({ timeout: 30_000 });
+      await page.locator(".jive-activity .activity").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       await shot("today");
       await expectDescription(notInstalled, descriptions.today);
@@ -411,8 +450,31 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await page.getByRole("group", { name: "Workflow summary" }).count()).toBe(0);
       expect([...graphReads]).toEqual([]);
       await shot("all-workflows");
+      const firstSnapshot = Promise.withResolvers<void>();
+      if (width === 390) pendingActivity = firstSnapshot.promise;
       await rows.getByRole("button", { name: "Open skillRefinement, 11 tasks" }).click();
       const workflow = page.getByRole("group", { name: "Workflow skillRefinement", exact: true });
+      if (width === 390) {
+        // A delayed runtime changes the graph's width. Keep a reader's pan or centre the entry if untouched.
+        const canvas = workflow.locator(".jive-activity .canvas");
+        const flow = canvas.locator(".flow:not(.measuring)");
+        await flow.locator(".start").first().waitFor();
+        const before = await canvas.evaluate(element => element.scrollLeft);
+        if (scheme === "dark") await canvas.evaluate(element => element.scrollBy(48, 0));
+        const panned = await canvas.evaluate(element => element.scrollLeft);
+        firstSnapshot.resolve();
+        pendingActivity = undefined;
+        await flow.locator("[data-step=judge]").getByRole("button", { name: /2 running/ }).waitFor();
+        if (scheme === "dark") {
+          expect(panned).toBeGreaterThan(before);
+          expect(await canvas.evaluate(element => element.scrollLeft)).toBe(panned);
+        } else {
+          const start = await flow.locator(".start").first().boundingBox();
+          const frame = await canvas.boundingBox();
+          if (!start || !frame) throw new Error("Missing workflow entry");
+          expect(Math.abs(start.x + start.width / 2 - frame.x - frame.width / 2)).toBeLessThan(2);
+        }
+      }
       const refinement = workflow.getByRole("group", { name: "Workflow summary" });
       await refinement.getByText("unknown", { exact: true }).waitFor();
       await refinement.getByText("11 tasks", { exact: true }).waitFor();
@@ -497,6 +559,30 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       }
       await agentQueues.evaluate((section) => section.scrollIntoView({ block: "center" }));
       await shot("agent-queues");
+      const activity = workflow.locator(".jive-activity");
+      const judgeCard = activity.locator(".flow:not(.measuring) [data-step=judge]");
+      await judgeCard.getByRole("button", { name: /2 running/ }).click();
+      await activity.getByRole("dialog").getByText("Review the example").waitFor();
+      await activity.getByRole("button", { name: "Close task list" }).click();
+      if (scheme === "light") {
+        await activity.getByRole("button", { name: /2 queued/ }).first().click();
+        await activity.getByRole("dialog").getByText("Review the next case").waitFor();
+        await activity.getByRole("button", { name: "Close task list" }).click();
+      }
+      await activity.getByRole("button", { name: "p99", exact: true }).click();
+      await activity.locator(".workflow-summary").getByText("p99: 7s", { exact: true }).waitFor();
+      await judgeCard.getByText("p99: 2s", { exact: true }).waitFor();
+      for (const period of ["1h", "7d", "24h"]) {
+        await activity.getByRole("button", { name: period, exact: true }).click();
+        await judgeCard.getByText("p99: 2s", { exact: true }).waitFor();
+      }
+      await activity.getByRole("button", { name: "Usage", exact: true }).click();
+      await judgeCard.getByText("First · Metered").waitFor();
+      await judgeCard.getByText("Team · Weekly").waitFor();
+      await judgeCard.getByText("p99: 1.5%").waitFor();
+      await judgeCard.getByText("p99: $0.25").waitFor();
+      await shot("activity-usage");
+      await workflow.getByRole("button", { name: "Inspect runs and access" }).click();
       await page.locator(".djs-element").first().waitFor({ timeout: 30_000 });
       await page.waitForTimeout(800);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -506,14 +592,15 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       // A step counts the tasks running in it, and an end state only its number.
       expect(await page.locator(".jive-badge[data-element='step_judge']").textContent()).toBe("2 running");
       expect(await page.locator(".jive-badge[data-element='end_installed']").textContent()).toBe("8");
+      await workflow.getByRole("button", { name: "Back to activity" }).click();
       const retention = workflow.getByRole("group", { name: "Retention", exact: true });
       await retention.getByText("7 days · at least 10,000 runs per step", { exact: true }).waitFor();
       expect(await retention.getByText("Step overrides", { exact: true }).count()).toBe(0);
 
       await page.getByRole("radio", { name: "Proposed", exact: true }).click();
       await page.waitForURL(/version=mock%2Fskill-refinement-proposed/);
-      await page.locator(".jive-mark-tag").first().waitFor({ timeout: 30_000 });
-      expect(await page.locator(".jive-added-tag").count()).toBeGreaterThan(0);
+      await activity.locator(".jive-added").first().waitFor({ timeout: 30_000 });
+      expect(await activity.locator(".mark").count()).toBeGreaterThan(0);
       await page.waitForTimeout(500);
       await shot("proposed");
       await expectDescription(workflow, descriptions.proposed);
@@ -537,10 +624,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       }
 
       // Tap the Judge step, as a finger would, by the shape's own element.
-      await page.evaluate(() => {
-        const judge = [...document.querySelectorAll(".djs-shape")].find((node) => (node.textContent ?? "").trim() === "Judge");
-        judge?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      });
+      await activity.locator(".copy").filter({ hasText: /^Judge$/i }).click();
       await page.waitForURL(/element=step%3Ajudge/);
       const sheet = page.getByRole("dialog", { name: "Comments on Step: Judge" });
       await sheet.getByText("No comments yet.", { exact: true }).waitFor();
@@ -554,19 +638,19 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await page.waitForTimeout(500);
       await shot("comments");
       await sheet.getByRole("button", { name: "Close comments" }).click();
-      await page.locator(".jive-comment-badge[aria-label='2 comments']").waitFor({ timeout: 10_000 });
+      await activity.getByRole("button", { name: /judge · 2 comments/i }).waitFor({ timeout: 10_000 });
       await shot("comment-badge");
 
       if (width === 390 && scheme === "light") {
         const root = `${origin}/organizations?name=${name}&tab=workflows&workflow=skillRefinement&version=${encodeURIComponent(ref)}`;
         const draftUrl = root + "&subworkflow=draft";
         const nestedUrl = draftUrl + "&subworkflow=verifyCase";
-        await page.locator(".djs-shape").filter({ hasText: /^Draft$/ }).first().dispatchEvent("click");
+        await activity.locator(".copy").filter({ hasText: /^Draft$/i }).click();
         await page.waitForURL(draftUrl);
         const draft = page.getByRole("group", { name: "Sub-workflow Draft", exact: true });
         await draft.getByText("skillRefinement › Draft", { exact: true }).waitFor();
         await draft.getByText("Proposed · " + ref, { exact: true }).waitFor();
-        await draft.locator(".djs-shape").filter({ hasText: /^Write$/ }).first().waitFor();
+        await draft.locator(".copy").filter({ hasText: /^Write$/i }).first().waitFor();
         await draft.getByRole("button", { name: "Copy link" }).scrollIntoViewIfNeeded();
         await shot("sub-workflow");
         await expectDescription(draft, descriptions.draft);
@@ -581,7 +665,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await page.reload();
         const nested = page.getByRole("group", { name: "Sub-workflow Verify case", exact: true });
         await nested.getByText("skillRefinement › Draft › Verify case", { exact: true }).waitFor();
-        const record = nested.locator(".djs-shape").filter({ hasText: /^Record result$/ }).first();
+        const record = nested.getByRole("button", { name: "Record result", exact: true });
         await record.waitFor();
         // A workflow with no description shows none.
         expect(await nested.getByRole("group", { name: "Description", exact: true }).count()).toBe(0);
@@ -600,7 +684,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         // A step that is real in this proposal is still unavailable under another ref.
         await page.goto(draftUrl.replace(encodeURIComponent(ref), "missing"));
         await page.getByText("Sub-workflow unavailable", { exact: true }).waitFor();
-        expect(await page.locator(".djs-shape").count()).toBe(0);
+        expect(await page.locator(".jive-activity").count()).toBe(0);
       }
 
       await workflowTabs.getByRole("tab", { name: "skillRefinement", exact: true }).click();
@@ -639,6 +723,13 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await compute.getByText(/^Agents:/).count()).toBe(0);
       expect(await page.getByText("skillRefinement", { exact: true }).count()).toBe(0);
       const computeLimit = compute.getByRole("group", { name: "Run limit" });
+      await compute.getByRole("button", { name: /Timer\. Every 1 minute/ }).waitFor();
+      await compute.getByRole("button", { name: /Jev\. TypeSafe · Decision model/ }).waitFor();
+      if (scheme === "dark") {
+        await compute.getByText("Task counts and metrics unavailable", { exact: true }).waitFor();
+        await compute.locator(".jive-activity .flow:not(.measuring) .copy").first().waitFor();
+        expect(await compute.locator(".jive-activity").getByRole("button", { name: /[0-9]+ (queued|running)/ }).count()).toBe(0);
+      }
       await computeLimit.getByRole("button", { name: "Set run limit" }).click();
       await computeLimit.getByText("Runs: 0 in progress of 1", { exact: true }).waitFor();
       expect(runLimitCalls.at(-1)).toEqual({ workflow: "computeCheck", limit: 1 });
@@ -662,7 +753,10 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await current.getByRole("group", { name: "Retention", exact: true }).getByText("1 day · at least 1 run per step", { exact: true }).waitFor();
       await current.getByRole("group", { name: "Where runs stopped" }).getByRole("listitem", { name: "recordResult" }).waitFor();
       expect(await current.getByRole("group", { name: "Queued for agent steps" }).count()).toBe(0);
-      await current.locator(".djs-shape").filter({ hasText: /^Record result$/ }).first().waitFor();
+      await current.getByRole("button", { name: "Record result", exact: true }).waitFor();
+      await current.getByRole("button", { name: "worker. ready", exact: true }).waitFor();
+      await current.getByRole("button", { name: "archiveResult · worker. Resource action", exact: true }).waitFor();
+      expect(activityReads.has("workerCheck")).toBe(true);
       await workflowTabs.getByRole("tab", { name: "computeCheck", exact: true }).click();
       await options.getByRole("button", { name: "All workflows", exact: true }).click();
       await spending.getByText("Limit: 550.5", { exact: true }).waitFor();

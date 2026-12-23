@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { activityOfGraph, activityRuntime } from "@jive-sh/workflow-platform";
 import { basename, extname, join } from "node:path";
 
 const origin = "http://127.0.0.1:8765";
@@ -48,6 +49,9 @@ const answers: Record<string, unknown> = {
     registered: { version: "fixture", queued: 0, inSteps: 0, ends: [], budgets },
   }],
   "workflowView:workflow": { graph, version: "fixture" },
+  "workflowView:activityRuntime": activityRuntime({
+    asOf: now, workflow: activityOfGraph(graph), attempts: [], completions: [], running: [], queued: [], arrivals: [],
+  }),
   "workflowView:counts": figures,
   "workflowView:stepStats": { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, perTask: { wallSeconds: { median: 0 } } },
   "workflowView:stepRuns": { page: [], isDone: true, continueCursor: "" },
@@ -81,6 +85,7 @@ const resolve = (udfPath: string, source: string) => {
 export function startFixture() {
   let runningUpdate: string | undefined;
   let graphReads = 0;
+  let activityReads = 0;
   let connections = 0;
   const server = Bun.serve<{ id: number; version: Version; counter: number }>({
     hostname: "127.0.0.1",
@@ -125,6 +130,7 @@ export function startFixture() {
             const { queryId } = query;
             if (query.type === "Remove") return { type: "QueryRemoved", queryId };
             if (query.udfPath.replace(".js:", ":") === "workflowView:workflow") graphReads++;
+            if (query.udfPath.replace(".js:", ":") === "workflowView:activityRuntime") activityReads++;
             const result = resolve(query.udfPath, "socket " + state.id);
             return result.status === "success"
               ? { type: "QueryUpdated", queryId, value: result.value, journal: null, logLines: [] }
@@ -146,5 +152,5 @@ export function startFixture() {
     },
   });
   console.log("Android fixture PID", process.pid);
-  return { server, updateId, isRunningUpdate: () => runningUpdate === updateId, graphReads: () => graphReads };
+  return { server, updateId, isRunningUpdate: () => runningUpdate === updateId, graphReads: () => graphReads, activityReads: () => activityReads };
 }

@@ -4,11 +4,12 @@ set -euo pipefail
 mkdir -p .e2e/android-workflows/registered .e2e/android-workflows/evidence .e2e-home .e2e/runner-temp
 export HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/runner-temp"
 
-# jive-sh-organization's installed package pins. Register the graph with the same platform version.
+# Read a published workflow definition with the same platform version the app renders.
+platform=$(bun -e 'process.stdout.write(require("./package.json").dependencies["@jive-sh/workflow-platform"])')
 (
   cd .e2e/android-workflows/registered
   printf '{"private":true,"type":"module"}\n' > package.json
-  bun add --exact jive-agentic-workflow-comment-answering@0.3.0 @jive-sh/workflow-platform@1.18.0 effect@4.1.7
+  bun add --exact jive-agentic-workflow-comment-answering@0.4.0 "@jive-sh/workflow-platform@$platform" effect@4.1.7
   bun -e 'import { commentAnswering } from "jive-agentic-workflow-comment-answering/workflows"; await Bun.write("../comment-answering.json", JSON.stringify(commentAnswering.graph));'
 )
 sha256sum .e2e/android-workflows/comment-answering.json

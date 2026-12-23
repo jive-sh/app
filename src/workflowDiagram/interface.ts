@@ -5,6 +5,8 @@ import type { Organization } from "../session";
 /** What tapping an element of the diagram reports: its workflow, its graph key (`step:judge`) and its drawn name. */
 export interface TappedElement {
   readonly workflow: string;
+  /** Parent step IDs within a public review, used to address the child's own comment thread. */
+  readonly subSteps?: readonly string[];
   readonly key: string;
   readonly label: string;
 }
@@ -20,7 +22,7 @@ export interface WorkflowDiagramProps {
   /** The organization whose server draws a `live` source; a `static` one needs none. */
   readonly organization?: Pick<Organization, "name" | "convexServer">;
   readonly workflow: string;
-  readonly source: { readonly kind: "live" } | { readonly kind: "static"; readonly graphs: Readonly<Record<string, WorkflowGraph>> };
+  readonly source: { readonly kind: "live"; readonly graph: WorkflowGraph } | { readonly kind: "static"; readonly graphs: Readonly<Record<string, WorkflowGraph>> };
   readonly compare?: {
     readonly current: WorkflowGraph;
     readonly proposed: WorkflowGraph;

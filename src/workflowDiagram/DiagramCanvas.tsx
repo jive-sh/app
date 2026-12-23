@@ -4,9 +4,10 @@ import "@jive-sh/workflow-platform/dashboard/dashboard.css";
 import { graphDifferences, mountWorkflowView, type WorkflowView, type WorkforceQueries } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import type { ConvexClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WORKFLOW_VIEW_QUERIES } from "../organizationWorkflowView";
 import type { TappedElement, WorkflowDiagramProps } from "./interface";
+import { ActivityCanvas } from "./ActivityCanvas";
 
 /** The organization's member reads, under the names the dashboard calls them by. */
 const QUERIES: WorkforceQueries = {
@@ -29,19 +30,25 @@ export interface DiagramConnection {
 }
 
 export type DiagramCanvasProps = Pick<WorkflowDiagramProps, "workflow" | "source" | "compare" | "panGroup" | "commentCounts" | "onElement" | "onOpenSubWorkflow" | "dark"> & {
-  /** Present for a live source; a live source without it draws nothing yet. */
+  /** Live measurements and run inspection require the organization's connection. */
   readonly connection: DiagramConnection | undefined;
   /** Why the diagram couldn't be drawn, or undefined once it is. */
   readonly onProblem: (problem: string | undefined) => void;
 };
 
-/**
- * The workflow platform's own diagram, drawn into this component's elements: pinch and pan on a phone, the version's
- * figures when it is running, its differences from the other version, and comment counts. It is drawn again when the
- * workflow, version, theme or connection changes; comment counts change in place. The website draws it directly and
- * the app inside its webview (`WorkflowDiagramDom.tsx`), so both run this one renderer.
- */
 export function DiagramCanvas(props: DiagramCanvasProps) {
+  const [inspecting, setInspecting] = useState(false);
+  return <>
+    <button type="button" aria-pressed={inspecting} onClick={() => setInspecting(!inspecting)}
+      style={{ alignSelf: "flex-start", margin: "0 16px", padding: "8px 12px", color: "inherit", background: "transparent", border: "1px solid", borderRadius: 8, cursor: "pointer" }}>
+      {inspecting ? "Back to activity" : props.source.kind === "live" ? "Inspect runs and access" : "Inspect definition and access"}
+    </button>
+    {inspecting ? <InspectionCanvas {...props} /> : <ActivityCanvas {...props} />}
+  </>;
+}
+
+/** Load the detailed panels, transcripts and all-time charts only while the reader is inspecting the workflow. */
+function InspectionCanvas(props: DiagramCanvasProps) {
   const canvas = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLSelectElement>(null);

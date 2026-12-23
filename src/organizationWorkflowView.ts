@@ -1,4 +1,4 @@
-import type { SpendingLimit } from "@jive-sh/workflow-platform";
+import type { SpendingLimit, WorkflowGraph } from "@jive-sh/workflow-platform";
 import { makeFunctionReference } from "convex/server";
 import { organizationServerOf, useOrganizationServerQuery, type OrganizationServerRead } from "./organizationConnectorsData";
 import { Problem } from "./problem";
@@ -61,9 +61,6 @@ export interface ProposalSummary {
   readonly updatedAt: number;
 }
 
-/** A workflow's graph, as the workflow platform keeps it; the diagram reads it, the page only passes it on. */
-export type WorkflowGraphData = { readonly name: string } & Readonly<Record<string, unknown>>;
-
 /** Which version of a workflow a comment is on. */
 export type CommentVersion = { readonly kind: "current" } | { readonly kind: "proposal"; readonly ref: string };
 
@@ -91,8 +88,8 @@ const workflowPause = makeFunctionReference<"query", Record<string, never>, bool
 const setWorkflowPause = makeFunctionReference<"mutation", { paused: boolean }, null>("workflowView:setWorkflowPause");
 const requirements = makeFunctionReference<"query", { workflow: string }, ReadonlyArray<ResourceRequirement>>("workflows:requirements");
 const proposals = makeFunctionReference<"query", { workflow: string }, ReadonlyArray<ProposalSummary>>("proposals:list");
-const proposal = makeFunctionReference<"query", { workflow: string; ref: string }, (ProposalSummary & { readonly graph: WorkflowGraphData }) | null>("proposals:get");
-const registered = makeFunctionReference<"query", { workflow: string }, { readonly graph: WorkflowGraphData; readonly version: string } | null>("workflowView:workflow");
+const proposal = makeFunctionReference<"query", { workflow: string; ref: string }, (ProposalSummary & { readonly graph: WorkflowGraph }) | null>("proposals:get");
+const registered = makeFunctionReference<"query", { workflow: string }, { readonly graph: WorkflowGraph; readonly version: string } | null>("workflowView:workflow");
 const comments = makeFunctionReference<"query", { workflow: string; version: CommentVersion }, ReadonlyArray<ElementComments>>("workflowComments:list");
 const addComment = makeFunctionReference<"mutation", { workflow: string; version: CommentVersion; element: string; conversation?: string; text: string }, { readonly comment: string }>("workflowComments:add");
 const setBudgets = makeFunctionReference<"mutation", { workflow: string; budgets: { agents: number; cpu: number } }, null>("workflowView:setBudgets");
@@ -106,6 +103,7 @@ const react = makeFunctionReference<"mutation", { comment: string; emoji: string
 
 /** The dashboard's reads on the organization's server, by the names the workflow platform's `WorkforceQueries` gives them. */
 export const WORKFLOW_VIEW_QUERIES = {
+  activityRuntime: "workflowView:activityRuntime",
   workflow: "workflowView:workflow",
   counts: "workflowView:counts",
   tasksAt: "workflowView:tasksAt",
@@ -162,7 +160,7 @@ export function useRegisteredGraph(organization: Org, workflow: string | undefin
 }
 
 /** Reads the graph of one workflow under a proposal's ref, for its sub-workflows; null when there is none. */
-export async function readProposalGraph(organization: Org, input: { readonly workflow: string; readonly ref: string }): Promise<WorkflowGraphData | null> {
+export async function readProposalGraph(organization: Org, input: { readonly workflow: string; readonly ref: string }): Promise<WorkflowGraph | null> {
   const client = organizationServerOf(organization);
   if (client === undefined) throw new Problem("Workflows unavailable");
   return (await client.query(proposal, input))?.graph ?? null;
