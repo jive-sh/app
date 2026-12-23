@@ -192,6 +192,7 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
   const proposals = allProposals.filter((one) => one.ref !== currentVersion);
   const proposal = proposals.find((one) => one.ref === focus.version);
   const subSteps = focus.subSteps ?? [];
+  const [panGroup] = useState<NonNullable<WorkflowDiagramProps["panGroup"]>>(() => new Set());
   const [showing, setShowing] = useState<Showing>(focus.version === currentVersion ? "current" : "proposed");
   // The proposal compared: the one the address names, else the newest.
   const compared: ProposalSummary | undefined = proposal ?? proposals[0];
@@ -266,7 +267,7 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
               : <SideDiagram organization={organization} workflow={name} live={installed} side={side} dark={scheme === "dark"} graph={read.data.graph}
               address={workflowAddress(organization.name, { ...focus, version: versionOfSide(side) })}
               compare={showing !== "current" && runningGraph && proposedGraph ? { current: runningGraph, proposed: proposedGraph, side } : undefined}
-              innerGraphs={innerGraphs}
+              panGroup={showing === "both" ? panGroup : undefined} innerGraphs={innerGraphs}
               version={versionOfSide(side)} onElement={open(side)}
               onOpenSubWorkflow={(step) => onFocus(atSubSteps({ workflow: name, version: versionOfSide(side) }, [step]))} />}
           </YStack>;
@@ -310,6 +311,7 @@ function SideDiagram(props: {
   readonly address: string;
   readonly graph: WorkflowGraph;
   readonly compare?: WorkflowDiagramProps["compare"];
+  readonly panGroup?: WorkflowDiagramProps["panGroup"];
   readonly innerGraphs: Readonly<Record<string, WorkflowGraph>>;
   readonly onElement: (element: TappedElement) => void;
   readonly onOpenSubWorkflow: (step: string) => void;
@@ -328,7 +330,7 @@ function SideDiagram(props: {
           onPress={() => props.onOpenSubWorkflow(id)}>{`Open ${workflowWords(id)}`}</ActionButton>)}
       </XStack>
     </YStack>}
-    <WorkflowDiagram organization={props.organization} workflow={props.workflow} source={source}
+    <WorkflowDiagram organization={props.organization} workflow={props.workflow} source={source} panGroup={props.panGroup}
       {...(compare === undefined ? {} : { compare })} commentCounts={counts} onElement={props.onElement}
       onOpenSubWorkflow={props.onOpenSubWorkflow} dark={props.dark} address={props.address} />
     <WorkflowRetention graph={graph} />

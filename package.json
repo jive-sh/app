@@ -2,24 +2,25 @@
   "$schema": "./package.schema.json",
   "name": "@jive-sh/app",
   "description": "Jive's website at jive.sh and its Android app: one Expo app that signs people in with their jive.sh passkey and approves a program's sign-in, on the web or from a phone notification, calling @jive-sh/server through its published client.",
-  "version": "0.64.0",
+  "version": "0.65.0",
   "license": "MIT",
   "private": true,
   "main": "index.ts",
   "scripts": {
     "jive:cicd:get-config": "jive-app-expo cicd get-config",
     "jive:cicd:build": "jive-app-expo cicd build",
-    "jive:cicd:audit": "tsc --noEmit -p tsconfig.json && bun test src && jive-app-expo cicd audit",
+    "jive:cicd:audit": "tsc --noEmit -p tsconfig.json && bun test src && jive-app-expo cicd audit && bun run test:browser e2e/publicReview.test.ts e2e/workflowPage.test.ts",
     "jive:cicd:deploy:plan": "jive-app-expo cicd deploy-plan",
     "jive:cicd:upload-artifacts": "jive-app-expo cicd upload-artifacts",
     "jive:cicd:deploy": "jive-app-expo cicd deploy",
     "dev": "jive-app-expo dev",
     "start": "expo start --web",
-    "test:e2e": "PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers playwright install --only-shell chromium && PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers bun test e2e"
+    "test:e2e": "bun run test:browser e2e",
+    "test:browser": "PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers playwright install --only-shell chromium && PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers bun test"
   },
   "dependencies": {
     "@expo/metro-runtime": "58.0.16",
-    "@jive-sh/workflow-platform": "2.7.0",
+    "@jive-sh/workflow-platform": "3.0.0",
     "@jive-sh/server-client": "0.68.0",
     "@simplewebauthn/browser": "^14.0.0",
     "@tamagui/config": "3.3.3",
@@ -28,10 +29,7 @@
     "@tamagui/scroll-view": "3.3.3",
     "@tamagui/spinner": "3.3.3",
     "@tamagui/stacks": "3.3.3",
-    "bpmn-js": "18.33.1",
-    "bpmn-moddle": "10.3.1",
-    "convex": "^1.48.0",
-    "diagram-js": "15.30.1",
+    "convex": "^1.51.0",
     "elkjs": "0.12.2",
     "expo": "58.0.22",
     "expo-constants": "58.0.14",
@@ -48,8 +46,7 @@
     "react-native-passkeys": "0.4.2",
     "react-native-web": "0.21.4",
     "react-native-webview": "14.0.1",
-    "tamagui": "3.3.3",
-    "tiny-svg": "4.1.4"
+    "tamagui": "3.3.3"
   },
   "devDependencies": {
     "@effect/platform-bun": "4.1.2",

@@ -96,7 +96,10 @@ interface DrawnDiagram {
   visibleShapes: number;
   entryVisible: boolean;
   hasRuntime: boolean;
-  canvas: { width: number; height: number; top: number; bottom: number } | undefined;
+  canvas?: { width: number; height: number; top: number; bottom: number };
+  scrollTop: number;
+  scale: number;
+  zoomIn?: { x: number; y: number };
   text: string;
 }
 async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
@@ -110,7 +113,11 @@ async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
   return await evaluate(page.webSocketDebuggerUrl, [
     "(() => {",
     "const root = document.querySelector('.jive-activity > div')?.shadowRoot;",
-    "const canvas = root?.querySelector('.canvas')?.getBoundingClientRect();",
+    "const scroller = root?.querySelector('.canvas');",
+    "const canvas = scroller?.getBoundingClientRect();",
+    "const flow = scroller?.querySelector('.flow:not(.measuring)');",
+    "const plus = root?.querySelector('button[aria-label=\"Zoom in\"]')?.getBoundingClientRect();",
+    "const zoomIn = plus && { x: plus.x + plus.width / 2, y: plus.y + plus.height / 2 };",
     "const entry = root?.querySelector('.flow:not(.measuring) [data-step=decide]')?.getBoundingClientRect();",
     "const entryVisible = !!(entry && canvas && entry.left >= canvas.left && entry.right <= canvas.right && entry.top >= canvas.top && entry.bottom <= canvas.bottom);",
     "const hasRuntime = !!root?.querySelector('.workflow-summary')?.textContent.includes('0 arrivals') && !root?.querySelector('.flow.measuring');",
@@ -120,6 +127,7 @@ async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
     "&& rect.right > Math.max(0, canvas.left) && rect.left < Math.min(innerWidth, canvas.right); }).length : 0;",
     "return { url: location.href, ready: document.readyState, rootChildren: document.getElementById('root')?.childElementCount,",
     "hostOS: window.$$EXPO_DOM_HOST_OS, width: innerWidth, height: innerHeight, bodyHeight: document.body?.clientHeight,",
+    "zoomIn, scrollTop: scroller?.scrollTop, scale: flow && flow.getBoundingClientRect().width / flow.offsetWidth,",
     "shapes: shapes.length, visibleShapes, entryVisible, hasRuntime, canvas: canvas?.toJSON(), text: root?.querySelector('.editor')?.innerText.slice(0, 1500) }; })()",
   ].join(" ")) as DrawnDiagram | undefined;
 }
@@ -129,13 +137,13 @@ const visibleCanvasHeight = 120;
 const drawsInFrame = (diagram: DrawnDiagram | undefined) => diagram !== undefined && diagram.hasRuntime && diagram.entryVisible && diagram.visibleShapes > 2 &&
   diagram.canvas !== undefined && diagram.canvas.height >= visibleCanvasHeight && diagram.canvas.width > 0;
 
-async function waitForDiagram() {
+async function waitForDiagram(ready: (diagram: DrawnDiagram) => boolean = drawsInFrame) {
   const deadline = Date.now() + 35000;
   let latest: DrawnDiagram | undefined;
   while (Date.now() < deadline) {
     try {
       latest = await inspectDiagram() ?? latest;
-      if (drawsInFrame(latest)) break;
+      if (latest && ready(latest)) break;
     } catch (error) {
       console.log(String(error));
     }
@@ -167,11 +175,26 @@ try {
   const webView = boundsOf(xml.match(/<node [^>]*class="android\.webkit\.WebView"[^>]*>/)?.[0] ?? "");
   const topHasFigure = webView !== undefined && diagram?.canvas !== undefined &&
     (webView.bottom - webView.top) / ((webView.right - webView.left) / diagram.width) - diagram.canvas.top >= visibleCanvasHeight;
-  if (graphReads < 1 || activityReads < 1 || !drawsInFrame(diagram) || !topHasFigure) {
+  if (graphReads < 1 || activityReads < 1 || !drawsInFrame(diagram) || !topHasFigure || !webView || !diagram?.canvas || !diagram.zoomIn) {
     for (let step = 0; step < 5; step++) await shell("input", "swipe", "410", "1500", "410", "650", "350");
     await capture("comment-answering-figures");
     throw new Error("The registered commentAnswering diagram is absent from the top of the 412 × 915 Android screen");
   }
+
+  // Drive the native touch path. A DOM event alone would bypass the surrounding Android ScrollView.
+  const pixels = (webView.right - webView.left) / diagram.width;
+  const screenY = (y: number) => String(Math.round(webView.top + y * pixels));
+  const x = String(Math.round((webView.left + webView.right) / 2));
+  await shell("input", "swipe", x, screenY(diagram.canvas.top + 100), x, screenY(diagram.canvas.top + 20), "350");
+  const panned = await waitForDiagram(frame => frame.scrollTop > diagram.scrollTop);
+  if (!panned || !(panned.scrollTop > diagram.scrollTop)) throw new Error("Swiping inside the diagram did not pan it");
+  await shell("input", "tap", String(Math.round(webView.left + diagram.zoomIn.x * pixels)), screenY(diagram.zoomIn.y));
+  const zoomed = await waitForDiagram(frame => frame.scale > diagram.scale);
+  await Bun.write(evidence + "gestures.json", JSON.stringify({ panned, zoomed }, null, 2));
+  if (!zoomed || !(zoomed.scale > diagram.scale)) throw new Error("Tapping Zoom in did not enlarge the workflow");
+  const after = await capture("zoomed");
+  const bounds = boundsOf(after.match(/<node [^>]*class="android\.webkit\.WebView"[^>]*>/)?.[0] ?? "");
+  if (bounds?.top !== webView.top) throw new Error("A diagram gesture moved the Android page");
 } catch (error) {
   await capture("failure").catch(() => undefined);
   console.error(error);

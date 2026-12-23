@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { checkLinkedPanes, dragUp, pinchOut, viewportOf } from "./support/activityCanvas";
 import { serveWebsite } from "./support/website";
 
 /** `/review/skill-refinement` with no session and no server: today's and the proposed skill refinement, drawn and compared. */
@@ -15,7 +16,7 @@ const views = [
 test.each(views)("public review at $width px, $scheme", async ({ width, height, scheme }) => {
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { origin } = yield* serveWebsite();
-    const { page, pageErrors } = yield* openWebsiteInBrowser({
+    const { page, pageErrors, authenticator } = yield* openWebsiteInBrowser({
       origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
     });
     const folder = ".e2e/public-review";
@@ -33,116 +34,94 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await activity.getByText("Task counts and metrics unavailable", { exact: true }).waitFor();
       expect(await visible.getByText(/queued unavailable|running unavailable|not measured/i).count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await shot("activity");
-      await visible.locator("[data-step=judge] .copy").click();
+      const canvas = activity.locator(".canvas");
+      const zoom = activity.getByRole("group", { name: "Diagram zoom" });
+      const reset = zoom.getByRole("button", { name: "Reset zoom" });
+      const judge = visible.locator("[data-step=judge] .copy");
       const tapped = page.getByRole("region", { name: "Tapped element" });
-      await tapped.getByText("Step: Judge", { exact: true }).waitFor();
+      await zoom.scrollIntoViewIfNeeded();
+      expect(await zoom.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        return bounds.left >= 0 && bounds.right <= innerWidth;
+      })).toBe(true);
+      await shot("activity");
+      await zoom.getByRole("button", { name: "Zoom out" }).press("Enter");
+      expect((await viewportOf(canvas)).scale).toBeLessThan(1);
+      await reset.press("Space");
+      expect(await reset.textContent()).toBe("100%");
+      if (width === 390) {
+        await pinchOut({ canvas, devtools: authenticator.devtools });
+        await shot("pinch");
+        await reset.click();
+      }
+
+      await canvas.hover();
+      const pageTop = await canvas.evaluate(element => element.getBoundingClientRect().top);
+      await page.mouse.wheel(0, -120);
+      await page.waitForFunction(button => button.textContent !== "100%", await reset.elementHandle());
+      expect((await viewportOf(canvas)).scale).toBeGreaterThan(1);
+      expect(await canvas.evaluate(element => element.getBoundingClientRect().top)).toBe(pageTop);
+      await reset.click();
+      const path = "step.judge.no winner, a round left>step.draft";
+      const branch = visible.locator(`[data-edge="${path}"]`);
+      await branch.evaluate(element => element.scrollIntoView({ block: "center", inline: "center" }));
+      const wire = visible.locator(`polyline[data-to="line:${path}"]`);
+      const point = await wire.evaluate(element => {
+        if (!(element instanceof SVGPolylineElement)) throw new Error("Missing return path");
+        const matrix = element.getScreenCTM();
+        if (!matrix) throw new Error("Missing wire transform");
+        const { x, y } = element.getPointAtLength(element.getTotalLength() - 12).matrixTransform(matrix);
+        return { x, y };
+      });
+      await page.mouse.move(point.x, point.y);
+      const traced = visible.locator("polyline.traced");
+      expect(await traced.evaluateAll(lines => lines.map(line => ({
+        from: line.getAttribute("data-from"), to: line.getAttribute("data-to"),
+      })))).toEqual(expect.arrayContaining([
+        { from: "node:judge", to: "decision:judge" },
+        { from: "decision:judge", to: "line:" + path },
+        { from: "line:" + path, to: "merge:draft" },
+        { from: "merge:draft", to: "node:draft" },
+      ]));
+      expect(await traced.count()).toBe(4);
+      await shot("traced");
+      await page.mouse.move(0, 0);
+      expect(await traced.count()).toBe(0);
+
+      const draft = visible.locator("[data-step=draft] .copy");
+      const annotation = visible.getByRole("button", { name: /draft · 0 comments/i });
+      for (const target of [judge, draft, annotation]) {
+        await target.evaluate(element => element.scrollIntoView({ block: "center", inline: "center" }));
+        const before = await viewportOf(canvas);
+        await dragUp(target);
+        expect((await viewportOf(canvas)).top - before.top).toBeCloseTo(64, 0);
+        expect(await tapped.count()).toBe(0);
+        expect(await page.getByRole("navigation", { name: "Workflows shown" }).count()).toBe(0);
+      }
+      await annotation.click();
+      await tapped.getByText("Step: Draft", { exact: true }).waitFor();
       await tapped.getByRole("button", { name: "Close", exact: true }).click();
-      await visible.locator("[data-step=draft] .copy").click();
+      await judge.click();
+      await tapped.getByText("Step: Judge", { exact: true }).waitFor();
+      expect(await judge.getAttribute("aria-pressed")).toBe("true");
+      await page.locator(".jive-panel").getByText(/Can use: nothing/).waitFor();
+      await tapped.getByRole("button", { name: "Close", exact: true }).click();
+      await draft.click();
       await page.getByRole("navigation", { name: "Workflows shown" }).getByText(/New workflow/).waitFor();
       await visible.locator("[data-step=write] .copy").click();
       await tapped.getByText("Step: Write", { exact: true }).waitFor();
       await tapped.getByRole("button", { name: "Close", exact: true }).click();
       await page.getByRole("button", { name: "Back to Skill refinement" }).click();
-      await activity.locator(".jive-added").first().waitFor();
-      await page.getByRole("button", { name: "Inspect definition and access" }).click();
-      await page.locator(".jive-added-tag").first().waitFor({ timeout: 30_000 });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.waitForTimeout(800);
-      await shot("proposed");
-      await page.evaluate(() => {
-        const judge = [...document.querySelectorAll(".djs-shape")].find((node) => (node.textContent ?? "").trim() === "Judge");
-        judge?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      });
-      const bar = page.getByRole("region", { name: "Tapped element" });
-      await bar.getByText("Step: Judge", { exact: true }).waitFor();
-      const outline = page.locator(".jive-selected.djs-shape > .djs-outline");
-      expect(await outline.evaluate((element) => {
-        const style = getComputedStyle(element);
-        return { visibility: style.visibility, dashes: style.strokeDasharray };
-      })).toEqual({ visibility: "visible", dashes: "none" });
-      const selection = await outline.boundingBox();
-      const frame = await page.locator(".jive-canvas").boundingBox();
-      if (selection === null || frame === null) throw new Error("The selected element or diagram frame is missing");
-      await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
-      await page.mouse.wheel(
-        (selection.x + selection.width / 2 - frame.x - frame.width / 2) / 0.75,
-        (selection.y + selection.height / 2 - frame.y - frame.height / 2) / 0.75,
-      );
-      await page.waitForFunction(() => {
-        const selection = document.querySelector(".jive-selected.djs-shape")?.getBoundingClientRect();
-        const frame = document.querySelector(".jive-canvas")?.getBoundingClientRect();
-        return selection && frame && selection.left >= frame.left && selection.right <= frame.right
-          && selection.top >= frame.top && selection.bottom <= frame.bottom;
-      });
-      await shot("tapped");
-      await bar.getByRole("button", { name: "Close", exact: true }).click();
-      await page.locator(".djs-shape").filter({ hasText: /^Draft$/ }).dispatchEvent("click");
-      await page.getByRole("navigation", { name: "Workflows shown" }).getByText("New workflow", { exact: true }).waitFor();
-      expect(await page.locator(".djs-shape.jive-added .djs-visual > :first-child").first().evaluate(
-        (element) => getComputedStyle(element).strokeDasharray,
-      )).toBe("10px, 5px");
-      expect(await page.getByText("New workflow", { exact: true }).count()).toBe(1);
-      expect(await page.locator(".jive-mark-tag").count()).toBe(0);
-      await shot("draft");
-      await page.getByRole("button", { name: "Back to Skill refinement" }).click();
-      await page.locator(".jive-added-tag").first().waitFor();
+      expect(await visible.locator(".jive-added").first().evaluate(element => getComputedStyle(element).outlineStyle)).toBe("dashed");
       await page.getByRole("radio", { name: "Today", exact: true }).click();
-      await activity.locator(".jive-removed").first().waitFor();
-      await page.getByRole("button", { name: "Inspect definition and access" }).click();
-      await page.locator(".jive-removed-tag").first().waitFor({ timeout: 30_000 });
-      await page.waitForTimeout(800);
-      await shot("today");
+      expect(await visible.locator(".jive-removed").first().evaluate(element => getComputedStyle(element).outlineStyle)).toBe("dotted");
       if (width >= 1000) {
         await page.getByRole("radio", { name: "Side by side", exact: true }).click();
-        await page.getByRole("button", { name: "Back to activity" }).click();
-        await visible.nth(1).waitFor();
-        const scrollers = activity.locator(".canvas");
-        await scrollers.first().evaluate(element => element.scrollBy(0, 128));
-        await scrollers.last().evaluate(element => new Promise<void>(resolve => {
-          if (element.scrollTop === 128) resolve();
-          else element.addEventListener("scroll", () => resolve(), { once: true });
-        }));
-        expect(await scrollers.evaluateAll(nodes => nodes.map(node => node.scrollTop))).toEqual([128, 128]);
+        await checkLinkedPanes(activity);
         await shot("activity-side-by-side");
-        await page.getByRole("button", { name: "Inspect definition and access" }).first().click();
-        await page.getByRole("button", { name: "Inspect definition and access" }).click();
-        const viewports = page.locator(".jive-canvas svg > .viewport");
-        await viewports.nth(1).waitFor();
-        await page.locator(".jive-added-tag").first().waitFor();
-        await page.locator(".jive-removed-tag").first().waitFor();
-        const positions = () => viewports.evaluateAll((nodes) => nodes.map((node) => {
-          const matrix = node instanceof SVGGraphicsElement ? node.getCTM() : null;
-          if (matrix === null) throw new Error("The diagram viewport has no transform");
-          return { x: matrix.e, y: matrix.f, scale: matrix.a };
-        }));
-        for (const side of [0, 1]) {
-          await viewports.nth(side).locator("..").focus();
-          const canvas = await page.locator(".jive-canvas").nth(side).boundingBox();
-          if (canvas === null) throw new Error("The diagram canvas is missing");
-          const before = await positions();
-          await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
-          await page.mouse.down();
-          await page.mouse.move(canvas.x + canvas.width / 2 + 48, canvas.y + canvas.height / 2 + 32, { steps: 4 });
-          await page.mouse.up();
-          const after = await positions();
-          for (const [index, position] of after.entries()) {
-            expect(position.x - before[index]!.x).toBeCloseTo(48, 0);
-            expect(position.y - before[index]!.y).toBeCloseTo(32, 0);
-            expect(position.scale).toBe(before[index]!.scale);
-          }
-        }
-        const proposed = (await positions())[1];
-        await page.getByRole("button", { name: "Fit the whole diagram" }).first().click();
-        expect((await positions())[1]).toEqual(proposed);
-        await shot("side-by-side");
       }
-      // Comment opens the element's thread on jive-sh's Workflows tab, which asks a signed-out visitor to sign in first.
-      await page.evaluate(() => {
-        const judge = [...document.querySelectorAll(".djs-shape")].find((node) => (node.textContent ?? "").trim() === "Judge");
-        judge?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      });
-      await page.getByRole("region", { name: "Tapped element" }).getByRole("link", { name: "Comment on Judge" }).click();
+      await judge.first().click();
+      await tapped.getByRole("link", { name: /Comment on Judge/i }).click();
       await page.waitForURL(/\/organizations\?name=jive-sh&tab=workflows&workflow=skillRefinement&version=main&element=step%3Ajudge$/);
     });
     expect(pageErrors).toEqual([]);

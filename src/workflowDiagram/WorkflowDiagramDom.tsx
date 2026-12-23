@@ -1,8 +1,10 @@
 "use dom";
 
 import { ConvexClient } from "convex/browser";
-import type { DOMProps } from "expo/dom";
-import { useEffect, useMemo, useState } from "react";
+import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from "expo/dom";
+import { useEffect, useMemo, useState, type Ref } from "react";
+import type { DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
+import { usePanRelay, type PanDelta } from "./usePanRelay";
 import { DiagramCanvas } from "./DiagramCanvas";
 import type { TappedElement, WorkflowDiagramProps } from "./interface";
 
@@ -13,6 +15,8 @@ import type { TappedElement, WorkflowDiagramProps } from "./interface";
  * organization's server, so the session token stays in the app's keystore.
  */
 export default function WorkflowDiagramDom(props: {
+  readonly ref: Ref<DOMImperativeFactory>;
+  readonly onPan?: (delta: PanDelta) => Promise<void>;
   readonly workflow: string;
   /** The organization's server, for a live source. */
   readonly server?: { readonly organization: string; readonly url: string };
@@ -27,7 +31,14 @@ export default function WorkflowDiagramDom(props: {
   readonly onOpenSubWorkflow?: (step: string) => Promise<void>;
   readonly dom?: DOMProps;
 }) {
-  const [problem, setProblem] = useState<string>();
+  const [group] = useState<DiagramPanGroup>(() => new Set());
+  const panGroup = props.onPan === undefined ? undefined : group;
+  const receive = usePanRelay({ group: panGroup, send: delta => void props.onPan?.(delta) });
+  useDOMImperativeHandle<DOMImperativeFactory>(props.ref, () => ({
+    pan(dx, dy) {
+      if (typeof dx === "number" && typeof dy === "number") receive({ dx, dy });
+    },
+  }), [receive]);
   const counts = useMemo(() => new Map(Object.entries(props.commentCounts)), [props.commentCounts]);
   const { organization, url } = props.server ?? {};
   const getAccessToken = props.getAccessToken;
@@ -48,11 +59,10 @@ export default function WorkflowDiagramDom(props: {
 
   return (
     <div className="jive-workflow-diagram" style={{ display: "flex", flexDirection: "column", width: "100%", gap: 12, padding: "8px 0", fontFamily: "sans-serif" }}>
-      {problem === undefined ? null : <p style={{ margin: "0 16px", fontSize: 14 }}>{`Couldn’t draw the diagram: ${problem}`}</p>}
-      <DiagramCanvas workflow={props.workflow} source={props.source} {...(props.compare === undefined ? {} : { compare: props.compare })}
+      <DiagramCanvas panGroup={panGroup} workflow={props.workflow} source={props.source} {...(props.compare === undefined ? {} : { compare: props.compare })}
         commentCounts={counts} onElement={(tapped) => void props.onElement(tapped)}
         {...(props.onOpenSubWorkflow === undefined ? {} : { onOpenSubWorkflow: (step: string) => void props.onOpenSubWorkflow?.(step) })}
-        dark={props.dark} connection={connection} onProblem={setProblem} />
+        dark={props.dark} connection={connection} />
     </div>
   );
 }

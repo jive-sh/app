@@ -1,13 +1,15 @@
-import "bpmn-js/dist/assets/diagram-js.css";
-import "bpmn-js/dist/assets/bpmn-js.css";
 import "@jive-sh/workflow-platform/dashboard/dashboard.css";
-import { graphDifferences, mountWorkflowView, type WorkflowView, type WorkforceQueries } from "@jive-sh/workflow-platform/dashboard/index.ts";
+import { activityOfGraph, type WorkflowGraph } from "@jive-sh/workflow-platform";
+import {
+  graphDifferences, mountActivity, mountWorkflowInspection, workflowWords,
+  type ActivityData, type ActivitySelection, type ActivityView, type WorkforceQueries,
+} from "@jive-sh/workflow-platform/dashboard/index.ts";
 import type { ConvexClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
 import { useEffect, useRef, useState } from "react";
 import { WORKFLOW_VIEW_QUERIES } from "../organizationWorkflowView";
-import type { TappedElement, WorkflowDiagramProps } from "./interface";
-import { ActivityCanvas } from "./ActivityCanvas";
+import { followActivity } from "./activityRuntime";
+import type { WorkflowDiagramProps } from "./interface";
 
 /** The organization's member reads, under the names the dashboard calls them by. */
 const QUERIES: WorkforceQueries = {
@@ -24,129 +26,110 @@ const QUERIES: WorkforceQueries = {
  * session, the app's webview by asking the app for each token. `key` names the server and account, so a new one draws
  * the diagram again.
  */
-export interface DiagramConnection {
+interface DiagramConnection {
   readonly key: string;
   readonly open: () => ConvexClient;
 }
 
-export type DiagramCanvasProps = Pick<WorkflowDiagramProps, "workflow" | "source" | "compare" | "panGroup" | "commentCounts" | "onElement" | "onOpenSubWorkflow" | "dark"> & {
-  /** Live measurements and run inspection require the organization's connection. */
+type DiagramCanvasProps = Pick<WorkflowDiagramProps, "workflow" | "source" | "compare" | "panGroup" | "commentCounts" | "onElement" | "onOpenSubWorkflow" | "dark"> & {
+  /** Live measurements and run inspection share the organization's connection. */
   readonly connection: DiagramConnection | undefined;
-  /** Why the diagram couldn't be drawn, or undefined once it is. */
-  readonly onProblem: (problem: string | undefined) => void;
 };
 
+interface Child {
+  readonly step: string;
+  readonly name: string;
+}
+
+/** An organization routes child workflows by address. A signed-out review stays inside its published graphs. */
 export function DiagramCanvas(props: DiagramCanvasProps) {
-  const [inspecting, setInspecting] = useState(false);
+  const [trail, setTrail] = useState<readonly Child[]>([]);
+  const name = trail.at(-1)?.name ?? props.workflow;
+  const graph = props.source.kind === "live" ? props.source.graph : props.source.graphs[name];
+  const back = trail.at(-2)?.name ?? props.workflow;
+  const other = props.compare?.otherGraphs?.[name];
+  const comparison = trail.length === 0 ? props.compare
+    : other === undefined || graph === undefined ? undefined
+    : props.compare?.side === "current" ? { side: "current" as const, current: graph, proposed: other }
+    : { side: "proposed" as const, current: other, proposed: graph };
+
   return <>
-    <button type="button" aria-pressed={inspecting} onClick={() => setInspecting(!inspecting)}
-      style={{ alignSelf: "flex-start", margin: "0 16px", padding: "8px 12px", color: "inherit", background: "transparent", border: "1px solid", borderRadius: 8, cursor: "pointer" }}>
-      {inspecting ? "Back to activity" : props.source.kind === "live" ? "Inspect runs and access" : "Inspect definition and access"}
-    </button>
-    {inspecting ? <InspectionCanvas {...props} /> : <ActivityCanvas {...props} />}
+    {trail.length === 0 ? null : <nav aria-label="Workflows shown" style={{ margin: "0 16px" }}>
+      <button type="button" onClick={() => setTrail(trail.slice(0, -1))}>Back to {workflowWords(back)}</button>
+      {" "}{[props.workflow, ...trail.map(child => child.name)].map(workflowWords).join(" › ")}
+      {other === undefined && props.compare?.side === "proposed" ? " · New workflow" : null}
+    </nav>}
+    {graph === undefined ? <p>Sub-workflow unavailable</p> : <ActivityDiagram {...props} graph={graph} compare={comparison}
+      onElement={element => props.onElement(trail.length === 0 ? element : { ...element, subSteps: trail.map(child => child.step) })}
+      onNavigate={child => setTrail([...trail, child])} />}
   </>;
 }
 
-/** Load the detailed panels, transcripts and all-time charts only while the reader is inspecting the workflow. */
-function InspectionCanvas(props: DiagramCanvasProps) {
-  const canvas = useRef<HTMLDivElement>(null);
+function ActivityDiagram(props: DiagramCanvasProps & { readonly graph: WorkflowGraph; readonly onNavigate: (child: Child) => void }) {
+  const host = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLSelectElement>(null);
   const pie = useRef<HTMLDivElement>(null);
-  const view = useRef<WorkflowView | null>(null);
-  const onElement = useRef(props.onElement);
-  onElement.current = props.onElement;
-  const onOpenSubWorkflow = useRef(props.onOpenSubWorkflow);
-  onOpenSubWorkflow.current = props.onOpenSubWorkflow;
-  const onProblem = useRef(props.onProblem);
-  onProblem.current = props.onProblem;
-  const connection = useRef(props.connection);
-  connection.current = props.connection;
-  const routesSubWorkflows = props.onOpenSubWorkflow !== undefined;
-  const counts = useRef(props.commentCounts);
-  counts.current = props.commentCounts;
-  const connectionKey = props.connection?.key;
-  const sourceKey = JSON.stringify(props.source);
-  const compareKey = JSON.stringify(props.compare ?? null);
-
+  const view = useRef<ActivityView | null>(null);
+  const renderedCounts = useRef(props.commentCounts);
+  const latest = useRef(props);
+  latest.current = props;
+  const definition = JSON.stringify(props.graph);
+  const comparison = JSON.stringify(props.compare);
+  const live = props.source.kind === "live";
   useEffect(() => {
-    if (canvas.current === null || panel.current === null || picker.current === null || pie.current === null) return;
-    if (props.source.kind === "live" && connection.current === undefined) return;
-    const elements = { canvas: canvas.current, panel: panel.current, picker: picker.current, pie: pie.current };
-    const frame = elements.canvas.parentElement;
-    if (frame === null) return;
-    let cancelled = false;
-    let waitingForLayout = true;
-    let client: ConvexClient | undefined;
-    onProblem.current(undefined);
-
-    const mountWhenLaidOut = () => {
-      // During the Android WebView's first layout, the 75% touch frame rounds down to zero at a height of one pixel.
-      if (!waitingForLayout || frame.clientWidth === 0 || window.innerHeight < 2) return;
-      stopWaitingForLayout();
-      client = props.source.kind === "live" ? connection.current?.open() : undefined;
-      const common = {
-        workflow: props.workflow,
-        elements,
-        dark: props.dark,
-        touch: true,
-        // The page heads itself with the workflow's description, so the diagram leaves its own copy out.
-        showDescription: false,
-        ...(props.compare === undefined ? {} : {
-          compare: {
-            differences: graphDifferences({ current: props.compare.current, proposed: props.compare.proposed }),
-            side: props.compare.side,
-            ...(props.compare.otherGraphs === undefined ? {} : { otherGraphs: props.compare.otherGraphs }),
-          },
-        }),
-        ...(props.panGroup === undefined ? {} : { panGroup: props.panGroup }),
-        ...(routesSubWorkflows ? { onOpenSubWorkflow: (step: string) => onOpenSubWorkflow.current?.(step) } : {}),
-        comments: { counts: counts.current as ReadonlyMap<never, number>, onOpen: (tapped: TappedElement) => onElement.current(tapped) },
-      };
-      const mounting = client !== undefined ? mountWorkflowView({ ...common, client, queries: QUERIES }) : props.source.kind === "static" ? mountWorkflowView({ ...common, graphs: props.source.graphs }) : undefined;
-      mounting?.then(
-        (mounted) => {
-          if (cancelled) mounted.destroy();
-          else {
-            view.current = mounted;
-            mounted.setCommentCounts({ workflow: props.workflow, counts: counts.current as ReadonlyMap<never, number> });
-          }
-        },
-        (cause: unknown) => {
-          if (!cancelled) onProblem.current(cause instanceof Error ? cause.message : String(cause));
-        },
-      );
+    const element = host.current;
+    if (element === null || panel.current === null || picker.current === null || pie.current === null) return;
+    const { graph, compare, connection, panGroup, dark } = latest.current;
+    const workflow = activityOfGraph(graph);
+    const comparison = compare === undefined ? undefined : { differences: graphDifferences(compare), side: compare.side };
+    const client = live ? connection?.open() : undefined;
+    const inspection = mountWorkflowInspection({
+      graph, dark, compare: comparison,
+      elements: { panel: panel.current, picker: picker.current, pie: pie.current },
+      ...(client === undefined ? {} : { client, queries: QUERIES }),
+    });
+    const onComment = (selection: ActivitySelection) => {
+      inspection.select(selection);
+      latest.current.onElement(selection);
     };
-    const observer = new ResizeObserver(mountWhenLaidOut);
-    const stopWaitingForLayout = () => {
-      waitingForLayout = false;
-      observer.disconnect();
-      window.removeEventListener("resize", mountWhenLaidOut);
+    const onSelect = (selection: ActivitySelection) => {
+      const step = graph.steps.find(candidate => selection.key === `step:${candidate.id}`);
+      if (step?.workflow === undefined) return onComment(selection);
+      if (latest.current.onOpenSubWorkflow !== undefined) latest.current.onOpenSubWorkflow(step.id);
+      else latest.current.onNavigate({ step: step.id, name: step.workflow.name });
     };
-    observer.observe(frame);
-    window.addEventListener("resize", mountWhenLaidOut);
-    mountWhenLaidOut();
+    const data: ActivityData = {
+      workflow, dark, onComment, onSelect, compare: comparison,
+    };
+    renderedCounts.current = latest.current.commentCounts;
+    const mounted = mountActivity({ ...data, element, panGroup, commentCounts: renderedCounts.current });
+    // The Expo WebView grows with its contents. Limit the canvas independently of that measurement.
+    mounted.scroller.style.maxHeight = "min(640px, 75svh)";
+    view.current = mounted;
+    const stop = client === undefined ? undefined : followActivity({
+      client, workflow: graph.name,
+      onSnapshot: runtime => mounted.update({ ...data, runtime, commentCounts: latest.current.commentCounts }),
+      onError: () => mounted.update({ ...data, commentCounts: latest.current.commentCounts }),
+    });
     return () => {
-      cancelled = true;
-      stopWaitingForLayout();
-      view.current?.destroy();
-      view.current = null;
+      stop?.();
+      inspection.destroy();
       void client?.close();
-      for (const element of Object.values(elements)) element.replaceChildren();
+      mounted.destroy();
+      view.current = null;
     };
-    // The source and comparison are compared by value, so a new object with the same graphs draws nothing again.
-  }, [props.workflow, props.dark, props.panGroup, sourceKey, compareKey, connectionKey, routesSubWorkflows]);
+  }, [definition, comparison, live, props.connection?.key, props.dark, props.panGroup]);
 
   useEffect(() => {
-    view.current?.setCommentCounts({ workflow: props.workflow, counts: props.commentCounts as ReadonlyMap<never, number> });
-  }, [props.commentCounts, props.workflow]);
-
-  return (
-    <>
-      <select ref={picker} aria-label="Figure" style={{ alignSelf: "flex-start", margin: "0 16px", fontSize: 15, padding: "6px 8px" }} />
-      <div style={{ overflowX: "auto" }}><div ref={canvas} /></div>
-      <div ref={pie} style={{ padding: "0 16px" }} />
-      <div ref={panel} style={{ margin: "0 16px" }} />
-    </>
-  );
+    if (props.commentCounts === renderedCounts.current) return;
+    renderedCounts.current = props.commentCounts;
+    view.current?.setCommentCounts(props.commentCounts);
+  }, [props.commentCounts]);
+  return <>
+    <div ref={host} className="jive-activity" style={{ minWidth: 0, width: "100%" }} />
+    <div ref={panel} aria-live="polite" style={{ margin: "0 16px", overflowWrap: "anywhere" }} />
+    <select ref={picker} aria-label="Figure" hidden={!live} style={{ alignSelf: "flex-start", margin: "0 16px", fontSize: 15, padding: "6px 8px" }} />
+    <div ref={pie} style={{ padding: "0 16px" }} />
+  </>;
 }

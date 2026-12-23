@@ -1,10 +1,12 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { activityOfGraph, activityRuntime, jev, type WorkflowGraph } from "@jive-sh/workflow-platform";
+import type { StepStatsResult } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import type { Locator } from "playwright";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { checkLinkedPanes, dragUp, viewportOf } from "./support/activityCanvas";
 import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
 import type { StepRunStats } from "../src/workflowRuns";
 import { serveWebsite } from "./support/website";
@@ -75,14 +77,19 @@ const ref = "mock/skill-refinement-proposed";
 /** Two runs of Judge, the newest still running; the page lists every workflow's newest runs across its steps. */
 const stepRunsAt = (now: number) => [
   { task: "task-2", call: 1, status: "running", startedAt: now - 2 * 60_000, spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
-  { task: "task-1", call: 1, status: "ended", startedAt: now - 9 * 60_000, endedAt: now - 8 * 60_000, endState: "a candidate wins", spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
+  { task: "task-1", call: 1, status: "ended", startedAt: now - 9 * 60_000, endedAt: now - 8 * 60_000, endState: "a candidate wins", spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [{ name: "judge.log", ref: "fixture/judge" }] },
 ];
-const emptyStats: StepRunStats = { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, perTask: { wallSeconds: { median: 0 } } };
-const writtenStats: StepRunStats = {
+type Stats = StepRunStats & StepStatsResult;
+const emptyStats: Stats = {
+  calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, wallSeconds: 0,
+  perTask: { wallSeconds: { median: 0, p90: 0 } },
+  spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 },
+};
+const writtenStats: Stats = {
   ...emptyStats, calls: 1, tasks: 1, endStates: [{ endState: "written", runs: 1 }], filesWritten: 4,
 };
 /** Two running, five went on, two terminal outcomes, one failed and two ended without an end state. */
-const judgeStats: StepRunStats = {
+const judgeStats: Stats = {
   ...emptyStats,
   calls: 12, running: 2, failed: 1, tasks: 9,
   endStates: [
@@ -90,9 +97,9 @@ const judgeStats: StepRunStats = {
     { endState: "no winner, a round left", runs: 2 },
     { endState: "no winner in the last round", runs: 2 },
   ],
-  perTask: { wallSeconds: { median: 240 } },
+  wallSeconds: 2160, perTask: { wallSeconds: { median: 240, p90: 300 } },
 };
-const refinementStats: Readonly<Record<string, StepRunStats>> = { ab: writtenStats, judge: judgeStats };
+const refinementStats: Readonly<Record<string, Stats>> = { ab: writtenStats, judge: judgeStats };
 const counts = { lines: [], steps: [{ step: "judge", tasks: 2 }], ends: [{ end: "installed", tasks: 8 }], budgets: { agents: { inUse: 1, limit: 3 }, cpu: { inUse: 0, limit: 0 } } };
 const views = [
   { width: 390, height: 844, scheme: "light", installed: true },
@@ -117,7 +124,6 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
     const expectDescription = async (section: Locator, text: string) => {
       await section.getByRole("group", { name: "Description", exact: true }).getByText(text, { exact: true }).waitFor();
       expect(await page.getByText(text, { exact: true }).count()).toBe(1);
-      expect(await page.locator(".jive-description").count()).toBe(0);
     };
     /** The description is the first thing in a workflow's section, above its Version, Retention and diagram. */
     const descriptionFirstIn = (section: Locator) => section.evaluate((group) => group.firstElementChild?.getAttribute("aria-label"));
@@ -326,20 +332,16 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await page.goto(workflowUrl);
       const workflow = page.getByRole("group", { name: "Workflow skillRefinement", exact: true });
       const diagram = workflow.locator(".jive-workflow-diagram");
-      await diagram.getByRole("button", { name: "Inspect runs and access" }).dispatchEvent("click");
       await diagram.getByRole("combobox", { name: "Figure" }).waitFor({ state: "attached" });
       await workflow.getByRole("group", { name: "Retention", exact: true }).waitFor({ state: "attached" });
-      expect(await diagram.locator(".djs-container").count()).toBe(0);
 
       // The height can arrive before the width. Keep this same graph and member session throughout the resize.
       await diagram.evaluate((element) => { element.style.width = "0"; });
       await page.setViewportSize({ width, height });
-      expect(await diagram.locator(".djs-container").count()).toBe(0);
       await diagram.evaluate((element) => { element.style.width = ""; });
 
-      await diagram.locator(".djs-shape").filter({ hasText: /^Judge$/ }).first().waitFor({ timeout: 30_000 });
-      expect(await diagram.locator(".jive-canvas").evaluate((canvas) => canvas.clientHeight)).toBeGreaterThan(100);
-      expect(await diagram.getByText(/^Couldn’t draw the diagram/).count()).toBe(0);
+      await diagram.locator(".flow:not(.measuring) [data-step=judge]").waitFor();
+      expect(await diagram.locator(".canvas").evaluate((canvas) => canvas.clientHeight)).toBeGreaterThan(100);
       expect(pageErrors).toEqual([]);
       expect(page.url()).toBe(workflowUrl);
       await diagram.scrollIntoViewIfNeeded();
@@ -384,7 +386,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await expectDescription(notInstalled, descriptions.today);
       if (width >= 1000) {
         await page.getByRole("radio", { name: "Side by side", exact: true }).click();
-        await page.waitForTimeout(1500);
+        await checkLinkedPanes(page.locator(".jive-activity"));
         await shot("side-by-side");
       }
     });
@@ -459,20 +461,38 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         const canvas = workflow.locator(".jive-activity .canvas");
         const flow = canvas.locator(".flow:not(.measuring)");
         await flow.locator(".start").first().waitFor();
-        const before = await canvas.evaluate(element => element.scrollLeft);
-        if (scheme === "dark") await canvas.evaluate(element => element.scrollBy(48, 0));
-        const panned = await canvas.evaluate(element => element.scrollLeft);
+        if (scheme === "dark") {
+          await workflow.getByRole("button", { name: "Zoom in" }).click();
+          const before = await viewportOf(canvas);
+          await dragUp(canvas);
+          expect((await viewportOf(canvas)).top).toBeGreaterThan(before.top);
+        }
+        const panned = await viewportOf(canvas);
         firstSnapshot.resolve();
         pendingActivity = undefined;
         await flow.locator("[data-step=judge]").getByRole("button", { name: /2 running/ }).waitFor();
         if (scheme === "dark") {
-          expect(panned).toBeGreaterThan(before);
-          expect(await canvas.evaluate(element => element.scrollLeft)).toBe(panned);
+          const updated = await viewportOf(canvas);
+          expect(updated.left).toBe(panned.left);
+          expect(updated.top).toBe(panned.top);
+          expect(updated.scale).toBeCloseTo(1.25, 2);
+          await workflow.getByRole("button", { name: "Reset zoom" }).click();
         } else {
-          const start = await flow.locator(".start").first().boundingBox();
-          const frame = await canvas.boundingBox();
-          if (!start || !frame) throw new Error("Missing workflow entry");
-          expect(Math.abs(start.x + start.width / 2 - frame.x - frame.width / 2)).toBeLessThan(2);
+          // A start near either edge may reach the scroll limit before it reaches the center.
+          const position = await flow.locator(".start").first().evaluate(dot => {
+            const canvas = dot.closest(".canvas");
+            if (!canvas) throw new Error("Missing workflow canvas");
+            const start = dot.getBoundingClientRect();
+            const center = start.left + start.width / 2 - canvas.getBoundingClientRect().left;
+            const desired = canvas.scrollLeft + center - canvas.clientWidth / 2;
+            return {
+              actual: canvas.scrollLeft,
+              expected: Math.max(0, Math.min(canvas.scrollWidth - canvas.clientWidth, desired)),
+              visible: center > 0 && center < canvas.clientWidth,
+            };
+          });
+          expect(position.visible).toBe(true);
+          expect(Math.abs(position.actual - position.expected)).toBeLessThan(2);
         }
       }
       const refinement = workflow.getByRole("group", { name: "Workflow summary" });
@@ -582,17 +602,22 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await judgeCard.getByText("p99: 1.5%").waitFor();
       await judgeCard.getByText("p99: $0.25").waitFor();
       await shot("activity-usage");
-      await workflow.getByRole("button", { name: "Inspect runs and access" }).click();
-      await page.locator(".djs-element").first().waitFor({ timeout: 30_000 });
-      await page.waitForTimeout(800);
+      const figures = workflow.getByRole("combobox", { name: "Figure" });
+      const panel = workflow.locator(".jive-panel");
+      await workflow.locator(".jive-slices [data-step=judge]").click();
+      await panel.getByText("task-1, try 1", { exact: true }).waitFor();
+      await panel.getByText("Can use: nothing.", { exact: true }).waitFor();
+      await panel.getByText("2 tasks in this step", { exact: true }).waitFor();
+      await panel.getByText("Latest finished runs", { exact: true }).waitFor();
+      await panel.getByText(/Transcript \(judge\.log\)/).waitFor();
+      await panel.scrollIntoViewIfNeeded();
+      await shot("inspection");
+      await figures.selectOption("time");
+      await workflow.locator(".jive-pie-box h3").filter({ hasText: /time/i }).waitFor();
+      await judgeCard.getByText("p99: $0.25").waitFor();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await shot("current");
       await expectDescription(workflow, descriptions.today);
       expect(await descriptionFirstIn(workflow)).toBe("Description");
-      // A step counts the tasks running in it, and an end state only its number.
-      expect(await page.locator(".jive-badge[data-element='step_judge']").textContent()).toBe("2 running");
-      expect(await page.locator(".jive-badge[data-element='end_installed']").textContent()).toBe("8");
-      await workflow.getByRole("button", { name: "Back to activity" }).click();
       const retention = workflow.getByRole("group", { name: "Retention", exact: true });
       await retention.getByText("7 days · at least 10,000 runs per step", { exact: true }).waitFor();
       expect(await retention.getByText("Step overrides", { exact: true }).count()).toBe(0);
@@ -615,7 +640,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await page.getByText("Current", { exact: true }).last().waitFor();
         await retention.getByText("7 days · at least 10,000 runs per step", { exact: true }).waitFor();
         await retention.getByText("14 days · at least 10,000 runs per step", { exact: true }).waitFor();
-        await page.waitForTimeout(1500);
+        await activity.first().getByRole("button", { name: /2 running/ }).first().waitFor();
+        await checkLinkedPanes(activity);
         await shot("side-by-side");
         await expectDescription(workflow, descriptions.today);
         expect(await page.getByText(descriptions.proposed, { exact: true }).count()).toBe(0);
@@ -623,7 +649,11 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await page.waitForTimeout(1000);
       }
 
-      // Tap the Judge step, as a finger would, by the shape's own element.
+      // A drag starting on a button must pan without opening the comment sheet.
+      const draftNote = activity.getByRole("button", { name: /draft · 0 comments/i });
+      await dragUp(draftNote);
+      expect(await page.getByRole("dialog", { name: /Comments on/ }).count()).toBe(0);
+      expect(new URL(page.url()).searchParams.has("element")).toBe(false);
       await activity.locator(".copy").filter({ hasText: /^Judge$/i }).click();
       await page.waitForURL(/element=step%3Ajudge/);
       const sheet = page.getByRole("dialog", { name: "Comments on Step: Judge" });
@@ -639,6 +669,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await shot("comments");
       await sheet.getByRole("button", { name: "Close comments" }).click();
       await activity.getByRole("button", { name: /judge · 2 comments/i }).waitFor({ timeout: 10_000 });
+      await panel.getByText("Can use: nothing.", { exact: true }).waitFor();
       await shot("comment-badge");
 
       if (width === 390 && scheme === "light") {

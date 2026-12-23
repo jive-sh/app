@@ -27,8 +27,7 @@ type ReviewSelection = TappedElement & { readonly side: "today" | "proposed" };
 
 /**
  * One workflow's design for review: today's version and the proposed one, drawn by the workflow platform's renderer from
- * their graphs, with what the proposal adds, removes and changes marked by tag and outline. The inspection view supports
- * pinch, pan and Fit.
+ * their graphs, with what the proposal adds, removes and changes marked by tag and outline.
  */
 function PublicReviewPage({ review }: { readonly review: PublicReview }) {
   const { width } = useWindowDimensions();
@@ -47,7 +46,7 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
         <RowName>{review.title}</RowName>
         <Segmented name="Version" chosen={showing} onChoose={setChosen}
           options={[{ option: "today", label: "Today" }, { option: "proposed", label: "Proposed" }, ...(wide ? [{ option: "both" as const, label: "Side by side" }] : [])]} />
-        <Dim>Marked: NEW (dashed outline), REMOVED (dotted, struck through), CHANGED (thick outline). Inspect definition and access to zoom or fit the diagram.</Dim>
+        <Dim>Marked: NEW (dashed outline), REMOVED (dotted, struck through), CHANGED (thick outline). Drag to pan. Scroll or pinch to zoom. Hover over an arrow to trace its path.</Dim>
       </YStack>
       <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
         {sides.map((side) => (
