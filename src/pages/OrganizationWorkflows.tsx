@@ -254,7 +254,7 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
           {proposals.length > 1 ? <ActionButton emphasis="secondary" size="small" onPress={() => setPickingProposal(!pickingProposal)}>{pickingProposal ? "Close" : "Other proposals"}</ActionButton> : null}
           {pickingProposal ? proposals.map((one) => <ActionButton key={one.ref} emphasis={one.ref === compared.ref ? "primary" : "secondary"} size="small" role="radio" checked={one.ref === compared.ref}
             onPress={() => { setPickingProposal(false); setShowing(showing === "both" ? "both" : "proposed"); onFocus({ workflow: name, version: one.ref }); }}>{one.title}</ActionButton>) : null}
-          {showing !== "current" ? <Dim>Marked on the diagram: NEW (dashed outline), REMOVED (dotted, struck through) and CHANGED (thick outline).</Dim> : null}
+          {showing !== "current" ? <Dim>Marked on the diagram: NEW (dashed outline), REMOVED (dotted, struck through) and CHANGED (solid outline).</Dim> : null}
         </>}
       </YStack>
       <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
@@ -331,7 +331,8 @@ function SideDiagram(props: {
           onPress={() => props.onOpenSubWorkflow(id)}>{`Open ${workflowWords(id)}`}</ActionButton>)}
       </XStack>
     </YStack>}
-    <WorkflowDiagram organization={props.organization} workflow={props.workflow} source={source} panGroup={props.panGroup}
+    <WorkflowDiagram workflow={props.workflow} source={source} panGroup={props.panGroup}
+      {...(source.kind === "live" ? { organization: props.organization } : {})}
       {...(compare === undefined ? {} : { compare })} commentCounts={counts} onElement={props.onElement}
       onOpenSubWorkflow={props.onOpenSubWorkflow} dark={props.dark} address={props.address} />
     <WorkflowRetention graph={graph} />

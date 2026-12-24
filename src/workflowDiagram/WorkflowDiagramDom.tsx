@@ -26,7 +26,7 @@ export default function WorkflowDiagramDom(props: {
   readonly dark: boolean;
   /** The page's own colours, so the webview reads as part of it. */
   readonly colors: { readonly background: string; readonly text: string };
-  readonly getAccessToken: (organization: string) => Promise<string | null>;
+  readonly getAccessToken?: () => Promise<string | null>;
   readonly onElement: (element: TappedElement) => Promise<void>;
   readonly onOpenSubWorkflow?: (step: string) => Promise<void>;
   readonly dom?: DOMProps;
@@ -42,11 +42,11 @@ export default function WorkflowDiagramDom(props: {
   const counts = useMemo(() => new Map(Object.entries(props.commentCounts)), [props.commentCounts]);
   const { organization, url } = props.server ?? {};
   const getAccessToken = props.getAccessToken;
-  const connection = organization !== undefined && url !== undefined ? {
+  const connection = organization !== undefined && url !== undefined && getAccessToken !== undefined ? {
     key: `${organization} ${url}`,
     open: () => {
       const client = new ConvexClient(url);
-      client.setAuth(() => getAccessToken(organization));
+      client.setAuth(() => getAccessToken());
       return client;
     },
   } : undefined;

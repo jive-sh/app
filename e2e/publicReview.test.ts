@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { checkDecision, checkEntry, checkFreePan, checkLinkedPanes, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
+import { checkEntry, checkOutcomes, checkTrace, checkFreePan, checkLinkedPanes, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
 import { serveWebsite } from "./support/website";
 
 /** `/review/skill-refinement` with no session and no server: today's and the proposed skill refinement, drawn and compared. */
@@ -11,6 +11,7 @@ const views = [
   { width: 390, height: 844, scheme: "light" },
   { width: 390, height: 844, scheme: "dark" },
   { width: 1280, height: 800, scheme: "light" },
+  { width: 1280, height: 800, scheme: "dark" },
 ] as const;
 
 test.each(views)("public review at $width px, $scheme", async ({ width, height, scheme }) => {
@@ -25,7 +26,16 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
     yield* inBrowser("open the review signed out", async () => {
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ colorScheme: scheme });
-      await page.route("**/*", async (route) => (new URL(route.request().url()).origin === origin ? route.continue() : route.abort()));
+      const privateReads: string[] = [];
+      await page.route("**/*", async route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (request.method() === "POST" && url.pathname.startsWith("/api/")) {
+          const path = request.postDataJSON()?.path;
+          if (/^(workflowView|workflowComments|organizations|workflows|proposals)(\.js)?:/.test(path)) privateReads.push(path);
+        }
+        return url.origin === origin ? route.continue() : route.abort();
+      });
       await page.goto(origin + "/review/skill-refinement");
       await page.getByText("Skill refinement", { exact: true }).waitFor();
       const activity = page.locator(".jive-activity");
@@ -48,8 +58,9 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await shot("activity");
       const key = activity.getByRole("button", { name: "Key", exact: true });
       await key.click();
-      await activity.locator("#key .route-icon > svg > polygon").waitFor();
-      await activity.locator("#key").getByText("Decision", { exact: true }).waitFor();
+      await activity.locator("#key .outcome > svg > path").waitFor();
+      await activity.locator("#key").getByText("Outcome", { exact: true }).waitFor();
+      await activity.locator("#key .merge-icon polygon").waitFor();
       await key.click();
       await checkEntry(canvas);
       await checkFreePan(canvas);
@@ -77,15 +88,27 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await reset.click();
       await checkEntry(canvas);
       expect((await viewportOf(canvas)).scale).toBeCloseTo(1, 2);
-      await checkDecision(visible.locator('[data-key="decision:classify"]'), 3);
-      await checkDecision(visible.locator('[data-key="decision:ab"]'), 2);
-      const decision = visible.locator('[data-key="decision:judge"]');
-      await checkDecision(decision, 5);
-      await shot("decision");
-      await decision.press("Enter");
-      await tapped.getByText("Decision after Judge", { exact: true }).waitFor();
-      await tapped.getByRole("button", { name: "Close", exact: true }).click();
+      await checkOutcomes(visible);
+      expect(await visible.locator('[data-edge="event.arrives>step.calibrate"] > .guard').textContent()).toBe("Manual trigger");
+      expect(await visible.locator('[data-edge="event.retryAfterFailed>step.calibrate"] > .guard').textContent()).toBe("Retry time changed");
+      expect(await activity.locator("#model-groups, #step-assignments, .model[data-active=true]").count()).toBe(0);
+      for (const { step, count } of [{ step: "classify", count: 3 }, { step: "ab", count: 2 }, { step: "judge", count: 5 }]) {
+        expect(await visible.locator(`[data-step="${step}"] > .outcomes > button`).count()).toBe(count);
+      }
+      const ab = visible.locator(".activity[data-step=ab]");
+      await checkTrace({ card: ab, scheme });
+      await zoom.getByRole("button", { name: "Zoom in" }).click();
+      await checkTrace({ card: ab, scheme });
+      await activity.getByRole("button", { name: "Recenter" }).click();
+      await checkEntry(canvas);
+      expect((await viewportOf(canvas)).scale).toBeCloseTo(1, 2);
       const path = "step.judge.no winner, a round left>step.draft";
+      const outcome = visible.locator(`button[data-outcome="${path}"]`);
+      await panTo(outcome);
+      await shot("outcomes");
+      await outcome.press("Enter");
+      await tapped.getByText("Line: Judge, no winner, a round left, to Draft", { exact: true }).waitFor();
+      await tapped.getByRole("button", { name: "Close", exact: true }).click();
       const branch = visible.locator(`[data-edge="${path}"]`);
       await panTo(branch);
       const wire = visible.locator(`[data-from][data-to="line:${path}"]`);
@@ -101,12 +124,12 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       expect(await traced.evaluateAll(lines => lines.map(line => ({
         from: line.getAttribute("data-from"), to: line.getAttribute("data-to"),
       })))).toEqual(expect.arrayContaining([
-        { from: "node:judge", to: "decision:judge" },
-        { from: "decision:judge", to: "line:" + path },
+        { from: "node:judge", to: "line:" + path },
         { from: "line:" + path, to: "merge:draft" },
         { from: "merge:draft", to: "node:draft" },
       ]));
-      expect(await traced.count()).toBe(4);
+      expect(await traced.count()).toBe(3);
+      expect(await outcome.evaluate(button => button.classList.contains("traced"))).toBe(true);
       expect(await visible.locator(".traced.merge > svg > polygon").count()).toBe(1);
       await shot("traced");
       await page.mouse.move(0, 0);
@@ -127,7 +150,37 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         return points.filter(point => point.y === top).length;
       })).toBe(await failures.count());
       await panTo(visible.locator('[data-key="end:failed"] .end'));
+      await page.mouse.move(0, 0);
+      const stem = visible.locator('[data-from="merge:failed"][data-to="node:failed"]');
+      const stemPaint = () => stem.evaluate(line => {
+        const style = getComputedStyle(line);
+        return { color: style.stroke, width: style.strokeWidth };
+      });
+      const idle = await stemPaint();
+      const follow = async (segment: typeof stem) => {
+        const point = await segment.evaluate(element => {
+          if (!(element instanceof SVGPathElement)) throw new Error("Missing merge wire");
+          const offset = element.getTotalLength() - 6;
+          const { x, y } = element.getPointAtLength(offset).matrixTransform(element.getScreenCTM()!);
+          return { x, y };
+        });
+        await page.mouse.move(point.x, point.y);
+      };
+      await follow(stem);
+      const highlighted = await stemPaint();
+      expect(highlighted.color).not.toBe(idle.color);
+      expect(highlighted.width).toBe("1px");
+      expect(highlighted.width).toBe(idle.width);
+      const selected = visible.locator('.wires > .traced[data-to="merge:failed"]');
+      expect(await selected.count()).toBe(await failures.count());
+      expect(await merge.evaluate(shape => getComputedStyle(shape).strokeWidth)).toBe(highlighted.width);
       await shot("merged-ending");
+      await follow(failures.first());
+      expect(await selected.count()).toBe(1);
+      const branchId = await selected.getAttribute("data-from");
+      await follow(stem);
+      expect(await selected.getAttribute("data-from")).toBe(branchId);
+      expect(await stemPaint()).toEqual(highlighted);
       await traceCrossing(canvas);
       await shot("crossing");
       await reset.click();
@@ -165,6 +218,7 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         await shot("activity-side-by-side");
       }
       await clickInDiagram(judge.first());
+      expect(privateReads).toEqual([]);
       await tapped.getByRole("link", { name: /Comment on Judge/i }).click();
       await page.waitForURL(/\/organizations\?name=jive-sh&tab=workflows&workflow=skillRefinement&version=main&element=step%3Ajudge$/);
     });

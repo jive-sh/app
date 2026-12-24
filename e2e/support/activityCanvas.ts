@@ -52,71 +52,106 @@ export async function clickInDiagram(target: Locator) {
   await target.click();
 }
 
-/** Check the measured outline and actual SVG wire endpoints in the same screen coordinates. */
-export async function checkDecision(decision: Locator, answers: number) {
-  await panTo(decision);
-  const result = await decision.evaluate(node => {
-    const polygon = node.querySelector(".decision > svg > polygon");
-    const question = node.querySelector(".question");
-    const flow = node.closest(".flow");
-    const key = node.getAttribute("data-key");
-    if (!(polygon instanceof SVGPolygonElement) || !question || !flow || !key) throw new Error("Missing decision outline or question");
-    const matrix = polygon.getScreenCTM()!;
-    const points = Array.from(polygon.points, point => point.matrixTransform(matrix));
-    const top = Math.min(...points.map(p => p.y));
-    const bottom = Math.max(...points.map(p => p.y));
-    const inputs = points.filter(point => point.y === top);
-    const outputs = points.filter(point => point.y === bottom);
-    const paths = Array.from(flow.querySelectorAll<SVGPathElement>(".wires > path[data-from][data-to]"));
-    const incoming = paths.filter(path => path.dataset.to === key);
-    const outgoing = paths.filter(path => path.dataset.from === key);
-    const position = (path: SVGPathElement, offset: number) => {
-      const point = path.getPointAtLength(offset).matrixTransform(path.getScreenCTM()!);
-      return { x: point.x, y: point.y };
-    };
-    const wired = (peaks: DOMPoint[], wires: SVGPathElement[], atStart: boolean) => {
-      const ends = wires.map(path => position(path, atStart ? 0 : path.getTotalLength()));
-      return peaks.length === ends.length && peaks.every(peak => ends.filter(end => Math.hypot(peak.x - end.x, peak.y - end.y) < 1).length === 1);
-    };
-    const text = document.createRange();
-    text.selectNodeContents(question);
-    const lines = Array.from(text.getClientRects());
-    const inside = lines.every(rect => [rect.left, rect.right].every(x => [rect.top, rect.bottom].every(y =>
-      polygon.isPointInFill(new DOMPoint(x, y).matrixTransform(matrix.inverse())))));
-    const annotation = node.parentElement!.querySelector(".annotation");
-    const shoulders = Math.max(...points.filter(point => point.y < bottom).map(point => point.y));
-    const labels = Array.from(annotation?.children ?? [], label => label.getBoundingClientRect());
+/** Compare the transformed SVG endpoints to the actual card peaks and outlet tips, even on wrapped labels. */
+export async function checkOutcomes(flow: Locator) {
+  const layout = await flow.evaluate(root => {
+    const wires = Array.from(root.querySelectorAll<SVGPathElement>(".wires > path"));
+    const labels = new Map(Array.from(root.querySelectorAll<HTMLElement>(".count[data-edge]"),
+      queue => [queue.dataset.edge, queue.querySelector(":scope > .guard")?.textContent] as const));
+    const cards = Array.from(root.querySelectorAll<HTMLElement>(".activity[data-step]"));
+    const failures: string[] = [];
+    for (const card of cards) {
+      const node = "node:" + card.dataset.step;
+      const incoming = wires.filter(path => path.dataset.to === node);
+      const outgoing = wires.filter(path => path.dataset.from === node);
+      const outline = card.querySelector<SVGPathElement>(":scope > .task-outline > path")!;
+      const bounds = outline.getBoundingClientRect();
+      const [peak] = incoming;
+      const end = peak?.getPointAtLength(peak.getTotalLength()).matrixTransform(peak.getScreenCTM()!);
+      if (incoming.length !== 1 || !end || Math.hypot(end.x - (bounds.left + bounds.width / 2), end.y - bounds.top) > 1) {
+        failures.push(node + " intake");
+      }
+      const body = card.getBoundingClientRect();
+      const comment = card.querySelector(":scope > button.comment")!.getBoundingClientRect();
+      const outlets = card.querySelectorAll<HTMLButtonElement>(":scope > .outcomes > button.outcome[data-outcome]");
+      if (!outlets.length || outlets.length !== outgoing.length) failures.push(node + " outlet count");
+      let lastRight = comment.right;
+      for (const outlet of Array.from(outlets)) {
+        const id = outlet.dataset.outcome!;
+        const label = outlet.getBoundingClientRect();
+        const tip = outlet.querySelector("svg")!.getBoundingClientRect();
+        const matches = outgoing.filter(path => path.dataset.to === "line:" + id);
+        const [wire] = matches;
+        const start = wire?.getPointAtLength(0).matrixTransform(wire.getScreenCTM()!);
+        if (matches.length !== 1 || !start || Math.hypot(start.x - (tip.left + tip.width / 2), start.y - tip.bottom) > 1) {
+          failures.push(id + " wire");
+        }
+        if (!outlet.textContent?.trim() || labels.get(id) !== outlet.textContent) failures.push(id + " label");
+        if (label.left < lastRight || label.right > body.right || label.top >= body.bottom || label.bottom <= body.bottom) {
+          failures.push(id + " position");
+        }
+        lastRight = label.right;
+      }
+    }
     return {
-      inputs: inputs.length, outputs: outputs.length, lines: lines.length, inside,
-      labelsClear: labels.every(label => label.top >= text.getBoundingClientRect().bottom && label.bottom <= shoulders),
-      connected: wired(inputs, incoming, false) && wired(outputs, outgoing, true),
-      stem: incoming.map(path => position(path, path.getTotalLength() - 5))[0],
-      branches: outgoing.map(path => ({ ...position(path, 5), label: path.dataset.to })),
-      arrows: outgoing.every(path => path.hasAttribute("marker-end") && path.dataset.to?.startsWith("line:")),
+      tasks: cards.length, failures,
+      arrows: wires.filter(wire => {
+        const style = getComputedStyle(wire);
+        return style.markerStart !== "none" || style.markerMid !== "none" || style.markerEnd !== "none";
+      }).length,
+      decisions: wires.filter(wire => [wire.dataset.from, wire.dataset.to].some(key => key?.startsWith("decision:"))).length,
     };
   });
-  expect(result.inputs).toBe(1);
-  expect(result.outputs).toBe(answers);
-  expect(result.connected).toBe(true);
-  expect(result.arrows).toBe(true);
-  expect(result.inside).toBe(true);
-  expect(result.labelsClear).toBe(true);
-  expect(result.lines).toBeGreaterThan(0);
-  const highlighted = () => decision.evaluate(node =>
-    Array.from(node.closest(".flow")!.querySelectorAll<SVGPathElement>(".wires > .traced"))
-      .filter(path => path.dataset.from === node.getAttribute("data-key")).map(path => path.dataset.to));
-  const { mouse } = decision.page();
-  for (const branch of result.branches) {
-    await mouse.move(0, 0);
-    await mouse.move(result.stem!.x, result.stem!.y);
-    expect(await highlighted()).toHaveLength(answers);
-    await mouse.move(branch.x, branch.y);
-    expect(await highlighted()).toEqual([branch.label]);
-    await mouse.move(result.stem!.x, result.stem!.y);
-    expect(await highlighted()).toEqual([branch.label]);
-  }
-  await mouse.move(0, 0);
-  return result.lines;
+  expect(layout.tasks).toBeGreaterThan(0);
+  expect(layout.failures).toEqual([]);
+  expect(layout.arrows).toBe(0);
+  expect(layout.decisions).toBe(0);
+  expect(await flow.locator(".decision").count()).toBe(0);
+}
+
+/** Only the selected outlet carries the trace below the task. Its neighbour keeps a neutral tip. */
+export async function checkTrace({ card, scheme }: { card: Locator; scheme: "light" | "dark" }) {
+  const outlet = card.locator(".outcomes > button").first();
+  await panTo(outlet);
+  await card.page().mouse.move(0, 0);
+  const paint = () => card.evaluate(node => {
+    const root = node.closest(".flow")!;
+    const [chosen, sibling] = Array.from(node.querySelectorAll<HTMLElement>(".outcome"));
+    const wire = Array.from(root.querySelectorAll<SVGPathElement>(".wires > path"))
+      .find(path => path.dataset.to === "line:" + chosen!.dataset.outcome)!;
+    const outline = node.querySelector(".task-outline > path")!;
+    const tip = chosen!.querySelector("path")!;
+    const other = sibling!.querySelector("path")!;
+    const control = node.querySelector(":scope > button.comment")!;
+    const stroke = (element: Element) => getComputedStyle(element).stroke;
+    const border = (element: Element) => getComputedStyle(element).borderTopColor;
+    return {
+      light: !!root.closest(".editor.light"),
+      widths: [wire, outline, tip, other].map(element => getComputedStyle(element).strokeWidth)
+        .concat([chosen!, sibling!, control].map(element => getComputedStyle(element).borderTopWidth)),
+      line: stroke(wire), outline: stroke(outline), tip: stroke(tip), sibling: stroke(other),
+      upper: getComputedStyle(sibling!, "::before").borderTopColor, comment: border(control),
+      traced: Array.from(node.querySelectorAll(".outcome.traced"), button => button.textContent),
+    };
+  });
+  const idle = await paint();
+  expect(idle.light).toBe(scheme === "light");
+  expect(new Set(idle.widths)).toEqual(new Set(["1px"]));
+  expect([idle.tip, idle.sibling, idle.outline, idle.comment]).toEqual(Array(4).fill(idle.line));
+  await outlet.hover();
+  const hover = await paint();
+  expect(hover.widths).toEqual(idle.widths);
+  expect(hover.line).not.toBe(idle.line);
+  expect([hover.tip, hover.upper, hover.outline, hover.comment]).toEqual(Array(4).fill(hover.line));
+  expect(hover.sibling).toBe(idle.sibling);
+  expect(hover.traced).toEqual([await outlet.textContent()]);
+  await card.page().mouse.move(0, 0);
+  await outlet.press("Tab");
+  await card.page().keyboard.press("Shift+Tab");
+  expect(await outlet.evaluate(button => button.matches(":focus-visible"))).toBe(true);
+  expect(await paint()).toEqual(hover);
+  await card.locator(":scope > .comment").focus();
+  expect((await paint()).traced).toEqual([]);
 }
 
 export async function traceCrossing(canvas: Locator) {
@@ -126,13 +161,15 @@ export async function traceCrossing(canvas: Locator) {
     frame.scrollIntoView({ block: "center" });
     const bounds = frame.getBoundingClientRect();
     const paths = Array.from(svg.querySelectorAll<SVGPathElement>(":scope > path[data-from][data-to]"));
-    // Use the widest crossing so both strokes have distinct pointer targets at this viewport size.
     const arcs = paths.flatMap(path => Array.from(path.getAttribute("d")!.matchAll(
       /A([\d.]+) ([\d.]+) 0 0 ([01]) ([-\d.]+) ([-\d.]+)/g,
     ), arc => ({ path, arc })));
-    const widest = arcs.sort((a, b) => Number(b.arc[1]) - Number(a.arc[1]))[0];
-    if (widest) {
-      const { path, arc } = widest;
+    const radii = new Set(arcs.flatMap(({ arc }) => [Number(arc[1]), Number(arc[2])]));
+    if (arcs.length < 2 || radii.size !== 1 || !arcs.every(({ arc }) => Number(arc[1]) > 0)) {
+      throw new Error("Expected several equal circular jumps, got " + JSON.stringify([...radii]));
+    }
+    // Use a through stroke with room to approach and leave on either side of the gap.
+    for (const { path, arc } of arcs) {
       const radius = Number(arc[1]);
       const direction = arc[3] === "1" ? 1 : -1;
       const x = Number(arc[4]);
@@ -144,7 +181,7 @@ export async function traceCrossing(canvas: Locator) {
       const right = { x: apex.x + radius * 1.1, y };
       const across = paths.find(other => other !== path && !other.isPointInStroke(apex) &&
         other.isPointInStroke(left) && other.isPointInStroke(right));
-      if (!across) throw new Error("Missing gap in the horizontal path at " + x + ", " + y);
+      if (!across) continue;
       const endpoints = (line: SVGPathElement) => ({ from: line.getAttribute("data-from"), to: line.getAttribute("data-to") });
       return {
         routes: [
@@ -157,7 +194,7 @@ export async function traceCrossing(canvas: Locator) {
         dy: bounds.top + bounds.height / 2 - point.y,
       };
     }
-    throw new Error("No crossing on the proposed Skill refinement diagram");
+    throw new Error("No jump with a matching horizontal gap on the proposed Skill refinement diagram");
   });
   expect(crossing.rightFacing).toBe(true);
   await panBy({ target: canvas, dx: crossing.dx, dy: crossing.dy });
@@ -278,7 +315,7 @@ export async function checkLinkedPanes(activity: Locator) {
     }
   }
   const other = await viewportOf(second);
-  await activity.first().getByRole("button", { name: "Reset zoom" }).click();
+  await activity.first().getByRole("button", { name: "Recenter" }).click();
   await checkEntry(first);
   expect((await viewportOf(first)).scale).toBeCloseTo(1, 2);
   expect(await viewportOf(second)).toEqual(other);

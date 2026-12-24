@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { activityOfGraph, activityRuntime } from "@jive-sh/workflow-platform";
+import { activityOfGraph, activityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
+import { memberModels, withAgentModels } from "../support/workflowModels";
 import { basename, extname, join } from "node:path";
 
 const origin = "http://127.0.0.1:8765";
 const workspace = ".e2e/android-workflows";
 const updateDirectory = join(workspace, "update");
-const graph = await Bun.file(join(workspace, "comment-answering.json")).json();
+const graph: WorkflowGraph = await Bun.file(join(workspace, "comment-answering.json")).json();
 const appConfig = await Bun.file("app.json").json();
 const metadata = (await Bun.file(join(updateDirectory, "metadata.json")).json()).fileMetadata.android;
 const updateId = randomUUID();
@@ -36,13 +37,20 @@ const token = "eyJhbGciOiJub25lIn0." + claims + ".";
 const budget = { inUse: 0, limit: 1 };
 const budgets = { agents: budget, cpu: budget };
 const figures = { lines: [], steps: [], ends: [], budgets };
-const workflow = activityOfGraph(graph);
-const entry = workflow.edges.find(edge => edge.from === "task" && edge.to === "decide");
-if (!entry) throw new Error("commentAnswering has no task input for Decide");
-const ignored = { taskId: "not-for-agent", runId: "first", queuedAt: now - 4000, startedAt: now - 3000, endedAt: now - 1000 };
+function snapshot(definition: WorkflowGraph) {
+  const workflow = activityOfGraph(definition);
+  const entry = workflow.edges.find(edge => edge.from === "task" && edge.to === "decide");
+  if (!entry) throw new Error("commentAnswering has no task input for Decide");
+  const ignored = { taskId: "not-for-agent", runId: "first", queuedAt: now - 4000, startedAt: now - 3000, endedAt: now - 1000 };
+  return activityRuntime({
+    asOf: now, workflow, running: [], queued: [], arrivals: [ignored.queuedAt],
+    ...(definition.modelGroups ? { modelGroups: memberModels(definition) } : {}),
+    attempts: [{ ...ignored, edge: entry.id, step: "decide" }],
+    completions: [{ ...ignored, end: "ignored" }],
+  }, { metrics: "finished" });
+}
 const answers: Record<string, unknown> = {
   "accounts:me": { username: "android-fixture", createdAt: now, passkeys: [] },
-  "accounts:preferences": { appearance: "dark", tabStyle: "flat" },
   "linkedDevices:list": { activeWithinMs: 300000, devices: [] },
   "sessions:renew": { username: "android-fixture", sessionExpiresAt: now + 3600000 },
   "organizations:list": [{ name: "jive-sh", codeRepositories: [], convexServer: { hosting: "managed", url: origin } }],
@@ -52,12 +60,6 @@ const answers: Record<string, unknown> = {
     name: graph.name, usesAgents: true, usesCode: true,
     registered: { version: "fixture", queued: 0, inSteps: 0, ends: [], budgets },
   }],
-  "workflowView:workflow": { graph, version: "fixture" },
-  "workflowView:activityRuntime": activityRuntime({
-    asOf: now, workflow, running: [], queued: [], arrivals: [ignored.queuedAt],
-    attempts: [{ ...ignored, edge: entry.id, step: "decide" }],
-    completions: [{ ...ignored, end: "ignored" }],
-  }, { metrics: "finished" }),
   "workflowView:counts": figures,
   "workflowView:stepStats": { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, perTask: { wallSeconds: { median: 0 } } },
   "workflowView:stepRuns": { page: [], isDone: true, continueCursor: "" },
@@ -75,7 +77,7 @@ const version = () => ({ querySet: 0, identity: 0, ts: timestamp(0) });
 type Version = ReturnType<typeof version>;
 type Query = { type: "Add" | "Remove"; queryId: number; udfPath: string };
 type Packet =
-  | { type: "Authenticate"; baseVersion: number }
+  | { type: "Authenticate"; baseVersion: number; tokenType: string; value?: string }
   | { type: "ModifyQuerySet"; newVersion: number; modifications: Query[] }
   | { type: "Action" | "Mutation"; requestId: number; udfPath: string }
   | { type: "Connect" };
@@ -93,12 +95,12 @@ export function startFixture() {
   let graphReads = 0;
   let activityReads = 0;
   let connections = 0;
-  const server = Bun.serve<{ id: number; version: Version; counter: number }>({
+  const server = Bun.serve<{ id: number; version: Version; counter: number; member: boolean }>({
     hostname: "127.0.0.1",
     port: 8765,
     async fetch(request, server) {
       const url = new URL(request.url);
-      if (url.pathname.endsWith("/sync") && server.upgrade(request, { data: { id: ++connections, version: version(), counter: 0 } })) return;
+      if (url.pathname.endsWith("/sync") && server.upgrade(request, { data: { id: ++connections, version: version(), counter: 0, member: false } })) return;
       if (url.pathname === "/updates") {
         return Response.json(manifest, { headers: { "content-type": "application/expo+json", "expo-protocol-version": "1", "expo-sfv-version": "0" } });
       }
@@ -130,13 +132,17 @@ export function startFixture() {
           send({ type: "Transition", startVersion, endVersion: state.version, modifications });
         };
         if (packet.type === "Authenticate") {
+          state.member = packet.tokenType === "User" && packet.value === token;
           transition({ identity: packet.baseVersion + 1 }, []);
         } else if (packet.type === "ModifyQuerySet") {
           const modifications = packet.modifications.map((query) => {
             const { queryId } = query;
             if (query.type === "Remove") return { type: "QueryRemoved", queryId };
             if (query.udfPath.replace(".js:", ":") === "workflowView:workflow") graphReads++;
-            if (query.udfPath.replace(".js:", ":") === "workflowView:activityRuntime") activityReads++;
+            if (query.udfPath.replace(".js:", ":") === "workflowView:activityRuntime") {
+              if (!state.member) return { type: "QueryFailed", queryId, errorMessage: "Missing organization token", journal: null, logLines: [] };
+              activityReads++;
+            }
             const result = resolve(query.udfPath, "socket " + state.id);
             return result.status === "success"
               ? { type: "QueryUpdated", queryId, value: result.value, journal: null, logLines: [] }
@@ -158,5 +164,14 @@ export function startFixture() {
     },
   });
   console.log("Android fixture PID", process.pid);
-  return { server, updateId, isRunningUpdate: () => runningUpdate === updateId, graphReads: () => graphReads, activityReads: () => activityReads };
+  // Keep the released graph as-is for the first launch. The second adds only the v4 model declarations.
+  function configure(appearance: "dark" | "light") {
+    const definition = appearance === "dark" ? graph : withAgentModels(graph);
+    runningUpdate = undefined;
+    graphReads = activityReads = 0;
+    answers["accounts:preferences"] = { appearance, tabStyle: "flat" };
+    answers["workflowView:workflow"] = { graph: definition, version: "fixture" };
+    answers["workflowView:activityRuntime"] = snapshot(definition);
+  }
+  return { server, updateId, configure, isRunningUpdate: () => runningUpdate === updateId, graphReads: () => graphReads, activityReads: () => activityReads };
 }

@@ -174,6 +174,7 @@ export const today: WorkflowGraph = {
   },
   {
    "id": "event.inputsChangeAfterFailed>step.calibrate",
+   "guard": "Inputs changed after failure",
    "from": {
     "event": "inputsChangeAfterFailed"
    },
@@ -183,6 +184,7 @@ export const today: WorkflowGraph = {
   },
   {
    "id": "event.inputsChangeAfterNoWinner>step.calibrate",
+   "guard": "Inputs changed after no winner",
    "from": {
     "event": "inputsChangeAfterNoWinner"
    },
@@ -192,6 +194,7 @@ export const today: WorkflowGraph = {
   },
   {
    "id": "event.inputsChangeAfterNoneApplies>step.calibrate",
+   "guard": "Inputs changed after no match",
    "from": {
     "event": "inputsChangeAfterNoneApplies"
    },
@@ -201,6 +204,7 @@ export const today: WorkflowGraph = {
   },
   {
    "id": "event.inputsChangeAfterNotCalibrated>step.calibrate",
+   "guard": "Inputs changed after failed calibration",
    "from": {
     "event": "inputsChangeAfterNotCalibrated"
    },
@@ -600,6 +604,7 @@ export const proposed: WorkflowGraph = {
   },
   {
    "id": "event.inputsChangeAfterNoCredit>step.calibrate",
+   "guard": "Inputs changed after credit ran out",
    "from": {
     "event": "inputsChangeAfterNoCredit"
    },
@@ -609,6 +614,7 @@ export const proposed: WorkflowGraph = {
   },
   {
    "id": "event.inputsChangeAfterNoWinner>step.calibrate",
+   "guard": "Inputs changed after no winner",
    "from": {
     "event": "inputsChangeAfterNoWinner"
    },
@@ -618,6 +624,7 @@ export const proposed: WorkflowGraph = {
   },
   {
    "id": "event.inputsChangeAfterNoneApplies>step.calibrate",
+   "guard": "Inputs changed after no match",
    "from": {
     "event": "inputsChangeAfterNoneApplies"
    },
@@ -627,6 +634,7 @@ export const proposed: WorkflowGraph = {
   },
   {
    "id": "event.inputsChangeAfterNotCalibrated>step.calibrate",
+   "guard": "Inputs changed after failed calibration",
    "from": {
     "event": "inputsChangeAfterNotCalibrated"
    },
@@ -636,6 +644,7 @@ export const proposed: WorkflowGraph = {
   },
   {
    "id": "event.inputsChangeAfterCap>step.calibrate",
+   "guard": "Inputs changed after revision cap",
    "from": {
     "event": "inputsChangeAfterCap"
    },
@@ -645,6 +654,7 @@ export const proposed: WorkflowGraph = {
   },
   {
    "id": "event.retryAfterFailed>step.calibrate",
+   "guard": "Retry time changed",
    "from": {
     "event": "retryAfterFailed"
    },

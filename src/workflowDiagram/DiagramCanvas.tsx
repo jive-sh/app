@@ -46,6 +46,8 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
   const [trail, setTrail] = useState<readonly Child[]>([]);
   const name = trail.at(-1)?.name ?? props.workflow;
   const graph = props.source.kind === "live" ? props.source.graph : props.source.graphs[name];
+  // Remove the previous member snapshot and inspection panel in the same render as a source change.
+  const scope = props.source.kind === "live" ? props.connection?.key : undefined;
   const back = trail.at(-2)?.name ?? props.workflow;
   const other = props.compare?.otherGraphs?.[name];
   const comparison = trail.length === 0 ? props.compare
@@ -59,7 +61,7 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
       {" "}{[props.workflow, ...trail.map(child => child.name)].map(workflowWords).join(" › ")}
       {other === undefined && props.compare?.side === "proposed" ? " · New workflow" : null}
     </nav>}
-    {graph === undefined ? <p>Sub-workflow unavailable</p> : <ActivityDiagram {...props} graph={graph} compare={comparison}
+    {graph === undefined ? <p>Sub-workflow unavailable</p> : <ActivityDiagram key={JSON.stringify([name, props.source.kind, scope])} {...props} graph={graph} compare={comparison}
       onElement={element => props.onElement(trail.length === 0 ? element : { ...element, subSteps: trail.map(child => child.step) })}
       onNavigate={child => setTrail([...trail, child])} />}
   </>;

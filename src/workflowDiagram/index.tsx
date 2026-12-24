@@ -33,7 +33,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
         {...(props.compare === undefined ? {} : { compare: props.compare })}
         commentCounts={commentCounts} dark={props.dark} colors={{ background: palette.background, text: palette.color }}
         {...(props.panGroup === undefined ? {} : { onPan: async (delta: PanDelta) => receive(delta) })}
-        getAccessToken={(name) => organizationServers.accessTokenFor(name)}
+        {...(organization === undefined ? {} : { getAccessToken: () => organizationServers.accessTokenFor(organization) })}
         onElement={async (tapped) => props.onElement(tapped)}
         {...(props.onOpenSubWorkflow === undefined ? {} : { onOpenSubWorkflow: async (step: string) => props.onOpenSubWorkflow?.(step) })}
         dom={{

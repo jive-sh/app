@@ -106,6 +106,13 @@ interface DrawnDiagram {
   nativeScroll: boolean;
   scale: number;
   zoomIn?: { x: number; y: number };
+  recenter?: { x: number; y: number };
+  average?: { x: number; y: number };
+  statistic?: string;
+  light: boolean;
+  grouped: boolean;
+  hasPanels: boolean;
+  hasOutcomes: boolean;
   mode?: string;
   otherMode?: { x: number; y: number };
   text: string;
@@ -127,6 +134,19 @@ async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
     "const center = selector => { const box = root?.querySelector(selector)?.getBoundingClientRect();",
     "return box?.width && box.height ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : undefined; };",
     "const zoomIn = center('button[aria-label=\"Zoom in\"]');",
+    "const recenter = center('button.recenter');",
+    "const average = center('button[data-stat=average]');",
+    "const statistic = root?.querySelector('[data-control=stat] [aria-pressed=true]')?.textContent;",
+    "const light = !!root?.querySelector('.editor.light');",
+    "const panels = root?.querySelector('.canvas + .model-panels');",
+    "const hasPanels = !!panels?.querySelector('#model-groups, #step-assignments');",
+    "const badges = flow?.querySelectorAll('[data-step=answer] .badges > button.model');",
+    "const grouped = !!(badges?.length === 2 && badges[1].dataset.active === 'true' && !badges[0].dataset.active",
+    "&& badges[1].getAttribute('aria-label')?.includes('Second account')",
+    "&& panels?.querySelector('.model-choice[aria-current=true] .model-connector')?.textContent === 'Second account'",
+    "&& panels.querySelector('.model-choice[aria-current=true] .model-allowance')?.textContent.includes('62.5% remaining')",
+    "&& panels.querySelector('#step-assignments .model-connector')?.textContent === 'Second account'",
+    "&& !panels.querySelector('input, select, button, [contenteditable], [tabindex]') && panels.scrollWidth <= panels.clientWidth + 1);",
     "const mode = root?.querySelector('[data-control=mode] [aria-pressed=true]')?.textContent;",
     "const otherMode = center('[data-control=mode] [aria-pressed=false]');",
     "const entry = root?.querySelector('.flow:not(.measuring) [data-step=decide]')?.getBoundingClientRect();",
@@ -136,11 +156,23 @@ async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
     "const totals = root?.querySelector('.workflow-summary .totals')?.textContent;",
     "const controls = root?.querySelector('.settings')?.getBoundingClientRect().height;",
     "const step = flow?.querySelector('[data-step=decide]');",
+    "const outcomes = step?.querySelectorAll(':scope > .outcomes > button.outcome[data-outcome]');",
+    "const paths = [...(flow?.querySelectorAll('.wires > path') ?? [])];",
+    "const hasOutcomes = !!(outcomes?.length === 4 && step.querySelector(':scope > button.comment svg') && step.querySelector('.task-outline')",
+    "&& !flow.querySelector('.decision, [marker-end]') && [...outcomes].every(button => {",
+    "const id = button.dataset.outcome;",
+    "const path = paths.find(wire => wire.dataset.from === 'node:decide' && wire.dataset.to === 'line:' + id);",
+    "const queue = [...flow.querySelectorAll('.count[data-edge]')].find(label => label.dataset.edge === id);",
+    "const tip = button.querySelector('svg')?.getBoundingClientRect();",
+    "const start = path?.getPointAtLength(0).matrixTransform(path.getScreenCTM());",
+    "return tip && start && Math.hypot(start.x - tip.left - tip.width / 2, start.y - tip.bottom) < 1",
+    "&& button.textContent === queue?.querySelector('.guard')?.textContent; }));",
     "const live = mode === 'In progress' && !controls && totals?.includes('0 waiting') && totals.includes('0 running')",
     "&& step?.querySelector('.running')?.textContent === '0 running' && !flow.querySelector('.step-metric, .wait');",
     "const finished = mode === 'Finished' && controls > 0 && totals === '1 finished'",
-    "&& step?.querySelector('.step-count')?.textContent === '1 · 100%' && step.querySelector('.step-metric')?.textContent === 'p90: 2s'",
-    "&& flow.querySelector('.wait')?.textContent === 'p90: 1s' && !flow.querySelector('.running, .queued');",
+    "&& step?.querySelector('.step-count.finished > .visits')?.textContent === '1 ran · 100%'",
+    "&& step.querySelector('.step-count.finished > .step-metric')?.textContent === statistic + ': 2s'",
+    "&& flow.querySelector('.wait')?.textContent === statistic + ': 1s' && !flow.querySelector('.running, .queued');",
     "const hasRuntime = !!(live || finished) && !root.querySelector('.flow.measuring');",
     "const shapes = [...(root?.querySelectorAll('.flow:not(.measuring) > :not(.wires)') ?? [])];",
     "const visibleShapes = canvas ? shapes.filter((shape) => { const rect = shape.getBoundingClientRect();",
@@ -148,7 +180,7 @@ async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
     "&& rect.right > Math.max(0, canvas.left) && rect.left < Math.min(innerWidth, canvas.right); }).length : 0;",
     "return { url: location.href, ready: document.readyState, rootChildren: document.getElementById('root')?.childElementCount,",
     "hostOS: window.$$EXPO_DOM_HOST_OS, width: innerWidth, height: innerHeight, bodyHeight: document.body?.clientHeight,",
-    "zoomIn, mode, otherMode, entry: entry && { x: entry.left - canvas.left, y: entry.top - canvas.top },",
+    "zoomIn, recenter, average, statistic, light, hasPanels, grouped, hasOutcomes, mode, otherMode, entry: entry && { x: entry.left - canvas.left, y: entry.top - canvas.top },",
     "startOffset: start && start.left + start.width / 2 - canvas.left - canvas.width / 2,",
     "nativeScroll: !!(scroller && (scroller.scrollLeft || scroller.scrollTop || [style.overflowX, style.overflowY].some(v => v === 'auto' || v === 'scroll'))),",
     "scale: flow && flow.getBoundingClientRect().width / flow.offsetWidth,",
@@ -186,43 +218,75 @@ try {
   await adb("reverse", "tcp:8765", "tcp:8765");
   await adb("install", "-r", "android/app/build/outputs/apk/release/app-release.apk");
   await adb("logcat", "-c");
+  for (const appearance of ["dark", "light"] as const) {
+    fixture.configure(appearance);
+    await checkDiagram(appearance);
+    await shell("am", "force-stop", app);
+  }
+} catch (error) {
+  await capture("failure").catch(() => undefined);
+  console.error(error);
+  process.exitCode = 1;
+} finally {
+  await Bun.write(evidence + "logcat.txt", await text("logcat", "-d", "-v", "threadtime"));
+  fixture.server.stop(true);
+}
+
+async function checkDiagram(appearance: "light" | "dark") {
+  const shot = (name: string) => capture(appearance + "-" + name);
+  const prefix = evidence + appearance + "-";
   await launch();
   console.log("Android app PID", (await shell("pidof", app)).trim());
   await awaitOta();
   await tap("Organizations");
   await tap("Workflows");
   await tap("Open commentAnswering");
-  const diagram = await waitForDiagram();
+  const diagram = await waitForDiagram(frame => drawsInFrame(frame) && frame.light === (appearance === "light"));
   const graphReads = fixture.graphReads();
   const activityReads = fixture.activityReads();
-  await Bun.write(evidence + "diagram.json", JSON.stringify({ updateId: fixture.updateId, graphReads, activityReads, diagram }, null, 2));
+  await Bun.write(prefix + "diagram.json", JSON.stringify({ updateId: fixture.updateId, graphReads, activityReads, diagram }, null, 2));
   console.log("Native workflow diagram", JSON.stringify({ graphReads, activityReads, diagram }));
-  const xml = await capture("comment-answering");
+  const xml = await shot("comment-answering");
   // Use the outer WebView's visible bounds, available even before the accessibility tree includes its controls.
   const webView = webViewIn(xml);
   const topHasFigure = webView !== undefined && diagram?.canvas !== undefined &&
     (webView.bottom - webView.top) / ((webView.right - webView.left) / diagram.width) - diagram.canvas.top >= visibleCanvasHeight;
   if (graphReads < 1 || activityReads < 1 || !drawsInFrame(diagram) || !topHasFigure || !webView || !diagram?.canvas || !diagram.zoomIn) {
     for (let step = 0; step < 5; step++) await shell("input", "swipe", "410", "1500", "410", "650", "350");
-    await capture("comment-answering-figures");
+    await shot("comment-answering-figures");
     throw new Error("The registered commentAnswering diagram is absent from the top of the 412 × 915 Android screen");
+  }
+
+  if (!diagram.hasOutcomes || diagram.light !== (appearance === "light") ||
+    (appearance === "light" ? !diagram.grouped : diagram.hasPanels)) {
+    throw new Error("Unexpected " + appearance + " task outlets, account details or theme: " + JSON.stringify(diagram));
   }
 
   // Drive the native touch path. A DOM event alone would bypass the surrounding Android ScrollView.
   const pixels = (webView.right - webView.left) / diagram.width;
   const screenY = (y: number) => String(Math.round(webView.top + y * pixels));
+  const press = (point: { x: number; y: number }) =>
+    shell("input", "tap", String(Math.round(webView.left + point.x * pixels)), screenY(point.y));
   let current = diagram;
   for (const mode of ["Finished", "In progress"]) {
     const point = current.otherMode;
     if (!point) throw new Error("Missing switch to " + mode);
-    await shell("input", "tap", String(Math.round(webView.left + point.x * pixels)), screenY(point.y));
+    await press(point);
     const ready = (frame: DrawnDiagram) => frame.mode === mode && frame.hasRuntime && frame.entryVisible &&
       !frame.nativeScroll && Math.abs(frame.height - frame.bodyHeight) <= 1;
     const next = await waitForDiagram(ready);
     if (!next || !ready(next)) throw new Error("Switch to " + mode + " failed: " + next?.text);
-    const view = webViewIn(await capture(mode === "Finished" ? "finished" : "in-progress"));
+    const view = webViewIn(await shot(mode === "Finished" ? "finished" : "in-progress"));
     if (view?.top !== webView.top) throw new Error("Switching to " + mode + " scrolled the page");
     current = next;
+    if (mode === "Finished") {
+      if (!next.average || next.statistic !== "p90") throw new Error("Missing Average or initial p90");
+      await press(next.average);
+      const average = await waitForDiagram(frame => ready(frame) && frame.statistic === "Average");
+      if (!average || !ready(average) || average.statistic !== "Average") throw new Error("Average did not update the task and queue");
+      await shot("average");
+      current = average;
+    }
   }
   if (!drawsInFrame(current) || current.canvas?.top !== diagram.canvas.top) throw new Error("In progress did not restore the initial view");
   const x = String(Math.round((webView.left + webView.right) / 2));
@@ -237,32 +301,34 @@ try {
   };
   // Pull the graph below its starting position, then swipe on the newly exposed background.
   const panned = await swipe({ before: current, down: true });
-  const afterPan = webViewIn(await capture("panned"));
+  const afterPan = webViewIn(await shot("panned"));
   if (afterPan?.top !== webView.top) throw new Error("Swiping inside the diagram moved the Android page");
   const fromBlank = await swipe({ before: panned, down: true });
   const reversed = await swipe({ before: fromBlank, down: false });
-  if (webViewIn(await tree("reversed"))?.top !== webView.top) throw new Error("Panning on empty canvas moved the Android page");
-  await shell("input", "tap", String(Math.round(webView.left + diagram.zoomIn.x * pixels)), screenY(diagram.zoomIn.y));
+  if (webViewIn(await tree(appearance + "-reversed"))?.top !== webView.top) throw new Error("Panning on empty canvas moved the Android page");
+  await press(diagram.zoomIn);
   const zoomed = await waitForDiagram(frame => frame.scale > diagram.scale);
-  await Bun.write(evidence + "gestures.json", JSON.stringify({ panned, fromBlank, reversed, zoomed }, null, 2));
+  await Bun.write(prefix + "gestures.json", JSON.stringify({ panned, fromBlank, reversed, zoomed }, null, 2));
   if (!zoomed || !(zoomed.scale > diagram.scale)) throw new Error("Tapping Zoom in did not enlarge the workflow");
-  const afterZoom = webViewIn(await capture("zoomed"));
+  const afterZoom = webViewIn(await shot("zoomed"));
   if (afterZoom?.top !== webView.top) throw new Error("Tapping Zoom in moved the Android page");
+
+  if (!zoomed.recenter) throw new Error("Missing Recenter control");
+  await press(zoomed.recenter);
+  const restored = (frame: DrawnDiagram) => drawsInFrame(frame) && frame.scale === diagram.scale &&
+    Math.abs(frame.entry.x - diagram.entry.x) < 1 && Math.abs(frame.entry.y - diagram.entry.y) < 1;
+  const centered = await waitForDiagram(restored);
+  if (!centered || !restored(centered) || webViewIn(await shot("recentered"))?.top !== webView.top) {
+    throw new Error("Recenter did not restore the initial diagram without scrolling the page");
+  }
 
   const beside = String(Math.round(webView.left / 2));
   await shell("input", "swipe", beside, lower, beside, upper, "350");
-  const afterSwipe = webViewIn(await capture("page-scrolled"));
+  const afterSwipe = webViewIn(await shot("page-scrolled"));
   const scrolled = await inspectDiagram();
   console.log("Android gestures", { start: diagram.entry, pan: panned.entry, fromBlank: fromBlank.entry, reversed: reversed.entry, zoom: zoomed.scale, webView, afterPan, afterZoom, afterSwipe });
   if (!afterSwipe || afterSwipe.top >= webView.top) throw new Error("Swiping beside the diagram did not scroll the Android page");
-  if (scrolled?.entry.x !== zoomed.entry.x || scrolled.entry.y !== zoomed.entry.y || scrolled.scale !== zoomed.scale || scrolled.nativeScroll) {
+  if (scrolled?.entry.x !== centered.entry.x || scrolled.entry.y !== centered.entry.y || scrolled.scale !== centered.scale || scrolled.nativeScroll) {
     throw new Error("A page swipe changed the diagram");
   }
-} catch (error) {
-  await capture("failure").catch(() => undefined);
-  console.error(error);
-  process.exitCode = 1;
-} finally {
-  await Bun.write(evidence + "logcat.txt", await text("logcat", "-d", "-v", "threadtime"));
-  fixture.server.stop(true);
 }
