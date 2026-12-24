@@ -96,7 +96,7 @@ const ref = "mock/skill-refinement-proposed";
 /** Two runs of Judge, the newest still running; the page lists every workflow's newest runs across its steps. */
 const stepRunsAt = (now: number) => [
   { task: "task-2", call: 1, status: "running", startedAt: now - 2 * 60_000, spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
-  { task: "task-1", call: 1, status: "ended", startedAt: now - 9 * 60_000, endedAt: now - 8 * 60_000, endState: "a candidate wins", modelChoice: { model: "writing-v2", connector: "First account" }, spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [{ name: "judge.log", ref: "fixture/judge" }] },
+  { task: "task-1", call: 1, status: "ended", startedAt: now - 9 * 60_000, endedAt: now - 8 * 60_000, endState: "a candidate wins", modelChoice: { model: "claude-opus-5-5", connector: "First account" }, spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [{ name: "judge.log", ref: "fixture/judge" }] },
 ];
 type Stats = StepRunStats & StepStatsResult;
 const emptyStats: Stats = {
@@ -147,7 +147,7 @@ async function checkModelDetails({ activity, card, shot }: {
   expect(await group.locator("h3").textContent()).toBe("Writing");
   const choices = group.locator(".model-choice");
   expect(await choices.locator(".model-rank").allTextContents()).toEqual(["1", "2"]);
-  expect(await choices.locator(".model-name").allTextContents()).toEqual(["writing-v2", "writing-v2"]);
+  expect(await choices.locator(".model-name").allTextContents()).toEqual(["claude-opus-5-5", "claude-opus-5-5"]);
   expect(await choices.locator(".model-connector").allTextContents()).toEqual(["First account", "Second account"]);
   expect(await choices.locator(".model-allowance").allTextContents()).toEqual([
     "5h · 0% remaining\n7d · Unavailable", "5h · 62.5% remaining\n7d · 80% remaining",
@@ -157,7 +157,7 @@ async function checkModelDetails({ activity, card, shot }: {
   expect(await assigned.locator(".step-kind").textContent()).toBe("Agentic");
   expect(await assigned.locator(".assigned-group").textContent()).toBe("Writing");
   expect(await assigned.locator(".model-connector").textContent()).toBe("Second account");
-  expect(await assigned.locator(".model-name").textContent()).toBe("writing-v2");
+  expect(await assigned.locator(".model-name").textContent()).toBe("claude-opus-5-5");
   expect(await activity.locator("#definition pre").textContent()).not.toMatch(/First account|Second account|primaryInference|backupInference|remainingPercent/);
 
   const kind = card.locator(".badges > button.kind");
@@ -165,6 +165,13 @@ async function checkModelDetails({ activity, card, shot }: {
   expect(await models.count()).toBe(2);
   expect(await models.first().getAttribute("data-active")).toBeNull();
   expect(await models.last().getAttribute("data-active")).toBe("true");
+  // The active account omits its icon. Its task badge must draw the same Claude glyph as the explicit one.
+  const glyphs = await models.locator('.glyph[data-symbol="anthropic"] > svg > path').evaluateAll(paths =>
+    paths.map(path => ({ drawing: path.getAttribute("d"), width: path.getBoundingClientRect().width })));
+  expect(glyphs).toHaveLength(2);
+  expect(glyphs[0]!.drawing).toBeTruthy();
+  expect(glyphs[1]!.drawing).toBe(glyphs[0]!.drawing);
+  expect(glyphs[1]!.width).toBeGreaterThan(0);
   expect(await card.evaluate(node => {
     const badges = node.querySelector(".badges")!.getBoundingClientRect();
     const title = node.querySelector(".copy .name")!.getBoundingClientRect();
@@ -176,10 +183,10 @@ async function checkModelDetails({ activity, card, shot }: {
   await kind.hover();
   await hint.getByText("Agentic work", { exact: true }).waitFor();
   await models.first().hover();
-  expect(await hint.textContent()).toMatch(/writing-v2.*First account.*1 of 2.*0% remaining.*Unavailable/s);
+  expect(await hint.textContent()).toMatch(/claude-opus-5-5.*First account.*1 of 2.*0% remaining.*Unavailable/s);
   await models.first().press("Tab");
   expect(await models.last().evaluate(model => model.matches(":focus-visible"))).toBe(true);
-  expect(await hint.textContent()).toMatch(/writing-v2.*Second account.*Writing · 2 of 2.*Active for new tasks.*62\.5% remaining/s);
+  expect(await hint.textContent()).toMatch(/claude-opus-5-5.*Second account.*Writing · 2 of 2.*Active for new tasks.*62\.5% remaining/s);
   await models.last().press("Escape");
   await hint.waitFor({ state: "hidden" });
   await models.last().click();
@@ -830,7 +837,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await panel.getByText("2 tasks in this step", { exact: true }).waitFor();
       await panel.getByText("Latest finished runs", { exact: true }).waitFor();
       // The finished run used the now exhausted account, distinct from the active choice for new tasks.
-      await panel.getByText("writing-v2 via First account", { exact: true }).waitFor();
+      await panel.getByText("claude-opus-5-5 via First account", { exact: true }).waitFor();
       await panel.getByText(/Transcript \(judge\.log\)/).waitFor();
       await panel.scrollIntoViewIfNeeded();
       await shot("inspection");

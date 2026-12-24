@@ -144,7 +144,7 @@ export async function checkTrace({ card, scheme }: { card: Locator; scheme: "lig
   expect(hover.line).not.toBe(idle.line);
   expect([hover.tip, hover.upper, hover.outline, hover.comment]).toEqual(Array(4).fill(hover.line));
   expect(hover.sibling).toBe(idle.sibling);
-  expect(hover.traced).toEqual([await outlet.textContent()]);
+  expect(hover.traced).toEqual(await outlet.allTextContents());
   await card.page().mouse.move(0, 0);
   await outlet.press("Tab");
   await card.page().keyboard.press("Shift+Tab");

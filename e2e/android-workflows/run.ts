@@ -117,7 +117,7 @@ interface DrawnDiagram {
   otherMode?: { x: number; y: number };
   text: string;
 }
-async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
+async function inspectDiagram(revealActiveModel = false): Promise<DrawnDiagram | undefined> {
   const pid = (await shell("pidof", app)).trim().split(/\s+/)[0];
   if (!pid) return;
   const endpoint = "webview_devtools_remote_" + pid;
@@ -141,7 +141,12 @@ async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
     "const panels = root?.querySelector('.canvas + .model-panels');",
     "const hasPanels = !!panels?.querySelector('#model-groups, #step-assignments');",
     "const badges = flow?.querySelectorAll('[data-step=answer] .badges > button.model');",
+    revealActiveModel ? "badges?.[1]?.focus({ preventScroll: true }); badges?.[1]?.click();" : "",
+    "const glyph = badge => badge.querySelector('.glyph[data-symbol=anthropic] > svg > path');",
     "const grouped = !!(badges?.length === 2 && badges[1].dataset.active === 'true' && !badges[0].dataset.active",
+    "&& glyph(badges[1])?.getBoundingClientRect().width > 0 && glyph(badges[0])?.getAttribute('d')",
+    "&& glyph(badges[1]).getAttribute('d') === glyph(badges[0]).getAttribute('d')",
+    "&& badges[1].getAttribute('aria-label')?.includes('claude-opus-5-5')",
     "&& badges[1].getAttribute('aria-label')?.includes('Second account')",
     "&& panels?.querySelector('.model-choice[aria-current=true] .model-connector')?.textContent === 'Second account'",
     "&& panels.querySelector('.model-choice[aria-current=true] .model-allowance')?.textContent.includes('62.5% remaining')",
@@ -330,5 +335,9 @@ async function checkDiagram(appearance: "light" | "dark") {
   if (!afterSwipe || afterSwipe.top >= webView.top) throw new Error("Swiping beside the diagram did not scroll the Android page");
   if (scrolled?.entry.x !== centered.entry.x || scrolled.entry.y !== centered.entry.y || scrolled.scale !== centered.scale || scrolled.nativeScroll) {
     throw new Error("A page swipe changed the diagram");
+  }
+  if (appearance === "light") {
+    await inspectDiagram(true);
+    await shot("active-model");
   }
 }

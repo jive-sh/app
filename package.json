@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@expo/metro-runtime": "58.0.16",
-    "@jive-sh/workflow-platform": "4.0.0",
+    "@jive-sh/workflow-platform": "4.0.2",
     "@jive-sh/server-client": "0.68.0",
     "@simplewebauthn/browser": "^14.0.0",
     "@tamagui/config": "3.3.3",
