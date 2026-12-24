@@ -120,6 +120,12 @@ const judgeStats: Stats = {
 };
 const refinementStats: Readonly<Record<string, Stats>> = { ab: writtenStats, judge: judgeStats };
 const counts = { lines: [], steps: [{ step: "judge", tasks: 2 }], ends: [{ end: "installed", tasks: 8 }], budgets: { agents: { inUse: 1, limit: 3 }, cpu: { inUse: 0, limit: 0 } } };
+async function closeComments(dialog: Locator) {
+  await dialog.getByRole("button", { name: "Close comments" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await dialog.page().waitForURL(url => !url.searchParams.has("element"));
+}
+
 async function checkStaticModels(activity: Locator) {
   const panels = activity.locator(".canvas + .model-panels");
   await panels.getByText("Connector unavailable", { exact: true }).first().waitFor();
@@ -872,7 +878,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await clickInDiagram(note.locator(".comment"));
       const conversation = page.getByRole("dialog", { name: "Comments on Decision after Ab" });
       await conversation.getByText("What happens if writing fails?", { exact: true }).waitFor();
-      await conversation.getByRole("button", { name: "Close comments" }).click();
+      await closeComments(conversation);
       await expectDescription(workflow, descriptions.proposed);
       await retention.getByText("14 days · at least 10,000 runs per step", { exact: true }).waitFor();
       await retention.getByText("30 days · at least 10,000 runs", { exact: true }).waitFor();
@@ -908,7 +914,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         const thread = page.getByRole("dialog", { name: "Comments on Line: Judge, no winner, a round left, to Draft" });
         await thread.waitFor();
         expect(new URL(page.url()).searchParams.get("element")).toBe("line:" + retry);
-        await thread.getByRole("button", { name: "Close comments" }).click();
+        await closeComments(thread);
       }
       await clickInDiagram(judgeCard.locator(".copy"));
       await page.waitForURL(/element=step%3Ajudge/);
@@ -923,13 +929,13 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await sheet.getByText("🤖: Seen. The judge decides whether a candidate wins.", { exact: true }).waitFor();
       await page.waitForTimeout(500);
       await shot("comments");
-      await sheet.getByRole("button", { name: "Close comments" }).click();
+      await closeComments(sheet);
       const bubble = judgeCard.locator(":scope > button.comment");
       await bubble.filter({ hasText: /^2$/ }).waitFor({ timeout: 10_000 });
       expect(await bubble.getAttribute("aria-label")).toMatch(/judge · 2 comments/i);
       await bubble.press("Enter");
       await sheet.getByText("Agent · clanker", { exact: true }).waitFor();
-      await sheet.getByRole("button", { name: "Close comments" }).click();
+      await closeComments(sheet);
       await panel.getByText("Can use: nothing.", { exact: true }).waitFor();
       await shot("comment-badge");
 
@@ -964,7 +970,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await clickInDiagram(record);
         await page.waitForURL(nestedUrl + "&element=step%3ArecordResult");
         const childComments = page.getByRole("dialog", { name: "Comments on Step: Record result" });
-        await childComments.getByRole("button", { name: "Close comments" }).click();
+        await closeComments(childComments);
         await page.waitForURL(nestedUrl);
         await nested.getByRole("button", { name: "‹ Back to Draft" }).click();
         await page.waitForURL(draftUrl);
@@ -981,6 +987,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
 
       await workflowTabs.getByRole("tab", { name: "skillRefinement", exact: true }).click();
       await options.getByRole("button", { name: "computeCheck", exact: true }).click();
+      await page.waitForURL(/workflow=computeCheck$/);
+      await options.waitFor({ state: "hidden" });
       const compute = page.getByRole("group", { name: "Workflow computeCheck", exact: true });
       await compute.getByText("DigitalOcean · jive-compute-test · unknown", { exact: true }).waitFor();
       await compute.getByRole("link", { name: "@jive-sh/workflow-platform" }).waitFor();

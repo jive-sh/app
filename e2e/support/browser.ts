@@ -18,7 +18,7 @@ export interface WebsiteInBrowser {
 
 /** One Playwright call as an Effect, failing with what it was doing. */
 export const inBrowser = <A>(label: string, call: () => Promise<A>) =>
-  Effect.tryPromise({ try: call, catch: (cause) => `${label}: ${cause instanceof Error ? cause.message : String(cause)}` });
+  Effect.tryPromise({ try: call, catch: (cause) => `${label}: ${cause instanceof Error ? cause.stack ?? cause.message : String(cause)}` });
 
 export const openWebsiteInBrowser = Effect.fn(function* (input: {
   readonly origin: string;
