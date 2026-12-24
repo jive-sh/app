@@ -52,6 +52,73 @@ export async function clickInDiagram(target: Locator) {
   await target.click();
 }
 
+/** Check the measured outline and actual SVG wire endpoints in the same screen coordinates. */
+export async function checkDecision(decision: Locator, answers: number) {
+  await panTo(decision);
+  const result = await decision.evaluate(node => {
+    const polygon = node.querySelector(".decision > svg > polygon");
+    const question = node.querySelector(".question");
+    const flow = node.closest(".flow");
+    const key = node.getAttribute("data-key");
+    if (!(polygon instanceof SVGPolygonElement) || !question || !flow || !key) throw new Error("Missing decision outline or question");
+    const matrix = polygon.getScreenCTM()!;
+    const points = Array.from(polygon.points, point => point.matrixTransform(matrix));
+    const top = Math.min(...points.map(p => p.y));
+    const bottom = Math.max(...points.map(p => p.y));
+    const inputs = points.filter(point => point.y === top);
+    const outputs = points.filter(point => point.y === bottom);
+    const paths = Array.from(flow.querySelectorAll<SVGPathElement>(".wires > path[data-from][data-to]"));
+    const incoming = paths.filter(path => path.dataset.to === key);
+    const outgoing = paths.filter(path => path.dataset.from === key);
+    const position = (path: SVGPathElement, offset: number) => {
+      const point = path.getPointAtLength(offset).matrixTransform(path.getScreenCTM()!);
+      return { x: point.x, y: point.y };
+    };
+    const wired = (peaks: DOMPoint[], wires: SVGPathElement[], atStart: boolean) => {
+      const ends = wires.map(path => position(path, atStart ? 0 : path.getTotalLength()));
+      return peaks.length === ends.length && peaks.every(peak => ends.filter(end => Math.hypot(peak.x - end.x, peak.y - end.y) < 1).length === 1);
+    };
+    const text = document.createRange();
+    text.selectNodeContents(question);
+    const lines = Array.from(text.getClientRects());
+    const inside = lines.every(rect => [rect.left, rect.right].every(x => [rect.top, rect.bottom].every(y =>
+      polygon.isPointInFill(new DOMPoint(x, y).matrixTransform(matrix.inverse())))));
+    const annotation = node.parentElement!.querySelector(".annotation");
+    const shoulders = Math.max(...points.filter(point => point.y < bottom).map(point => point.y));
+    const labels = Array.from(annotation?.children ?? [], label => label.getBoundingClientRect());
+    return {
+      inputs: inputs.length, outputs: outputs.length, lines: lines.length, inside,
+      labelsClear: labels.every(label => label.top >= text.getBoundingClientRect().bottom && label.bottom <= shoulders),
+      connected: wired(inputs, incoming, false) && wired(outputs, outgoing, true),
+      stem: incoming.map(path => position(path, path.getTotalLength() - 5))[0],
+      branches: outgoing.map(path => ({ ...position(path, 5), label: path.dataset.to })),
+      arrows: outgoing.every(path => path.hasAttribute("marker-end") && path.dataset.to?.startsWith("line:")),
+    };
+  });
+  expect(result.inputs).toBe(1);
+  expect(result.outputs).toBe(answers);
+  expect(result.connected).toBe(true);
+  expect(result.arrows).toBe(true);
+  expect(result.inside).toBe(true);
+  expect(result.labelsClear).toBe(true);
+  expect(result.lines).toBeGreaterThan(0);
+  const highlighted = () => decision.evaluate(node =>
+    Array.from(node.closest(".flow")!.querySelectorAll<SVGPathElement>(".wires > .traced"))
+      .filter(path => path.dataset.from === node.getAttribute("data-key")).map(path => path.dataset.to));
+  const { mouse } = decision.page();
+  for (const branch of result.branches) {
+    await mouse.move(0, 0);
+    await mouse.move(result.stem!.x, result.stem!.y);
+    expect(await highlighted()).toHaveLength(answers);
+    await mouse.move(branch.x, branch.y);
+    expect(await highlighted()).toEqual([branch.label]);
+    await mouse.move(result.stem!.x, result.stem!.y);
+    expect(await highlighted()).toEqual([branch.label]);
+  }
+  await mouse.move(0, 0);
+  return result.lines;
+}
+
 export async function traceCrossing(canvas: Locator) {
   const wires = canvas.locator(".flow:not(.measuring) > .wires");
   const crossing = await wires.evaluate(svg => {

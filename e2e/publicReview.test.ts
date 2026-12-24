@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { checkEntry, checkFreePan, checkLinkedPanes, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
+import { checkDecision, checkEntry, checkFreePan, checkLinkedPanes, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
 import { serveWebsite } from "./support/website";
 
 /** `/review/skill-refinement` with no session and no server: today's and the proposed skill refinement, drawn and compared. */
@@ -32,6 +32,7 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       const visible = activity.locator(".flow:not(.measuring)");
       await visible.locator(".jive-added").first().waitFor();
       await activity.getByText("Task counts and metrics unavailable", { exact: true }).waitFor();
+      expect(await activity.getByRole("button", { name: /^(In progress|Finished)$/ }).count()).toBe(0);
       expect(await visible.getByText(/waiting unavailable|queued unavailable|running unavailable|not measured/i).count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const canvas = activity.locator(".canvas");
@@ -45,6 +46,11 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         return bounds.left >= 0 && bounds.right <= innerWidth;
       })).toBe(true);
       await shot("activity");
+      const key = activity.getByRole("button", { name: "Key", exact: true });
+      await key.click();
+      await activity.locator("#key .route-icon > svg > polygon").waitFor();
+      await activity.locator("#key").getByText("Decision", { exact: true }).waitFor();
+      await key.click();
       await checkEntry(canvas);
       await checkFreePan(canvas);
       await zoom.getByRole("button", { name: "Zoom out" }).press("Enter");
@@ -71,6 +77,14 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await reset.click();
       await checkEntry(canvas);
       expect((await viewportOf(canvas)).scale).toBeCloseTo(1, 2);
+      await checkDecision(visible.locator('[data-key="decision:classify"]'), 3);
+      await checkDecision(visible.locator('[data-key="decision:ab"]'), 2);
+      const decision = visible.locator('[data-key="decision:judge"]');
+      await checkDecision(decision, 5);
+      await shot("decision");
+      await decision.press("Enter");
+      await tapped.getByText("Decision after Judge", { exact: true }).waitFor();
+      await tapped.getByRole("button", { name: "Close", exact: true }).click();
       const path = "step.judge.no winner, a round left>step.draft";
       const branch = visible.locator(`[data-edge="${path}"]`);
       await panTo(branch);

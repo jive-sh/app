@@ -16,8 +16,10 @@ async function adb(...args: string[]) {
 const text = async (...args: string[]) => new TextDecoder().decode(await adb(...args));
 const shell = (...args: string[]) => text("shell", ...args);
 const capture = async (name: string) => {
+  // Wait for Android to publish the accessibility tree for the new frame before taking its screenshot.
+  const xml = await tree(name);
   await Bun.write(evidence + name + ".png", await adb("exec-out", "screencap", "-p"));
-  return await tree(name);
+  return xml;
 };
 
 async function tree(name?: string) {
@@ -104,6 +106,8 @@ interface DrawnDiagram {
   nativeScroll: boolean;
   scale: number;
   zoomIn?: { x: number; y: number };
+  mode?: string;
+  otherMode?: { x: number; y: number };
   text: string;
 }
 async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
@@ -120,20 +124,31 @@ async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
     "const scroller = root?.querySelector('.canvas');",
     "const canvas = scroller?.getBoundingClientRect();",
     "const flow = scroller?.querySelector('.flow:not(.measuring)');",
-    "const plus = root?.querySelector('button[aria-label=\"Zoom in\"]')?.getBoundingClientRect();",
-    "const zoomIn = plus && { x: plus.x + plus.width / 2, y: plus.y + plus.height / 2 };",
+    "const center = selector => { const box = root?.querySelector(selector)?.getBoundingClientRect();",
+    "return box?.width && box.height ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : undefined; };",
+    "const zoomIn = center('button[aria-label=\"Zoom in\"]');",
+    "const mode = root?.querySelector('[data-control=mode] [aria-pressed=true]')?.textContent;",
+    "const otherMode = center('[data-control=mode] [aria-pressed=false]');",
     "const entry = root?.querySelector('.flow:not(.measuring) [data-step=decide]')?.getBoundingClientRect();",
     "const start = flow?.querySelector('.start')?.getBoundingClientRect();",
     "const style = scroller && getComputedStyle(scroller);",
     "const entryVisible = !!(entry && canvas && entry.left >= canvas.left && entry.right <= canvas.right && entry.top >= canvas.top && entry.bottom <= canvas.bottom);",
-    "const hasRuntime = !!root?.querySelector('.workflow-summary')?.textContent.includes('0 arrivals') && !root?.querySelector('.flow.measuring');",
+    "const totals = root?.querySelector('.workflow-summary .totals')?.textContent;",
+    "const controls = root?.querySelector('.settings')?.getBoundingClientRect().height;",
+    "const step = flow?.querySelector('[data-step=decide]');",
+    "const live = mode === 'In progress' && !controls && totals?.includes('0 waiting') && totals.includes('0 running')",
+    "&& step?.querySelector('.running')?.textContent === '0 running' && !flow.querySelector('.step-metric, .wait');",
+    "const finished = mode === 'Finished' && controls > 0 && totals === '1 finished'",
+    "&& step?.querySelector('.step-count')?.textContent === '1 · 100%' && step.querySelector('.step-metric')?.textContent === 'p90: 2s'",
+    "&& flow.querySelector('.wait')?.textContent === 'p90: 1s' && !flow.querySelector('.running, .queued');",
+    "const hasRuntime = !!(live || finished) && !root.querySelector('.flow.measuring');",
     "const shapes = [...(root?.querySelectorAll('.flow:not(.measuring) > :not(.wires)') ?? [])];",
     "const visibleShapes = canvas ? shapes.filter((shape) => { const rect = shape.getBoundingClientRect();",
     "return rect.width > 0 && rect.height > 0 && rect.bottom > Math.max(0, canvas.top) && rect.top < Math.min(innerHeight, canvas.bottom)",
     "&& rect.right > Math.max(0, canvas.left) && rect.left < Math.min(innerWidth, canvas.right); }).length : 0;",
     "return { url: location.href, ready: document.readyState, rootChildren: document.getElementById('root')?.childElementCount,",
     "hostOS: window.$$EXPO_DOM_HOST_OS, width: innerWidth, height: innerHeight, bodyHeight: document.body?.clientHeight,",
-    "zoomIn, entry: entry && { x: entry.left - canvas.left, y: entry.top - canvas.top },",
+    "zoomIn, mode, otherMode, entry: entry && { x: entry.left - canvas.left, y: entry.top - canvas.top },",
     "startOffset: start && start.left + start.width / 2 - canvas.left - canvas.width / 2,",
     "nativeScroll: !!(scroller && (scroller.scrollLeft || scroller.scrollTop || [style.overflowX, style.overflowY].some(v => v === 'auto' || v === 'scroll'))),",
     "scale: flow && flow.getBoundingClientRect().width / flow.offsetWidth,",
@@ -144,7 +159,7 @@ async function inspectDiagram(): Promise<DrawnDiagram | undefined> {
 const visibleCanvasHeight = 120;
 
 // Wait for Expo to match the document height before using screen coordinates for gestures.
-const drawsInFrame = (diagram: DrawnDiagram | undefined) => diagram !== undefined && diagram.hasRuntime &&
+const drawsInFrame = (diagram: DrawnDiagram | undefined) => diagram !== undefined && diagram.hasRuntime && diagram.mode === "In progress" &&
   Math.abs(diagram.height - diagram.bodyHeight) <= 1 && diagram.entryVisible && diagram.visibleShapes > 2 &&
   Math.abs(diagram.startOffset) < 1 && !diagram.nativeScroll &&
   diagram.canvas !== undefined && diagram.canvas.height >= visibleCanvasHeight && diagram.canvas.width > 0;
@@ -196,6 +211,20 @@ try {
   // Drive the native touch path. A DOM event alone would bypass the surrounding Android ScrollView.
   const pixels = (webView.right - webView.left) / diagram.width;
   const screenY = (y: number) => String(Math.round(webView.top + y * pixels));
+  let current = diagram;
+  for (const mode of ["Finished", "In progress"]) {
+    const point = current.otherMode;
+    if (!point) throw new Error("Missing switch to " + mode);
+    await shell("input", "tap", String(Math.round(webView.left + point.x * pixels)), screenY(point.y));
+    const ready = (frame: DrawnDiagram) => frame.mode === mode && frame.hasRuntime && frame.entryVisible &&
+      !frame.nativeScroll && Math.abs(frame.height - frame.bodyHeight) <= 1;
+    const next = await waitForDiagram(ready);
+    if (!next || !ready(next)) throw new Error("Switch to " + mode + " failed: " + next?.text);
+    const view = webViewIn(await capture(mode === "Finished" ? "finished" : "in-progress"));
+    if (view?.top !== webView.top) throw new Error("Switching to " + mode + " scrolled the page");
+    current = next;
+  }
+  if (!drawsInFrame(current) || current.canvas?.top !== diagram.canvas.top) throw new Error("In progress did not restore the initial view");
   const x = String(Math.round((webView.left + webView.right) / 2));
   const upper = screenY(diagram.canvas.top + 20);
   const lower = screenY(diagram.canvas.top + 100);
@@ -207,7 +236,7 @@ try {
     return after;
   };
   // Pull the graph below its starting position, then swipe on the newly exposed background.
-  const panned = await swipe({ before: diagram, down: true });
+  const panned = await swipe({ before: current, down: true });
   const afterPan = webViewIn(await capture("panned"));
   if (afterPan?.top !== webView.top) throw new Error("Swiping inside the diagram moved the Android page");
   const fromBlank = await swipe({ before: panned, down: true });

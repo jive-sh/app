@@ -36,6 +36,10 @@ const token = "eyJhbGciOiJub25lIn0." + claims + ".";
 const budget = { inUse: 0, limit: 1 };
 const budgets = { agents: budget, cpu: budget };
 const figures = { lines: [], steps: [], ends: [], budgets };
+const workflow = activityOfGraph(graph);
+const entry = workflow.edges.find(edge => edge.from === "task" && edge.to === "decide");
+if (!entry) throw new Error("commentAnswering has no task input for Decide");
+const ignored = { taskId: "not-for-agent", runId: "first", queuedAt: now - 4000, startedAt: now - 3000, endedAt: now - 1000 };
 const answers: Record<string, unknown> = {
   "accounts:me": { username: "android-fixture", createdAt: now, passkeys: [] },
   "accounts:preferences": { appearance: "dark", tabStyle: "flat" },
@@ -50,8 +54,10 @@ const answers: Record<string, unknown> = {
   }],
   "workflowView:workflow": { graph, version: "fixture" },
   "workflowView:activityRuntime": activityRuntime({
-    asOf: now, workflow: activityOfGraph(graph), attempts: [], completions: [], running: [], queued: [], arrivals: [],
-  }),
+    asOf: now, workflow, running: [], queued: [], arrivals: [ignored.queuedAt],
+    attempts: [{ ...ignored, edge: entry.id, step: "decide" }],
+    completions: [{ ...ignored, end: "ignored" }],
+  }, { metrics: "finished" }),
   "workflowView:counts": figures,
   "workflowView:stepStats": { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, perTask: { wallSeconds: { median: 0 } } },
   "workflowView:stepRuns": { page: [], isDone: true, continueCursor: "" },
