@@ -583,8 +583,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       const workflow = page.getByRole("group", { name: "Workflow skillRefinement", exact: true });
       if (width === 390) {
         // A delayed runtime changes the graph's width. Keep a reader's pan or centre the entry if untouched.
-        const canvas = workflow.locator(".jive-activity .canvas");
-        const flow = canvas.locator(".flow:not(.measuring)");
+        const canvas = workflow.locator(".jive-activity .canvas:not(:has(.flow.measuring))");
+        const flow = canvas.locator(".stage > .flow:not([inert])");
         await flow.locator(".start").first().waitFor();
         await checkEntry(canvas);
         if (scheme === "dark") {
@@ -694,7 +694,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await agentQueues.evaluate((section) => section.scrollIntoView({ block: "center" }));
       await shot("agent-queues");
       const activity = workflow.locator(".jive-activity");
-      const diagram = activity.locator(".flow:not(.measuring)");
+      // Keep gestures on the committed layout while counts, snapshots and comparisons redraw the flow.
+      const diagram = activity.locator(".canvas:not(:has(.flow.measuring)) > .stage > .flow:not([inert])");
       const judgeCard = diagram.locator("[data-step=judge]");
       const arrow = diagram.locator('[data-edge="step.ab.written>step.judge"]');
       const failedEnd = diagram.locator('[data-key="end:failed"]');
@@ -896,7 +897,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       }
 
       // A drag starting on a button must pan without opening the comment sheet.
-      const draftNote = activity.getByRole("button", { name: /draft · 0 comments/i });
+      const draftNote = diagram.getByRole("button", { name: /draft · 0 comments/i });
       await panTo(draftNote);
       await dragUp(draftNote);
       expect(await page.getByRole("dialog", { name: /Comments on/ }).count()).toBe(0);

@@ -9,16 +9,15 @@ export const viewportOf = (canvas: Locator) => canvas.evaluate(element => {
   return { left: content.left - frame.left, top: content.top - frame.top, scale: content.width / flow.offsetWidth };
 });
 
-interface Movement { target: Locator; dx: number; dy: number }
+interface Movement {
+  target: Locator;
+  frame: { x: number; y: number; width: number; height: number };
+  dx: number;
+  dy: number;
+}
 
 // Start each stroke inside the visible canvas, including when the previous stroke left it empty.
-async function panBy({ target, dx, dy }: Movement) {
-  const frame = await target.evaluate(element => {
-    const canvas = element.closest(".canvas");
-    if (!canvas) throw new Error("Missing workflow canvas");
-    const { x, y, width, height } = canvas.getBoundingClientRect();
-    return { x, y, width, height };
-  });
+async function panBy({ target, dx, dy, frame }: Movement) {
   const strokes = Math.ceil(Math.max(Math.abs(dx) / (frame.width * 0.8), Math.abs(dy) / (frame.height * 0.8)));
   const { mouse } = target.page();
   for (let i = 0; i < strokes; i++) {
@@ -33,17 +32,22 @@ async function panBy({ target, dx, dy }: Movement) {
 
 export async function panTo(target: Locator) {
   await target.waitFor();
-  const movement = await target.evaluate(element => {
+  const measure = () => target.evaluate((element, description) => {
+    if (!element.isConnected) return;
     const canvas = element.closest(".canvas");
-    if (!canvas) throw new Error("Gesture target is outside the workflow");
+    if (!canvas) throw new Error("Gesture target is outside the workflow: " + description);
     canvas.scrollIntoView({ block: "center", inline: "center" });
     const frame = canvas.getBoundingClientRect();
     const bounds = element.getBoundingClientRect();
     return {
+      frame: { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
       dx: frame.left + frame.width / 2 - bounds.left - bounds.width / 2,
       dy: frame.top + frame.height / 2 - bounds.top - bounds.height / 2,
     };
-  });
+  }, target.toString());
+  // A flow can be replaced between Playwright resolving the locator and the browser reading it.
+  const movement = await measure() ?? await measure();
+  if (!movement) throw new Error("Workflow target detached during measurement: " + target);
   if (Math.hypot(movement.dx, movement.dy) >= 5) await panBy({ target, ...movement });
 }
 
@@ -197,7 +201,7 @@ export async function traceCrossing(canvas: Locator) {
     throw new Error("No jump with a matching horizontal gap on the proposed Skill refinement diagram");
   });
   expect(crossing.rightFacing).toBe(true);
-  await panBy({ target: canvas, dx: crossing.dx, dy: crossing.dy });
+  await panBy({ target: canvas, frame: await canvasFrame(canvas), dx: crossing.dx, dy: crossing.dy });
   const { mouse } = canvas.page();
   const center = await centerOf(canvas);
   await mouse.move(center.x, center.y);
@@ -239,8 +243,12 @@ export async function dragUp(target: Locator) {
 }
 
 export async function checkEntry(canvas: Locator) {
-  const start = await canvas.locator(".flow:not(.measuring) .start").first().evaluate(dot => {
-    const frame = dot.closest(".canvas")!.getBoundingClientRect();
+  // A snapshot or updated comment count replaces the flow. Read both boxes from the persistent canvas.
+  await canvas.locator(".flow.measuring").waitFor({ state: "detached" });
+  const start = await canvas.evaluate(element => {
+    const frame = element.getBoundingClientRect();
+    const dot = element.querySelector(".stage > .flow:not([inert]) .start");
+    if (!dot) throw new Error("Missing workflow entry after layout");
     const bounds = dot.getBoundingClientRect();
     return {
       offset: bounds.left + bounds.width / 2 - frame.left - frame.width / 2,
@@ -250,6 +258,11 @@ export async function checkEntry(canvas: Locator) {
   expect(Math.abs(start.offset)).toBeLessThan(1);
   expect(start.visible).toBe(true);
 }
+
+const canvasFrame = (canvas: Locator) => canvas.evaluate(element => {
+  const { x, y, width, height } = element.getBoundingClientRect();
+  return { x, y, width, height };
+});
 
 export async function checkFreePan(canvas: Locator) {
   await canvas.evaluate(element => element.scrollIntoView({ block: "center" }));
@@ -263,7 +276,7 @@ export async function checkFreePan(canvas: Locator) {
     { dx: extent.width - initial.left + 32, dy: extent.height - initial.top + 32 },
     { dx: -extent.right - 32, dy: -extent.bottom - 32 },
   ]) {
-    await panBy({ target: canvas, ...movement });
+    await panBy({ target: canvas, frame: await canvasFrame(canvas), ...movement });
     expect(await canvas.evaluate(element => {
       const frame = element.getBoundingClientRect();
       const flow = element.querySelector(".flow:not(.measuring)")!.getBoundingClientRect();
