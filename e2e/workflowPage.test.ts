@@ -595,6 +595,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       const diagram = activity.locator(".flow:not(.measuring)");
       const judgeCard = diagram.locator("[data-step=judge]");
       const arrow = diagram.locator('[data-edge="step.ab.written>step.judge"]');
+      const failedEnd = diagram.locator('[data-key="end:failed"]');
       const totals = activity.locator(".workflow-summary .totals");
       const inProgress = activity.getByRole("button", { name: "In progress", exact: true });
       const finished = activity.getByRole("button", { name: "Finished", exact: true });
@@ -636,7 +637,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         expect(await judgeCard.locator(".step-count").textContent()).toBe(share);
         await arrow.getByText(share, { exact: true }).waitFor();
         expect(await diagram.locator('[data-key="end:installed"] .count').textContent()).toBe(share);
-        expect(await diagram.locator('[data-key="end:failed"] .count').allTextContents()).toEqual([hour ? "0 · 0%" : "1 · 50%"]);
+        expect(await failedEnd.locator(".count").allTextContents()).toEqual([hour ? "0 · 0%" : "1 · 50%"]);
       };
       await checkShares("24h");
       await activity.getByRole("button", { name: "p99", exact: true }).click();
@@ -659,7 +660,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await checkShares(period);
         await judgeCard.getByText("p99: 2s", { exact: true }).waitFor();
       }
-      await panTo(diagram.locator('[data-key="end:failed"] .terminal'));
+      await panTo(failedEnd);
       await shot("activity-finished-ends");
       await activity.getByRole("button", { name: "CPU", exact: true }).click();
       await judgeCard.getByText("p99: 250ms", { exact: true }).waitFor();
