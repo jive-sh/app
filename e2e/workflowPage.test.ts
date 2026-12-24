@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import type { Locator } from "playwright";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { checkLinkedPanes, dragUp, viewportOf } from "./support/activityCanvas";
+import { checkEntry, checkLinkedPanes, clickInDiagram, dragUp, panTo, viewportOf } from "./support/activityCanvas";
 import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
 import type { StepRunStats } from "../src/workflowRuns";
 import { serveWebsite } from "./support/website";
@@ -461,11 +461,13 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         const canvas = workflow.locator(".jive-activity .canvas");
         const flow = canvas.locator(".flow:not(.measuring)");
         await flow.locator(".start").first().waitFor();
+        await checkEntry(canvas);
         if (scheme === "dark") {
           await workflow.getByRole("button", { name: "Zoom in" }).click();
+          await canvas.evaluate(element => element.scrollIntoView({ block: "center" }));
           const before = await viewportOf(canvas);
           await dragUp(canvas);
-          expect((await viewportOf(canvas)).top).toBeGreaterThan(before.top);
+          expect((await viewportOf(canvas)).top - before.top).toBeCloseTo(-64, 0);
         }
         const panned = await viewportOf(canvas);
         firstSnapshot.resolve();
@@ -477,23 +479,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
           expect(updated.top).toBe(panned.top);
           expect(updated.scale).toBeCloseTo(1.25, 2);
           await workflow.getByRole("button", { name: "Reset zoom" }).click();
-        } else {
-          // A start near either edge may reach the scroll limit before it reaches the center.
-          const position = await flow.locator(".start").first().evaluate(dot => {
-            const canvas = dot.closest(".canvas");
-            if (!canvas) throw new Error("Missing workflow canvas");
-            const start = dot.getBoundingClientRect();
-            const center = start.left + start.width / 2 - canvas.getBoundingClientRect().left;
-            const desired = canvas.scrollLeft + center - canvas.clientWidth / 2;
-            return {
-              actual: canvas.scrollLeft,
-              expected: Math.max(0, Math.min(canvas.scrollWidth - canvas.clientWidth, desired)),
-              visible: center > 0 && center < canvas.clientWidth,
-            };
-          });
-          expect(position.visible).toBe(true);
-          expect(Math.abs(position.actual - position.expected)).toBeLessThan(2);
         }
+        await checkEntry(canvas);
       }
       const refinement = workflow.getByRole("group", { name: "Workflow summary" });
       await refinement.getByText("unknown", { exact: true }).waitFor();
@@ -581,17 +568,33 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await shot("agent-queues");
       const activity = workflow.locator(".jive-activity");
       const judgeCard = activity.locator(".flow:not(.measuring) [data-step=judge]");
-      await judgeCard.getByRole("button", { name: /2 running/ }).click();
+      await clickInDiagram(judgeCard.getByRole("button", { name: /2 running/ }));
       await activity.getByRole("dialog").getByText("Review the example").waitFor();
       await activity.getByRole("button", { name: "Close task list" }).click();
       if (scheme === "light") {
-        await activity.getByRole("button", { name: /2 queued/ }).first().click();
+        const arrow = activity.locator('.flow:not(.measuring) [data-edge="step.ab.written>step.judge"]');
+        expect(await arrow.locator("button.queued").textContent()).toBe("2 waiting");
+        expect(await arrow.locator(".wait").textContent()).toBe("p90: Not measured");
+        await clickInDiagram(arrow.getByRole("button", { name: /2 waiting$/ }));
+        await activity.getByRole("dialog").getByRole("heading", { name: "2 waiting now" }).waitFor();
         await activity.getByRole("dialog").getByText("Review the next case").waitFor();
         await activity.getByRole("button", { name: "Close task list" }).click();
       }
       await activity.getByRole("button", { name: "p99", exact: true }).click();
       await activity.locator(".workflow-summary").getByText("p99: 7s", { exact: true }).waitFor();
       await judgeCard.getByText("p99: 2s", { exact: true }).waitFor();
+      const checkMetric = async () => {
+        await panTo(judgeCard);
+        expect(await judgeCard.evaluate(card => {
+          const bounds = card.getBoundingClientRect();
+          const metric = card.querySelector(".step-metric")!.getBoundingClientRect();
+          const running = card.querySelector(".running")!.getBoundingClientRect();
+          return metric.top < bounds.bottom && metric.bottom > bounds.bottom &&
+            metric.left < bounds.right && metric.right > bounds.right && Math.abs(metric.right - running.right) < 1;
+        })).toBe(true);
+      };
+      await checkMetric();
+      await shot("activity-time");
       for (const period of ["1h", "7d", "24h"]) {
         await activity.getByRole("button", { name: period, exact: true }).click();
         await judgeCard.getByText("p99: 2s", { exact: true }).waitFor();
@@ -601,6 +604,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await judgeCard.getByText("Team · Weekly").waitFor();
       await judgeCard.getByText("p99: 1.5%").waitFor();
       await judgeCard.getByText("p99: $0.25").waitFor();
+      await checkMetric();
       await shot("activity-usage");
       const figures = workflow.getByRole("combobox", { name: "Figure" });
       const panel = workflow.locator(".jive-panel");
@@ -651,10 +655,11 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
 
       // A drag starting on a button must pan without opening the comment sheet.
       const draftNote = activity.getByRole("button", { name: /draft · 0 comments/i });
+      await panTo(draftNote);
       await dragUp(draftNote);
       expect(await page.getByRole("dialog", { name: /Comments on/ }).count()).toBe(0);
       expect(new URL(page.url()).searchParams.has("element")).toBe(false);
-      await activity.locator(".copy").filter({ hasText: /^Judge$/i }).click();
+      await clickInDiagram(activity.locator(".copy").filter({ hasText: /^Judge$/i }));
       await page.waitForURL(/element=step%3Ajudge/);
       const sheet = page.getByRole("dialog", { name: "Comments on Step: Judge" });
       await sheet.getByText("No comments yet.", { exact: true }).waitFor();
@@ -676,7 +681,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         const root = `${origin}/organizations?name=${name}&tab=workflows&workflow=skillRefinement&version=${encodeURIComponent(ref)}`;
         const draftUrl = root + "&subworkflow=draft";
         const nestedUrl = draftUrl + "&subworkflow=verifyCase";
-        await activity.locator(".copy").filter({ hasText: /^Draft$/i }).click();
+        await clickInDiagram(activity.locator(".copy").filter({ hasText: /^Draft$/i }));
         await page.waitForURL(draftUrl);
         const draft = page.getByRole("group", { name: "Sub-workflow Draft", exact: true });
         await draft.getByText("skillRefinement › Draft", { exact: true }).waitFor();
@@ -700,7 +705,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await record.waitFor();
         // A workflow with no description shows none.
         expect(await nested.getByRole("group", { name: "Description", exact: true }).count()).toBe(0);
-        await record.dispatchEvent("click");
+        await clickInDiagram(record);
         await page.waitForURL(nestedUrl + "&element=step%3ArecordResult");
         const childComments = page.getByRole("dialog", { name: "Comments on Step: Record result" });
         await childComments.getByRole("button", { name: "Close comments" }).click();
@@ -759,7 +764,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       if (scheme === "dark") {
         await compute.getByText("Task counts and metrics unavailable", { exact: true }).waitFor();
         await compute.locator(".jive-activity .flow:not(.measuring) .copy").first().waitFor();
-        expect(await compute.locator(".jive-activity").getByRole("button", { name: /[0-9]+ (queued|running)/ }).count()).toBe(0);
+        expect(await compute.locator(".jive-activity").getByRole("button", { name: /[0-9]+ (waiting|queued|running)/ }).count()).toBe(0);
       }
       await computeLimit.getByRole("button", { name: "Set run limit" }).click();
       await computeLimit.getByText("Runs: 0 in progress of 1", { exact: true }).waitFor();

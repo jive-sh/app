@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { checkLinkedPanes, dragUp, pinchOut, viewportOf } from "./support/activityCanvas";
+import { checkEntry, checkFreePan, checkLinkedPanes, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
 import { serveWebsite } from "./support/website";
 
 /** `/review/skill-refinement` with no session and no server: today's and the proposed skill refinement, drawn and compared. */
@@ -32,7 +32,7 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       const visible = activity.locator(".flow:not(.measuring)");
       await visible.locator(".jive-added").first().waitFor();
       await activity.getByText("Task counts and metrics unavailable", { exact: true }).waitFor();
-      expect(await visible.getByText(/queued unavailable|running unavailable|not measured/i).count()).toBe(0);
+      expect(await visible.getByText(/waiting unavailable|queued unavailable|running unavailable|not measured/i).count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const canvas = activity.locator(".canvas");
       const zoom = activity.getByRole("group", { name: "Diagram zoom" });
@@ -45,6 +45,8 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         return bounds.left >= 0 && bounds.right <= innerWidth;
       })).toBe(true);
       await shot("activity");
+      await checkEntry(canvas);
+      await checkFreePan(canvas);
       await zoom.getByRole("button", { name: "Zoom out" }).press("Enter");
       expect((await viewportOf(canvas)).scale).toBeLessThan(1);
       await reset.press("Space");
@@ -60,21 +62,28 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await page.mouse.wheel(0, -120);
       await page.waitForFunction(button => button.textContent !== "100%", await reset.elementHandle());
       expect((await viewportOf(canvas)).scale).toBeGreaterThan(1);
+      for (const { delta, scale } of [{ delta: -2_000, scale: 4 }, { delta: 2_000, scale: 0.2 }]) {
+        await page.mouse.wheel(0, delta);
+        await zoom.getByText(`${scale * 100}%`, { exact: true }).waitFor();
+        expect((await viewportOf(canvas)).scale).toBeCloseTo(scale, 2);
+      }
       expect(await canvas.evaluate(element => element.getBoundingClientRect().top)).toBe(pageTop);
       await reset.click();
+      await checkEntry(canvas);
+      expect((await viewportOf(canvas)).scale).toBeCloseTo(1, 2);
       const path = "step.judge.no winner, a round left>step.draft";
       const branch = visible.locator(`[data-edge="${path}"]`);
-      await branch.evaluate(element => element.scrollIntoView({ block: "center", inline: "center" }));
-      const wire = visible.locator(`polyline[data-to="line:${path}"]`);
+      await panTo(branch);
+      const wire = visible.locator(`[data-from][data-to="line:${path}"]`);
       const point = await wire.evaluate(element => {
-        if (!(element instanceof SVGPolylineElement)) throw new Error("Missing return path");
+        if (!(element instanceof SVGGeometryElement)) throw new Error("Missing return path");
         const matrix = element.getScreenCTM();
         if (!matrix) throw new Error("Missing wire transform");
         const { x, y } = element.getPointAtLength(element.getTotalLength() - 12).matrixTransform(matrix);
         return { x, y };
       });
       await page.mouse.move(point.x, point.y);
-      const traced = visible.locator("polyline.traced");
+      const traced = visible.locator("[data-from][data-to].traced");
       expect(await traced.evaluateAll(lines => lines.map(line => ({
         from: line.getAttribute("data-from"), to: line.getAttribute("data-to"),
       })))).toEqual(expect.arrayContaining([
@@ -84,31 +93,52 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         { from: "merge:draft", to: "node:draft" },
       ]));
       expect(await traced.count()).toBe(4);
+      expect(await visible.locator(".traced.merge > svg > polygon").count()).toBe(1);
       await shot("traced");
       await page.mouse.move(0, 0);
       expect(await traced.count()).toBe(0);
 
+      const failures = visible.locator('[data-from][data-to="merge:failed"]');
+      const failure = visible.locator('[data-edge="step.calibrate.failed>end.failed"]');
+      await panTo(failure);
+      await failure.hover();
+      expect(await failures.count()).toBeGreaterThan(1);
+      expect(await visible.locator('.traced[data-from="line:step.calibrate.failed>end.failed"][data-to="merge:failed"]').count()).toBe(1);
+      expect(await visible.locator('.traced[data-from="merge:failed"][data-to="node:failed"]').count()).toBe(1);
+      const merge = visible.locator(".traced.merge > svg > polygon");
+      expect(await merge.evaluate(shape => {
+        if (!(shape instanceof SVGPolygonElement)) throw new Error("Missing merge shape");
+        const points = Array.from(shape.points);
+        const top = Math.min(...points.map(point => point.y));
+        return points.filter(point => point.y === top).length;
+      })).toBe(await failures.count());
+      await panTo(visible.locator('[data-key="end:failed"] .end'));
+      await shot("merged-ending");
+      await traceCrossing(canvas);
+      await shot("crossing");
+      await reset.click();
+
       const draft = visible.locator("[data-step=draft] .copy");
       const annotation = visible.getByRole("button", { name: /draft · 0 comments/i });
       for (const target of [judge, draft, annotation]) {
-        await target.evaluate(element => element.scrollIntoView({ block: "center", inline: "center" }));
+        await panTo(target);
         const before = await viewportOf(canvas);
         await dragUp(target);
-        expect((await viewportOf(canvas)).top - before.top).toBeCloseTo(64, 0);
+        expect((await viewportOf(canvas)).top - before.top).toBeCloseTo(-64, 0);
         expect(await tapped.count()).toBe(0);
         expect(await page.getByRole("navigation", { name: "Workflows shown" }).count()).toBe(0);
       }
-      await annotation.click();
+      await clickInDiagram(annotation);
       await tapped.getByText("Step: Draft", { exact: true }).waitFor();
       await tapped.getByRole("button", { name: "Close", exact: true }).click();
-      await judge.click();
+      await clickInDiagram(judge);
       await tapped.getByText("Step: Judge", { exact: true }).waitFor();
       expect(await judge.getAttribute("aria-pressed")).toBe("true");
       await page.locator(".jive-panel").getByText(/Can use: nothing/).waitFor();
       await tapped.getByRole("button", { name: "Close", exact: true }).click();
-      await draft.click();
+      await clickInDiagram(draft);
       await page.getByRole("navigation", { name: "Workflows shown" }).getByText(/New workflow/).waitFor();
-      await visible.locator("[data-step=write] .copy").click();
+      await clickInDiagram(visible.locator("[data-step=write] .copy"));
       await tapped.getByText("Step: Write", { exact: true }).waitFor();
       await tapped.getByRole("button", { name: "Close", exact: true }).click();
       await page.getByRole("button", { name: "Back to Skill refinement" }).click();
@@ -120,7 +150,7 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         await checkLinkedPanes(activity);
         await shot("activity-side-by-side");
       }
-      await judge.first().click();
+      await clickInDiagram(judge.first());
       await tapped.getByRole("link", { name: /Comment on Judge/i }).click();
       await page.waitForURL(/\/organizations\?name=jive-sh&tab=workflows&workflow=skillRefinement&version=main&element=step%3Ajudge$/);
     });
