@@ -1017,6 +1017,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       const computeSummary = compute.getByRole("group", { name: "Workflow summary", exact: true });
       const empty = compute.getByRole("group", { name: "Where runs stopped" });
       await compute.getByText("0 tasks", { exact: true }).waitFor();
+      // The recent runs spinner also has the image role until its empty result arrives.
+      await computeSummary.getByRole("img").first().waitFor({ state: "detached" });
       expect(await computeSummary.getByRole("img").count()).toBe(0);
       await compute.getByText("Recent runs", { exact: true }).waitFor();
       await compute.getByText("CPU: 0 running of 1", { exact: true }).waitFor();

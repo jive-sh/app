@@ -9,11 +9,11 @@ through its published client, `@jive-sh/server-client`, whose `convexUrl` is the
 
 | Path | What it does |
 | --- | --- |
-| The home page | Signed out, Create an account or Sign in with a `jive.sh` passkey. Signed in, **Account**, **Organizations** and **Community** are the main tabs. Account contains **Sessions**, **Keychain**, **Preferences** and **Profile**. Organizations has a selector and **Connectors**, **Workflows**, **Billing** and **Users**. The website stores the page in its address. The app opens on Sessions. |
+| The home page | Signed out, Create an account or Sign in with a `jive.sh` passkey. Signed in, **Account**, **Organizations** and **Community** are the main tabs. Account contains **Sessions**, **Keychain**, **Preferences** and **Profile**. Organizations has a selector and **Connectors**, **Workflows**, **Billing** and **Users**. The website stores the page in its address. Reopening the app returns you to your last page in the same session, including the selected organization and workflow. A link or notification opens its own destination. |
 | `/`, Account › Sessions | The current device appears first. Each row has its name, its live session's start time when there is one, and **Online now** or **Last seen**. Computer trust, keys, Rename and History remain in the row. The current device always has **Log out**. Its **Session admin** switch asks for a passkey when turned on. Session admins can log out or forget another device. Forget asks for confirmation and removes the device from the list. |
 | `/keychain`, Account › Keychain | From `keychain:list`: the account's SSH public key, in full as one OpenSSH line, with Copy; and its passkeys, each with its name, when it was added and last used, Rename and, when it isn't the only one, Remove, which names the devices it signs out before another passkey says yes. **Add a passkey** asks for one the account already has, then makes a new one on this device. |
 | `/preferences`, Account › Preferences | **Username**, what the account is shown as; **Tab style**, Flat (the default: the open tab is bold with a bar under it) or Boxed (ozy-app's: each tab a box, the open one filled and bold), and **Appearance**, System, Light or Dark; System follows the browser's or phone's setting; and one of six themes (Ink, Slate, Paper, Terminal, Bloom, Bold), each shown as a live swatch of a strip, a row and a button. A theme is one Tamagui theme per scheme and one font (`tamagui.config.ts`), from its palette, radius, weights, face and border (`src/theme/palettes.ts`), whose test holds every text at 4.5:1 and every chosen thing apart from an unchosen one by lightness. All are saved on this device (`src/savedChoice`) and apply at once. |
-| `/review/skill-refinement`, anyone | A workflow design to review, signed in or not: today's skill refinement and the proposed one, drawn by `@jive-sh/workflow-platform`'s renderer from their graphs (`src/reviews`), with **Today**, **Proposed** and, 1000 px wide or more, **Side by side**. What the proposal adds, removes and changes is tagged NEW, REMOVED and CHANGED with an outline of its own. Hover over a connection to trace it. Drag either diagram to pan both, or zoom each independently. Tapping an element names it at the foot of the screen with **Comment**, which opens its comments on jive-sh's Workflows tab (sign-in needed there), where each comment goes to the comment-answering workflow. Website only. |
+| `/review/skill-refinement`, anyone | A workflow design to review, signed in or not: today's skill refinement and the proposed one, drawn by `@jive-sh/workflow-platform`'s renderer from their graphs (`src/reviews`), with **Today**, **Proposed** and, 1000 px wide or more, **Side by side**. What the proposal adds, removes and changes is tagged NEW, REMOVED and CHANGED with an outline of its own. Hover over a connection to trace it. Click or tap a path to keep it highlighted. Tap empty space to clear the highlight. Drag either diagram to pan both, or zoom each independently. Tapping an element names it at the foot of the screen with **Comment**, which opens its comments on jive-sh's Workflows tab (sign-in needed there), where each comment goes to the comment-answering workflow. Website only. |
 | `/login` | The login page: the same screen as `/`; once signed in, the address becomes `/`. Any other page's address stays. |
 | `/community`, Community › Workflows | Public workflow packages from the Jive server, sorted by package name. Each row opens npm and has a separate Repository link when available. |
 | `/community/feedback`, Community › Feedback | Signed-in forum for Platform, Workflows, Connectors and Abstractions. Post, comment, or change a vote. Posts and comments are plain text with links that open on a tap. |
@@ -46,7 +46,7 @@ and `index.ts` for the app, which Metro picks by platform:
 | `src/clipboard` | The browser's clipboard | React Native's own clipboard, whose native half the installed APK carries |
 | `src/savedChoice` | The preferences in `localStorage` | The preferences in the platform keystore (`expo-secure-store`, which the installed APK already carries, so they ship over the air) |
 | `src/deviceCheckIn` | A browser: its name and system, and a secret of its own in `localStorage` | A phone: its model, a secret of its own in the platform keystore, and its push token when it may already notify |
-| `src/place` | The page's address (`/`, `/keychain`, `/preferences`, `/organizations`, `/organizations?name=<name>`, `/organizations?name=<name>&tab=workflows`, with `&workflow=`, `&version=`, `&element=` and `&comment=` for an open workflow, `/organizations/new`), pushed when a tab, an organization, a workflow, a version or an element is chosen | Kept in memory, starting at Sessions |
+| `src/place` | The page's address (`/`, `/keychain`, `/preferences`, `/organizations`, `/organizations?name=<name>`, `/organizations?name=<name>&tab=workflows`, with `&workflow=`, `&version=`, `&element=` and `&comment=` for an open workflow, `/organizations/new`), pushed when a tab, an organization, a workflow, a version or an element is chosen | The app saves the account's page path in `expo-secure-store` on navigation and clears it when the session ends or changes. It skips sign-in and phone approval requests. With no valid saved page, it opens Sessions. |
 | `src/appUpdate` | Nothing to do: the website runs what it was served | On launch and each return to the front: checks, downloads and restarts into a newer version by itself, once per update, never while a sign-in request, a passkey prompt or a form with text is open (`useHoldRestart`, `withoutRestart`); the version line says which of these it is doing, and each finished check is reported in the device's check-in |
 | `src/appBuildUpdate` | Nothing to do | On launch and each return to the front: reads `https://jive.sh/install-links.json`, and when the build it names runs a newer runtime than the installed APK, so no over-the-air update can reach it, every page is replaced by **Please update the app** and one button, **Download the update** (`src/pages/UpdateRequiredPage.tsx`). The app hands that build's APK to the browser with `Linking.openURL` once by itself (the device's check-in then reports `newBuildFetched`) and again on each tap; the browser downloads it and opens its download page, where installing it is one tap. When the browser can't be handed it, the page says so under the button. An install-links file that names no newer build, or doesn't decode, shows the app; one that can't be read leaves the screen as it was |
 | `src/runningVersion` | This package's version | This package's version, the runtime version and channel, and the running update's id and publish time (`expo-updates`) |
@@ -105,9 +105,14 @@ choices from the organization. Proposals and public reviews use the published de
 
 Drag anywhere inside the diagram, including empty space, to pan past any edge. The dotted background moves with
 the graph. With the diagram in focus, use the arrow keys to pan. Pinch, turn the mouse wheel or use **Zoom in**
-and **Zoom out** to change the scale from 20% to 400%. Select **Recenter** or the percentage, or press
-**Home** or **0**, to return to the start at 100%. Drag beside the diagram to scroll the page. In **Side by side**,
-dragging moves both diagrams. Zoom and **Recenter** affect only the diagram you use.
+and **Zoom out** to change the scale from 20% to 400%. Select **Recenter** to center the workflow in the visible
+part of the diagram at your current zoom. Select the percentage or press **Home** or **0** to return to the start
+at 100%. Drag beside the diagram to scroll the page. In **Side by side**, dragging moves both diagrams.
+Zoom, **Recenter** and reset affect only the diagram you use.
+
+Choose **Expand workflow** to fill the screen with the canvas. Keep working at the same zoom with the same
+path highlighted. Use **Exit fullscreen** at the top right, **Escape** in a browser or **Back** on Android
+to return to the page.
 
 Select a step to see its access details and, on an installed workflow, its runs and transcript names below the diagram.
 On a phone, close the comments sheet to read those details. For a step that opens a sub-workflow, select its comment
@@ -180,15 +185,15 @@ the version line. It saves what the page looked like at each of those steps to
 
 The **Workflows diagram on Android** job runs on pushes to `main` and `check/` branches, on pull requests and
 on manual runs. It builds one fixture APK and over-the-air update from `e2e/android-workflows/`. On a
-412 × 915 dp emulator it opens the released `commentAnswering` graph in dark mode, then launches the same
-update in light mode with model groups added to that graph. Each launch checks the update ID, the first
-visible step and its connections, **In progress**, **Finished**, **Average**, pan, zoom, **Recenter** and
-scrolling beside the diagram. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
+412 × 915 dp emulator it opens the released `commentAnswering` graph in dark mode, force-stops the app and
+checks that it reopens on that workflow in light mode with model groups added. Each launch checks the update ID,
+the first visible step and its connections, **In progress**, **Finished**, **Average**, path selection, fullscreen,
+pan, zoom, **Recenter** and scrolling beside the diagram. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
 artifact. A failure stops deploy planning and deployment.
 
 The pipeline audit runs the public review and organization workflow browser tests against the web export
 with fixture servers. They check phone and desktop layouts in both themes, including linked comparisons,
-path tracing, comments, task inspection and the separation of live and static model details. Screenshots go
+path selection, fullscreen, centering at different zoom levels, comments, task inspection and the separation of live and static model details. Screenshots go
 to `.e2e/public-review/` and `.e2e/workflow-page/`. The shared pipeline includes them in `build-output` on
 deploying runs.
 

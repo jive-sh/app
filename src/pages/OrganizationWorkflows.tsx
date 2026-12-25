@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useWindowDimensions } from "react-native";
 import * as Linking from "expo-linking";
 import { api } from "@jive-sh/server-client";
@@ -34,6 +34,7 @@ import { OrganizationSpendingLimit } from "./OrganizationSpendingLimit";
 import { OrganizationWorkflowPause } from "./OrganizationWorkflowPause";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { UNKNOWN } from "./organizationTexts";
+import { PageViewportContext } from "./Screen";
 import { WorkflowErrorBoundary } from "./WorkflowErrorBoundary";
 import { WorkflowSetup } from "./WorkflowSetup";
 import { WorkflowAgentQueues } from "./WorkflowAgentQueues";
@@ -183,6 +184,7 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
 }) {
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
+  const fullscreen = useContext(PageViewportContext)?.fullscreen;
   const { scheme } = useAppearance();
   const installed = workflow !== undefined;
   const requirements = useWorkflowRequirements(organization, installed ? name : undefined);
@@ -260,20 +262,22 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
       <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
         {sides.map((side) => {
           const read = side === "current" ? currentRead : proposed;
-          return <YStack key={side} flex={1} minW={wide ? 0 : "100%"} borderRightWidth={sides.length > 1 && side === "current" ? 1 : 0} borderColor="line-color">
+          const address = workflowAddress(organization.name, { ...focus, version: versionOfSide(side) });
+          return <YStack key={side} flex={1} minW={wide ? 0 : "100%"} display={fullscreen && fullscreen.address !== address ? "none" : "flex"}
+            borderRightWidth={!fullscreen && sides.length > 1 && side === "current" ? 1 : 0} borderColor="line-color">
             {sides.length > 1 ? <Row><RowName>{side === "current" ? installed ? "Current" : "Today (main)" : "Proposed"}</RowName></Row> : null}
             {read.status === "pending" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
               : read.status === "error" ? <Row><ErrorText>Couldn’t load this workflow.</ErrorText></Row>
               : read.data === null ? <Row><Dim>This workflow version is unavailable.</Dim></Row>
               : <SideDiagram organization={organization} workflow={name} live={installed} side={side} dark={scheme === "dark"} graph={read.data.graph}
-              address={workflowAddress(organization.name, { ...focus, version: versionOfSide(side) })}
+              address={address}
               compare={showing !== "current" && runningGraph && proposedGraph ? { current: runningGraph, proposed: proposedGraph, side } : undefined}
               panGroup={showing === "both" ? panGroup : undefined} innerGraphs={innerGraphs}
               version={versionOfSide(side)} onElement={open(side)}
               onOpenSubWorkflow={(step) => onFocus(atSubSteps({ workflow: name, version: versionOfSide(side) }, [step]))} />}
           </YStack>;
         })}
-        {focus.element !== undefined && wide ? <YStack w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">
+        {focus.element !== undefined && wide ? <YStack display={fullscreen ? "none" : "flex"} w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">
           <CommentSheet organization={organization} workflow={name} version={commentVersionOf(focus.version)} element={focus.element}
             label={elementWords(focus.element)} focusComment={focus.comment} placement="side"
             onClose={() => onFocus({ workflow: name, version: focus.version })} />
@@ -377,6 +381,7 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
   readonly wide: boolean;
 }) {
   const [step, ...rest] = remaining;
+  const fullscreen = useContext(PageViewportContext)?.fullscreen;
   const child = parentRead.status === "success" && parentRead.data !== null
     ? parentRead.data.graph.steps.find(({ id }) => id === step)?.workflow?.name
     : undefined;
@@ -438,7 +443,7 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
                 onOpenSubWorkflow={(next) => onFocus(atSubSteps(focus, [...path, next]))}
                 onElement={(element) => onFocus({ ...atSubSteps(focus, path), element: element.key })} />
             </YStack>
-            {wide && comments !== null ? <YStack w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">{comments}</YStack> : null}
+            {wide && comments !== null ? <YStack display={fullscreen ? "none" : "flex"} w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">{comments}</YStack> : null}
           </XStack>
           {!wide ? comments : null}
         </>}

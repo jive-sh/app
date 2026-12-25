@@ -259,10 +259,87 @@ export async function checkEntry(canvas: Locator) {
   expect(start.visible).toBe(true);
 }
 
+export async function checkRecenter(activity: Locator) {
+  const canvas = activity.locator(".canvas");
+  const button = activity.getByRole("button", { name: "Recenter" });
+  const percentage = activity.getByRole("button", { name: "Reset zoom" });
+  await button.evaluate(element => element.scrollIntoView({ block: "center" }));
+  const before = await viewportOf(canvas);
+  const zoom = await percentage.textContent();
+  await button.click();
+  const offset = await canvas.evaluate(element => new Promise<{ x: number; y: number; clipped: boolean }>(resolve => {
+    const observer = new IntersectionObserver(([entry]) => {
+      observer.disconnect();
+      const visible = entry!.intersectionRect;
+      // Both observers can run in one delivery. Measure after the renderer has applied its pan.
+      requestAnimationFrame(() => {
+        const graph = element.querySelector(".stage > .flow")!.getBoundingClientRect();
+        resolve({
+          x: graph.left + graph.width / 2 - visible.left - visible.width / 2,
+          y: graph.top + graph.height / 2 - visible.top - visible.height / 2,
+          clipped: visible.height < entry!.boundingClientRect.height - 1,
+        });
+      });
+    });
+    observer.observe(element);
+  }));
+  expect(Math.abs(offset.x)).toBeLessThan(1);
+  expect(Math.abs(offset.y)).toBeLessThan(1);
+  expect((await viewportOf(canvas)).scale).toBeCloseTo(before.scale, 5);
+  expect(await percentage.textContent()).toBe(zoom);
+  return offset.clipped;
+}
+
 const canvasFrame = (canvas: Locator) => canvas.evaluate(element => {
   const { x, y, width, height } = element.getBoundingClientRect();
   return { x, y, width, height };
 });
+
+/** Exercise the same selected route through both ways of leaving the full-window canvas. */
+export async function checkFullscreen({ activity, route, shot }: {
+  activity: Locator; route: Locator; shot: (name: string) => Promise<unknown>;
+}) {
+  const expand = activity.getByRole("button", { name: "Expand workflow", exact: true });
+  const exit = activity.getByRole("button", { name: "Exit fullscreen", exact: true });
+  const canvas = activity.locator(".canvas");
+  const window = activity.page().viewportSize()!;
+  const settled = async () => {
+    await canvas.locator(".flow.measuring").waitFor({ state: "detached" });
+    await route.waitFor({ state: "attached" });
+    expect(await route.evaluate(path => path.classList.contains("traced"))).toBe(true);
+    expect((await viewportOf(canvas)).scale).toBeCloseTo(1.25, 2);
+  };
+  await activity.getByRole("button", { name: "Zoom in" }).click();
+  await expand.scrollIntoViewIfNeeded();
+  const original = await canvasFrame(canvas);
+  await expand.click();
+  await exit.waitFor();
+  await settled();
+  const large = await canvasFrame(canvas);
+  const control = await canvasFrame(exit);
+  expect(large.width).toBeGreaterThanOrEqual(window.width - 4);
+  expect(large.height).toBeGreaterThan(window.height * 0.8);
+  expect(control.x + control.width).toBeGreaterThan(window.width - 36);
+  expect(control.x + control.width).toBeLessThanOrEqual(window.width);
+  expect(control.y).toBeGreaterThanOrEqual(0);
+  expect(control.y).toBeLessThan(36);
+  await canvas.press("ArrowDown");
+  await checkRecenter(activity);
+  await shot("fullscreen");
+  await exit.click();
+  await expand.waitFor();
+  await settled();
+  expect(await expand.evaluate(button => button.matches(":focus"))).toBe(true);
+  expect(await canvasFrame(canvas)).toEqual(original);
+  await expand.click();
+  await exit.waitFor();
+  await activity.page().keyboard.press("Escape");
+  await expand.waitFor();
+  await settled();
+  expect(await expand.evaluate(button => button.matches(":focus"))).toBe(true);
+  expect(await canvasFrame(canvas)).toEqual(original);
+  await activity.getByRole("button", { name: "Reset zoom" }).click();
+}
 
 export async function checkFreePan(canvas: Locator) {
   await canvas.evaluate(element => element.scrollIntoView({ block: "center" }));
@@ -328,9 +405,7 @@ export async function checkLinkedPanes(activity: Locator) {
     }
   }
   const other = await viewportOf(second);
-  await activity.first().getByRole("button", { name: "Recenter" }).click();
-  await checkEntry(first);
-  expect((await viewportOf(first)).scale).toBeCloseTo(1, 2);
+  await checkRecenter(activity.first());
   expect(await viewportOf(second)).toEqual(other);
 }
 

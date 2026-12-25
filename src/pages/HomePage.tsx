@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { CURRENT_VERSION, isAccountPlace, isCommunityPlace, usePlace, type AccountPlace, type CommunityPlace, type OrganizationsPlace, type OrganizationTab, type Place } from "../place";
+import { CURRENT_VERSION, isAccountPlace, isCommunityPlace, usePlace, type AccountPlace, type CommunityPlace, type CurrentPlace, type OrganizationsPlace, type OrganizationTab, type Place } from "../place";
 import { type Account } from "../session";
 import { TabStrip } from "../theme/TabStrip";
 import { KeychainPage } from "./KeychainPage";
-import { YStack } from "../theme/tamagui";
+import { Spinner, YStack } from "../theme/tamagui";
 import { SessionsPage } from "./SessionsPage";
 import { OrganizationsPage, useOrganizations } from "./OrganizationsPage";
 import { PreferencesPage } from "./PreferencesPage";
@@ -13,11 +13,17 @@ import type { ConnectorSelection } from "./OrganizationConnectors";
 import { Page } from "./Screen";
 
 
-export function HomePage({ account, onLogOut }: {
+interface HomeProps {
   readonly account: Account;
   readonly onLogOut: () => void;
-}) {
-  const { place, go } = usePlace();
+}
+
+export function HomePage(props: HomeProps) {
+  const current = usePlace(props.account);
+  return current === undefined ? <Page><Spinner color="color" /></Page> : <HomeTabs {...props} {...current} />;
+}
+
+function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & CurrentPlace) {
   const accountPlace = isAccountPlace(place);
   const communityPlace = isCommunityPlace(place);
   const lastPlace = useRef<{ account: AccountPlace; organizations: OrganizationsPlace; community: CommunityPlace }>({
@@ -57,7 +63,7 @@ export function HomePage({ account, onLogOut }: {
     />
   );
   if (communityPlace) return <CommunityHome place={place} go={go} sections={sections} />;
-  if (!accountPlace) return <OrganizationsHome place={place} go={go} openOrganization={openOrganization} sections={sections}
+  if (!accountPlace) return <OrganizationsHome place={place} restored={restored} go={go} openOrganization={openOrganization} sections={sections}
     connectorSelections={connectorSelections} onConnectorSelectionChange={rememberConnector} />;
   const header = (
     <YStack>
@@ -86,8 +92,9 @@ export function HomePage({ account, onLogOut }: {
 }
 
 /** Leaving Organizations discards its snapshot. Reopening the section reads the current memberships. */
-function OrganizationsHome({ place, go, openOrganization, sections, connectorSelections, onConnectorSelectionChange }: {
+function OrganizationsHome({ place, restored, go, openOrganization, sections, connectorSelections, onConnectorSelectionChange }: {
   readonly place: OrganizationsPlace;
+  readonly restored?: boolean;
   readonly go: (place: Place) => void;
   readonly openOrganization: (name: string, tab: OrganizationTab) => void;
   readonly sections: React.ReactNode;
@@ -95,6 +102,11 @@ function OrganizationsHome({ place, go, openOrganization, sections, connectorSel
   readonly onConnectorSelectionChange: (name: string, selection: ConnectorSelection) => void;
 }) {
   const organizations = useOrganizations({ go });
+  const { state } = organizations;
+  useEffect(() => {
+    if (restored && place.page === "organization" && state.status === "shown" &&
+      !state.organizations.some(({ name }) => name === place.name)) go({ page: "organizations" });
+  }, [restored, place, state, go]);
   return (
     <OrganizationsPage place={place} go={go} openOrganization={openOrganization} organizations={organizations} sections={sections}
       connectorSelections={connectorSelections} onConnectorSelectionChange={onConnectorSelectionChange} />

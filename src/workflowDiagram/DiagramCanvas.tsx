@@ -2,11 +2,11 @@ import "@jive-sh/workflow-platform/dashboard/dashboard.css";
 import { activityOfGraph, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import {
   graphDifferences, mountActivity, mountWorkflowInspection, workflowWords,
-  type ActivityData, type ActivitySelection, type ActivityView, type WorkforceQueries,
+  type ActivityData, type ActivityOptions, type ActivitySelection, type ActivityView, type WorkforceQueries,
 } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import type { ConvexClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { WORKFLOW_VIEW_QUERIES } from "../organizationWorkflowView";
 import { followActivity } from "./activityRuntime";
 import type { WorkflowDiagramProps } from "./interface";
@@ -34,6 +34,9 @@ interface DiagramConnection {
 type DiagramCanvasProps = Pick<WorkflowDiagramProps, "workflow" | "source" | "compare" | "panGroup" | "commentCounts" | "onElement" | "onOpenSubWorkflow" | "dark"> & {
   /** Live measurements and run inspection share the organization's connection. */
   readonly connection: DiagramConnection | undefined;
+  readonly getVisibleRange?: ActivityOptions["getVisibleRange"];
+  readonly onFullscreenChange?: ActivityOptions["onFullscreenChange"];
+  readonly activity?: RefObject<ActivityView | null>;
 };
 
 interface Child {
@@ -72,7 +75,8 @@ function ActivityDiagram(props: DiagramCanvasProps & { readonly graph: WorkflowG
   const panel = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLSelectElement>(null);
   const pie = useRef<HTMLDivElement>(null);
-  const view = useRef<ActivityView | null>(null);
+  const localView = useRef<ActivityView | null>(null);
+  const view = props.activity ?? localView;
   const renderedCounts = useRef(props.commentCounts);
   const latest = useRef(props);
   latest.current = props;
@@ -105,7 +109,10 @@ function ActivityDiagram(props: DiagramCanvasProps & { readonly graph: WorkflowG
       workflow, dark, onComment, onSelect, compare: comparison,
     };
     renderedCounts.current = latest.current.commentCounts;
-    const mounted = mountActivity({ ...data, element, panGroup, commentCounts: renderedCounts.current });
+    const mounted = mountActivity({
+      ...data, element, panGroup, getVisibleRange: latest.current.getVisibleRange,
+      onFullscreenChange: latest.current.onFullscreenChange, commentCounts: renderedCounts.current,
+    });
     // The Expo WebView grows with its contents. Limit the canvas independently of that measurement.
     mounted.scroller.style.maxHeight = "min(640px, 75svh)";
     view.current = mounted;

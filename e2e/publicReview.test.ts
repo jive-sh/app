@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { checkEntry, checkOutcomes, checkTrace, checkFreePan, checkLinkedPanes, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
+import { checkEntry, checkOutcomes, checkTrace, checkFreePan, checkFullscreen, checkLinkedPanes, checkRecenter, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
 import { serveWebsite } from "./support/website";
 
 /** `/review/skill-refinement` with no session and no server: today's and the proposed skill refinement, drawn and compared. */
@@ -66,6 +66,9 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await checkFreePan(canvas);
       await zoom.getByRole("button", { name: "Zoom out" }).press("Enter");
       expect((await viewportOf(canvas)).scale).toBeLessThan(1);
+      await canvas.press("ArrowDown");
+      const clipped = await checkRecenter(activity);
+      if (width === 390) expect(clipped).toBe(true);
       await reset.press("Space");
       expect(await reset.textContent()).toBe("100%");
       if (width === 390) {
@@ -99,16 +102,27 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await checkTrace({ card: ab, scheme });
       await zoom.getByRole("button", { name: "Zoom in" }).click();
       await checkTrace({ card: ab, scheme });
-      await activity.getByRole("button", { name: "Recenter" }).click();
+      await checkRecenter(activity);
+      await shot("recentered");
+      await reset.click();
       await checkEntry(canvas);
       expect((await viewportOf(canvas)).scale).toBeCloseTo(1, 2);
       const path = "step.judge.no winner, a round left>step.draft";
       const outcome = visible.locator(`button[data-outcome="${path}"]`);
+      const traced = visible.locator("[data-from][data-to].traced");
+      const clearTrace = async () => {
+        await canvas.press("Home");
+        await canvas.click({ position: { x: 8, y: 6 } });
+        await page.mouse.move(0, 0);
+        expect(await traced.count()).toBe(0);
+      };
       await panTo(outcome);
       await shot("outcomes");
       await outcome.press("Enter");
       await tapped.getByText("Line: Judge, no winner, a round left, to Draft", { exact: true }).waitFor();
       await tapped.getByRole("button", { name: "Close", exact: true }).click();
+      expect(await traced.count()).toBe(3);
+      await clearTrace();
       const branch = visible.locator(`[data-edge="${path}"]`);
       await panTo(branch);
       const wire = visible.locator(`[data-from][data-to="line:${path}"]`);
@@ -116,11 +130,11 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         if (!(element instanceof SVGGeometryElement)) throw new Error("Missing return path");
         const matrix = element.getScreenCTM();
         if (!matrix) throw new Error("Missing wire transform");
-        const { x, y } = element.getPointAtLength(element.getTotalLength() - 12).matrixTransform(matrix);
+        // Tap midway between the two labels, outside Chromium's touch adjustment near a button.
+        const { x, y } = element.getPointAtLength(element.getTotalLength() / 2).matrixTransform(matrix);
         return { x, y };
       });
       await page.mouse.move(point.x, point.y);
-      const traced = visible.locator("[data-from][data-to].traced");
       expect(await traced.evaluateAll(lines => lines.map(line => ({
         from: line.getAttribute("data-from"), to: line.getAttribute("data-to"),
       })))).toEqual(expect.arrayContaining([
@@ -134,6 +148,28 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await shot("traced");
       await page.mouse.move(0, 0);
       expect(await traced.count()).toBe(0);
+      await shot("before-select");
+      if (width === 390) {
+        const { devtools } = authenticator;
+        await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+        try {
+          await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+          await devtools.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        } finally {
+          await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+        }
+      } else await page.mouse.click(point.x, point.y);
+      await page.mouse.move(0, 0);
+      await visible.locator(`.traced[data-to="line:${path}"]`).waitFor({ state: "attached" });
+      expect(await traced.count()).toBe(3);
+      expect(await tapped.count()).toBe(0);
+      await shot("selected");
+      await checkFullscreen({ activity, route: wire, shot });
+      if (width === 390) {
+        await pinchOut({ canvas, devtools: authenticator.devtools });
+        await reset.click();
+        expect(await traced.count()).toBe(3);
+      }
 
       const failures = visible.locator('[data-from][data-to="merge:failed"]');
       const failure = visible.locator('[data-edge="step.calibrate.failed>end.failed"]');
@@ -149,6 +185,16 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         const top = Math.min(...points.map(point => point.y));
         return points.filter(point => point.y === top).length;
       })).toBe(await failures.count());
+      await dragUp(failure);
+      await page.mouse.move(0, 0);
+      expect(await wire.evaluate(line => line.classList.contains("traced"))).toBe(true);
+      expect(await tapped.count()).toBe(0);
+      await failure.click();
+      await tapped.getByRole("button", { name: "Close", exact: true }).click();
+      await page.mouse.move(0, 0);
+      expect(await wire.evaluate(line => line.classList.contains("traced"))).toBe(false);
+      expect(await failure.evaluate(label => label.closest(".placed")?.classList.contains("traced"))).toBe(true);
+      await clearTrace();
       await panTo(visible.locator('[data-key="end:failed"] .end'));
       await page.mouse.move(0, 0);
       const stem = visible.locator('[data-from="merge:failed"][data-to="node:failed"]');

@@ -23,8 +23,14 @@ const capture = async (name: string) => {
 };
 
 async function tree(name?: string) {
-  await shell("uiautomator", "dump", "/sdcard/workflow-fixture.xml").catch(() => undefined);
-  const xml = await text("exec-out", "cat", "/sdcard/workflow-fixture.xml").catch(() => "");
+  // During a WebView resize uiautomator can leave the previous screen's dump untouched.
+  const file = "/sdcard/workflow-fixture.xml";
+  let xml = "";
+  for (let attempt = 0; attempt < 3 && !xml.includes("</hierarchy>"); attempt++) {
+    await shell("rm", "-f", file);
+    await shell("uiautomator", "dump", file).catch(() => undefined);
+    xml = await text("exec-out", "cat", file).catch(() => "");
+  }
   if (name) await Bun.write(evidence + name + ".xml", xml);
   return xml;
 }
@@ -37,6 +43,16 @@ function boundsOf(node: string) {
 }
 
 const webViewIn = (xml: string) => boundsOf(xml.match(/<node [^>]*class="android\.webkit\.WebView"[^>]*>/)?.[0] ?? "");
+
+type Bounds = NonNullable<ReturnType<typeof boundsOf>>;
+
+function touchTarget({ view, width }: { view: Bounds; width: number }) {
+  const pixels = (view.right - view.left) / width;
+  const screenY = (y: number) => String(Math.round(view.top + y * pixels));
+  const screenX = (x: number) => String(Math.round(view.left + x * pixels));
+  const press = (point: { x: number; y: number }) => shell("input", "tap", screenX(point.x), screenY(point.y));
+  return { pixels, screenX, screenY, press };
+}
 
 function centerOf(xml: string, label: string) {
   for (const [node] of xml.matchAll(/<node [^>]*>/g)) {
@@ -100,19 +116,26 @@ interface DrawnDiagram {
   visibleShapes: number;
   entryVisible: boolean;
   hasRuntime: boolean;
-  canvas?: { width: number; height: number; top: number; bottom: number };
+  canvas?: { width: number; height: number; left: number; top: number; bottom: number };
+  graphCenter?: { x: number; y: number };
   entry: { x: number; y: number };
   startOffset: number;
   nativeScroll: boolean;
   scale: number;
+  expand?: { x: number; y: number };
+  exitFullscreen?: { x: number; y: number };
+  fullscreen: boolean;
   zoomIn?: { x: number; y: number };
   recenter?: { x: number; y: number };
+  resetZoom?: { x: number; y: number };
   average?: { x: number; y: number };
   statistic?: string;
   light: boolean;
   grouped: boolean;
   hasPanels: boolean;
   hasOutcomes: boolean;
+  inputWire?: { x: number; y: number };
+  inputTraced: boolean;
   mode?: string;
   otherMode?: { x: number; y: number };
   text: string;
@@ -134,7 +157,11 @@ async function inspectDiagram(revealActiveModel = false): Promise<DrawnDiagram |
     "const center = selector => { const box = root?.querySelector(selector)?.getBoundingClientRect();",
     "return box?.width && box.height ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : undefined; };",
     "const zoomIn = center('button[aria-label=\"Zoom in\"]');",
+    "const expand = center('button.expand[aria-label=\"Expand workflow\"]');",
+    "const exitFullscreen = center('button.exit-fullscreen[aria-label=\"Exit fullscreen\"]');",
+    "const fullscreen = !!scroller?.closest('dialog.fullscreen[open]');",
     "const recenter = center('button.recenter');",
+    "const resetZoom = center('button[aria-label=\"Reset zoom\"]');",
     "const average = center('button[data-stat=average]');",
     "const statistic = root?.querySelector('[data-control=stat] [aria-pressed=true]')?.textContent;",
     "const light = !!root?.querySelector('.editor.light');",
@@ -163,6 +190,11 @@ async function inspectDiagram(revealActiveModel = false): Promise<DrawnDiagram |
     "const step = flow?.querySelector('[data-step=decide]');",
     "const outcomes = step?.querySelectorAll(':scope > .outcomes > button.outcome[data-outcome]');",
     "const paths = [...(flow?.querySelectorAll('.wires > path') ?? [])];",
+    "const input = paths.find(wire => wire.dataset.from === 'node:task');",
+    // Tap the segment below the trigger. Its upper segment shares the waiting badge's touch target.
+    "const segment = input && paths.find(wire => wire.dataset.from === input.dataset.to);",
+    "const inputWire = segment?.getPointAtLength(segment.getTotalLength() / 2).matrixTransform(segment.getScreenCTM());",
+    "const inputTraced = !!(input?.classList.contains('traced') && segment?.classList.contains('traced'));",
     "const hasOutcomes = !!(outcomes?.length === 4 && step.querySelector(':scope > button.comment svg') && step.querySelector('.task-outline')",
     "&& !flow.querySelector('.decision, [marker-end]') && [...outcomes].every(button => {",
     "const id = button.dataset.outcome;",
@@ -186,9 +218,11 @@ async function inspectDiagram(revealActiveModel = false): Promise<DrawnDiagram |
     "return { url: location.href, ready: document.readyState, rootChildren: document.getElementById('root')?.childElementCount,",
     "hostOS: window.$$EXPO_DOM_HOST_OS, width: innerWidth, height: innerHeight, bodyHeight: document.body?.clientHeight,",
     "zoomIn, recenter, average, statistic, light, hasPanels, grouped, hasOutcomes, mode, otherMode, entry: entry && { x: entry.left - canvas.left, y: entry.top - canvas.top },",
+    "graphCenter: center('.stage > .flow'), resetZoom, expand, exitFullscreen, fullscreen,",
     "startOffset: start && start.left + start.width / 2 - canvas.left - canvas.width / 2,",
+    "inputWire: inputWire && { x: inputWire.x, y: inputWire.y }, inputTraced,",
     "nativeScroll: !!(scroller && (scroller.scrollLeft || scroller.scrollTop || [style.overflowX, style.overflowY].some(v => v === 'auto' || v === 'scroll'))),",
-    "scale: flow && flow.getBoundingClientRect().width / flow.offsetWidth,",
+    "scale: flow && new DOMMatrixReadOnly(getComputedStyle(flow.parentElement).transform).a,",
     "shapes: shapes.length, visibleShapes, entryVisible, hasRuntime, canvas: canvas?.toJSON(), text: root?.querySelector('.editor')?.innerText.slice(0, 1500) }; })()",
   ].join(" ")) as DrawnDiagram | undefined;
 }
@@ -214,6 +248,101 @@ async function waitForDiagram(ready: (diagram: DrawnDiagram) => boolean = drawsI
     await Bun.sleep(500);
   }
   return latest;
+}
+
+async function requireDiagram({ ready, failure }: { ready: (frame: DrawnDiagram) => boolean; failure: string }) {
+  const frame = await waitForDiagram(ready);
+  if (!frame || !ready(frame)) throw new Error(failure + ". Last frame: " + JSON.stringify(frame));
+  return frame;
+}
+
+function graphCentered({ frame, visibleBottom, scale }: { frame: DrawnDiagram; visibleBottom: number; scale: number }) {
+  return frame.hasRuntime && !frame.nativeScroll && frame.scale === scale && frame.graphCenter !== undefined && frame.canvas !== undefined &&
+    Math.abs(frame.graphCenter.x - frame.canvas.left - frame.canvas.width / 2) < 1 &&
+    Math.abs(frame.graphCenter.y - (frame.canvas.top + Math.min(frame.canvas.bottom, visibleBottom)) / 2) < 1;
+}
+
+async function checkFullscreen({ appearance, xml, webView, traced }: {
+  appearance: "light" | "dark"; xml: string; webView: Bounds; traced: DrawnDiagram;
+}) {
+  // Measure the usable Android screen before the header disappears, excluding both system bars.
+  const header = boundsOf(xml.match(/<node [^>]*content-desc="Sections"[^>]*>/)?.[0] ?? "");
+  const scroll = boundsOf(xml.match(/<node [^>]*class="android\.widget\.ScrollView"[^>]*>/)?.[0] ?? "");
+  if (!header || !scroll) throw new Error("Missing Android page bounds");
+  const embedded = touchTarget({ view: webView, width: traced.width });
+  const screen = { ...scroll, top: header.top };
+  const fills = (view: Bounds | undefined, target: Bounds) => view !== undefined &&
+    Math.abs(view.top - target.top) <= 1 && Math.abs(view.bottom - target.bottom) <= 1 &&
+    Math.abs(view.left - target.left) <= 1 && Math.abs(view.right - target.right) <= 1;
+  let page = traced;
+  for (const exit of ["button", "back"] as const) {
+    if (!page.expand) throw new Error("Missing Expand workflow control");
+    await embedded.press(page.expand);
+    const full = await requireDiagram({
+      ready: frame => frame.fullscreen && frame.hasRuntime && frame.inputTraced && frame.scale === page.scale &&
+        Math.abs(frame.width * embedded.pixels - (screen.right - screen.left)) <= embedded.pixels &&
+        Math.abs(frame.height * embedded.pixels - (screen.bottom - screen.top)) <= embedded.pixels,
+      failure: "Expanding did not fill the Android viewport at the selected zoom and path",
+    });
+    const view = webViewIn(await capture(appearance + "-fullscreen-" + exit));
+    await Bun.write(evidence + appearance + "-fullscreen-" + exit + ".json", JSON.stringify({ screen, view, full }, null, 2));
+    if (!view || !fills(view, screen) || !full.canvas || full.nativeScroll ||
+        Math.abs(full.canvas.width - full.width) > 2 || Math.abs(full.canvas.bottom - full.height) > 2 ||
+        full.canvas.height <= (webView.bottom - webView.top) / embedded.pixels) {
+      throw new Error("The expanded canvas did not use the space between Android's system bars");
+    }
+    const control = full.exitFullscreen;
+    if (!control || control.x < full.width - 40 || control.x >= full.width || control.y <= 0 || control.y > 40) {
+      throw new Error("Exit fullscreen was not visible at the top right");
+    }
+    const expanded = touchTarget({ view, width: full.width });
+    let scale = full.scale;
+    if (exit === "button") {
+      const x = expanded.screenX(full.width / 2);
+      const y = full.canvas.top + 20;
+      await shell("input", "swipe", x, expanded.screenY(y), x, expanded.screenY(y + 80), "350");
+      const moved = await requireDiagram({
+        ready: frame => frame.fullscreen && frame.inputTraced && frame.entry?.y > full.entry.y + 20,
+        failure: "Panning in fullscreen did not move the selected graph",
+      });
+      await expanded.press({ x: full.width / 2, y });
+      await requireDiagram({ ready: frame => frame.fullscreen && frame.hasRuntime && !frame.inputTraced, failure: "Fullscreen selection did not clear" });
+      if (!moved.inputWire || !moved.zoomIn) throw new Error("Missing fullscreen line or zoom control");
+      await expanded.press(moved.inputWire);
+      await requireDiagram({ ready: frame => frame.fullscreen && frame.inputTraced, failure: "Tapping a line in fullscreen did not select it" });
+      await expanded.press(moved.zoomIn);
+      const zoomed = await requireDiagram({
+        ready: frame => frame.fullscreen && frame.inputTraced && frame.scale > full.scale,
+        failure: "Zoom in did not enlarge the selected graph in fullscreen",
+      });
+      scale = zoomed.scale;
+      if (!zoomed.recenter) throw new Error("Missing fullscreen Recenter control");
+      await expanded.press(zoomed.recenter);
+      await requireDiagram({
+        ready: frame => frame.fullscreen && frame.inputTraced && graphCentered({ frame, visibleBottom: full.height, scale }),
+        failure: "Recenter did not center the selected graph at the current zoom in fullscreen",
+      });
+      await capture(appearance + "-fullscreen-centered");
+      await expanded.press(control);
+    } else {
+      await shell("input", "keyevent", "KEYCODE_BACK");
+    }
+    page = await requireDiagram({
+      ready: frame => !frame.fullscreen && !!frame.expand && frame.hasRuntime && frame.inputTraced && frame.scale === scale &&
+        frame.width === traced.width && Math.abs(frame.height - frame.bodyHeight) <= 1,
+      failure: "Fullscreen exit via " + exit + " lost the diagram, zoom or selection",
+    });
+    const returned = await capture(appearance + "-exit-" + exit);
+    if (!fills(webViewIn(returned), webView) || !centerOf(returned, "jive-sh") || !centerOf(returned, "commentAnswering")) {
+      throw new Error("Fullscreen exit via " + exit + " did not restore the original workflow and scroll position");
+    }
+  }
+  if (!page.resetZoom) throw new Error("Missing Reset zoom after leaving fullscreen");
+  await embedded.press(page.resetZoom);
+  return await requireDiagram({
+    ready: frame => drawsInFrame(frame) && frame.inputTraced && frame.scale === traced.scale,
+    failure: "Could not return to the selected input path after leaving fullscreen",
+  });
 }
 
 try {
@@ -243,15 +372,20 @@ async function checkDiagram(appearance: "light" | "dark") {
   await launch();
   console.log("Android app PID", (await shell("pidof", app)).trim());
   await awaitOta();
-  await tap("Organizations");
-  await tap("Workflows");
-  await tap("Open commentAnswering");
+  if (appearance === "dark") {
+    await tap("Organizations");
+    await tap("Workflows");
+    await tap("Open commentAnswering");
+  }
   const diagram = await waitForDiagram(frame => drawsInFrame(frame) && frame.light === (appearance === "light"));
   const graphReads = fixture.graphReads();
   const activityReads = fixture.activityReads();
   await Bun.write(prefix + "diagram.json", JSON.stringify({ updateId: fixture.updateId, graphReads, activityReads, diagram }, null, 2));
   console.log("Native workflow diagram", JSON.stringify({ graphReads, activityReads, diagram }));
   const xml = await shot("comment-answering");
+  if (appearance === "light" && (!centerOf(xml, "jive-sh") || !centerOf(xml, "commentAnswering") || graphReads < 1)) {
+    throw new Error("After force-stop, Jive did not reopen jive-sh › Workflows › commentAnswering without taps");
+  }
   // Use the outer WebView's visible bounds, available even before the accessibility tree includes its controls.
   const webView = webViewIn(xml);
   const topHasFigure = webView !== undefined && diagram?.canvas !== undefined &&
@@ -268,11 +402,15 @@ async function checkDiagram(appearance: "light" | "dark") {
   }
 
   // Drive the native touch path. A DOM event alone would bypass the surrounding Android ScrollView.
-  const pixels = (webView.right - webView.left) / diagram.width;
-  const screenY = (y: number) => String(Math.round(webView.top + y * pixels));
-  const press = (point: { x: number; y: number }) =>
-    shell("input", "tap", String(Math.round(webView.left + point.x * pixels)), screenY(point.y));
-  let current = diagram;
+  const { pixels, screenY, press } = touchTarget({ view: webView, width: diagram.width });
+  if (!diagram.inputWire || diagram.inputTraced) throw new Error("Expected an unselected task input path");
+  await press(diagram.inputWire);
+  const traced = await requireDiagram({
+    ready: frame => frame.inputTraced,
+    failure: "The task input path did not stay highlighted after a tap",
+  });
+  await shot("selected-path");
+  let current = await checkFullscreen({ appearance, xml, webView, traced });
   for (const mode of ["Finished", "In progress"]) {
     const point = current.otherMode;
     if (!point) throw new Error("Missing switch to " + mode);
@@ -281,6 +419,7 @@ async function checkDiagram(appearance: "light" | "dark") {
       !frame.nativeScroll && Math.abs(frame.height - frame.bodyHeight) <= 1;
     const next = await waitForDiagram(ready);
     if (!next || !ready(next)) throw new Error("Switch to " + mode + " failed: " + next?.text);
+    if (!next.inputTraced) throw new Error("Switch to " + mode + " cleared the selected path");
     const view = webViewIn(await shot(mode === "Finished" ? "finished" : "in-progress"));
     if (view?.top !== webView.top) throw new Error("Switching to " + mode + " scrolled the page");
     current = next;
@@ -306,6 +445,10 @@ async function checkDiagram(appearance: "light" | "dark") {
   };
   // Pull the graph below its starting position, then swipe on the newly exposed background.
   const panned = await swipe({ before: current, down: true });
+  if (!panned.inputTraced) throw new Error("Panning cleared the selected path");
+  await press({ x: diagram.width / 2, y: diagram.canvas.top + 20 });
+  const cleared = await waitForDiagram(frame => frame.hasRuntime && !frame.inputTraced);
+  if (!cleared?.hasRuntime || cleared.inputTraced) throw new Error("Tapping empty canvas did not clear the path");
   const afterPan = webViewIn(await shot("panned"));
   if (afterPan?.top !== webView.top) throw new Error("Swiping inside the diagram moved the Android page");
   const fromBlank = await swipe({ before: panned, down: true });
@@ -320,11 +463,20 @@ async function checkDiagram(appearance: "light" | "dark") {
 
   if (!zoomed.recenter) throw new Error("Missing Recenter control");
   await press(zoomed.recenter);
+  const visibleBottom = (webView.bottom - webView.top) / pixels;
+  const isCentered = (frame: DrawnDiagram) => graphCentered({ frame, visibleBottom, scale: zoomed.scale });
+  const centered = await waitForDiagram(isCentered);
+  await Bun.write(prefix + "recentered.json", JSON.stringify({ visibleBottom, centered }, null, 2));
+  if (!centered || !isCentered(centered) || webViewIn(await shot("recentered"))?.top !== webView.top) {
+    throw new Error("Recenter did not center the workflow at the current zoom without scrolling the page");
+  }
+  if (!centered.resetZoom) throw new Error("Missing Reset zoom control");
+  await press(centered.resetZoom);
   const restored = (frame: DrawnDiagram) => drawsInFrame(frame) && frame.scale === diagram.scale &&
     Math.abs(frame.entry.x - diagram.entry.x) < 1 && Math.abs(frame.entry.y - diagram.entry.y) < 1;
-  const centered = await waitForDiagram(restored);
-  if (!centered || !restored(centered) || webViewIn(await shot("recentered"))?.top !== webView.top) {
-    throw new Error("Recenter did not restore the initial diagram without scrolling the page");
+  const reset = await waitForDiagram(restored);
+  if (!reset || !restored(reset) || webViewIn(await shot("reset"))?.top !== webView.top) {
+    throw new Error("Reset zoom did not restore the initial diagram without scrolling the page");
   }
 
   const beside = String(Math.round(webView.left / 2));
@@ -333,7 +485,7 @@ async function checkDiagram(appearance: "light" | "dark") {
   const scrolled = await inspectDiagram();
   console.log("Android gestures", { start: diagram.entry, pan: panned.entry, fromBlank: fromBlank.entry, reversed: reversed.entry, zoom: zoomed.scale, webView, afterPan, afterZoom, afterSwipe });
   if (!afterSwipe || afterSwipe.top >= webView.top) throw new Error("Swiping beside the diagram did not scroll the Android page");
-  if (scrolled?.entry.x !== centered.entry.x || scrolled.entry.y !== centered.entry.y || scrolled.scale !== centered.scale || scrolled.nativeScroll) {
+  if (scrolled?.entry.x !== reset.entry.x || scrolled.entry.y !== reset.entry.y || scrolled.scale !== reset.scale || scrolled.nativeScroll) {
     throw new Error("A page swipe changed the diagram");
   }
   if (appearance === "light") {

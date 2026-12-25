@@ -1,4 +1,5 @@
 import { deviceCredentials } from "./device";
+import { forgetLastPlace } from "./place/storage";
 import { preferenceStorage } from "./preferenceStorage";
 
 const listeners = new Set<() => void>();
@@ -10,9 +11,13 @@ function change<A>(task: () => Promise<A>): Promise<A> {
   return next;
 }
 
+async function forgetSessionCaches() {
+  await Promise.all([preferenceStorage.forgetCache().catch(() => undefined), forgetLastPlace().catch(() => undefined)]);
+}
+
 export const readSessionToken = () => changing.then(() => deviceCredentials.readStoredToken());
 export const rememberSession = (token: string, expiresAt: number) => change(async () => {
-  if (await deviceCredentials.readStoredToken() !== token) await preferenceStorage.forgetCache().catch(() => undefined);
+  if (await deviceCredentials.readStoredToken() !== token) await forgetSessionCaches();
   await deviceCredentials.storeToken(token);
   await deviceCredentials.storeSessionExpiry(expiresAt);
 });
@@ -23,16 +28,19 @@ export const writeSessionExpiry = (token: string, expiresAt: number) => change(a
   if (await deviceCredentials.readStoredToken() === token) await deviceCredentials.storeSessionExpiry(expiresAt);
 });
 
-export const readSessionPreferences = (token: string) => change(async () =>
-  await deviceCredentials.readStoredToken() === token ? await preferenceStorage.readCache() : undefined);
+/** Serialize the token check and the cache operation together with sign-out and session replacement. */
+export const withCurrentSession = <A>({ token, run }: { readonly token: string; readonly run: () => Promise<A> }) =>
+  change(async () => await deviceCredentials.readStoredToken() === token ? await run() : undefined);
 
-export const writeSessionPreferences = (token: string, snapshot: string) => change(async () => {
-  if (await deviceCredentials.readStoredToken() === token) await preferenceStorage.writeCache(snapshot);
-});
+export const readSessionPreferences = (token: string) =>
+  withCurrentSession({ token, run: () => preferenceStorage.readCache() });
+
+export const writeSessionPreferences = (token: string, snapshot: string) =>
+  withCurrentSession({ token, run: () => preferenceStorage.writeCache(snapshot) });
 
 export const clearPreferencesIfSignedOut = () => change(async () => {
   if (await deviceCredentials.readStoredToken() !== undefined) return;
-  await preferenceStorage.forgetCache().catch(() => undefined);
+  await forgetSessionCaches();
   await deviceCredentials.storeSessionExpiry(undefined).catch(() => undefined);
 });
 
@@ -46,7 +54,7 @@ export function endSession(token: string): Promise<void> {
   return change(async () => {
     if (await deviceCredentials.readStoredToken() !== token) return;
     for (const listener of listeners) listener();
-    await preferenceStorage.forgetCache().catch(() => undefined);
+    await forgetSessionCaches();
     await deviceCredentials.forgetToken();
     await deviceCredentials.storeSessionExpiry(undefined).catch(() => undefined);
   });

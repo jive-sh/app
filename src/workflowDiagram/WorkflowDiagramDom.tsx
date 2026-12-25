@@ -2,8 +2,8 @@
 
 import { ConvexClient } from "convex/browser";
 import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from "expo/dom";
-import { useEffect, useMemo, useState, type Ref } from "react";
-import type { DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
+import { useEffect, useMemo, useRef, useState, type Ref } from "react";
+import type { ActivityOptions, ActivityView, DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { usePanRelay, type PanDelta } from "./usePanRelay";
 import { DiagramCanvas } from "./DiagramCanvas";
 import type { TappedElement, WorkflowDiagramProps } from "./interface";
@@ -16,6 +16,9 @@ import type { TappedElement, WorkflowDiagramProps } from "./interface";
  */
 export default function WorkflowDiagramDom(props: {
   readonly ref: Ref<DOMImperativeFactory>;
+  readonly expandedHeight: number | undefined;
+  readonly getVisibleRange: NonNullable<ActivityOptions["getVisibleRange"]>;
+  readonly onFullscreenChange: NonNullable<ActivityOptions["onFullscreenChange"]>;
   readonly onPan?: (delta: PanDelta) => Promise<void>;
   readonly workflow: string;
   /** The organization's server, for a live source. */
@@ -32,9 +35,13 @@ export default function WorkflowDiagramDom(props: {
   readonly dom?: DOMProps;
 }) {
   const [group] = useState<DiagramPanGroup>(() => new Set());
+  const activity = useRef<ActivityView>(null);
   const panGroup = props.onPan === undefined ? undefined : group;
   const receive = usePanRelay({ group: panGroup, send: delta => void props.onPan?.(delta) });
   useDOMImperativeHandle<DOMImperativeFactory>(props.ref, () => ({
+    exitFullscreen() {
+      activity.current?.exitFullscreen();
+    },
     pan(dx, dy) {
       if (typeof dx === "number" && typeof dy === "number") receive({ dx, dy });
     },
@@ -58,8 +65,12 @@ export default function WorkflowDiagramDom(props: {
   }, [props.colors.background, props.colors.text]);
 
   return (
-    <div className="jive-workflow-diagram" style={{ display: "flex", flexDirection: "column", width: "100%", gap: 12, padding: "8px 0", fontFamily: "sans-serif" }}>
+    <div className="jive-workflow-diagram" style={{ display: "flex", flexDirection: "column", width: "100%", gap: 12,
+      // The dialog is in the top layer. Keep Expo from measuring the taller, inactive page behind it.
+      ...(props.expandedHeight === undefined ? { padding: "8px 0" } : { height: props.expandedHeight, overflow: "hidden" }),
+      fontFamily: "sans-serif" }}>
       <DiagramCanvas panGroup={panGroup} workflow={props.workflow} source={props.source} {...(props.compare === undefined ? {} : { compare: props.compare })}
+        getVisibleRange={props.getVisibleRange} onFullscreenChange={props.onFullscreenChange} activity={activity}
         commentCounts={counts} onElement={(tapped) => void props.onElement(tapped)}
         {...(props.onOpenSubWorkflow === undefined ? {} : { onOpenSubWorkflow: (step: string) => void props.onOpenSubWorkflow?.(step) })}
         dark={props.dark} connection={connection} />

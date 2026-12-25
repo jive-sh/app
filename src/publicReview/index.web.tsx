@@ -46,7 +46,7 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
         <RowName>{review.title}</RowName>
         <Segmented name="Version" chosen={showing} onChoose={setChosen}
           options={[{ option: "today", label: "Today" }, { option: "proposed", label: "Proposed" }, ...(wide ? [{ option: "both" as const, label: "Side by side" }] : [])]} />
-        <Dim>Marked: NEW (dashed outline), REMOVED (dotted, struck through), CHANGED (solid outline). Drag to pan. Scroll or pinch to zoom. Hover over a line or focus an outcome to trace its path.</Dim>
+        <Dim>Marked: NEW (dashed outline), REMOVED (dotted, struck through), CHANGED (solid outline). Drag to pan. Scroll or pinch to zoom. Hover over a line or focus an outcome to trace its path. Click or tap a line to keep it highlighted. Tap empty space to clear it.</Dim>
       </YStack>
       <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
         {sides.map((side) => (

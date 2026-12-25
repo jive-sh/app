@@ -1,5 +1,5 @@
 import Constants from "expo-constants";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { AccessibilityInfo, Keyboard, Platform, StatusBar, TextInput, View, type ScrollView as NativeScrollView } from "react-native";
 import { useBuildUpdate } from "../appBuildUpdate";
 import { updateStatusText, useAppUpdate } from "../appUpdate";
@@ -29,6 +29,17 @@ const REVEAL_AFTER_MS = 120;
 const STATUS_BAR_STYLES: Readonly<Record<Scheme, "dark-content" | "light-content">> = { light: "dark-content", dark: "light-content" };
 
 const VersionTextContext = createContext("");
+type PageFrame = RefObject<ComponentRef<typeof View> | null>;
+interface FullscreenDiagram {
+  readonly frame: PageFrame;
+  readonly address: string;
+}
+export const PageViewportContext = createContext<{
+  readonly area: PageFrame;
+  readonly fullscreen: FullscreenDiagram | undefined;
+  readonly height: number;
+  readonly setFullscreen: (diagram: FullscreenDiagram | undefined) => void;
+} | undefined>(undefined);
 const SessionProblemContext = createContext<string | undefined>(undefined);
 
 /** Where Android's keyboard begins, from the top of the screen; undefined while it is closed. Android draws it over the app. */
@@ -89,6 +100,26 @@ export function Page({ header, children, keepDiagramInPlace }: {
   const scroller = useRef<ComponentRef<typeof NativeScrollView>>(null);
   const area = useRef<ComponentRef<typeof View>>(null);
   const offset = useRef(0);
+  const [fullscreen, setFullscreen] = useState<FullscreenDiagram>();
+  const [height, setHeight] = useState(0);
+  const previousOffset = useRef<number | undefined>(undefined);
+  const resizePage = (nextHeight: number) => {
+    setHeight(nextHeight);
+    // Android scrolls the focused WebView into view when the header returns. Restore after that layout.
+    if (!fullscreen && previousOffset.current !== undefined) {
+      scroller.current?.scrollTo({ y: previousOffset.current, animated: false });
+      previousOffset.current = undefined;
+    }
+  };
+  // Keep the same WebView and its gesture state in the page while it fills the scroll area.
+  useLayoutEffect(() => {
+    if (!fullscreen) return;
+    const content = scroller.current?.getInnerViewRef()?.getBoundingClientRect();
+    const frame = fullscreen.frame.current?.getBoundingClientRect();
+    if (!content || !frame) return;
+    if (previousOffset.current === undefined) previousOffset.current = offset.current;
+    scroller.current?.scrollTo({ y: frame.top - content.top, animated: false });
+  }, [fullscreen, height]);
 
   // Android otherwise aligns the entire WebView with the top of the page when a zoom button takes focus.
   // Keep native focus scrolling for assistive navigation and whenever an input is in use.
@@ -127,15 +158,19 @@ export function Page({ header, children, keepDiagramInPlace }: {
   }, [keyboardTop, reveal]);
   return (
     <>
-      <YStack pt={TOP_INSET} bg={header === undefined ? "background" : "strip-background"}><SiteHeader />{header}</YStack>
-      <View ref={area} style={{ flex: 1 }}>
-      <ScrollView ref={scroller as never} flex={1} keyboardShouldPersistTaps="handled"
+      <YStack pt={TOP_INSET} bg={header === undefined ? "background" : "strip-background"}>
+        {fullscreen ? null : <><SiteHeader />{header}</>}
+      </YStack>
+      <View ref={area} style={{ flex: 1 }} onLayout={({ nativeEvent }) => resizePage(nativeEvent.layout.height)}>
+      <ScrollView ref={scroller as never} flex={1} keyboardShouldPersistTaps="handled" scrollEnabled={!fullscreen}
         {...(diagram && !screenReader && keyboardTop === undefined ? { scrollsChildToFocus: false } : {})}
         contentContainerStyle={{ flexGrow: 1 }} scrollEventThrottle={16} onScroll={({ nativeEvent }) => { offset.current = nativeEvent.contentOffset.y; }}>
-        <RevealContext.Provider value={reveal}><YStack grow={1} shrink={0}>
-          {sessionProblem === undefined ? null : <ErrorText px="4" self="center">{sessionProblem}</ErrorText>}
-          {children}
-        </YStack></RevealContext.Provider>
+        <PageViewportContext.Provider value={{ area, fullscreen, height, setFullscreen }}>
+          <RevealContext.Provider value={reveal}><YStack grow={1} shrink={0}>
+            {sessionProblem === undefined ? null : <ErrorText px="4" self="center">{sessionProblem}</ErrorText>}
+            {children}
+          </YStack></RevealContext.Provider>
+        </PageViewportContext.Provider>
         <Text aria-label="Version" select="text" color="muted-color" fontSize={12} pb="6" px="6" pt="4" text="center">{versionText}</Text>
       </ScrollView>
       </View>
