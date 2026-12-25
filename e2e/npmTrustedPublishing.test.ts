@@ -2,58 +2,31 @@ import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
-import type { Page } from "playwright";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { publicIndex } from "./support/connectorGroups";
 import { serveWebsite } from "./support/website";
 
 const organization = "jive-sh";
-const sessionToken = "npm-trust-fixture";
+const sessionToken = "npm-passkey-setup-fixture";
 const connectionId = "public:fixture-npm";
-const loginUrl = "https://www.npmjs.com/login?next=/login/cli/3f1c2a9e-5b7d-4c8e-9a1f-2b3c4d5e6f70";
-const secondFactorUrl = "https://www.npmjs.com/auth/cli/8d2e4f6a-1b3c-4d5e-8f7a-9b0c1d2e3f4a";
-const expiredReason = "The npm sign-in link expired. Start again to get a new link.";
-const firstReleaseUrl ="https://www.npmjs.com/login?next=/login/cli/5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
+const tfaSetupUrl = "https://www.npmjs.com/settings/fixture-npm/tfa";
+const missingPasskeyReason = "No organization passkey found for www.npmjs.com yet.";
 
-/** The approval control must be a real anchor to the npm page, so its address can be copied into another browser profile. */
-async function expectNpmLink(page: Page, url: string) {
-  await page.getByLabel("npm address", { exact: true }).filter({ hasText: url }).waitFor();
-  const link = page.getByRole("link", { name: "Open npm", exact: true });
-  expect(await link.evaluate((element) => ({
-    tag: element.tagName,
-    href: element.getAttribute("href"),
-    target: element.getAttribute("target"),
-    rel: element.getAttribute("rel"),
-  }))).toEqual({ tag: "A", href: url, target: "_blank", rel: "noopener noreferrer" });
-  expect(await page.getByRole("button", { name: "Open npm", exact: true }).count()).toBe(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-}
-
-test.each([360, 412])("npm trusted publishing opens npm through a link at %p px", async (width) => {
+test.each([360, 412])("connector passkey setup deep-link and read-only trusted publishing at %p px", async (width) => {
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { origin } = yield* serveWebsite();
     const { page, pageErrors } = yield* openWebsiteInBrowser({
       origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
     });
-    let trustStage: "login" | "second-factor" | "expired" | "done" = "login";
-    let starts = 0;
-    let firstReleaseCancelled = false;
+    let passkeyRegistered = false;
+    let verifiedAt: number | null = null;
     const offer = { provider: "package-registry", resourceType: "package", label: "Packages", description: "Packages", permissions: ["publish"] };
-    const waiting = (url: string) => ({ status: "waiting", requestId: "trust-request", url, account: "fixture-npm", count: 2, pollAfterMs: 250 });
     mkdirSync(".e2e/layout", { recursive: true });
-    const capture = (state: string) => page.screenshot({ path: `.e2e/layout/npm-trust-${width}-${state}.png` });
+    const capture = (state: string) => page.screenshot({ path: `.e2e/layout/connector-passkey-${width}-${state}.png` });
     const button = (name: string) => page.getByRole("button", { name, exact: true });
-    const opensInNewTab = async (url: string) => {
-      const opened = page.context().waitForEvent("page");
-      await page.getByRole("link", { name: "Open npm", exact: true }).click();
-      const npm = await opened;
-      await npm.waitForURL(url);
-      await npm.close();
-    };
 
-    yield* inBrowser("serve the jive-sh npm connector fixtures", async () => {
+    yield* inBrowser("serve connector passkey setup and read-only trusted publishing fixtures", async () => {
       await page.setViewportSize({ width, height: width === 360 ? 640 : 915 });
-      // Count script opens: the link must be the only way the page opens npm.
       await page.addInitScript(() => {
         const open = window.open.bind(window);
         Object.assign(window, { scriptOpens: 0 });
@@ -62,7 +35,7 @@ test.each([360, 412])("npm trusted publishing opens npm through a link at %p px"
           return open(...args);
         };
       });
-      await page.context().route("https://www.npmjs.com/**", (route) => route.fulfill({ body: "npm fixture" }));
+      await page.context().route("https://www.npmjs.com/**", (route) => route.fulfill({ body: "2fa settings fixture" }));
       await page.route("**/*", async (route) => {
         const request = route.request();
         const url = new URL(request.url());
@@ -83,27 +56,35 @@ test.each([360, 412])("npm trusted publishing opens npm through a link at %p px"
           case "connectors:groups": value = { canConnect: true, categories: [{ kind: "package-registry", name: "Package registry", connectors: [{
             mount: "npm", system: "npm", name: "npm", connectHosts: ["app"], resourceTypes: ["package"], offers: [offer],
             connect: { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] },
-            connections: [{ connectionId, accountName: "fixture-npm", enabled: [offer], resources: [] }],
+            connections: [{
+              connectionId,
+              accountName: "fixture-npm",
+              enabled: [offer],
+              resources: [],
+              passkeySetup: {
+                rpId: "www.npmjs.com",
+                tfaSetupUrl,
+                instructions: "Click Add Security Key and choose Jive (jive-sh)",
+                signerConfigured: true,
+                verified: verifiedAt !== null,
+                verifiedAt,
+              },
+            }],
           }] }] }; break;
+          case "connectors:markPasskeyVerified":
+            expect(args).toEqual({ connectionId });
+            if (!passkeyRegistered) {
+              value = { status: "refused", reason: missingPasskeyReason };
+            } else {
+              verifiedAt = Date.now();
+              value = { status: "verified", connectionId, account: "fixture-npm", passkeyId: "pk_1", verifiedAt };
+            }
+            break;
           case "packageIndex:list": value = publicIndex(args.kind); break;
           case "npmTrust:list": value = { [connectionId]: [
-            { packageName: "jive-connector-npm", repository: "jive-sh/jive-connector-npm", workflowFile: "pipeline.yml", environment: "latest", verified: false },
+            { packageName: "jive-connector-npm", repository: "jive-sh/jive-connector-npm", workflowFile: "pipeline.yml", environment: "latest", verified: true },
             { packageName: "jive-connector-github", repository: "jive-sh/jive-connector-github", workflowFile: "pipeline.yml", environment: "latest", verified: false },
           ] }; break;
-          case "npmTrust:firstRelease": value = { packageName: "jive-connector-cloudflare", verified: false }; break;
-          case "npmTrust:start":
-            expect(args).toEqual({ connectionId });
-            starts++;
-            if (trustStage === "expired") trustStage = "login";
-            value = waiting(loginUrl);
-            break;
-          case "npmTrust:poll":
-            value = trustStage === "login" ? waiting(loginUrl) : trustStage === "second-factor" ? waiting(secondFactorUrl)
-              : trustStage === "expired" ? { status: "refused", reason: expiredReason } : { status: "done" };
-            break;
-          case "npmTrust:startFirstRelease": value = waiting(firstReleaseUrl); break;
-          case "npmTrust:pollFirstRelease": value = firstReleaseCancelled ? { status: "done" } : waiting(firstReleaseUrl); break;
-          case "npmTrust:cancelFirstRelease": firstReleaseCancelled = true; value = true; break;
           default: return await route.abort();
         }
         await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
@@ -113,50 +94,42 @@ test.each([360, 412])("npm trusted publishing opens npm through a link at %p px"
       await page.evaluate((token) => sessionStorage.setItem("jive.session.token", token), sessionToken);
       await page.reload();
       await button("Open npm, Connected").click();
-      await button("Set up trusted publishing (2)").waitFor();
+      await button("I've added the key").waitFor();
     });
 
-    yield* inBrowser("an ended npm sign-in keeps its panel, says why and starts again", async () => {
-      await button("Set up trusted publishing (2)").click();
-      await expectNpmLink(page, loginUrl);
-      trustStage = "expired";
-      await page.getByText(expiredReason, { exact: true }).waitFor();
-      expect(await page.getByText("Approve on npm", { exact: true }).count()).toBe(1);
-      expect(await page.getByRole("link", { name: "Open npm", exact: true }).count()).toBe(0);
-      await capture("ended");
-      await button("Start again").click();
-      await expectNpmLink(page, loginUrl);
-      expect(starts).toBe(2);
-      trustStage = "expired";
-      await page.getByText(expiredReason, { exact: true }).waitFor();
-      await button("Close").click();
-      await button("Set up trusted publishing (2)").waitFor();
-      expect(await page.getByText(expiredReason, { exact: true }).count()).toBe(0);
-    });
+    yield* inBrowser("shows deep link, read-only trusted publishing, refusal reason, and verified state", async () => {
+      const link = page.getByRole("link", { name: "Open npm 2FA settings", exact: true });
+      expect(await link.evaluate((element) => ({
+        tag: element.tagName,
+        href: element.getAttribute("href"),
+        target: element.getAttribute("target"),
+        rel: element.getAttribute("rel"),
+      }))).toEqual({ tag: "A", href: tfaSetupUrl, target: "_blank", rel: "noopener noreferrer" });
+      expect(await page.getByText("Approve on npm", { exact: true }).count()).toBe(0);
+      expect(await page.getByRole("button", { name: /Set up trusted publishing/ }).count()).toBe(0);
+      expect(await page.getByRole("button", { name: "Set up first release", exact: true }).count()).toBe(0);
+      expect(await page.getByText("jive-connector-npm", { exact: true }).count()).toBe(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await capture("setup");
 
-    yield* inBrowser("link npm's sign-in page, then its repeated two-factor page", async () => {
-      trustStage = "login";
-      await button("Set up trusted publishing (2)").click();
-      await expectNpmLink(page, loginUrl);
-      await capture("login");
-      await opensInNewTab(loginUrl);
-      trustStage = "second-factor";
-      await expectNpmLink(page, secondFactorUrl);
-      await capture("second-factor");
-      await opensInNewTab(secondFactorUrl);
-      trustStage = "done";
-      await page.getByRole("link", { name: "Open npm", exact: true }).waitFor({ state: "detached" });
-    });
-
-    yield* inBrowser("link npm's page for the first release", async () => {
-      await button("Set up first release").click();
-      await expectNpmLink(page, firstReleaseUrl);
-      await capture("first-release");
-      await opensInNewTab(firstReleaseUrl);
-      await button("Cancel").click();
-      await page.getByRole("link", { name: "Open npm", exact: true }).waitFor({ state: "detached" });
+      const opened = page.context().waitForEvent("page");
+      await link.click();
+      const targetPage = await opened;
+      await targetPage.waitForURL(tfaSetupUrl);
+      await targetPage.close();
       expect(await page.evaluate(() => (window as unknown as { scriptOpens: number }).scriptOpens)).toBe(0);
+
+      await button("I've added the key").click();
+      await page.getByText(missingPasskeyReason, { exact: true }).waitFor();
+      await capture("refused");
+
+      passkeyRegistered = true;
+      await button("I've added the key").click();
+      await page.getByText("✓ Passkey registered", { exact: true }).waitFor();
+      expect(await button("I've added the key").count()).toBe(0);
+      await capture("verified");
     });
+
     expect(pageErrors).toEqual([]);
   })));
 }, 45_000);

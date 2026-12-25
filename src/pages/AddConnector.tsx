@@ -93,7 +93,7 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel = 
         requested={requested}
         fields={fields} cancelLabel={cancelLabel} onProgress={onProgress} onCancel={onCancel} onConnected={(connectionId) => onConnected(kind, connectionId)} /> : <>
         {fields}
-        <Dim>{connector.connectHosts.includes("extension") && !connector.connectHosts.includes("app") ? "Extension only" : "Sign-in unavailable"}</Dim>
+        <Dim>Sign-in unavailable</Dim>
         <Actions>{cancel}</Actions>
       </>}
     </YStack>;
