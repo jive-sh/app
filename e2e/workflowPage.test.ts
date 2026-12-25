@@ -219,6 +219,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { origin } = yield* serveWebsite();
     const { page, pageErrors } = yield* openWebsiteInBrowser({
+      hasTouch: installed,
       origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
     });
     const deadline = Date.now() + 90_000;
@@ -916,7 +917,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         expect(new URL(page.url()).searchParams.get("element")).toBe("line:" + retry);
         await closeComments(thread);
       }
-      await clickInDiagram(judgeCard.locator(".copy"));
+      const judgeTask = judgeCard.locator(".copy");
+      await clickInDiagram(judgeTask);
       await page.waitForURL(/element=step%3Ajudge/);
       const sheet = page.getByRole("dialog", { name: "Comments on Step: Judge" });
       await sheet.getByText("No comments yet.", { exact: true }).waitFor();
@@ -935,6 +937,14 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await bubble.getAttribute("aria-label")).toMatch(/judge · 2 comments/i);
       await bubble.press("Enter");
       await sheet.getByText("Agent · clanker", { exact: true }).waitFor();
+      await closeComments(sheet);
+      await panTo(bubble);
+      const selected = await judgeTask.getAttribute("aria-pressed");
+      await bubble.tap();
+      await page.waitForURL(/element=step%3Ajudge/);
+      await sheet.getByText("Agent · clanker", { exact: true }).waitFor();
+      expect(await judgeTask.getAttribute("aria-pressed")).toBe(selected);
+      expect(await activity.getByRole("tooltip").count()).toBe(0);
       await closeComments(sheet);
       await panel.getByText("Can use: nothing.", { exact: true }).waitFor();
       await shot("comment-badge");

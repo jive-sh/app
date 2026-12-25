@@ -22,6 +22,7 @@ export const inBrowser = <A>(label: string, call: () => Promise<A>) =>
 
 export const openWebsiteInBrowser = Effect.fn(function* (input: {
   readonly origin: string;
+  readonly hasTouch?: boolean;
   readonly productionServerUrl: string;
   readonly localServerUrl: string;
   readonly productionSiteUrl: string;
@@ -31,7 +32,7 @@ export const openWebsiteInBrowser = Effect.fn(function* (input: {
     inBrowser("launch Chromium", () => chromium.launch({ headless: true })),
     (browser) => Effect.promise(() => browser.close()),
   );
-  const context = yield* inBrowser("open a context", () => browser.newContext());
+  const context = yield* inBrowser("open a context", () => browser.newContext({ hasTouch: input.hasTouch }));
   yield* inBrowser("allow the clipboard", () => context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: input.origin }));
   const page = yield* inBrowser("open a page", () => context.newPage());
   const pageErrors: Array<string> = [];
