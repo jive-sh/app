@@ -1,13 +1,13 @@
 import type { ActivityRuntime } from "@jive-sh/workflow-platform";
-import type { ConvexClient } from "convex/browser";
-import { makeFunctionReference } from "convex/server";
+import type { DiagramClient } from "../convex/diagramClient";
+import { makeFunctionReference } from "../convex/functions";
 import { WORKFLOW_VIEW_QUERIES } from "../organizationWorkflowView";
 
 const runtime = makeFunctionReference<"query", { workflow: string; asOf: number }, ActivityRuntime>(WORKFLOW_VIEW_QUERIES.activityRuntime);
 
 /** Convex invalidates on writes. Move the time boundary too, so idle workflows age out of each window. */
 export function followActivity(input: {
-  readonly client: ConvexClient;
+  readonly client: DiagramClient;
   readonly workflow: string;
   readonly onSnapshot: (snapshot: ActivityRuntime) => void;
   readonly onError: () => void;

@@ -43,8 +43,8 @@ export function OrganizationSpendingLimit({ organization, canManage, admissionOp
     }
   };
 
-  if (read.status === "pending") return null;
-  if (read.status === "error") return <Row role="group" aria-label={heading}>
+  if (read._tag === "Loading") return null;
+  if (read._tag === "Failed") return <Row role="group" aria-label={heading}>
     <RowName>{heading}</RowName><Dim>Spending limit unavailable</Dim>
   </Row>;
   const { limit, reading, failedSince, holds } = read.data;

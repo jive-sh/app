@@ -1,4 +1,4 @@
-import { makeFunctionReference } from "convex/server";
+import { makeFunctionReference } from "./convex/functions";
 import { server, signedInToken } from "./session";
 
 export type GitIdentity = {

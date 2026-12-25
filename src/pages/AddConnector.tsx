@@ -1,3 +1,4 @@
+import { hasData } from "../liveQueries";
 import { useEffect, useRef, useState } from "react";
 import { Linking } from "react-native";
 import { withoutRestart } from "../appUpdate";
@@ -33,10 +34,10 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel = 
   const committed = receipt?.commit;
   const [problem, setProblem] = useState<string>();
   const { abstracts, packages } = useConnectorIndex(kind);
-  const kinds = abstracts.status === "success" ? connectorKinds(abstracts.data).map((key) => ({ key, label: key })) : [];
+  const kinds = hasData(abstracts) ? connectorKinds(abstracts.data).map((key) => ({ key, label: key })) : [];
   const installed = groups.find((group) => group.kind === kind)?.connectors ?? [];
   const prefix = kind === undefined ? undefined : connectorPrefix(kind);
-  const offered = prefix === undefined || packages.status !== "success" ? [] : packages.data.flatMap(({ name }) => {
+  const offered = prefix === undefined || !hasData(packages) ? [] : packages.data.flatMap(({ name }) => {
     if (!name.startsWith(prefix) || name.length === prefix.length) return [];
     const system = name.slice(prefix.length);
     const connector = installed.find((one) => one.system === system);
@@ -46,7 +47,7 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel = 
   const additions = useDependencyAdditions({
     organization, enabled: installBlocked === undefined && chosen !== undefined && chosen.connector === undefined,
   });
-  const addition = chosen === undefined || additions.status !== "success" ? undefined : additions.data.get(chosen.name);
+  const addition = chosen === undefined || !hasData(additions) ? undefined : additions.data.get(chosen.name);
   // A commit can arrive before the subscription update. Keep its receipt until the corresponding row arrives.
   const commit = committed !== undefined && committed.commit !== addition?.commit ? committed : addition;
 
@@ -70,14 +71,14 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel = 
 
   const fields = <>
     <RowName>Add connector</RowName>
-    {abstracts.status === "error" ? <ErrorText mt="0" text="left">Unavailable</ErrorText> : null}
-    <ConnectorField name="Kind" value={kind === undefined ? (abstracts.status === "pending" ? "Loading…" : "Choose a kind") : kind}
+    {abstracts._tag === "Failed" ? <ErrorText mt="0" text="left">Unavailable</ErrorText> : null}
+    <ConnectorField name="Kind" value={kind === undefined ? (abstracts._tag === "Loading" ? "Loading…" : "Choose a kind") : kind}
       options={adding ? [] : kinds} selected={kind} onChoose={(next) => { setKind(next); setChosenPackage(undefined); setProblem(undefined); }} />
     {kind === undefined ? null : <>
-      <ConnectorField name="Connector" value={chosen?.label ?? (packages.status === "pending" ? "Loading…" : offered.length === 0 ? "None yet" : "Choose a connector")}
+      <ConnectorField name="Connector" value={chosen?.label ?? (packages._tag === "Loading" ? "Loading…" : offered.length === 0 ? "None yet" : "Choose a connector")}
         options={adding ? [] : offered.map(({ name, label }) => ({ key: name, label }))} selected={chosen?.name}
         onChoose={(next) => { setChosenPackage(next); setProblem(undefined); }} />
-      {packages.status === "error" ? <ErrorText mt="0" text="left">Unavailable</ErrorText> : null}
+      {packages._tag === "Failed" ? <ErrorText mt="0" text="left">Unavailable</ErrorText> : null}
     </>}
   </>;
   const cancel = <ActionButton emphasis="secondary" size="small" disabled={adding} onPress={onCancel}>{cancelLabel}</ActionButton>;
@@ -115,12 +116,12 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel = 
     <Actions>
       {chosen === undefined ? null : installBlocked !== undefined
         ? <ActionButton emphasis="primary" size="small" disabled onPress={() => void add(chosen)}>+ Install connector</ActionButton>
-        : adding || additions.status === "pending" ? <Spinner color="color" />
-        : additions.status === "success" ? <ActionButton emphasis="primary" size="small" onPress={() => void add(chosen)}>+ Install connector</ActionButton> : null}
+        : adding || additions._tag === "Loading" ? <Spinner color="color" />
+        : hasData(additions) ? <ActionButton emphasis="primary" size="small" onPress={() => void add(chosen)}>+ Install connector</ActionButton> : null}
       {cancel}
     </Actions>
     {chosen !== undefined && installBlocked !== undefined ? <Dim>{installBlocked}</Dim> : null}
-    {chosen !== undefined && additions.status === "error" ? <ErrorText mt="0" text="left">Add unavailable</ErrorText> : null}
+    {chosen !== undefined && additions._tag === "Failed" ? <ErrorText mt="0" text="left">Add unavailable</ErrorText> : null}
     {problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>}
   </YStack>;
 }

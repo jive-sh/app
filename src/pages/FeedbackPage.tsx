@@ -1,8 +1,8 @@
 import { api } from "@jive-sh/server-client";
-import type { FunctionReturnType } from "convex/server";
+import type { FunctionReturnType } from "../convex/functions";
 import { useState } from "react";
 import { useFeedbackPages } from "../feedbackPages";
-import { useLiveQuery, useLiveSession } from "../liveQueries";
+import { hasData, useLiveQuery, useLiveSession } from "../liveQueries";
 import { failureOf } from "../problem";
 import { server, signedInToken } from "../session";
 import { ErrorText } from "../theme/components";
@@ -28,7 +28,7 @@ export function FeedbackPage({ section }: { readonly section: FeedbackCategory }
   const token = useLiveSession();
   const workflows = useLiveQuery(api.workflows.list,
     token !== undefined && section === "workflows" ? { sessionToken: token } : "skip");
-  const packages = workflows.status === "success" ? workflows.data.map(({ name }) => name) : undefined;
+  const packages = hasData(workflows) ? workflows.data.map(({ name }) => name) : undefined;
 
   const post = async ({ title, text, packageName }: FeedbackDraft) => {
     await server.action(api.feedback.createPost, {

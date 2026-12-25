@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { OrganizationServerRead } from "../organizationConnectorsData";
+import type { LiveRead } from "../liveQueries";
 import { setOrganizationWorkflowPause } from "../organizationWorkflowView";
 import { failureOf } from "../problem";
 import type { Organization } from "../session";
@@ -12,7 +12,7 @@ const heading = "Workflow admission";
 export function OrganizationWorkflowPause({ organization, canManage, read }: {
   readonly organization: Organization;
   readonly canManage: boolean;
-  readonly read: OrganizationServerRead<boolean>;
+  readonly read: LiveRead<boolean>;
 }) {
   const inFlight = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -32,8 +32,8 @@ export function OrganizationWorkflowPause({ organization, canManage, read }: {
     }
   };
 
-  if (read.status === "pending") return null;
-  if (read.status === "error") return <Row role="group" aria-label={heading}>
+  if (read._tag === "Loading") return null;
+  if (read._tag === "Failed") return <Row role="group" aria-label={heading}>
     <RowName>{heading}</RowName>
     <Dim>Workflow admission unavailable</Dim>
   </Row>;

@@ -132,7 +132,8 @@ export const openSignedIn = Effect.fn(function* (path: string) {
       await page.evaluate((detail) => { window.dispatchEvent(new CustomEvent("fixture-suspended", { detail })); }, milliseconds);
       await connection("drop");
     },
-    expiredTokensSent: () => page.evaluate(() => (Reflect.get(window, "fixtureExpiredTokens") as string[]).length),
+    /** What reached the organization's server without a valid token. */
+    untrustedMessages: () => page.evaluate(() => Reflect.get(window, "fixtureUntrusted") as string[]),
   };
 });
 

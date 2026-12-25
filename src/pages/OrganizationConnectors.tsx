@@ -1,3 +1,4 @@
+import { hasData } from "../liveQueries";
 import { useRef, useState } from "react";
 import { connectorKinds, disconnectConnection, installedConnectors, reassignRepositoryAccount, signsInHere, useConnectorKinds, useConnectorPackageNames, useConnectorRequestWarning, useOrganizationConnectorGroups, type Connector, type ConnectorAccount, type ConnectorGroups } from "../organizationConnectorsData";
 import { useHoldRestart, withoutRestart } from "../appUpdate";
@@ -29,9 +30,9 @@ export function OrganizationConnectors({ organization, connectorSelection, onCon
   const read = useOrganizationConnectorGroups({ organization });
   const abstracts = useConnectorKinds();
   const packages = useConnectorPackageNames();
-  const error = read.status === "error" ? read.error : abstracts.status === "error" ? abstracts.error : packages.status === "error" ? packages.error : undefined;
+  const error = read._tag === "Failed" ? read.error : abstracts._tag === "Failed" ? abstracts.error : packages._tag === "Failed" ? packages.error : undefined;
   if (error !== undefined) return <Row><ErrorText mt="0" text="left">{failureOf(error)}</ErrorText></Row>;
-  if (read.status !== "success" || abstracts.status !== "success" || packages.status !== "success") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
+  if (!hasData(read) || !hasData(abstracts) || !hasData(packages)) return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
   const entries = connectorEntries({ groups: read.data, kinds: connectorKinds(abstracts.data), packages: packages.data });
   const selectedId = connectorSelection?.entryId;
   // The package entry disappears when installation adds a mount. Follow it only if the package identifies one entry.
@@ -206,8 +207,8 @@ function ResourceChoices({ organization, connector, account, canConnect, onConne
     {requested === undefined || !canConnect ? null : <YStack px="4" py="3" gap="3">
       <YStack borderWidth={BORDER_WIDTH} borderStyle="dashed" borderColor="border-color" rounded={RADIUS_CONTROL} p="3" gap="1">
         <Text fontSize={15} fontWeight={WEIGHT_STRONG}>{replacing ? "New token replaces the current one" : `${connector.name} will grant`}</Text>
-        {warning.status === "success" ? <Text fontSize={15}>{dropped === undefined ? warning.data.warning : `${warning.data.warning} ${dropped}`}</Text>
-          : warning.status === "error" ? <ErrorText mt="0" text="left">{failureOf(warning.error)}</ErrorText>
+        {hasData(warning) ? <Text fontSize={15}>{dropped === undefined ? warning.data.warning : `${warning.data.warning} ${dropped}`}</Text>
+          : warning._tag === "Failed" ? <ErrorText mt="0" text="left">{failureOf(warning.error)}</ErrorText>
           : <Spinner color="color" self="flex-start" />}
       </YStack>
       {!signsInHere(connector) ? <Dim>Sign-in unavailable</Dim>
@@ -215,7 +216,7 @@ function ResourceChoices({ organization, connector, account, canConnect, onConne
           requested={signingInFor} fields={null} cancelLabel="Cancel" startAtOnce onCancel={() => setSigningInFor(undefined)}
           onConnected={(connectionId) => { setSigningInFor(undefined); setChecked(new Set()); onConnected(connectionId); }} />
         : <Actions>
-          <ActionButton emphasis="primary" disabled={warning.status !== "success"} onPress={() => setSigningInFor(requested)}>
+          <ActionButton emphasis="primary" disabled={!hasData(warning)} onPress={() => setSigningInFor(requested)}>
             {replacing ? "Create new token" : `Sign in to ${connector.name}`}
           </ActionButton>
         </Actions>}
@@ -285,7 +286,7 @@ function InstallConnector({ organization, label, name, catalog }: {
   const availability = useInstallAvailability(organization, catalog, owner);
   const disabled = availability.available ? undefined : availability.reason;
   const additions = useDependencyAdditions({ organization, enabled: owner && disabled === undefined });
-  const addition = additions.status === "success" ? additions.data.get(name) : undefined;
+  const addition = hasData(additions) ? additions.data.get(name) : undefined;
   const commit = addition ?? receipt;
   const install = async () => {
     if (inFlight.current || disabled !== undefined) return;

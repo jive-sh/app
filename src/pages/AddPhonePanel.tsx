@@ -1,5 +1,5 @@
 import { api } from "@jive-sh/server-client";
-import { useLiveQuery } from "../liveQueries";
+import { hasData, useLiveQuery } from "../liveQueries";
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
 import { problemOf } from "../problem";
@@ -32,8 +32,8 @@ export function AddPhonePanel() {
     }
   }, []);
 
-  const claim = useLiveQuery(api.signInRequests.describe, state.status === "showing" ? { requestId: state.link.requestId } : "skip");
-  const claimed = claim.status === "success" && claim.data === null;
+  const claim = useLiveQuery(api.signInRequests.describe, state.status === "showing" ? { requestId: state.link.requestId } : "skip", { cache: false });
+  const claimed = hasData(claim) && claim.data === null;
   useEffect(() => {
     if (state.status !== "showing") return;
     if (claimed && Date.now() < state.expiresAt) {

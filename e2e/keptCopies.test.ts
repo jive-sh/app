@@ -47,8 +47,8 @@ test("an access token that can't be fetched offline keeps the workflow, which is
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const site = yield* openSignedIn("/");
     const { page, pageErrors, server } = site;
-    // Convex's client asks for the next token ten seconds before this one runs out.
-    server.tokenSeconds = 18;
+    // The next token is asked for 30 seconds before this one runs out.
+    server.tokenSeconds = 40;
     yield* inBrowser("open the workflow", async () => {
       await page.goto(new URL(workflowPath, page.url()).href);
       await awaitDiagram(page);
@@ -71,12 +71,13 @@ test("an access token that can't be fetched offline keeps the workflow, which is
       await page.getByText("7 waiting", { exact: true }).first().waitFor({ timeout: 15_000 });
       return returned;
     });
-    expect({ during, after }).toEqual({ during: UNTOUCHED, after: UNTOUCHED });
+    expect({ during, after, untrusted: yield* inBrowser("read what was sent", () => site.untrustedMessages()) })
+      .toEqual({ during: UNTOUCHED, after: UNTOUCHED, untrusted: [] });
     expect(pageErrors).toEqual([]);
   })));
 }, 90_000);
 
-test("a suspension longer than the access token lasts sends no expired token", async () => {
+test("a suspension longer than the access token lasts sends nothing with an expired token", async () => {
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const site = yield* openSignedIn("/");
     const { page, pageErrors, server } = site;
@@ -91,9 +92,9 @@ test("a suspension longer than the access token lasts sends no expired token", a
       await site.suspend(11 * 60_000);
       await leaveAndReturn(page);
       await page.getByText("7 waiting", { exact: true }).first().waitFor({ timeout: 15_000 });
-      return { expiredTokensSent: await site.expiredTokensSent(), page: await readPage(page) };
+      return { untrusted: await site.untrustedMessages(), page: await readPage(page) };
     });
-    expect(after).toEqual({ expiredTokensSent: 0, page: UNTOUCHED });
+    expect(after).toEqual({ untrusted: [], page: UNTOUCHED });
     expect(pageErrors).toEqual([]);
   })));
 }, 60_000);
@@ -158,7 +159,7 @@ test("an organization that refuses the account shows the refusal and deletes tha
     server.refusesOrganization = true;
     yield* inBrowser("open the app again without access", async () => {
       await page.reload();
-      await page.getByText("Failed", { exact: true }).first().waitFor();
+      await page.getByText("Not found", { exact: true }).first().waitFor();
       expect(await page.locator(".jive-activity").count()).toBe(0);
     });
     const left = yield* inBrowser("read what is left", () => readSaved(page));

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Linking, Platform } from "react-native";
-import { makeFunctionReference } from "convex/server";
+import { organizationCalls } from "../convex";
+import { makeFunctionReference } from "../convex/functions";
 import { useHoldRestart } from "../appUpdate";
 import { onForeground } from "../foreground";
-import { organizationServerOf, useOrganizationServerQuery } from "../organizationConnectorsData";
+import { hasData, useOrganizationQuery } from "../liveQueries";
+import { CONNECTORS_UNAVAILABLE } from "../organizationConnectorsData";
 import type { Organization } from "../session";
 import { ActionButton, Actions, ErrorText, Value } from "../theme/components";
 import { Dim, RowName } from "../theme/rows";
@@ -50,9 +52,11 @@ export function NpmTrustedPublishing({ children, ...connection }: PublishingProp
 function NpmPublishingFlow({ organization, connectionId, children, firstRelease = false }: PublishingProps & {
   firstRelease?: boolean;
 }) {
-  const client = organizationServerOf(organization);
-  const packages = useOrganizationServerQuery({ client, query: list, enabled: !firstRelease });
-  const bootstrap = useOrganizationServerQuery({ client, query: firstReleaseTarget, args: { connectionId }, enabled: firstRelease });
+  const calls = () => organizationCalls(organization, CONNECTORS_UNAVAILABLE);
+  const packages = useOrganizationQuery(organization, { query: list, args: firstRelease ? "skip" : {}, unavailable: CONNECTORS_UNAVAILABLE });
+  const bootstrap = useOrganizationQuery(organization, {
+    query: firstReleaseTarget, args: firstRelease ? { connectionId } : "skip", unavailable: CONNECTORS_UNAVAILABLE,
+  });
   const [pending, setPending] = useState<Pending>();
   // An approval that npm or Jive ended keeps its panel, saying why, until the owner starts again or closes it.
   const [ended, setEnded] = useState<Ended>();
@@ -83,7 +87,7 @@ function NpmPublishingFlow({ organization, connectionId, children, firstRelease 
   };
 
   useEffect(() => {
-    if (client === undefined || pending === undefined || cancelling) return;
+    if (pending === undefined || cancelling) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     const wait = () => { timer = setTimeout(() => void check(), pending.pollAfterMs); };
@@ -92,7 +96,7 @@ function NpmPublishingFlow({ organization, connectionId, children, firstRelease 
       busy.current = true;
       clearTimeout(timer);
       try {
-        const reply = await client.action(firstRelease ? pollFirstRelease : poll, { connectionId, requestId: pending.requestId });
+        const reply = await calls().action(firstRelease ? pollFirstRelease : poll, { connectionId, requestId: pending.requestId });
         if (live && !closing.current) apply(reply);
       } catch {
         if (live && !closing.current) wait();
@@ -103,15 +107,15 @@ function NpmPublishingFlow({ organization, connectionId, children, firstRelease 
     wait();
     const stop = onForeground(() => void check());
     return () => { live = false; clearTimeout(timer); stop(); };
-  }, [client, connectionId, pending, cancelling, firstRelease]);
+  }, [organization.name, organization.convexServer?.url, connectionId, pending, cancelling, firstRelease]);
 
   const begin = async () => {
-    if (client === undefined || busy.current) return;
+    if (busy.current) return;
     busy.current = true;
     setStarting(true);
     setProblem(undefined);
     try {
-      apply(await client.action(firstRelease ? startFirstRelease : start, { connectionId }));
+      apply(await calls().action(firstRelease ? startFirstRelease : start, { connectionId }));
     } catch {
       fail("npm approval could not be started.");
     } finally {
@@ -121,11 +125,11 @@ function NpmPublishingFlow({ organization, connectionId, children, firstRelease 
   };
 
   const stop = async () => {
-    if (client === undefined || pending === undefined || closing.current) return;
+    if (pending === undefined || closing.current) return;
     closing.current = true;
     setCancelling(true);
     try {
-      if (await client.action(firstRelease ? cancelFirstRelease : cancel, { connectionId, requestId: pending.requestId })) {
+      if (await calls().action(firstRelease ? cancelFirstRelease : cancel, { connectionId, requestId: pending.requestId })) {
         setPending(undefined);
         setProblem(undefined);
       }
@@ -180,7 +184,7 @@ function NpmPublishingFlow({ organization, connectionId, children, firstRelease 
   }
 
   if (firstRelease) {
-    if (bootstrap.status !== "success" || bootstrap.data === null) return null;
+    if (!hasData(bootstrap) || bootstrap.data === null) return null;
     return <YStack px="4" py="3" gap="2">
       <RowName>First npm release</RowName>
       <Value>{bootstrap.data.packageName}</Value>
@@ -194,7 +198,7 @@ function NpmPublishingFlow({ organization, connectionId, children, firstRelease 
     </YStack>;
   }
 
-  const rows = packages.status === "success" ? packages.data[connectionId] ?? [] : [];
+  const rows = hasData(packages) ? packages.data[connectionId] ?? [] : [];
   const count = rows.filter(({ verified }) => !verified).length;
   return <>
     {children}

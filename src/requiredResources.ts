@@ -1,7 +1,6 @@
 import { api } from "@jive-sh/server-client";
-import { makeFunctionReference, type FunctionReturnType } from "convex/server";
-import { organizationServerOf } from "./organizationConnectorsData";
-import { Problem } from "./problem";
+import { organizationCalls } from "./convex";
+import { makeFunctionReference, type FunctionReturnType } from "./convex/functions";
 import { server } from "./server";
 import { signedInToken, type Organization } from "./session";
 
@@ -16,9 +15,7 @@ export async function listRequiredResourceChoices(input: {
   readonly resource: string;
   readonly connection: string;
 }) {
-  const client = organizationServerOf(input.organization);
-  if (client === undefined) throw new Problem("The organization server is unavailable.");
-  return await client.action(choices, { resource: input.resource, connection: input.connection });
+  return await organizationCalls(input.organization, "The organization server is unavailable.").action(choices, { resource: input.resource, connection: input.connection });
 }
 
 export async function chooseRequiredResource(input: { readonly organization: string; readonly resource: string; readonly connection: string; readonly instance: string }) {

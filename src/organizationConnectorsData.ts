@@ -1,19 +1,17 @@
 import { api } from "@jive-sh/server-client";
-import type { ConvexReactClient } from "convex/react";
-import { makeFunctionReference, type FunctionReference } from "convex/server";
-import { ConvexError, convexToJson } from "convex/values";
-import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { organizationCalls } from "./convex";
+import { makeFunctionReference } from "./convex/functions";
+import { useMemo } from "react";
 import type { ConnectorOffer, RequestedResource } from "./connectorResources";
 import type { ConnectorConnectDeclaration, ConnectorSignInResult, WaitingForConnector } from "./connectorSignIn";
-import { useLiveQuery } from "./liveQueries";
+import { hasData, type LiveRead, useLiveQuery, useOrganizationQuery } from "./liveQueries";
 import { Problem } from "./problem";
-import { organizationServers } from "./server";
 import type { Organization } from "./session";
 
 /**
  * An organization's connectors, read from and signed in on the organization's own server, which installs them
  * (`connectors:groups`, `connectors:startSignIn`, `connectors:pollSignIn` there), with the token Jive's server signs
- * for the signed-in account (`organizationServers`). Jive's own server keeps no connector data.
+ * for the signed-in account (`convex/`). Jive's own server keeps no connector data.
  */
 
 export type ConnectorResource = { readonly type: string; readonly id: string; readonly name: string; readonly url?: string };
@@ -73,69 +71,15 @@ const pollSignIn = makeFunctionReference<"action", { mount: string; requestId: s
 const reassign = makeFunctionReference<"mutation", { mount: string; repositoryId: string; connectionId: string }, boolean>("repositoryAccounts:reassign");
 const disconnect = makeFunctionReference<"action", { connectionId: string }, { status: "disconnected" } | { status: "refused"; reason: string }>("connectors:disconnect");
 
-export type OrganizationServerRead<T> =
-  | { readonly status: "pending" }
-  | { readonly status: "success"; readonly data: T }
-  | { readonly status: "error"; readonly error: Error };
+/** What is shown when Jive records no server for the organization. */
+export const CONNECTORS_UNAVAILABLE = "Connectors unavailable";
 
-const PENDING = { status: "pending" } as const;
-
-/** The client for the organization's own server, or undefined when Jive records no server for it. */
-export function organizationServerOf(organization: Pick<Organization, "name" | "convexServer">): ConvexReactClient | undefined {
-  const url = organization.convexServer?.url;
-  return url === undefined ? undefined : organizationServers.clientFor({ organization: organization.name, url });
-}
-
-/**
- * A live query of the organization's own server, one that takes no arguments, as `useLiveQuery` answers one of Jive's.
- * Convex's hooks read the client of the nearest provider, which is Jive's, so this watches the organization's client
- * itself. A snapshot is the same object until the query's result changes, as React requires.
- */
-export function useOrganizationServerQuery<Args extends Record<string, unknown>, Result>(input: {
-  readonly client: ConvexReactClient | undefined;
-  readonly query: FunctionReference<"query", "public", Args, Result>;
-  readonly enabled: boolean;
-  /** The query's arguments; none for a query that takes none. A change of their value, not of the object, reads again. */
-  readonly args?: Args;
-}): OrganizationServerRead<Result> {
-  const { client, query, enabled } = input;
-  const argsKey = JSON.stringify(input.args ?? {});
-  const watch = useMemo(
-    // Convex types arguments through a conditional TypeScript can't resolve for a generic query; the query's own type fixed them already.
-    () => client === undefined || !enabled ? undefined : client.watchQuery(query as FunctionReference<"query", "public", Record<string, unknown>, Result>, JSON.parse(argsKey) as Record<string, unknown>),
-    [client, query, enabled, argsKey],
-  );
-  const last = useRef<{ readonly raw: unknown; readonly read: OrganizationServerRead<Result> }>(undefined);
-  const subscribe = useCallback((changed: () => void) => watch === undefined ? () => undefined : watch.onUpdate(changed), [watch]);
-  const snapshot = (): OrganizationServerRead<Result> => {
-    if (watch === undefined) return PENDING;
-    let read: OrganizationServerRead<Result>;
-    let raw: unknown;
-    try {
-      const result = watch.localQueryResult();
-      raw = result;
-      read = result === undefined ? PENDING : { status: "success", data: result };
-    } catch (cause) {
-      const error = cause instanceof Error ? cause : new Error(String(cause));
-      // Convex creates a new Error each time the same failed query is read.
-      raw = JSON.stringify([error.name, error.message, error instanceof ConvexError ? convexToJson(error.data) : null]);
-      read = { status: "error", error };
-    }
-    if (last.current?.read.status === read.status && last.current.raw === raw) return last.current.read;
-    last.current = { raw, read };
-    return read;
-  };
-  return useSyncExternalStore(subscribe, snapshot, snapshot);
-}
-
-export function useOrganizationConnectorGroups({ organization, enabled = true }: { readonly organization: Pick<Organization, "name" | "convexServer">; readonly enabled?: boolean }): OrganizationServerRead<ConnectorGroups> {
-  const client = organizationServerOf(organization);
-  const read = useOrganizationServerQuery({ client, query: groups, enabled });
+export function useOrganizationConnectorGroups({ organization, enabled = true }: { readonly organization: Pick<Organization, "name" | "convexServer">; readonly enabled?: boolean }): LiveRead<ConnectorGroups> {
+  const read = useOrganizationQuery(organization, { query: groups, args: enabled ? {} : "skip", unavailable: CONNECTORS_UNAVAILABLE });
   return useMemo(() => {
-    if (client === undefined && enabled) return { status: "error", error: new Problem("Connectors unavailable") };
-    if (read.status !== "success") return read;
+    if (!hasData(read)) return read;
     return {
-      status: "success",
+      ...read,
       data: {
         ...read.data,
         categories: read.data.categories.map((category) => ({
@@ -152,7 +96,7 @@ export function useOrganizationConnectorGroups({ organization, enabled = true }:
         })),
       },
     };
-  }, [client, enabled, read]);
+  }, [read]);
 }
 
 /** A provider kind's abstract, by the name it has from jive-abstract-connector 0.10.0 on and by the name it had before. */
@@ -178,11 +122,10 @@ export function useConnectorRequestWarning(input: {
   readonly organization: Pick<Organization, "name" | "convexServer">;
   readonly mount: string;
   readonly requested: ReadonlyArray<RequestedResource> | undefined;
-}): OrganizationServerRead<{ warning: string }> {
-  const client = organizationServerOf(input.organization);
-  return useOrganizationServerQuery({
-    client, query: request, enabled: input.requested !== undefined,
-    args: { mount: input.mount, requested: input.requested ?? [] },
+}): LiveRead<{ warning: string }> {
+  return useOrganizationQuery(input.organization, {
+    query: request, args: input.requested === undefined ? "skip" : { mount: input.mount, requested: input.requested },
+    unavailable: CONNECTORS_UNAVAILABLE, cache: false,
   });
 }
 
@@ -203,25 +146,19 @@ export function useConnectorIndex(kind: string | undefined) {
 
 /** One connector's sign-in on the organization's own server: a device code to approve at the outside system, polled until done. */
 export function connectorSignIn(input: { readonly organization: Pick<Organization, "name" | "convexServer">; readonly mount: string }) {
-  const client = () => {
-    const found = organizationServerOf(input.organization);
-    if (found === undefined) throw new Problem("Connectors unavailable");
-    return found;
-  };
+  const calls = () => organizationCalls(input.organization, CONNECTORS_UNAVAILABLE);
   return {
     start: (asked: { readonly inputs: Record<string, string>; readonly requested: ReadonlyArray<RequestedResource> }) =>
-      client().action(startSignIn, {
+      calls().action(startSignIn, {
         mount: input.mount, inputs: asked.inputs,
         requested: asked.requested.map(({ provider, resourceType }) => ({ provider, resourceType })),
       }),
-    poll: ({ requestId }: WaitingForConnector) => client().action(pollSignIn, { mount: input.mount, requestId }),
+    poll: ({ requestId }: WaitingForConnector) => calls().action(pollSignIn, { mount: input.mount, requestId }),
   };
 }
 
 export async function disconnectConnection(input: { readonly organization: Pick<Organization, "name" | "convexServer">; readonly connectionId: string }): Promise<void> {
-  const client = organizationServerOf(input.organization);
-  if (client === undefined) throw new Problem("Connectors unavailable");
-  const reply = await client.action(disconnect, { connectionId: input.connectionId });
+  const reply = await organizationCalls(input.organization, CONNECTORS_UNAVAILABLE).action(disconnect, { connectionId: input.connectionId });
   if (reply.status === "refused") throw new Problem("Not allowed");
 }
 
@@ -232,7 +169,5 @@ export async function reassignRepositoryAccount(input: {
   readonly connectionId: string;
 }): Promise<void> {
   const { organization, ...args } = input;
-  const client = organizationServerOf(organization);
-  if (client === undefined) throw new Problem("Connectors unavailable");
-  if (!await client.mutation(reassign, args)) throw new Problem("Couldn’t change the repository’s account");
+  if (!await organizationCalls(organization, CONNECTORS_UNAVAILABLE).mutation(reassign, args)) throw new Problem("Couldn’t change the repository’s account");
 }

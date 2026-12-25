@@ -1,5 +1,5 @@
 import { api } from "@jive-sh/server-client";
-import type { FunctionReturnType } from "convex/server";
+import type { FunctionReturnType } from "./convex/functions";
 import { useLiveQuery, useLiveSession } from "./liveQueries";
 import { server, signedInToken } from "./session";
 

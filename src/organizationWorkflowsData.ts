@@ -1,5 +1,5 @@
 /** Jive's catalog of workflow packages an organization may add, from Jive's own server. */
-import { makeFunctionReference } from "convex/server";
+import { makeFunctionReference } from "./convex/functions";
 import { useLiveQuery, useLiveSession } from "./liveQueries";
 
 

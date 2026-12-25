@@ -1,5 +1,5 @@
 import { api } from "@jive-sh/server-client";
-import { useLiveQuery } from "../liveQueries";
+import { hasData, useLiveQuery } from "../liveQueries";
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
@@ -28,16 +28,16 @@ export function ApproveSignInRequestPage({ visit, sessionToken, onApproved }: {
 }) {
   const { requestId, openedFrom, approvalLinkSecret } = visit;
   const signedIn = sessionToken !== undefined;
-  const requestRead = useLiveQuery(api.signInRequests.describe, { requestId });
-  const devices = useLiveQuery(api.linkedDevices.list, sessionToken === undefined ? "skip" : { sessionToken });
-  const admin = devices.status === "success" ? devices.data.devices.some((device) => device.thisDevice && device.sessionAdmin)
-    : devices.status === "error" ? false : undefined;
+  const requestRead = useLiveQuery(api.signInRequests.describe, { requestId }, { cache: false });
+  const devices = useLiveQuery(api.linkedDevices.list, sessionToken === undefined ? "skip" : { sessionToken }, { cache: false });
+  const admin = hasData(devices) ? devices.data.devices.some((device) => device.thisDevice && device.sessionAdmin)
+    : devices._tag === "Failed" ? false : undefined;
   const [state, setState] = useState<State>({ status: "starting" });
   const [trustChoice, setTrustChoice] = useState<TrustChoice>({ trusted: false, machineName: "" });
   useHoldRestart(state.status !== "failed" && state.status !== "refused");
 
-  const request = requestRead.status === "success" ? requestRead.data : undefined;
-  const requestError = requestRead.status === "error" ? requestRead.error : undefined;
+  const request = hasData(requestRead) ? requestRead.data : undefined;
+  const requestError = requestRead._tag === "Failed" ? requestRead.error : undefined;
   useEffect(() => {
     setState((current) => {
       if (current.status === "working" || current.status === "refused") return current;

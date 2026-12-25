@@ -1,7 +1,7 @@
 import { useContext, useRef, type ComponentRef } from "react";
 import type { View } from "react-native";
 import { PageViewportContext } from "../pages/Screen";
-import { organizationServers } from "../server";
+import { openDiagramClient } from "../convex";
 import { DiagramCanvas } from "./DiagramCanvas";
 import type { WorkflowDiagramProps } from "./interface";
 
@@ -12,7 +12,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
   const url = props.organization?.convexServer?.url;
   const organizationName = props.organization?.name;
   const connection = url !== undefined && organizationName !== undefined
-    ? { key: `${organizationName} ${url}`, open: () => organizationServers.browserClientFor({ organization: organizationName, url }) }
+    ? { key: `${organizationName} ${url}`, open: () => openDiagramClient({ organization: organizationName, url }) }
     : undefined;
   const setFullscreen = useContext(PageViewportContext)?.setFullscreen;
   /** Only tells the page which diagram is fullscreen. The browser fills the window with it. */

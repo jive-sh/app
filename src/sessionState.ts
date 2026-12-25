@@ -3,6 +3,7 @@ import { forgetLastPlace } from "./place/storage";
 import { preferenceStorage } from "./preferenceStorage";
 
 const listeners = new Set<() => void>();
+const changeListeners = new Set<() => void>();
 let changing = Promise.resolve();
 
 function change<A>(task: () => Promise<A>): Promise<A> {
@@ -12,7 +13,8 @@ function change<A>(task: () => Promise<A>): Promise<A> {
 }
 
 async function forgetSessionCaches() {
-  await Promise.all([preferenceStorage.forgetCache().catch(() => undefined), forgetLastPlace().catch(() => undefined)]);
+  for (const listener of changeListeners) listener();
+  await Promise.all([preferenceStorage.forgetOldCache().catch(() => undefined), forgetLastPlace().catch(() => undefined)]);
 }
 
 export const readSessionToken = () => changing.then(() => deviceCredentials.readStoredToken());
@@ -32,13 +34,7 @@ export const writeSessionExpiry = (token: string, expiresAt: number) => change(a
 export const withCurrentSession = <A>({ token, run }: { readonly token: string; readonly run: () => Promise<A> }) =>
   change(async () => await deviceCredentials.readStoredToken() === token ? await run() : undefined);
 
-export const readSessionPreferences = (token: string) =>
-  withCurrentSession({ token, run: () => preferenceStorage.readCache() });
-
-export const writeSessionPreferences = (token: string, snapshot: string) =>
-  withCurrentSession({ token, run: () => preferenceStorage.writeCache(snapshot) });
-
-export const clearPreferencesIfSignedOut = () => change(async () => {
+export const forgetCachesIfSignedOut = () => change(async () => {
   if (await deviceCredentials.readStoredToken() !== undefined) return;
   await forgetSessionCaches();
   await deviceCredentials.storeSessionExpiry(undefined).catch(() => undefined);
@@ -47,6 +43,12 @@ export const clearPreferencesIfSignedOut = () => change(async () => {
 export function onSessionEnded(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
+}
+
+/** Hears before the stored session ends, is replaced by another, or is found missing, to delete what it left here. */
+export function onSessionChanged(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => { changeListeners.delete(listener); };
 }
 
 /** A late reply for an earlier session must never clear a newly signed-in account. */

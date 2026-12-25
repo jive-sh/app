@@ -8,7 +8,7 @@ await mock.module("expo-secure-store", () => ({
 }));
 await mock.module("react-native-passkeys", () => ({}));
 
-const { clearPreferencesIfSignedOut, endSession, rememberSession, withCurrentSession } = await import("../sessionState");
+const { forgetCachesIfSignedOut, endSession, rememberSession, withCurrentSession } = await import("../sessionState");
 const { readLastPlace, saveLastPlace } = await import("./storage");
 
 test("session changes erase saved navigation and exclude late writes from the old session", async () => {
@@ -28,6 +28,6 @@ test("session changes erase saved navigation and exclude late writes from the ol
   await withCurrentSession({ token: "second", run: () => saveLastPlace("late page") });
   expect(await readLastPlace()).toBeNull();
   await saveLastPlace("left behind");
-  await clearPreferencesIfSignedOut();
+  await forgetCachesIfSignedOut();
   expect(await readLastPlace()).toBeNull();
 });

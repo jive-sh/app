@@ -16,13 +16,14 @@ sha256sum .e2e/android-workflows/comment-answering.json
 # This checkout is disposable. Route only the test build to the fixture and enable WebView inspection.
 sed -i 's|https://u.expo.dev/e882dece-57c7-4915-aade-baafb77f0a0c|http://127.0.0.1:8765/updates|' app.json
 sed -i 's|https://jive.sh/install-links.json|http://127.0.0.1:8765/install-links.json|' src/appBuildUpdate/newerBuild.ts
-sed -i '/^import .*@jive-sh\/server-client/ s/, convexUrl//' src/server.ts
-sed -i '/^import .*@jive-sh\/server-client/ a\const convexUrl = "http://127.0.0.1:8765";' src/server.ts
-sed -i 's|^import { convexUrl } from "@jive-sh/server-client";|const convexUrl = "http://127.0.0.1:8765";|' src/liveQueries.ts
+sed -i 's|^import { convexUrl } from "@jive-sh/server-client";|const convexUrl = "http://127.0.0.1:8765";|' src/convex/coreServer.ts
+grep -Fq '127.0.0.1:8765' src/convex/coreServer.ts
 sed -i 's|^import { convexSiteUrl } from "@jive-sh/server-client";|const convexSiteUrl = "http://127.0.0.1:8765";|' src/deviceCheckIn/checkIns.ts
 sed -i '/readStoredToken: async () =>/c\  readStoredToken: async () => "android-workflows-fixture",' src/device/index.ts
 sed -i '/dom={{/ s/dom={{/dom={{ webviewDebuggingEnabled: true,/' src/workflowDiagram/index.tsx
 grep -Fq 'webviewDebuggingEnabled: true' src/workflowDiagram/index.tsx
+
+sed -i '1i\import "./e2e/android-workflows/storageProbe";' index.ts
 
 bunx expo prebuild --platform android --no-install --clean
 sed -i 's/<application /<application android:usesCleartextTraffic="true" /' android/app/src/main/AndroidManifest.xml

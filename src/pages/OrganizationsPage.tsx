@@ -1,6 +1,6 @@
 import { api } from "@jive-sh/server-client";
 import { useEffect, useState, type ReactNode } from "react";
-import { useLiveQuery, useLiveSession } from "../liveQueries";
+import { hasData, useLiveQuery, useLiveSession } from "../liveQueries";
 import { FIRST_ORGANIZATION_TAB, ORGANIZATION_TABS, type OrganizationsPlace, type OrganizationTab, type Place, type WorkflowFocus } from "../place";
 import type { Organization } from "../session";
 import { failureOf } from "../problem";
@@ -39,7 +39,7 @@ export function useOrganizations({ go }: { readonly go: (place: Place) => void }
   const query = useLiveQuery(api.organizations.list, token === undefined ? "skip" : { sessionToken: token });
   const [selecting, select] = useState(false);
   const [created, setCreated] = useState<string>();
-  const list = query.status === "success" ? query.data : undefined;
+  const list = hasData(query) ? query.data : undefined;
 
   useEffect(() => {
     if (created !== undefined && list?.some(({ name }) => name === created)) {
@@ -48,8 +48,8 @@ export function useOrganizations({ go }: { readonly go: (place: Place) => void }
     }
   }, [created, go, list]);
 
-  const state: State = query.status === "success" ? { status: "shown", organizations: query.data }
-    : query.status === "error" ? { status: "failed", message: failureOf(query.error) } : { status: "loading" };
+  const state: State = hasData(query) ? { status: "shown", organizations: query.data }
+    : query._tag === "Failed" ? { status: "failed", message: failureOf(query.error) } : { status: "loading" };
   return {
     state, selecting, select,
     onCreated: async (name) => { setCreated(name); },

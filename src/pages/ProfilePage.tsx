@@ -35,8 +35,8 @@ function GitIdentitySettings() {
   const [state, setState] = useState<State>({ status: "shown" });
   useHoldRestart(state.status === "editing" || state.status === "saving");
 
-  if (query.status === "pending") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
-  if (query.status === "error") return <Row><ErrorText mt="0" text="left">{failureOf(query.error)}</ErrorText></Row>;
+  if (query._tag === "Loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
+  if (query._tag === "Failed") return <Row><ErrorText mt="0" text="left">{failureOf(query.error)}</ErrorText></Row>;
 
   const identity = query.data;
   const edit = () => setState({ status: "editing", identity, draft: { gitUsername: identity.gitUsername ?? "", gitEmail: identity.gitEmail ?? "" } });

@@ -4,9 +4,9 @@ import {
   graphDifferences, mountActivity, mountWorkflowInspection, workflowWords,
   type ActivityData, type ActivityOptions, type ActivitySelection, type ActivityView, type WorkforceQueries,
 } from "@jive-sh/workflow-platform/dashboard/index.ts";
-import type { ConvexClient } from "convex/browser";
-import { makeFunctionReference } from "convex/server";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import type { DiagramClient } from "../convex/diagramClient";
+import { makeFunctionReference } from "../convex/functions";
 import { WORKFLOW_VIEW_QUERIES } from "../organizationWorkflowView";
 import { followActivity } from "./activityRuntime";
 import { FullscreenOverlay } from "./FullscreenOverlay";
@@ -29,7 +29,7 @@ const QUERIES: WorkforceQueries = {
  */
 interface DiagramConnection {
   readonly key: string;
-  readonly open: () => ConvexClient;
+  readonly open: () => DiagramClient;
 }
 
 type DiagramCanvasProps = Pick<WorkflowDiagramProps, "workflow" | "source" | "compare" | "panGroup" | "commentCounts" | "onElement" | "onOpenSubWorkflow" | "dark" | "startFullscreen" | "path" | "panel"> & {

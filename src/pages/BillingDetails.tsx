@@ -2,7 +2,7 @@ import { api } from "@jive-sh/server-client";
 import { useState } from "react";
 import { openCardManagement, openCardSetup, useBillingCard } from "../billing";
 import { cardText, type MyBilling } from "../billingTexts";
-import { useLiveQuery, useLiveSession } from "../liveQueries";
+import { hasData, useLiveQuery, useLiveSession } from "../liveQueries";
 import { failureOf } from "../problem";
 import { ActionButton, ErrorText, NotTrustedLabel, Text, TrustedLabel } from "../theme/components";
 import { Field } from "../theme/rows";
@@ -11,8 +11,8 @@ import { YStack } from "../theme/tamagui";
 /** The signed-in account's billing (`billing:mine`), live, or undefined until it loads or when signed out. */
 export function useMyBilling(): MyBilling | undefined {
   const sessionToken = useLiveSession();
-  const read = useLiveQuery(api.billing.mine, sessionToken === undefined ? "skip" : { sessionToken });
-  return read.status === "success" ? read.data : undefined;
+  const read = useLiveQuery(api.billing.mine, sessionToken === undefined ? "skip" : { sessionToken }, { cache: false });
+  return hasData(read) ? read.data : undefined;
 }
 
 /**
@@ -36,7 +36,7 @@ export function BillingField({ billing }: { readonly billing: MyBilling }) {
   if (billing.managed.status === "allowed") {
     return (
       <Field name="Billing">
-        <TrustedLabel>{card.status === "success" && card.data !== null ? `✓ ${cardText(card.data)}` : "✓ Card saved"}</TrustedLabel>
+        <TrustedLabel>{hasData(card) && card.data !== null ? `✓ ${cardText(card.data)}` : "✓ Card saved"}</TrustedLabel>
       </Field>
     );
   }

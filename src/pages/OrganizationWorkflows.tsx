@@ -7,12 +7,12 @@ import { workflowWords } from "@jive-sh/workflow-platform/dashboard/words.ts";
 import type { TamaguiElement } from "@tamagui/core";
 import { withoutRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
-import { useLiveQuery } from "../liveQueries";
+import { hasData, type LiveRead, useLiveQuery } from "../liveQueries";
 import { addDependency, useDependencyAdditions, useInstallAvailability, type DependencyCommit } from "../organizationDependenciesData";
-import { useOrganizationConnectorGroups, type ConnectorGroups, type OrganizationServerRead } from "../organizationConnectorsData";
+import { useOrganizationConnectorGroups, type ConnectorGroups } from "../organizationConnectorsData";
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../organizationDependencyAdd";
 import {
-  commentCountsOf, commentVersionOf, readProposalGraph, setWorkflowBudgets, setWorkflowRunLimit, useInstalledWorkflows, useOrganizationWorkflowPause, useProposal, useRegisteredGraph, useWorkflowComments,
+  commentCountsOf, commentVersionOf, setWorkflowBudgets, setWorkflowRunLimit, useInstalledWorkflows, useOrganizationWorkflowPause, useProposal, useProposals, useRegisteredGraph, useWorkflowComments,
   useWorkflowProposals, useWorkflowRequirements, type InstalledWorkflow, type ProposalSummary, type ResourceRequirement, type WorkflowBudgets, type WorkflowRunLimit,
 } from "../organizationWorkflowView";
 import { useRecentRuns, useStepRunStats } from "../organizationWorkflowRuns";
@@ -66,18 +66,18 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
   const [adding, setAdding] = useState(false);
   const [connector, setConnector] = useState<{ readonly kind: string; readonly workflowLabel: string }>();
   const connectors = useOrganizationConnectorGroups({ organization, enabled: true });
-  const groups = connectors.status === "success" ? connectors.data : undefined;
+  const groups = hasData(connectors) ? connectors.data : undefined;
   const canAdd = ORGANIZATION_DEPENDENCY_ADD_ENABLED && groups?.canConnect === true;
   const showAdd = canAdd && adding;
   const availability = useInstallAvailability(organization, groups, showAdd);
   const publicIndex = useLiveQuery(api.packageIndex.list, showAdd ? { kind: "workflow" } : "skip");
   const catalog = useWorkflowCatalog({ name, enabled: showAdd });
-  const workflows = read.status === "success" ? read.data : [];
+  const workflows = hasData(read) ? read.data : [];
   const chosen = workflows.find((workflow) => workflow.name === workflowFocus?.workflow);
   const inFlight = useRef(false);
   const [receipt, setReceipt] = useState<DependencyCommit>();
   const additions = useDependencyAdditions({ organization, enabled: showAdd && receipt !== undefined });
-  const deployed = receipt !== undefined && additions.status === "success" && additions.data.get(receipt.package)?.deployed === true;
+  const deployed = receipt !== undefined && hasData(additions) && additions.data.get(receipt.package)?.deployed === true;
   const close = () => {
     if (inFlight.current) return;
     setAdding(false);
@@ -112,8 +112,8 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
   });
 
   const back = () => setConnector(undefined);
-  const packages = publicIndex.status === "success" ? publicIndex.data.filter(({ name }) => name.startsWith(workflowPrefix)).map(({ name, npmUrl }) =>
-    (catalog.status === "success" ? catalog.data.packages.find((item) => item.name === name) : undefined) ??
+  const packages = hasData(publicIndex) ? publicIndex.data.filter(({ name }) => name.startsWith(workflowPrefix)).map(({ name, npmUrl }) =>
+    (hasData(catalog) ? catalog.data.packages.find((item) => item.name === name) : undefined) ??
     { name, npmUrl, version: null, status: "pending" as const, workflows: [] }) : undefined;
   const selector = <Dropdown label="Organization workflow" listLabel="Organization workflows"
       shown={showAdd ? connector === undefined ? addLabel : "+ Add connector" : workflowFocus?.workflow ?? allLabel}
@@ -132,7 +132,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
     </YStack> : showAdd ? <>
       <YStack display={!open && connector === undefined && receipt === undefined ? "flex" : "none"}>
         <WorkflowSetup packages={packages} canManage={canAdd} groups={groups}
-          catalogProblem={publicIndex.status === "error" ? failureOf(publicIndex.error) : undefined}
+          catalogProblem={publicIndex._tag === "Failed" ? failureOf(publicIndex.error) : undefined}
           onConnector={setConnector} onCancel={close} onAdd={install} availability={availability} />
       </YStack>
       {connector !== undefined ? groups?.canConnect === true ?
@@ -141,8 +141,8 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
           <Dim>{groups === undefined ? "Connectors unavailable" : "Owners only"}</Dim>
           <ActionButton emphasis="secondary" size="small" onPress={back}>{"Back to " + connector.workflowLabel}</ActionButton>
         </Row> : null}
-    </> : open ? null : read.status === "error" ? <Row><ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText></Row>
-      : read.status === "pending" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
+    </> : open ? null : read._tag === "Failed" ? <Row><ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText></Row>
+      : read._tag === "Loading" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
         : workflowFocus === undefined
           ? workflows.length === 0 ? <Row><Dim>None</Dim></Row> : <WorkflowOverview workflows={workflows} onOpen={select} />
           : <WorkflowErrorBoundary key={workflowFocus.workflow}>
@@ -150,7 +150,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
               focus={workflowFocus} onFocus={onWorkflowFocusChange} />
           </WorkflowErrorBoundary>}
   </>;
-  const showingDiagram = !open && !showAdd && read.status === "success" && workflowFocus !== undefined && workflowFocus.element === undefined;
+  const showingDiagram = !open && !showAdd && hasData(read) && workflowFocus !== undefined && workflowFocus.element === undefined;
   return layout === undefined ? <>{selector}{content}</> : layout(selector, content, showingDiagram);
 }
 
@@ -161,7 +161,7 @@ function OrganizationWorkflowControls({ organization, canManage }: { readonly or
       <OrganizationWorkflowPause organization={organization} canManage={canManage} read={admission} />
     </WorkflowErrorBoundary>
     <WorkflowErrorBoundary message="The spending limit couldn’t open." retryLabel="Retry spending limit">
-      <OrganizationSpendingLimit organization={organization} canManage={canManage} admissionOpen={admission.status === "success" && !admission.data} />
+      <OrganizationSpendingLimit organization={organization} canManage={canManage} admissionOpen={hasData(admission) && !admission.data} />
     </WorkflowErrorBoundary>
   </>;
 }
@@ -194,7 +194,7 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
   const installed = workflow !== undefined;
   const requirements = useWorkflowRequirements(organization, installed ? name : undefined);
   const proposalsRead = useWorkflowProposals(organization, name);
-  const allProposals = proposalsRead.status === "success" ? proposalsRead.data : [];
+  const allProposals = hasData(proposalsRead) ? proposalsRead.data : [];
   /** Today's version: the running one, or for a workflow not installed here, its package's main branch. */
   const currentVersion = installed ? CURRENT_VERSION : MAIN_BRANCH;
   const proposals = allProposals.filter((one) => one.ref !== currentVersion);
@@ -210,8 +210,8 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
   const running = useRegisteredGraph(organization, installed ? name : undefined);
   const main = useProposal(organization, installed ? undefined : { workflow: name, ref: MAIN_BRANCH });
   const currentRead = installed ? running : main;
-  const proposedGraph = proposed.status === "success" && proposed.data !== null ? proposed.data.graph : undefined;
-  const runningGraph = currentRead.status === "success" ? currentRead.data?.graph : undefined;
+  const proposedGraph = hasData(proposed) && proposed.data !== null ? proposed.data.graph : undefined;
+  const runningGraph = hasData(currentRead) ? currentRead.data?.graph : undefined;
   const innerGraphs = useProposedSubWorkflows(organization, subSteps.length === 0 ? proposedGraph : undefined, proposalRef);
   const [pickingProposal, setPickingProposal] = useState(false);
 
@@ -238,7 +238,7 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
   const sides: ReadonlyArray<"current" | "proposed"> = showing === "both" ? ["current", "proposed"] : [showing === "proposed" && compared !== undefined ? "proposed" : "current"];
   useEndFullscreen({ unavailable: subSteps.length === 0 && sides.some((side) => {
     const read = side === "current" ? currentRead : proposed;
-    return addressOf(side) === fullscreen?.address && (read.status === "error" || (read.status === "success" && read.data === null));
+    return addressOf(side) === fullscreen?.address && (read._tag === "Failed" || (hasData(read) && read.data === null));
   }) });
   // The page is headed by the shown version's description; side by side, by today's.
   const describedGraph = sides[0] === "proposed" ? proposedGraph : runningGraph;
@@ -265,11 +265,11 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
     <YStack role="group" aria-label={"Workflow " + name}>
       <WorkflowDescription graph={describedGraph} />
       {workflow === undefined ? <Row><Value>Not installed in this organization</Value>
-          <Dim>{allProposals.some((one) => one.ref === MAIN_BRANCH) ? "Today’s version is its package’s main branch. It has no tasks here." : proposalsRead.status === "pending" ? "Looking for its versions" : "No version of it is kept here."}</Dim></Row> : null}
+          <Dim>{allProposals.some((one) => one.ref === MAIN_BRANCH) ? "Today’s version is its package’s main branch. It has no tasks here." : proposalsRead._tag === "Loading" ? "Looking for its versions" : "No version of it is kept here."}</Dim></Row> : null}
       <YStack px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
         <Dim>Version</Dim>
         <Segmented name="Version" options={versionOptions} chosen={showing === "proposed" && compared === undefined ? "current" : showing} onChoose={choose} />
-        {compared === undefined ? <Dim>{proposalsRead.status === "pending" ? "Looking for proposals" : "No proposed version yet."}</Dim> : <>
+        {compared === undefined ? <Dim>{proposalsRead._tag === "Loading" ? "Looking for proposals" : "No proposed version yet."}</Dim> : <>
           <Value>{"Proposed: " + compared.title}</Value>
           {proposals.length > 1 ? <ActionButton emphasis="secondary" size="small" onPress={() => setPickingProposal(!pickingProposal)}>{pickingProposal ? "Close" : "Other proposals"}</ActionButton> : null}
           {pickingProposal ? proposals.map((one) => <ActionButton key={one.ref} emphasis={one.ref === compared.ref ? "primary" : "secondary"} size="small" role="radio" checked={one.ref === compared.ref}
@@ -286,8 +286,8 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
           return <YStack key={side} flex={1} minW={wide ? 0 : "100%"} display={filling && filling.address !== address ? "none" : "flex"}
             borderRightWidth={!filling && sides.length > 1 && side === "current" ? 1 : 0} borderColor="line-color">
             {sides.length > 1 ? <Row><RowName>{side === "current" ? installed ? "Current" : "Today (main)" : "Proposed"}</RowName></Row> : null}
-            {read.status === "pending" ? startFullscreen ? <FullscreenPending address={address} /> : <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
-              : read.status === "error" ? <Row><ErrorText>Couldn’t load this workflow.</ErrorText></Row>
+            {read._tag === "Loading" ? startFullscreen ? <FullscreenPending address={address} /> : <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
+              : read._tag === "Failed" ? <Row><ErrorText>Couldn’t load this workflow.</ErrorText></Row>
               : read.data === null ? <Row><Dim>This workflow version is unavailable.</Dim></Row>
               : <SideDiagram organization={organization} workflow={name} live={installed} side={side} dark={scheme === "dark"} graph={read.data.graph}
               address={address} startFullscreen={startFullscreen} panel={panel}
@@ -301,7 +301,7 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
       </XStack>
       {workflow !== undefined ? <>
         <WorkflowSummary organization={organization} workflow={workflow} graph={running} canManage={groups?.canConnect === true} />
-        <WorkflowFigures workflow={workflow} requirements={requirements.status === "success" ? requirements.data : undefined} groups={groups} />
+        <WorkflowFigures workflow={workflow} requirements={hasData(requirements) ? requirements.data : undefined} groups={groups} />
       </> : null}
       {workflow !== undefined && runningGraph !== undefined ? <WorkflowRunFigures organization={organization} workflow={name} graph={runningGraph} /> : null}
       {!wide && !fullscreen ? comments("sheet") : null}
@@ -339,7 +339,7 @@ function SideDiagram(props: {
   readonly onOpenSubWorkflow: (step: string) => void;
 }) {
   const comments = useWorkflowComments(props.organization, { workflow: props.workflow, version: commentVersionOf(props.version) });
-  const counts = useMemo(() => (comments.status === "success" ? commentCountsOf(comments.data) : new Map<string, number>()), [comments]);
+  const counts = useMemo(() => (hasData(comments) ? commentCountsOf(comments.data) : new Map<string, number>()), [comments]);
   const { graph, compare } = props;
   const source = props.side === "current" && props.live ? { kind: "live" as const, graph }
     : { kind: "static" as const, graphs: { ...(props.side === "proposed" ? props.innerGraphs : {}), [props.workflow]: graph } };
@@ -391,7 +391,7 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
   readonly focus: WorkflowFocus;
   readonly onFocus: (focus: WorkflowFocus) => void;
   readonly live: boolean;
-  readonly parentRead: OrganizationServerRead<{ readonly graph: WorkflowGraph } | null>;
+  readonly parentRead: LiveRead<{ readonly graph: WorkflowGraph } | null>;
   readonly trail: ReadonlyArray<string>;
   readonly parentSteps: ReadonlyArray<string>;
   readonly remaining: ReadonlyArray<string>;
@@ -401,13 +401,13 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
 }) {
   const [step, ...rest] = remaining;
   const fullscreen = useFullscreenDiagram();
-  const child = parentRead.status === "success" && parentRead.data !== null
+  const child = hasData(parentRead) && parentRead.data !== null
     ? parentRead.data.graph.steps.find(({ id }) => id === step)?.workflow?.name
     : undefined;
   const registered = useRegisteredGraph(organization, live ? child : undefined);
   const proposed = useProposal(organization, live || child === undefined ? undefined : { workflow: child, ref: focus.version });
   const read = live ? registered : proposed;
-  const graph = read.status === "success" && read.data !== null ? read.data.graph : undefined;
+  const graph = hasData(read) && read.data !== null ? read.data.graph : undefined;
   const label = workflowWords(step ?? "") || "Sub-workflow";
   const path = [...parentSteps, step ?? ""];
   const nextTrail = [...trail, label];
@@ -415,7 +415,7 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
   const address = workflowAddress(organization.name, atSubSteps(focus, path));
   const [copy, setCopy] = useState<{ readonly address: string; readonly ok: boolean }>();
   const header = useRef<TamaguiElement>(null);
-  const pending = parentRead.status === "pending" || (child !== undefined && read.status === "pending");
+  const pending = parentRead._tag === "Loading" || (child !== undefined && read._tag === "Loading");
   useEffect(() => {
     // The parent may have been scrolled down to its diagram. Bring the new address's controls into view on web.
     const node = header.current;
@@ -429,7 +429,7 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
     return <SubWorkflowAtStep key={step} organization={organization} focus={focus} onFocus={onFocus} live={live}
       parentRead={read} trail={nextTrail} parentSteps={path} remaining={rest} dark={dark} wide={wide} drafts={drafts} />;
   }
-  const loadFailed = parentRead.status === "error" || (child !== undefined && read.status === "error");
+  const loadFailed = parentRead._tag === "Failed" || (child !== undefined && read._tag === "Failed");
   const copied = copy?.address === address ? copy.ok : undefined;
   const closeComments = () => {
     drafts.clear();
@@ -484,19 +484,11 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
 
 /** The graphs of the workflows a proposal's sub-workflow steps run, under the same ref, so the diagram opens them too. */
 function useProposedSubWorkflows(organization: Organization, graph: WorkflowGraph | undefined, ref: string | undefined): Readonly<Record<string, WorkflowGraph>> {
-  const [graphs, setGraphs] = useState<Readonly<Record<string, WorkflowGraph>>>({});
-  const names = graph === undefined ? [] : [...new Set(graph.steps.flatMap((step) => (step.workflow === undefined ? [] : [step.workflow.name])))];
-  const key = `${ref ?? ""} ${names.join(" ")}`;
-  useEffect(() => {
-    if (ref === undefined || names.length === 0) return setGraphs({});
-    let current = true;
-    void Promise.all(names.map(async (name) => [name, await readProposalGraph(organization, { workflow: name, ref }).catch(() => null)] as const)).then((found) => {
-      if (!current) return;
-      setGraphs(Object.fromEntries(found.flatMap(([name, inner]) => (inner === null ? [] : [[name, inner]]))));
-    });
-    return () => { current = false; };
-  }, [key, organization.name]);
-  return graphs;
+  const names = graph === undefined || ref === undefined ? [] : [...new Set(graph.steps.flatMap((step) => (step.workflow === undefined ? [] : [step.workflow.name])))];
+  const reads = useProposals(organization, { workflows: names, ref: ref ?? "" });
+  // Drawn together, once each has answered. One that failed or has no such proposal is left out.
+  return useMemo(() => reads.some(({ _tag }) => _tag === "Loading") ? {} : Object.fromEntries(reads.flatMap((read, index) =>
+    hasData(read) && read.data !== null ? [[names[index], read.data.graph]] : [])), [reads, names.join(" ")]);
 }
 
 /** The connections a workflow's resources are bound to. */
@@ -552,7 +544,7 @@ function WorkflowOverview({ workflows, onOpen }: {
 function WorkflowSummary({ organization, workflow, graph, canManage }: {
   readonly organization: Organization;
   readonly workflow: InstalledWorkflow;
-  readonly graph: OrganizationServerRead<{ readonly graph: WorkflowGraph } | null>;
+  readonly graph: LiveRead<{ readonly graph: WorkflowGraph } | null>;
   readonly canManage: boolean;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -561,7 +553,7 @@ function WorkflowSummary({ organization, workflow, graph, canManage }: {
     return () => clearInterval(timer);
   }, []);
   const figures = workflow.registered;
-  const steps = figures === null || graph.status !== "success" ? undefined : graph.data === null ? [] : graph.data.graph.steps.map(({ id }) => id);
+  const steps = figures === null || !hasData(graph) ? undefined : graph.data === null ? [] : graph.data.graph.steps.map(({ id }) => id);
   const runs = useRecentRuns(organization, { workflow: workflow.name, steps });
   return <Row role="group" aria-label="Workflow summary">
     <RowName>{workflow.name}</RowName>
@@ -574,9 +566,9 @@ function WorkflowSummary({ organization, workflow, graph, canManage }: {
       <Dim>Ended</Dim>
       <Value>{endedText(figures.ends)}</Value>
       <Dim>Recent runs</Dim>
-      {runs.status === "error" ? <ErrorText mt="0" text="left">{failureOf(runs.error)}</ErrorText>
-        : graph.status === "error" ? <ErrorText mt="0" text="left">{failureOf(graph.error)}</ErrorText>
-        : runs.status === "pending" ? <Spinner color="color" self="flex-start" />
+      {runs._tag === "Failed" ? <ErrorText mt="0" text="left">{failureOf(runs.error)}</ErrorText>
+        : graph._tag === "Failed" ? <ErrorText mt="0" text="left">{failureOf(graph.error)}</ErrorText>
+        : runs._tag === "Loading" ? <Spinner color="color" self="flex-start" />
         : runs.data.length === 0 ? <Value>None</Value>
         : runs.data.map((run) => <Value key={run.step + run.task + run.call}>{runText({ run, now })}</Value>)}
     </>}
@@ -739,11 +731,11 @@ function WorkflowRunFigures({ organization, workflow, graph }: {
 }) {
   const steps = graph.steps.map(({ id }) => id);
   const stats = useStepRunStats(organization, { workflow, steps });
-  const stops = stats.status === "success" ? whereRunsStopped({ steps, lines: graph.lines, stats: stats.data }) : undefined;
-  const outputs = stats.status === "success" ? runOutputs(stats.data) : undefined;
+  const stops = hasData(stats) ? whereRunsStopped({ steps, lines: graph.lines, stats: stats.data }) : undefined;
+  const outputs = hasData(stats) ? runOutputs(stats.data) : undefined;
   return <><YStack role="group" aria-label="Where runs stopped" px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
     <RowName fontSize={15}>Where runs stopped</RowName>
-    {stats.status === "error" ? <ErrorText mt="0" text="left">{failureOf(stats.error)}</ErrorText>
+    {stats._tag === "Failed" ? <ErrorText mt="0" text="left">{failureOf(stats.error)}</ErrorText>
       : stops === undefined ? <Spinner color="color" self="flex-start" /> : <>
         <Value>{mostStoppedText({ most: mostStopped(stops), anyRuns: stops.some(({ runs }) => runs > 0) })}</Value>
         {stops.map((step) => {
@@ -760,7 +752,7 @@ function WorkflowRunFigures({ organization, workflow, graph }: {
   </YStack>
   <YStack role="group" aria-label="What runs produced" px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
     <RowName fontSize={15}>What runs produced</RowName>
-    {stats.status === "error" ? <ErrorText mt="0" text="left">Run figures unavailable</ErrorText>
+    {stats._tag === "Failed" ? <ErrorText mt="0" text="left">Run figures unavailable</ErrorText>
       : outputs === undefined ? <Dim>Loading run figures…</Dim> : <>
         <Value>{runOutputsText(outputs)}</Value>
         {outputs.steps.length === 0 ? null : <>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ConvexError } from "convex/values";
+import { ConvexError } from "./convex/functions";
 import { failureOf, isAlreadyHere, isSessionEnded, problemOf, Problem } from "./problem";
 
 const named = (name: string, message = "The operation either timed out or was not allowed.") => Object.assign(new Error(message), { name });

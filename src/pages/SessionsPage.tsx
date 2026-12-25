@@ -1,6 +1,6 @@
 import { api } from "@jive-sh/server-client";
 import { useRef, useState } from "react";
-import { useLiveQuery, useLiveSession } from "../liveQueries";
+import { hasData, useLiveQuery, useLiveSession } from "../liveQueries";
 import { Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
@@ -27,7 +27,7 @@ interface Editing {
 export function SessionsPage({ onLogOut }: { readonly onLogOut: () => void }) {
   const token = useLiveSession();
   const query = useLiveQuery(api.linkedDevices.list, token === undefined ? "skip" : { sessionToken: token });
-  const devices = query.status === "success" ? query.data.devices : [];
+  const devices = hasData(query) ? query.data.devices : [];
   const [openHistory, setOpenHistory] = useState<string>();
   const [editing, setEditing] = useState<Editing>();
   const busy = useRef(false);
@@ -91,8 +91,8 @@ export function SessionsPage({ onLogOut }: { readonly onLogOut: () => void }) {
   return (
     <PageColumn>
       {here === undefined ? <ThisDeviceAlone onLogOut={onLogOut} /> : rowOf(here)}
-      {query.status === "pending" ? <Row items="center"><Spinner color="color" /></Row> : null}
-      {query.status === "error" ? <Row><ErrorText mt="0">{failureOf(query.error)}</ErrorText></Row> : null}
+      {query._tag === "Loading" ? <Row items="center"><Spinner color="color" /></Row> : null}
+      {query._tag === "Failed" ? <Row><ErrorText mt="0">{failureOf(query.error)}</ErrorText></Row> : null}
       {devices.filter(({ thisDevice }) => !thisDevice).map(rowOf)}
       {problem === undefined ? null : <Row><ErrorText mt="0">{problem}</ErrorText></Row>}
       {phoneApproval.supported ? null : <AddPhonePanel />}

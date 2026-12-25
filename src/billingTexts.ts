@@ -1,5 +1,5 @@
 import type { api } from "@jive-sh/server-client";
-import type { FunctionReturnType } from "convex/server";
+import type { FunctionReturnType } from "./convex/functions";
 
 /** The signed-in account's billing as `billing:mine` answers it. */
 export type MyBilling = FunctionReturnType<typeof api.billing.mine>;

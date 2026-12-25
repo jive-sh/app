@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import type { Page } from "playwright";
 import type { Preferences } from "../src/preferences";
-import { CACHE_KEY, LEGACY_KEYS } from "../src/preferenceStorage/interface";
+import { LEGACY_KEYS } from "../src/preferenceStorage/interface";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { setForeground } from "./support/foreground";
 import { serveWebsite } from "./support/website";
@@ -21,7 +21,7 @@ test("account preferences follow the account, roll back failures, and migrate th
     const sessions = new Map<string, Account>();
     const values: Record<Account, Preferences> = { first: {}, second: {}, legacy: { theme: "paper" } };
     const writes: Array<{ account: Account; changes: Preferences }> = [];
-    const readCached = (page: Page) => page.evaluate((key) => sessionStorage.getItem(key), CACHE_KEY);
+    const readSaved = (page: Page) => page.evaluate(() => Object.entries(sessionStorage).filter(([key]) => key.startsWith("live-data/")));
     const nextFailure = Promise.withResolvers<void>();
     const cacheReadStarted = Promise.withResolvers<void>();
     const finishCacheRead = Promise.withResolvers<void>();
@@ -102,13 +102,14 @@ test("account preferences follow the account, roll back failures, and migrate th
     const choose = (page: Page, name: string) => page.getByRole("radio", { name, exact: true }).click();
     const comeToFront = async (page: Page) => { await setForeground(page, false); await setForeground(page, true); };
     const ensureSaved = async (page: Page, key: keyof Preferences, value: string) => {
-      await page.waitForFunction(({ key, value, cacheKey }) => JSON.parse(sessionStorage.getItem(cacheKey) ?? "{}").values?.[key] === value, { key, value, cacheKey: CACHE_KEY });
+      await page.waitForFunction(({ key, value }) => Object.entries(sessionStorage).some(([name, copy]) =>
+        name.includes("/accounts=3Apreferences/") && JSON.parse(copy).value[key] === value), { key, value });
     };
     const signOut = async (page: Page) => {
       await page.getByRole("tab", { name: "Sessions", exact: true }).click();
       await page.getByRole("button", { name: "Log out", exact: true }).click();
       await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
-      await page.waitForFunction((key) => sessionStorage.getItem(key) === null, CACHE_KEY);
+      await page.waitForFunction(() => !Object.keys(sessionStorage).some((key) => key.startsWith("live-data/")));
       expect(await page.getByRole("radiogroup").count()).toBe(0);
     };
 
@@ -157,7 +158,7 @@ test("account preferences follow the account, roll back failures, and migrate th
       yield* inBrowser("clear the first account's cache on sign-out and open a different account", async () => {
         await first.page.emulateMedia({ colorScheme: "dark" });
         await signOut(first.page);
-        expect(await readCached(first.page)).toBe(null);
+        expect(await readSaved(first.page)).toEqual([]);
         await first.page.screenshot({ path: ".e2e/layout/account-signed-out-360-dark.png" });
         await signInFirst("second");
         for (const name of ["System", "Ink", "Flat"]) await chosen(first.page, name);
@@ -169,7 +170,7 @@ test("account preferences follow the account, roll back failures, and migrate th
         sessions.delete(token!);
         await comeToFront(other.page);
         await other.page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
-        await other.page.waitForFunction((key) => sessionStorage.getItem(key) === null, CACHE_KEY);
+        await other.page.waitForFunction(() => !Object.keys(sessionStorage).some((key) => key.startsWith("live-data/")));
         await other.page.screenshot({ path: ".e2e/layout/account-signed-out-412-light.png" });
       });
       yield* inBrowser("migrate only unset fields and delete the legacy keys for good", async () => {

@@ -695,7 +695,7 @@ async function checkKept(appearance: "light" | "dark") {
   const after = await read("reconnected", beforeDrop);
   await record("reconnect", { reconnected, during, after }, reconnected && untouched(during) && untouched(after));
 
-  fixture.setTokenSeconds(25);
+  fixture.setTokenSeconds(45);
   const beforeOffline = await open("offline");
   await adb("reverse", "--remove", "tcp:8765");
   fixture.dropConnections();
@@ -736,8 +736,12 @@ async function checkKept(appearance: "light" | "dark") {
   const live = await waitForDiagram(drawsInFrame).catch(() => undefined);
   const marks = await readMarks().catch(() => undefined);
   await capture(appearance + "-kept-live");
-  await record("process ended", { shownWithoutServers, drawnWithinMs, spinner: spinning(launched), live: live !== undefined && drawsInFrame(live), marks },
-    shownWithoutServers && marks?.document === true && live !== undefined && drawsInFrame(live));
+  // The last launch's line.
+  const probe = [...(await text("logcat", "-d")).matchAll(/JIVE_STORAGE_PROBE (\{.*\})/g)].at(-1)?.[1];
+  const storage = probe === undefined ? undefined : JSON.parse(probe) as { synchronous: { answered: boolean; value?: { fromLastLaunch: string } }; asynchronous: { answered: boolean } };
+  await record("process ended", { storage, shownWithoutServers, drawnWithinMs, spinner: spinning(launched), live: live !== undefined && drawsInFrame(live), marks },
+    shownWithoutServers && marks?.document === true && live !== undefined && drawsInFrame(live)
+      && storage?.synchronous.value?.fromLastLaunch === "saved" && !storage.asynchronous.answered);
 
   const failed = results.filter(({ ok }) => !ok).map(({ check }) => check);
   if (failed.length > 0) throw new Error("The open workflow was not kept: " + failed.join(", ") + ". " + JSON.stringify(results));

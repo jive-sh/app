@@ -1,13 +1,15 @@
 import { api } from "@jive-sh/server-client";
-import type { FunctionReturnType } from "convex/server";
-import { ConvexError } from "convex/values";
+import { ConvexError, getFunctionName, type FunctionReturnType } from "./convex/functions";
+import { Effect, Option, pipe, Schema } from "effect";
 import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
 import { checkIns } from "./deviceCheckIn/checkIns";
+import { liveData } from "./convex";
+import { JIVE } from "./convex/coreServer";
 import { phoneApproval } from "./phoneApproval";
 import { failureOf, isAlreadyHere, Problem } from "./problem";
 import { server, serverWithoutRenewal, sessionRenewal, validateSessionAccount } from "./server";
-import { clearPreferencesIfSignedOut, endSession, readSessionToken, rememberSession, sessionIsCurrent } from "./sessionState";
+import { endSession, forgetCachesIfSignedOut, readSessionToken, rememberSession, sessionIsCurrent, withCurrentSession } from "./sessionState";
 
 /**
  * The page's side of signing in, against @jive-sh/server (`server.ts`). Where the session token is kept and how a passkey is asked for differ by
@@ -16,11 +18,12 @@ import { clearPreferencesIfSignedOut, endSession, readSessionToken, rememberSess
 
 export { server };
 
-export interface Account {
-  readonly username: string;
-  readonly createdAt: number;
-  readonly passkeys: ReadonlyArray<{ readonly credentialId: string; readonly createdAt: number }>;
-}
+const Account = Schema.Struct({
+  username: Schema.String,
+  createdAt: Schema.Number,
+  passkeys: Schema.Array(Schema.Struct({ credentialId: Schema.String, createdAt: Schema.Number })),
+});
+export type Account = typeof Account.Type;
 
 export interface Session {
   readonly token: string;
@@ -95,12 +98,30 @@ async function keepSession({ sessionToken, expiresAt }: { sessionToken: string; 
   void checkIns.signedIn();
 }
 
+/** The stored session with the account an earlier launch saved for it, to show before the server has answered. */
+export async function savedSession(): Promise<Option.Option<Session>> {
+  const token = await storedToken();
+  if (token === undefined) return Option.none();
+  const maybeSaved = await withCurrentSession({
+    token,
+    run: () => Effect.runPromise(Effect.gen(function* () {
+      yield* liveData.resumeSession({ token });
+      return yield* liveData.getSavedAnswer({ server: JIVE, query: getFunctionName(api.accounts.me), args: {} });
+    })),
+  });
+  return pipe(
+    maybeSaved ?? Option.none(),
+    Option.flatMap(Schema.decodeUnknownOption(Account)),
+    Option.map((account) => ({ token, account })),
+  );
+}
+
 /** The signed-in account and its token, if the server still accepts the session. */
 export async function loadSession(renewOnForeground = false): Promise<Session | undefined> {
   for (;;) {
     const token = await storedToken();
     if (token === undefined) {
-      await clearPreferencesIfSignedOut();
+      await forgetCachesIfSignedOut();
       return undefined;
     }
     if (renewOnForeground) {
@@ -108,8 +129,18 @@ export async function loadSession(renewOnForeground = false): Promise<Session | 
       if (!await sessionIsCurrent(token)) continue;
     }
     const account = await validateSessionAccount(token);
-    if (account === null) await endSession(token);
-    else if (await sessionIsCurrent(token)) return { token, account };
+    if (account === null) {
+      await endSession(token);
+      continue;
+    }
+    const opened = await withCurrentSession({
+      token,
+      run: async () => {
+        await Effect.runPromise(Effect.gen(() => liveData.openSession({ token, owner: account })));
+        return { token, account };
+      },
+    });
+    if (opened !== undefined) return opened;
   }
 }
 

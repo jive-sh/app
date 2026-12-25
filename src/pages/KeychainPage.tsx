@@ -31,8 +31,8 @@ export function KeychainPage() {
   const [working, setWorking] = useState(false);
   useHoldRestart(working || state.editing !== undefined || state.removing !== undefined);
 
-  if (query.status === "pending") return <PageColumn><Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row></PageColumn>;
-  if (query.status === "error") return <PageColumn><Row><ErrorText mt="0">{failureOf(query.error)}</ErrorText></Row></PageColumn>;
+  if (query._tag === "Loading") return <PageColumn><Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row></PageColumn>;
+  if (query._tag === "Failed") return <PageColumn><Row><ErrorText mt="0">{failureOf(query.error)}</ErrorText></Row></PageColumn>;
   const { sshPublicKey, passkeys } = query.data;
   const { editing, removing, ...rest } = state;
 

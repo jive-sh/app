@@ -1,9 +1,10 @@
 "use dom";
 
-import { ConvexClient } from "convex/browser";
 import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from "expo/dom";
 import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import type { ActivityOptions, ActivityView, DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
+import type { AccessTokenAnswer } from "../convex/accessToken";
+import { openWebviewDiagramClient } from "../convex/webviewDiagram";
 import { usePanRelay, type PanDelta } from "./usePanRelay";
 import { DiagramCanvas } from "./DiagramCanvas";
 import type { TappedElement, WorkflowDiagramProps } from "./interface";
@@ -30,7 +31,7 @@ export default function WorkflowDiagramDom(props: {
   readonly dark: boolean;
   /** The page's own colours, so the webview reads as part of it. */
   readonly colors: { readonly background: string; readonly text: string };
-  readonly getAccessToken?: () => Promise<string | null>;
+  readonly getAccessToken?: () => Promise<AccessTokenAnswer>;
   readonly onElement: (element: TappedElement) => Promise<void>;
   readonly onOpenSubWorkflow?: (step: string) => Promise<void>;
   readonly dom?: DOMProps;
@@ -52,11 +53,7 @@ export default function WorkflowDiagramDom(props: {
   const getAccessToken = props.getAccessToken;
   const connection = organization !== undefined && url !== undefined && getAccessToken !== undefined ? {
     key: `${organization} ${url}`,
-    open: () => {
-      const client = new ConvexClient(url);
-      client.setAuth(() => getAccessToken());
-      return client;
-    },
+    open: () => openWebviewDiagramClient({ organization, url, getAccessToken }),
   } : undefined;
 
   useEffect(() => {

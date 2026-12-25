@@ -19,8 +19,8 @@ export function OrganizationUsers({ organization: { name }, onLeft }: Organizati
   const [removing, setRemoving] = useState<string>();
   useHoldRestart(working !== undefined || removing !== undefined);
 
-  if (query.status === "pending") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
-  if (query.status === "error") return <Row><ErrorText mt="0" text="left">{failureOf(query.error)}</ErrorText></Row>;
+  if (query._tag === "Loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
+  if (query._tag === "Failed") return <Row><ErrorText mt="0" text="left">{failureOf(query.error)}</ErrorText></Row>;
   const users = query.data;
   const change = async (user: OrganizationUser, action: () => Promise<void>, leaves: boolean) => {
     setWorking(user.username);

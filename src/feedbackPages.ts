@@ -1,9 +1,7 @@
 import { api } from "@jive-sh/server-client";
-import { useQueries } from "convex/react";
-import { getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReturnType, type PaginationResult } from "convex/server";
-import { ConvexError } from "convex/values";
+import { ConvexError, getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReturnType, type PaginationResult } from "./convex/functions";
 import { useMemo, useState } from "react";
-import { useLiveSessionError } from "./liveQueries";
+import { hasData, useLiveQueries } from "./liveQueries";
 
 type FeedbackQuery = typeof api.feedback.listPosts | typeof api.feedback.listComments;
 interface CursorRange {
@@ -13,9 +11,9 @@ interface CursorRange {
   readonly split?: { readonly left: CursorRange; readonly right: CursorRange };
 }
 
-let nextPaginationId = 0;
-const firstPage = (): { readonly id: number; readonly ranges: readonly CursorRange[] } => ({
-  id: ++nextPaginationId, ranges: [{ key: "first", cursor: null }],
+/** The first page of a reading. Each restart gets its own `id`, which Convex keeps its own cursors for. */
+const firstPage = (id: number): { readonly id: number; readonly ranges: readonly CursorRange[] } => ({
+  id, ranges: [{ key: "first", cursor: null }],
 });
 const pageSize = 24;
 
@@ -32,21 +30,27 @@ export function useFeedbackPages<Query extends FeedbackQuery>({ query, args }: {
 }) {
   type Item = FunctionReturnType<Query>["page"][number];
   type Reply = PaginationResult<Item> | Error | undefined;
-  const [state, setState] = useState(firstPage);
+  const [state, setState] = useState(() => firstPage(0));
   const queryName = getFunctionName(query);
   const sessionToken = args === "skip" ? undefined : args.sessionToken;
   const section = args !== "skip" && "section" in args ? args.section : undefined;
   const postId = args !== "skip" && "postId" in args ? args.postId : undefined;
   const watched = useMemo(() => {
-    if (sessionToken === undefined) return {};
+    if (sessionToken === undefined) return [];
     const ranges = state.ranges.flatMap((range) => range.split === undefined ? [range] : [range, range.split.left, range.split.right]);
     const filter: Record<string, string> = typeof section === "string" ? { section } : typeof postId === "string" ? { postId } : {};
     const reference = makeFunctionReference<"query">(queryName);
-    return Object.fromEntries(ranges.map(({ key, cursor, endCursor }) => [key, {
-      query: reference, args: { ...filter, sessionToken, paginationOpts: { id: state.id, numItems: pageSize, cursor, ...(endCursor === undefined ? {} : { endCursor }) } },
-    }]));
+    return ranges.map(({ key, cursor, endCursor }) => ({
+      key, query: reference, args: { ...filter, sessionToken, paginationOpts: { id: state.id, numItems: pageSize, cursor, ...(endCursor === undefined ? {} : { endCursor }) } },
+      // A reader always starts at the first page, so only that one is worth keeping.
+      cache: cursor === null && endCursor === undefined,
+    }));
   }, [queryName, sessionToken, section, postId, state]);
-  const replies = useQueries(watched) as Record<string, Reply>;
+  const reads = useLiveQueries(watched);
+  const replies: Record<string, Reply> = Object.fromEntries(watched.map(({ key }, index) => {
+    const read = reads[index];
+    return [key, hasData(read) ? read.data : read._tag === "Failed" ? read.error : undefined];
+  }));
 
   const results: Item[] = [];
   let last: PaginationResult<Item> | undefined, error: Error | undefined, loading = false;
@@ -82,9 +86,8 @@ export function useFeedbackPages<Query extends FeedbackQuery>({ query, args }: {
     last = reply;
   }
   const restart = error !== undefined && invalidCursor(error);
-  useLiveSessionError(sessionToken, restart ? undefined : error);
   if (restart) {
-    setState(firstPage());
+    setState(firstPage(state.id + 1));
     return { results, loading: true, canLoadMore: false, error: undefined, loadMore: () => undefined };
   }
   if (ranges !== undefined) setState({ ...state, ranges });

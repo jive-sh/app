@@ -1,28 +1,17 @@
 import { api } from "@jive-sh/server-client";
+import { mutateShowing } from "./convex/coreServer";
 import { useEffect, useMemo, useState } from "react";
-import { liveClient, useLiveQuery } from "./liveQueries";
+import { hasData, useLiveQuery } from "./liveQueries";
 import { preferenceStorage, withLegacyMigration } from "./preferenceStorage";
 import { preferenceValues, type Preferences } from "./preferences";
 import { failureOf, isSessionEnded } from "./problem";
 import { server } from "./server";
 import type { Session } from "./session";
-import { endSession, readSessionPreferences, sessionIsCurrent, writeSessionPreferences } from "./sessionState";
+import { endSession, sessionIsCurrent } from "./sessionState";
 
 const signedOut = { ready: true, values: {} };
 const ignore = () => {};
 let migrating = Promise.resolve();
-
-function cachedValues(contents: string | undefined, owner: string): Preferences | undefined {
-  if (contents === undefined) return undefined;
-  try {
-    const cached: unknown = JSON.parse(contents);
-    if (cached === null || typeof cached !== "object" || !("owner" in cached) || cached.owner !== owner
-      || !("values" in cached) || cached.values === null || typeof cached.values !== "object") return undefined;
-    return preferenceValues(cached.values);
-  } catch {
-    return undefined;
-  }
-}
 
 async function carryOver(sessionToken: string, saved: Preferences): Promise<void> {
   const raw = await preferenceStorage.readLegacy();
@@ -51,8 +40,7 @@ export function useAccountPreferences(session: Session | undefined) {
   const owner = session === undefined ? undefined : JSON.stringify([session.account.createdAt, session.account.username]);
   const args = token === undefined ? "skip" : { sessionToken: token };
   const query = useLiveQuery(api.accounts.preferences, args);
-  const saved = query.status === "success" ? query.data : undefined;
-  const [cache, setCache] = useState<PreferenceSnapshot>();
+  const saved = hasData(query) ? query.data : undefined;
   const [confirmed, setConfirmed] = useState<PreferenceSnapshot>();
   const [problem, setProblem] = useState<{ token: string; message?: string }>();
   const [pending, setPending] = useState<{ token: string; count: number }>();
@@ -60,19 +48,8 @@ export function useAccountPreferences(session: Session | undefined) {
   const migration = useMemo(() => ({ started: false }), [token, owner]);
 
   useEffect(() => {
-    if (token === undefined || owner === undefined) return;
-    let current = true;
-    void readSessionPreferences(token).then((contents) => {
-      const values = cachedValues(contents, owner);
-      if (current && values !== undefined) setCache({ token, owner, values });
-    }).catch(ignore);
-    return () => { current = false; };
-  }, [token, owner]);
-
-  useEffect(() => {
     if (token === undefined || owner === undefined || saved === undefined || hasPendingWrites) return;
     setConfirmed({ token, owner, values: saved });
-    void writeSessionPreferences(token, JSON.stringify({ owner, values: saved })).catch(ignore);
     if (!migration.started) {
       migration.started = true;
       void migrateOnce(async () => {
@@ -89,11 +66,9 @@ export function useAccountPreferences(session: Session | undefined) {
       setProblem({ token });
       setPending((current) => ({ token, count: current?.token === token ? current.count + 1 : 1 }));
       const input = { sessionToken: token };
-      void liveClient.mutation(api.accounts.setPreferences, { ...input, ...changes }, {
-        optimisticUpdate(store) {
-          const previous = store.getQuery(api.accounts.preferences, input);
-          if (previous !== undefined) store.setQuery(api.accounts.preferences, input, { ...previous, ...changes });
-        },
+      void mutateShowing({
+        mutation: api.accounts.setPreferences, args: { ...input, ...changes },
+        query: api.accounts.preferences, queryArgs: input, change: (shown) => ({ ...shown, ...changes }),
       }).catch((cause) => {
         if (isSessionEnded(cause)) void endSession(token);
         else setProblem({ token, message: "Preferences not saved" });
@@ -102,13 +77,12 @@ export function useAccountPreferences(session: Session | undefined) {
   }, [token]);
 
   if (token === undefined) return { ...signedOut, choose };
-  const snapshot = confirmed?.token === token && confirmed.owner === owner ? confirmed : cache;
-  const previousValues = snapshot?.token === token && snapshot.owner === owner ? snapshot.values : undefined;
+  const previousValues = confirmed?.token === token && confirmed.owner === owner ? confirmed.values : undefined;
   return {
-    ready: saved !== undefined || previousValues !== undefined || query.status === "error",
+    ready: saved !== undefined || previousValues !== undefined || query._tag === "Failed",
     values: saved ?? previousValues ?? {},
     problem: (problem?.token === token ? problem.message : undefined)
-      ?? (query.status === "error" && !isSessionEnded(query.error) ? failureOf(query.error) : undefined),
+      ?? (query._tag === "Failed" && !isSessionEnded(query.error) ? failureOf(query.error) : undefined),
     choose,
   };
 }

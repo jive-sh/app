@@ -1,0 +1,158 @@
+import { convexToJson } from "convex/values";
+import { Duration, Effect, Equal, Layer, Option, Stream } from "effect";
+import { keepAlive, make, setIdleTTL } from "effect/reactivity/Atom";
+import { AtomRegistry, layer as atomRegistryLive } from "effect/reactivity/AtomRegistry";
+import { getFunctionName, type Value } from "../functions";
+import { hasData, LiveRead } from "../liveRead";
+import { Answer, type LiveServer } from "../liveServer";
+import { LiveData, QueryErrors, SubscriptionLinger, type ILiveData, type IQueryErrors, type LiveQuery, type LiveRequest } from "./interface";
+import { SavedCopies, type CopyName, type ISavedCopies, type Owner } from "./savedCopies/interface";
+
+interface Entry extends LiveQuery {
+  reset(): void;
+  isRead(): boolean;
+  readonly name: CopyName;
+}
+
+class LiveDataImpl implements ILiveData {
+  private readonly servers = new Map<LiveServer, Map<string, Entry>>();
+  private readonly listeners = new Set<() => void>();
+  private forgotten = 0;
+  private maybeSession = Option.none<string>();
+
+  constructor(
+    private readonly copies: ISavedCopies,
+    private readonly errors: IQueryErrors,
+    private readonly registry: AtomRegistry,
+    private readonly linger: Duration.Duration,
+  ) {}
+
+  *query(request: LiveRequest) {
+    const { server, query, args, cache } = request;
+    const entries = this.servers.get(server) ?? new Map<string, Entry>();
+    this.servers.set(server, entries);
+    const key = JSON.stringify([cache, getFunctionName(query), convexToJson(args)]);
+    const maybeExisting = Option.fromUndefinedOr(entries.get(key));
+    if (Option.isSome(maybeExisting)) return maybeExisting.value;
+    const entry = yield* this.newEntry(request, () => { entries.delete(key); });
+    entries.set(key, entry);
+    return entry;
+  }
+
+  *openSession({ token, owner }: { readonly token: string; readonly owner: Owner }) {
+    if (Option.exists(this.maybeSession, (open) => open !== token)) yield* this.forget();
+    this.maybeSession = Option.some(token);
+    yield* this.copies.open(owner);
+  }
+
+  *resumeSession({ token }: { readonly token: string }) {
+    const maybeOwner = yield* this.copies.getSavedOwner();
+    if (Option.isSome(maybeOwner)) yield* this.openSession({ token, owner: maybeOwner.value });
+    return maybeOwner;
+  }
+
+  *getSavedAnswer(name: CopyName) {
+    return yield* this.copies.get(name);
+  }
+
+  *forget() {
+    this.maybeSession = Option.none();
+    yield* this.copies.close();
+    this.registry.reset();
+    this.servers.clear();
+    this.forgotten++;
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  *forgetServer(name: string) {
+    yield* this.copies.removeServer(name);
+    for (const [server, entries] of this.servers) {
+      if (server.name === name) for (const entry of entries.values()) entry.reset();
+    }
+  }
+
+  *forgetUnread() {
+    for (const entries of this.servers.values()) {
+      for (const [key, entry] of entries) {
+        if (entry.isRead()) continue;
+        entries.delete(key);
+        entry.reset();
+        yield* this.copies.remove(entry.name);
+      }
+    }
+  }
+
+  // React holds these two apart from the service, so they are bound to it.
+  readonly generation = () => this.forgotten;
+
+  readonly onForgotten = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  private *newEntry({ server, query, args, cache }: LiveRequest, dropped: () => void): Effect.fn.Return<Entry> {
+    const { copies, errors, registry } = this;
+    const name: CopyName = { server: server.name, query: getFunctionName(query), args };
+    const last = make<LiveRead<Value>>(LiveRead.Loading());
+    const copy = cache ? keepAlive(last) : last;
+    const maybeSaved = cache ? yield* copies.get(name) : Option.none<Value>();
+    if (Option.isSome(maybeSaved)) registry.set(copy, LiveRead.Saved({ data: maybeSaved.value }));
+
+    const noLongerLive = () => {
+      const shown = registry.get(copy);
+      if (shown._tag === "Live") registry.set(copy, LiveRead.Saved({ data: shown.data }));
+    };
+    const hear = Answer.$match({
+      Answered: Effect.fn(function* ({ data }) {
+        const shown = registry.get(copy);
+        // A new connection answers every query again. The same answer stays the same object, so nothing is drawn again for it.
+        const known = hasData(shown) && Equal.equals(shown.data, data);
+        if (known && shown._tag === "Live") return;
+        registry.set(copy, LiveRead.Live({ data: known ? shown.data : data }));
+        if (cache && !known) yield* copies.save(name, data);
+      }),
+      Failed: Effect.fn(function* ({ error }) {
+        registry.set(copy, LiveRead.Failed({ error }));
+        if (cache) yield* copies.remove(name);
+        yield* errors.answered({ error, args });
+      }),
+      Unavailable: ({ error }) => Effect.sync(() => {
+        noLongerLive();
+        if (registry.get(copy)._tag === "Loading") registry.set(copy, LiveRead.Failed({ error }));
+      }),
+      Interrupted: () => Effect.sync(noLongerLive),
+    });
+    const live = setIdleTTL(make(Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => Effect.sync(cache ? noLongerLive : dropped));
+      yield* Stream.runForEach(server.answers({ query, args }), hear);
+    })), cache ? this.linger : Duration.zero);
+
+    let components = 0;
+    /** Forgets the answer, and follows the query again if it is still followed. */
+    const askAgain = () => {
+      registry.set(copy, LiveRead.Loading());
+      registry.refresh(live);
+    };
+    return {
+      name,
+      isRead: () => components > 0,
+      read: () => registry.get(copy),
+      reset: askAgain,
+      subscribe(changed) {
+        components++;
+        const stopReading = registry.subscribe(copy, changed);
+        const stopLive = registry.mount(live);
+        return () => {
+          stopReading();
+          stopLive();
+          // A failed query isn't worth keeping: the next component asks the server again, as a retry does.
+          if (--components === 0 && registry.get(copy)._tag === "Failed") askAgain();
+        };
+      },
+    };
+  }
+}
+
+export const LiveDataLive = Layer.provide(Layer.effect(LiveData, Effect.gen(function* () {
+  return new LiveDataImpl(yield* SavedCopies, yield* QueryErrors, yield* AtomRegistry, yield* SubscriptionLinger);
+})), atomRegistryLive);

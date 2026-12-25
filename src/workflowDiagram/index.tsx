@@ -1,7 +1,7 @@
 import type { DOMImperativeFactory } from "expo/dom";
 import { useMemo, useRef } from "react";
 import { Platform, View, useWindowDimensions } from "react-native";
-import { organizationServers } from "../server";
+import { accessTokenFor } from "../convex";
 import { useAppearance } from "../theme";
 import type { WorkflowDiagramProps } from "./interface";
 import { useFullscreenFrame } from "./useFullscreenFrame";
@@ -48,7 +48,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
         {...(props.compare === undefined ? {} : { compare: props.compare })}
         commentCounts={commentCounts} dark={props.dark} colors={{ background: palette.background, text: palette.color }}
         {...(props.panGroup === undefined ? {} : { onPan: async (delta: PanDelta) => receive(delta) })}
-        {...(organization === undefined ? {} : { getAccessToken: () => organizationServers.accessTokenFor(organization) })}
+        {...(organization === undefined || url === undefined ? {} : { getAccessToken: () => accessTokenFor({ organization, url }) })}
         onElement={async (tapped) => props.onElement(tapped)}
         {...(props.onOpenSubWorkflow === undefined ? {} : { onOpenSubWorkflow: async (step: string) => props.onOpenSubWorkflow?.(step) })}
         dom={{

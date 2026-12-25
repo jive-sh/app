@@ -121,7 +121,7 @@ export function startFixture() {
   let sessionCheck: { asked: PromiseWithResolvers<void>; answered: PromiseWithResolvers<void> } | undefined;
   let expiredTokens = 0;
   let memberReads = 0;
-  type State = { id: number; version: Version; counter: number; member: boolean };
+  type State = { id: number; version: Version; counter: number; member: boolean; token?: string };
   const sockets = new Set<Bun.ServerWebSocket<State>>();
   let held: { http: boolean; asked: PromiseWithResolvers<void>; released: PromiseWithResolvers<void>; reads: Array<() => void> } | undefined;
   const server = Bun.serve<State>({
@@ -171,9 +171,10 @@ export function startFixture() {
           state.version = { ...startVersion, ...change, ts: timestamp(++state.counter) };
           send({ type: "Transition", startVersion, endVersion: state.version, modifications });
         };
+        if (packet.type === "Authenticate") state.token = packet.value;
+        if (state.token !== undefined && tokenExpired(state.token)) expiredTokens++;
         if (packet.type === "Authenticate") {
           if (packet.value !== undefined && tokenExpired(packet.value)) {
-            expiredTokens++;
             send({ type: "AuthError", error: "Token expired", baseVersion: packet.baseVersion, authUpdateAttempted: true });
             return;
           }

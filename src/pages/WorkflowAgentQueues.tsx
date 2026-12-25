@@ -1,3 +1,4 @@
+import { hasData } from "../liveQueries";
 import type { WorkflowGraph } from "@jive-sh/workflow-platform";
 import { workflowWords } from "@jive-sh/workflow-platform/dashboard/words.ts";
 import { useWorkflowCounts } from "../organizationWorkflowView";
@@ -15,12 +16,12 @@ export function WorkflowAgentQueues({ organization, workflow, graph }: {
   readonly graph: WorkflowGraph;
 }) {
   const read = useWorkflowCounts(organization, workflow);
-  const steps = read.status === "success" ? queuedAgentSteps(graph, read.data.lines) : [];
+  const steps = hasData(read) ? queuedAgentSteps(graph, read.data.lines) : [];
   const total = steps.reduce((sum, { queued }) => sum + queued, 0);
   return <Row role="group" aria-label={heading}>
     <RowName fontSize={15}>{heading}</RowName>
-    {read.status === "pending" ? <Dim>Loading agent queues…</Dim>
-      : read.status === "error" ? <Dim>Agent queues unavailable</Dim>
+    {read._tag === "Loading" ? <Dim>Loading agent queues…</Dim>
+      : read._tag === "Failed" ? <Dim>Agent queues unavailable</Dim>
         : total === 0 ? <Value>No entries waiting for agent steps</Value>
           : <>
             <Value>{`${total.toLocaleString("en-US")} queue ${total === 1 ? "entry" : "entries"}`}</Value>

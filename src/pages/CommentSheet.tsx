@@ -1,3 +1,4 @@
+import { hasData } from "../liveQueries";
 import { useState } from "react";
 import { Platform, useWindowDimensions } from "react-native";
 import {
@@ -72,7 +73,7 @@ export function CommentSheet(props: {
 }) {
   const { width, height } = useWindowDimensions();
   const read = useWorkflowComments(props.organization, { workflow: props.workflow, version: props.version });
-  const conversations = read.status === "success" ? read.data.find((one) => one.element === props.element)?.conversations ?? [] : [];
+  const conversations = hasData(read) ? read.data.find((one) => one.element === props.element)?.conversations ?? [] : [];
   const over = props.placement === "over";
   const beside = over && width >= BESIDE;
   const Scroller = over ? RevealingScrollView : ScrollView;
@@ -92,9 +93,9 @@ export function CommentSheet(props: {
       </XStack>
       <Scroller>
         <YStack px="4" py="3" gap="4">
-          {read.status === "pending" ? <Dim>Loading</Dim> : null}
-          {read.status === "error" ? <ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText> : null}
-          {read.status === "success" && conversations.length === 0 ? <Dim>No comments yet.</Dim> : null}
+          {read._tag === "Loading" ? <Dim>Loading</Dim> : null}
+          {read._tag === "Failed" ? <ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText> : null}
+          {hasData(read) && conversations.length === 0 ? <Dim>No comments yet.</Dim> : null}
           {conversations.map(({ conversation, comments }) => (
             <YStack key={conversation} role="group" aria-label="Conversation" gap="2" borderBottomWidth={1} borderColor="line-color" pb="3">
               {comments.map((comment) => <CommentBubble key={comment.id} comment={comment} focused={comment.id === props.focusComment}

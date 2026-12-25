@@ -1,7 +1,7 @@
 import type { SpendingLimit, WorkflowGraph } from "@jive-sh/workflow-platform";
-import { makeFunctionReference } from "convex/server";
-import { organizationServerOf, useOrganizationServerQuery, type OrganizationServerRead } from "./organizationConnectorsData";
-import { Problem } from "./problem";
+import { makeFunctionReference } from "./convex/functions";
+import { organizationCalls } from "./convex";
+import { useOrganizationQueries, useOrganizationQuery, type LiveRead } from "./liveQueries";
 import type { Organization } from "./session";
 
 /**
@@ -114,74 +114,45 @@ export const WORKFLOW_VIEW_QUERIES = {
 
 type Org = Pick<Organization, "name" | "convexServer">;
 
-const unavailable = <T>(read: OrganizationServerRead<T>, client: unknown, enabled: boolean): OrganizationServerRead<T> =>
-  client === undefined && enabled ? { status: "error", error: new Problem("Workflows unavailable") } : read;
+/** What is shown when Jive records no server for the organization. */
+export const WORKFLOWS_UNAVAILABLE = "Workflows unavailable";
 
-export function useInstalledWorkflows(organization: Org): OrganizationServerRead<ReadonlyArray<InstalledWorkflow>> {
-  const client = organizationServerOf(organization);
-  return unavailable(useOrganizationServerQuery({ client, query: installedWorkflows, enabled: true }), client, true);
-}
+export const useInstalledWorkflows = (organization: Org) =>
+  useOrganizationQuery(organization, { query: installedWorkflows, args: {}, unavailable: WORKFLOWS_UNAVAILABLE });
 
-export function useOrganizationWorkflowPause(organization: Org) {
-  const client = organizationServerOf(organization);
-  return unavailable(useOrganizationServerQuery({ client, query: workflowPause, enabled: true }), client, true);
-}
+export const useOrganizationWorkflowPause = (organization: Org) =>
+  useOrganizationQuery(organization, { query: workflowPause, args: {}, unavailable: WORKFLOWS_UNAVAILABLE });
 
 export async function setOrganizationWorkflowPause(organization: Org, paused: boolean): Promise<void> {
-  const client = organizationServerOf(organization);
-  if (client === undefined) throw new Problem("Workflows unavailable");
-  await client.mutation(setWorkflowPause, { paused });
+  await organizationCalls(organization, WORKFLOWS_UNAVAILABLE).mutation(setWorkflowPause, { paused });
 }
 
-export function useWorkflowRequirements(organization: Org, workflow: string | undefined): OrganizationServerRead<ReadonlyArray<ResourceRequirement>> {
-  const client = organizationServerOf(organization);
-  const enabled = workflow !== undefined;
-  return unavailable(useOrganizationServerQuery({ client, query: requirements, enabled, args: { workflow: workflow ?? "" } }), client, enabled);
-}
+export const useWorkflowRequirements = (organization: Org, workflow: string | undefined) =>
+  useOrganizationQuery(organization, { query: requirements, args: workflow === undefined ? "skip" : { workflow }, unavailable: WORKFLOWS_UNAVAILABLE });
 
-export function useWorkflowProposals(organization: Org, workflow: string | undefined): OrganizationServerRead<ReadonlyArray<ProposalSummary>> {
-  const client = organizationServerOf(organization);
-  const enabled = workflow !== undefined;
-  return unavailable(useOrganizationServerQuery({ client, query: proposals, enabled, args: { workflow: workflow ?? "" } }), client, enabled);
-}
+export const useWorkflowProposals = (organization: Org, workflow: string | undefined) =>
+  useOrganizationQuery(organization, { query: proposals, args: workflow === undefined ? "skip" : { workflow }, unavailable: WORKFLOWS_UNAVAILABLE });
 
-/** A proposal's graph, or, for every workflow its sub-workflow steps run, the proposal of that workflow under the same ref. */
-export function useProposal(organization: Org, input: { readonly workflow: string; readonly ref: string } | undefined) {
-  const client = organizationServerOf(organization);
-  const enabled = input !== undefined;
-  return unavailable(useOrganizationServerQuery({ client, query: proposal, enabled, args: { workflow: input?.workflow ?? "", ref: input?.ref ?? "" } }), client, enabled);
-}
+export const useProposal = (organization: Org, input: { readonly workflow: string; readonly ref: string } | undefined) =>
+  useOrganizationQuery(organization, { query: proposal, args: input ?? "skip", unavailable: WORKFLOWS_UNAVAILABLE });
+
+/** The proposals of several workflows under one ref, in their order, such as the ones a proposal's sub-workflow steps run. */
+export const useProposals = (organization: Org, { workflows, ref }: { readonly workflows: ReadonlyArray<string>; readonly ref: string }) =>
+  useOrganizationQueries(organization, { calls: workflows.map((workflow) => ({ query: proposal, args: { workflow, ref } })), unavailable: WORKFLOWS_UNAVAILABLE });
 
 /** The graph a workflow runs now, as registered on the organization's server. */
-export function useRegisteredGraph(organization: Org, workflow: string | undefined) {
-  const client = organizationServerOf(organization);
-  const enabled = workflow !== undefined;
-  return unavailable(useOrganizationServerQuery({ client, query: registered, enabled, args: { workflow: workflow ?? "" } }), client, enabled);
-}
+export const useRegisteredGraph = (organization: Org, workflow: string | undefined) =>
+  useOrganizationQuery(organization, { query: registered, args: workflow === undefined ? "skip" : { workflow }, unavailable: WORKFLOWS_UNAVAILABLE });
 
-/** Reads the graph of one workflow under a proposal's ref, for its sub-workflows; null when there is none. */
-export async function readProposalGraph(organization: Org, input: { readonly workflow: string; readonly ref: string }): Promise<WorkflowGraph | null> {
-  const client = organizationServerOf(organization);
-  if (client === undefined) throw new Problem("Workflows unavailable");
-  return (await client.query(proposal, input))?.graph ?? null;
-}
-
-export function useWorkflowComments(organization: Org, input: { readonly workflow: string; readonly version: CommentVersion } | undefined): OrganizationServerRead<ReadonlyArray<ElementComments>> {
-  const client = organizationServerOf(organization);
-  const enabled = input !== undefined;
-  return unavailable(useOrganizationServerQuery({ client, query: comments, enabled, args: { workflow: input?.workflow ?? "", version: input?.version ?? { kind: "current" } } }), client, enabled);
-}
+export const useWorkflowComments = (organization: Org, input: { readonly workflow: string; readonly version: CommentVersion } | undefined): LiveRead<ReadonlyArray<ElementComments>> =>
+  useOrganizationQuery(organization, { query: comments, args: input ?? "skip", unavailable: WORKFLOWS_UNAVAILABLE });
 
 export async function postComment(organization: Org, input: { readonly workflow: string; readonly version: CommentVersion; readonly element: string; readonly conversation?: string; readonly text: string }): Promise<string> {
-  const client = organizationServerOf(organization);
-  if (client === undefined) throw new Problem("Workflows unavailable");
-  return (await client.mutation(addComment, input)).comment;
+  return (await organizationCalls(organization, WORKFLOWS_UNAVAILABLE).mutation(addComment, input)).comment;
 }
 
 export async function setReaction(organization: Org, input: { readonly comment: string; readonly emoji: string; readonly on: boolean }): Promise<void> {
-  const client = organizationServerOf(organization);
-  if (client === undefined) throw new Problem("Workflows unavailable");
-  await client.mutation(react, input);
+  await organizationCalls(organization, WORKFLOWS_UNAVAILABLE).mutation(react, input);
 }
 
 /** The version a page address names (`current`, or a proposal's ref) as a comment names it. */
@@ -199,28 +170,19 @@ export const isAgentPost = (comment: WorkflowComment): boolean => comment.author
 
 /** Sets how many of a workflow's agent steps and code steps may run at once; the organization's server lets only an owner. */
 export async function setWorkflowBudgets(organization: Org, input: { readonly workflow: string; readonly budgets: { readonly agents: number; readonly cpu: number } }): Promise<void> {
-  const client = organizationServerOf(organization);
-  if (client === undefined) throw new Problem("Workflows unavailable");
-  await client.mutation(setBudgets, { workflow: input.workflow, budgets: { ...input.budgets } });
+  await organizationCalls(organization, WORKFLOWS_UNAVAILABLE).mutation(setBudgets, { workflow: input.workflow, budgets: { ...input.budgets } });
 }
 
 export async function setWorkflowRunLimit(organization: Org, input: { readonly workflow: string; readonly limit: number | null }): Promise<void> {
-  const client = organizationServerOf(organization);
-  if (client === undefined) throw new Problem("Workflows unavailable");
-  await client.mutation(setRunLimit, input);
-}
-export function useOrganizationSpendingLimit(organization: Org) {
-  const client = organizationServerOf(organization);
-  return unavailable(useOrganizationServerQuery({ client, query: spendingLimit, enabled: true }), client, true);
+  await organizationCalls(organization, WORKFLOWS_UNAVAILABLE).mutation(setRunLimit, input);
 }
 
-export function useWorkflowCounts(organization: Org, workflow: string) {
-  const client = organizationServerOf(organization);
-  return unavailable(useOrganizationServerQuery({ client, query: workflowCounts, enabled: true, args: { workflow } }), client, true);
-}
+export const useOrganizationSpendingLimit = (organization: Org) =>
+  useOrganizationQuery(organization, { query: spendingLimit, args: {}, unavailable: WORKFLOWS_UNAVAILABLE });
+
+export const useWorkflowCounts = (organization: Org, workflow: string) =>
+  useOrganizationQuery(organization, { query: workflowCounts, args: { workflow }, unavailable: WORKFLOWS_UNAVAILABLE });
 
 export async function setOrganizationSpendingLimit(organization: Org, limit: number): Promise<void> {
-  const client = organizationServerOf(organization);
-  if (client === undefined) throw new Problem("Workflows unavailable");
-  await client.mutation(setSpendingLimit, { limit });
+  await organizationCalls(organization, WORKFLOWS_UNAVAILABLE).mutation(setSpendingLimit, { limit });
 }

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Linking, Platform } from "react-native";
 import { api } from "@jive-sh/server-client";
-import type { FunctionReturnType } from "convex/server";
+import type { FunctionReturnType } from "../convex/functions";
 import { failureOf } from "../problem";
 import { useLiveQuery, useLiveSession } from "../liveQueries";
 import { ErrorText } from "../theme/components";
@@ -16,8 +16,8 @@ export function CommunityWorkflows() {
 
   return (
     <PageColumn>
-      {query.status === "pending" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
-        : query.status === "error" ? <Row><ErrorText mt="0" text="left">{failureOf(query.error)}</ErrorText></Row>
+      {query._tag === "Loading" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
+        : query._tag === "Failed" ? <Row><ErrorText mt="0" text="left">{failureOf(query.error)}</ErrorText></Row>
           : !Array.isArray(query.data) ? <Row><ErrorText mt="0" text="left">Unavailable</ErrorText></Row>
           : query.data.length === 0
             ? <Row><Dim>No workflows</Dim></Row>

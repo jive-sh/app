@@ -1,0 +1,88 @@
+import { ConvexReactClient } from "convex/react";
+import { Deferred, Effect } from "effect";
+import type { HeldToken } from "../accessToken";
+import { AccessTokenUnreachable, type TokenDenied } from "../errors";
+
+/** Convex renews a token this long before it runs out, which leaves time to reach @jive-sh/server first. */
+const RENEWAL_LEEWAY_SECONDS = 30;
+
+/** A client that is signed in, for as long as its token can be trusted. */
+export interface SignedInClient {
+  readonly client: ConvexReactClient;
+  /** Whether its token can be sent now. Once false, it stays false and `ended` completes. */
+  readonly isTrusted: () => boolean;
+  /** Completes when the client must be replaced. Fails when there is no token to replace it with. */
+  readonly ended: Deferred.Deferred<void, TokenDenied | AccessTokenUnreachable>;
+}
+
+/**
+ * Opens a Convex client with a token already in hand, and closes it with the scope.
+ *
+ * Convex's own client renews its token with a timer, which stands still while the app is suspended, and sends the token
+ * it remembers on every new connection without looking at its age. So everything it sends passes through a socket that
+ * looks first: once the token can't be trusted, nothing more leaves the device and the client ends. Convex is never told
+ * there is no token either, which would have it carry on signed out. A renewal that is refused ends the client instead.
+ */
+export const openSignedInClient = Effect.fn(function* ({ url, token, renew }: {
+  readonly url: string;
+  readonly token: HeldToken;
+  /** Waits until a new token is granted or denied. */
+  readonly renew: Effect.Effect<HeldToken, TokenDenied>;
+}) {
+  const scope = yield* Effect.scope;
+  const ended = yield* Deferred.make<void, TokenDenied | AccessTokenUnreachable>();
+  let trustedUntil = token.trustedUntil;
+  const end = (why: Effect.Effect<void, TokenDenied | AccessTokenUnreachable>) => { Deferred.doneUnsafe(ended, why); };
+  const isTrusted = () => {
+    if (!Deferred.isDoneUnsafe(ended) && Date.now() >= trustedUntil) end(Effect.void);
+    return !Deferred.isDoneUnsafe(ended);
+  };
+
+  // Settles only with a token: a client that gets none is closed, and closing it drops what waits here.
+  const renewed = Effect.gen(function* () {
+    const answered = yield* Deferred.make<string>();
+    yield* Effect.forkIn(Effect.matchEffect(renew, {
+      onSuccess: (next) => Effect.suspend(() => {
+        trustedUntil = next.trustedUntil;
+        return Deferred.succeed(answered, next.token);
+      }),
+      onFailure: (denied) => Effect.sync(() => end(Effect.fail(denied))),
+    }), scope);
+    return yield* Deferred.await(answered);
+  });
+
+  const client = yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const opened = new ConvexReactClient(url, {
+        authRefreshTokenLeewaySeconds: RENEWAL_LEEWAY_SECONDS,
+        // The token was granted a moment ago. Asking for a second one would run every query twice.
+        initialAuthTokenReuse: true,
+        webSocketConstructor: class extends WebSocket {
+          constructor(...args: ConstructorParameters<typeof WebSocket>) {
+            super(...args);
+            this.addEventListener("open", () => { isTrusted(); });
+          }
+          override send(data: Parameters<WebSocket["send"]>[0]) {
+            if (isTrusted()) super.send(data);
+          }
+        },
+      });
+      opened.setAuth(
+        ({ forceRefreshToken }) => forceRefreshToken ? Effect.runPromise(renewed) : Promise.resolve(token.token),
+        (authenticated) => {
+          if (!authenticated) end(Effect.fail(new AccessTokenUnreachable({ cause: "The server doesn't accept its token yet" })));
+        },
+      );
+      return opened;
+    }),
+    (opened) => Effect.sync(() => {
+      end(Effect.void);
+      void opened.close();
+    }),
+  );
+  // Closes a client that couldn't renew in time, before it opens another connection.
+  yield* Effect.forkScoped(Effect.gen(function* () {
+    while (isTrusted()) yield* Effect.sleep(trustedUntil - Date.now());
+  }));
+  return { client, isTrusted, ended } satisfies SignedInClient;
+});

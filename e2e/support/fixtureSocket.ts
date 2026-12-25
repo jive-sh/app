@@ -37,8 +37,10 @@ export function installFixtureSocket({ origin }: { origin: string }) {
     const claims = token.split(".")[1];
     return claims !== undefined && JSON.parse(atob(claims.replaceAll("-", "+").replaceAll("_", "/"))).exp * 1000 <= Date.now();
   };
-  const expiredTokens: string[] = [];
-  Object.assign(window, { fixtureExpiredTokens: expiredTokens });
+  /** Every message an organization's server got with an expired token, or a read or call it got with none. */
+  const untrusted: string[] = [];
+  Object.assign(window, { fixtureUntrusted: untrusted });
+  const needsToken = (path: string) => /^(connectors|workflowView|workflows|proposals|workflowComments)[:.]/.test(path);
 
   function timestamp(value: number): string {
     const bytes = new Uint8Array(8);
@@ -73,6 +75,8 @@ export function installFixtureSocket({ origin }: { origin: string }) {
     private version = { querySet: 0, identity: 0, ts: timestamp(0) };
     private counter = 0;
     private token?: string;
+    /** The last token sent, whether or not it was accepted yet. */
+    private presented?: string;
     private pendingMutations = Promise.resolve();
 
     constructor() {
@@ -133,9 +137,13 @@ export function installFixtureSocket({ origin }: { origin: string }) {
 
     send(data: string) {
       const message = JSON.parse(data) as Message;
+      if (message.type === "Authenticate") this.presented = message.value;
+      if (this.presented !== undefined && expired(this.presented)) untrusted.push(message.type + " with an expired token");
+      const paths = message.type === "Mutation" || message.type === "Action" ? [message.udfPath]
+        : message.type === "ModifyQuerySet" ? message.modifications.flatMap((change) => change.type === "Add" ? [change.udfPath] : []) : [];
+      if (this.presented === undefined && paths.some(needsToken)) untrusted.push(message.type + " with no token");
       if (message.type === "Authenticate") queueMicrotask(() => {
         if (message.value !== undefined && expired(message.value)) {
-          expiredTokens.push(message.value);
           return this.publish({ type: "AuthError", error: "Token expired", baseVersion: message.baseVersion, authUpdateAttempted: true });
         }
         this.token =message.tokenType === "User" ? message.value : undefined;

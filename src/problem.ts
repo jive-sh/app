@@ -1,4 +1,5 @@
-import { ConvexError } from "convex/values";
+import { AccessTokenRefused, AccessTokenUnreachable, ConnectionLost } from "./convex/errors";
+import { ConvexError } from "./convex/functions";
 
 /**
  * A failure as a person reads it: a label of a few words, never a sentence, a raw error or a name from the server's code
@@ -20,6 +21,13 @@ export const isSessionEndedReason = (reason: unknown): boolean =>
 
 export const isSessionEnded = (cause: unknown): boolean =>
   cause instanceof ConvexError && isSessionEndedReason(cause.data);
+
+/**
+ * Whether `@jive-sh/server` refused the account this organization. Its other refusals to sign an access token, such as a
+ * signing key that isn't ready, say nothing about the account's access.
+ */
+export const isOrganizationRefused = (cause: unknown): boolean =>
+  isSessionEnded(cause) || (cause instanceof ConvexError && /^This organization is unavailable to this account/.test(String(cause.data)));
 
 /** What `@jive-sh/server` refuses with, and what is shown for it. Its own words reach nobody. */
 const REFUSALS: ReadonlyArray<{ readonly says: RegExp; readonly label: string }> = [
@@ -83,6 +91,8 @@ export const isAlreadyHere = (cause: unknown): boolean =>
 /** What to show for a failure, or nothing when the person closed the passkey prompt. */
 export function problemOf(cause: unknown): string | undefined {
   if (isSessionEnded(cause)) return undefined;
+  if (cause instanceof AccessTokenRefused || cause instanceof AccessTokenUnreachable) return problemOf(cause.cause);
+  if (cause instanceof ConnectionLost) return "Connection lost";
   if (cause instanceof Problem) return cause.label;
   if (cause instanceof ConvexError) return REFUSALS.find(({ says }) => says.test(String(cause.data)))?.label ?? FAILED;
   if (!(cause instanceof Error)) return FAILED;

@@ -1,6 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
-import { makeFunctionReference } from "convex/server";
+import { makeFunctionReference } from "../convex/functions";
 import { Platform } from "react-native";
 import { runningVersion } from "../runningVersion";
 import { server } from "../server";

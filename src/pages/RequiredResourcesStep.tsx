@@ -1,8 +1,8 @@
 import { api } from "@jive-sh/server-client";
 import { useEffect, useRef, useState } from "react";
-import { useLiveQuery, useLiveSession } from "../liveQueries";
+import { hasData, useLiveQuery, useLiveSession } from "../liveQueries";
 import { signsInHere, useOrganizationConnectorGroups, type Connector } from "../organizationConnectorsData";
-import { organizationServers } from "../server";
+import { reconnectToOrganization } from "../convex";
 import type { Organization } from "../session";
 import { useOrganizationUsers } from "../organizationUsersData";
 import { failureOf } from "../problem";
@@ -44,9 +44,9 @@ function ResourceSelection({ organization, onDone, retry }: {
 }) {
   const token = useLiveSession();
   const query = useLiveQuery(api.organizations.requiredResources, token === undefined ? "skip" : { sessionToken: token, name: organization.name });
-  const open = query.status === "success" ? query.data.find(({ chosen }) => !chosen) : undefined;
+  const open = hasData(query) ? query.data.find(({ chosen }) => !chosen) : undefined;
   const groups = useOrganizationConnectorGroups({ organization, enabled: open !== undefined });
-  const checking = open !== undefined && groups.status === "pending";
+  const checking = open !== undefined && groups._tag === "Loading";
   const [timedOut, setTimedOut] = useState(false);
   useEffect(() => {
     if (!checking) { setTimedOut(false); return; }
@@ -58,11 +58,11 @@ function ResourceSelection({ organization, onDone, retry }: {
   const [chosenConnector, setChosenConnector] = useState<string>();
   const [chosenAccount, setChosenAccount] = useState<string>();
   const [chosenInstance, setChosenInstance] = useState<string>();
-  const allChosen = query.status === "success" && open === undefined;
+  const allChosen = hasData(query) && open === undefined;
   useEffect(() => { if (allChosen) void onDone(); }, [allChosen]);
   const step: Step | { readonly status: "loading" } = working !== undefined ? working
     : open !== undefined ? { status: "choosingConnector", resource: open } : { status: "loading" };
-  const shownProblem = problem ?? (query.status === "error" ? failureOf(query.error) : groups.status === "error" ? failureOf(groups.error) : undefined);
+  const shownProblem = problem ?? (query._tag === "Failed" ? failureOf(query.error) : groups._tag === "Failed" ? failureOf(groups.error) : undefined);
 
   const connected = async (resource: RequiredResource, mount: string, connectionId: string) => {
     setWorking({ status: "listing", resource, mount, connection: connectionId });
@@ -98,11 +98,11 @@ function ResourceSelection({ organization, onDone, retry }: {
       <ActionButton emphasis="secondary" size="small" onPress={retry}>Back</ActionButton>
     </Actions></>}
   </YStack>;
-  if (step.status === "loading" && query.status === "error") return <YStack>{error}{retryButton}</YStack>;
+  if (step.status === "loading" && query._tag === "Failed") return <YStack>{error}{retryButton}</YStack>;
   if (step.status === "loading" || step.status === "recording") return <YStack gap="3"><Spinner color="color" self="flex-start" />{error}</YStack>;
   if (step.status === "choosingConnector") {
     const { resource } = step;
-    const connectors = groups.status === "success"
+    const connectors = hasData(groups)
       ? (groups.data.categories.find(({ kind }) => kind === resource.provider)?.connectors ?? [])
         .filter(signsInHere).filter(({ offers }) => offers.some(({ provider, resourceType }) => provider === resource.provider && resourceType === resource.type))
       : [];
@@ -113,13 +113,12 @@ function ResourceSelection({ organization, onDone, retry }: {
     )) ?? [];
     const account = connectedAccounts.find(({ connectionId }) => connectionId === chosenAccount)
       ?? (connectedAccounts.length === 1 ? connectedAccounts[0] : undefined);
-    if (groups.status !== "success" || !groups.data.canConnect || connectors.length === 0) return <YStack gap="3">
+    if (!hasData(groups) || !groups.data.canConnect || connectors.length === 0) return <YStack gap="3">
       <RowName>{resource.label}</RowName>
-      {groups.status === "pending" && !timedOut ? <Dim>Checking organization connectors…</Dim>
-        : <Dim>{groups.status === "success" && !groups.data.canConnect ? "Owners only" : "Organization connector unavailable"}</Dim>}
+      {groups._tag === "Loading" && !timedOut ? <Dim>Checking organization connectors…</Dim>
+        : <Dim>{hasData(groups) && !groups.data.canConnect ? "Owners only" : "Organization connector unavailable"}</Dim>}
       {error}<ActionButton emphasis="secondary" size="small" onPress={() => {
-        const url = organization.convexServer?.url;
-        if (url !== undefined) organizationServers.refreshAuth({ organization: organization.name, url });
+        reconnectToOrganization(organization);
         retry();
       }}>Retry</ActionButton>
     </YStack>;
@@ -175,7 +174,7 @@ export function RequiredResourcesAsk({ organization }: { readonly organization: 
   const token = useLiveSession();
   const users = useOrganizationUsers(organization.name);
   const required = useLiveQuery(api.organizations.requiredResources, token === undefined ? "skip" : { sessionToken: token, name: organization.name });
-  if (users.status !== "success" || required.status !== "success") return null;
+  if (!hasData(users) || !hasData(required)) return null;
   if (!asksForRequiredResource({ role: users.data.role, resources: required.data })) return null;
   return <YStack role="group" aria-label="Required resources" mb="4"><RequiredResourcesStep organization={organization} onDone={async () => {}} /></YStack>;
 }

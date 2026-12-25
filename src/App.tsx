@@ -1,6 +1,6 @@
-import { ConvexProvider } from "convex/react";
 import { api } from "@jive-sh/server-client";
-import { LiveSession, liveClient, useLiveQuery } from "./liveQueries";
+import { Option } from "effect";
+import { hasData, LiveSession, useLiveQuery } from "./liveQueries";
 import { Platform } from "react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccountPreferences } from "./accountPreferences";
@@ -15,7 +15,7 @@ import { SignInPage } from "./pages/SignInPage";
 import { usePublicReview } from "./publicReview";
 import { failureOf, isSessionEnded } from "./problem";
 import { recordSessionActivity } from "./server";
-import { loadSession, signOut, type Session } from "./session";
+import { loadSession, savedSession, signOut, type Session } from "./session";
 import { endSession, onSessionEnded } from "./sessionState";
 import { useVisit } from "./signInRequestLink";
 import { ThemeProvider } from "./theme";
@@ -28,10 +28,6 @@ type State =
   | { readonly status: "failed"; readonly message: string };
 
 export default function App() {
-  return <ConvexProvider client={liveClient}><AppContent /></ConvexProvider>;
-}
-
-function AppContent() {
   useDeviceCheckIn();
   const { visit, goHome } = useVisit();
   const [state, setState] = useState<State>({ status: "starting" });
@@ -71,9 +67,17 @@ function AppContent() {
       goHome();
       setState({ status: "signedOut" });
     });
-    void refresh();
+    let mounted = true;
+    // The next launch opens on what the last one saved. The session is then checked as on every return to the app.
+    void savedSession().catch(() => Option.none<Session>()).then((maybeSaved) => {
+      if (!mounted) return;
+      if (Option.isSome(maybeSaved)) {
+        setState((previous) => previous.status === "starting" ? { status: "signedIn", session: maybeSaved.value } : previous);
+      }
+      void refresh();
+    });
     const stopForeground = onForeground(() => void refresh());
-    return () => { stop(); stopForeground(); };
+    return () => { mounted = false; stop(); stopForeground(); };
   }, [goHome, refresh]);
 
   const signedIn = useCallback(async () => {
@@ -107,7 +111,7 @@ function AppContent() {
   const opened = state.status === "signedIn" ? state.session : undefined;
   const token = opened?.token;
   const account = useLiveQuery(api.accounts.me, token === undefined ? "skip" : { sessionToken: token });
-  const liveAccount = account.status === "success" ? account.data : undefined;
+  const liveAccount = hasData(account) ? account.data : undefined;
   useEffect(() => {
     if (token !== undefined && liveAccount === null) void endSession(token);
   }, [token, liveAccount]);

@@ -1,5 +1,5 @@
 import { api } from "@jive-sh/server-client";
-import { useLiveQuery, useLiveSession } from "../liveQueries";
+import { hasData, useLiveQuery, useLiveSession } from "../liveQueries";
 import { failureOf } from "../problem";
 import { useState } from "react";
 import { Linking } from "react-native";
@@ -22,8 +22,8 @@ const HOSTINGS = { none: "None", selfHosted: "Self-hosted", managed: "Managed" }
 export function OrganizationBilling({ organization: { name, convexServer } }: OrganizationPageProps) {
   const sessionToken = useLiveSession();
   const read = useLiveQuery(api.organizations.billingSnapshot, sessionToken === undefined ? "skip" : { sessionToken, name });
-  if (read.status === "error") return <Row><ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText></Row>;
-  if (read.status === "pending") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
+  if (read._tag === "Failed") return <Row><ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText></Row>;
+  if (read._tag === "Loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
   const billing = read.data;
   const hosting = billing?.hosting ?? convexServer?.hosting ?? "none";
   return (
@@ -70,8 +70,8 @@ function Line({ line }: { readonly line: BillingLine }) {
 
 /** Who pays for a managed organization's server and, when it is the signed-in account, its card and Update card. */
 function Payer({ sessionToken, name }: { readonly sessionToken: string; readonly name: string }) {
-  const payer = useLiveQuery(api.billing.payer, { sessionToken, name });
-  if (payer.status !== "success" || payer.data.kind === "none") return null;
+  const payer = useLiveQuery(api.billing.payer, { sessionToken, name }, { cache: false });
+  if (!hasData(payer) || payer.data.kind === "none") return null;
   const paid = payer.data;
   return (
     <>
@@ -88,7 +88,7 @@ function PayerCard() {
   if (mine?.server === undefined) return null;
   const server = mine.server;
   const label = mine.status === "paymentFailed" ? <NotTrustedLabel>⚠ Payment failed</NotTrustedLabel>
-    : card.status === "success" && card.data !== null ? <TrustedLabel>{`✓ ${cardText(card.data)}`}</TrustedLabel>
+    : hasData(card) && card.data !== null ? <TrustedLabel>{`✓ ${cardText(card.data)}`}</TrustedLabel>
       : <Value fontSize={15}>{UNKNOWN}</Value>;
   return (
     <Fact name="Card">

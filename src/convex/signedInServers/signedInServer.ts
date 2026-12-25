@@ -1,0 +1,144 @@
+import type { ConvexReactClient } from "convex/react";
+import { Data, Deferred, Effect, Exit, Fiber, Option, pipe, Schedule, Stream, SubscriptionRef } from "effect";
+import { requestHeldToken, type RequestAccessToken } from "../accessToken";
+import { AccessTokenUnreachable, ConnectionLost, type TokenDenied } from "../errors";
+import type { FunctionArgs, FunctionReference, FunctionReturnType } from "../functions";
+import { Answer, clientAnswers, toError, type LiveCall } from "../liveServer";
+import type { CallFailed, SignedInServer } from "./interface";
+import { openSignedInClient, type SignedInClient } from "./signedInClient";
+
+type Connection = Data.TaggedEnum<{
+  /** Nothing has asked for this server yet, or it was closed. */
+  Closed: {};
+  /** Waiting for a token. */
+  Connecting: {};
+  Open: SignedInClient;
+  /** There is no token now. It is asked for again until there is. */
+  Unreachable: { readonly cause: AccessTokenUnreachable };
+  /** There will be no token. It is asked for again when something new needs the server. */
+  Denied: { readonly cause: TokenDenied };
+}>;
+const Connection = Data.taggedEnum<Connection>();
+
+/** Waits half a second, then twice as long each time, up to ten seconds. */
+const UNTIL_REACHED = Schedule.jittered(Schedule.min([Schedule.exponential("500 millis"), Schedule.spaced("10 seconds")]));
+
+const isUnreachable = (error: unknown) => error instanceof AccessTokenUnreachable;
+
+const untilReached = <A, E, R>(attempt: Effect.Effect<A, E | AccessTokenUnreachable, R>) => pipe(
+  attempt,
+  Effect.retry({ while: isUnreachable, schedule: UNTIL_REACHED }),
+  // The schedule never ends, so nothing is left unreachable.
+  Effect.catchIf(isUnreachable, Effect.die),
+);
+
+class SignedInServerImpl implements SignedInServer {
+  private maybeHolding = Option.none<Fiber.Fiber<void>>();
+
+  constructor(
+    readonly name: string,
+    private readonly url: string,
+    private readonly requestToken: RequestAccessToken,
+    private readonly refused: () => Effect.fn.Return<void>,
+    private readonly connection: SubscriptionRef.SubscriptionRef<Connection>,
+  ) {}
+
+  answers(call: LiveCall): Stream.Stream<Answer> {
+    return Stream.unwrap(Effect.as(Effect.gen(() => this.connect()), pipe(
+      SubscriptionRef.changes(this.connection),
+      Stream.switchMap(Connection.$match({
+        Closed: () => Stream.make(Answer.Interrupted()),
+        Connecting: () => Stream.make(Answer.Interrupted()),
+        Open: ({ client }) => clientAnswers(client, call),
+        Unreachable: ({ cause }) => Stream.make(Answer.Unavailable({ error: cause })),
+        Denied: ({ cause }) => Stream.make(Answer.Failed({ error: cause })),
+      })),
+    )));
+  }
+
+  *mutation<Mutation extends FunctionReference<"mutation">>(mutation: Mutation, args: FunctionArgs<Mutation>): Effect.fn.Return<FunctionReturnType<Mutation>, CallFailed> {
+    return yield* this.call((client) => client.mutation(mutation, args));
+  }
+
+  *action<Action extends FunctionReference<"action">>(action: Action, args: FunctionArgs<Action>): Effect.fn.Return<FunctionReturnType<Action>, CallFailed> {
+    return yield* this.call((client) => client.action(action, args));
+  }
+
+  *reconnect(): Effect.fn.Return<void> {
+    yield* this.close();
+    yield* this.connect();
+  }
+
+  *close(): Effect.fn.Return<void> {
+    const maybeHolding = this.maybeHolding;
+    this.maybeHolding = Option.none();
+    yield* SubscriptionRef.set(this.connection, Connection.Closed());
+    if (Option.isSome(maybeHolding)) yield* Fiber.interrupt(maybeHolding.value);
+  }
+
+  private *call<A>(run: (client: ConvexReactClient) => Promise<A>): Effect.fn.Return<A, CallFailed> {
+    const { client, ended } = yield* this.opened();
+    return yield* Effect.raceFirst(
+      Effect.tryPromise({ try: () => run(client), catch: toError }),
+      Effect.andThen(Effect.exit(Deferred.await(ended)), Effect.fail(new ConnectionLost())),
+    );
+  }
+
+  /** A client whose token was just checked. Someone is waiting, so a server that had no token is asked again now. */
+  private *opened(): Effect.fn.Return<SignedInClient, CallFailed> {
+    const current = yield* SubscriptionRef.get(this.connection);
+    if (current._tag !== "Connecting" && !(current._tag === "Open" && current.isTrusted())) yield* this.reconnect();
+    const settled = yield* pipe(
+      SubscriptionRef.changes(this.connection),
+      Stream.filter(({ _tag }) => _tag !== "Connecting"),
+      Stream.runHead,
+      Effect.map(Option.getOrElse(() => Connection.Closed())),
+    );
+    if (settled._tag === "Open") return settled;
+    return yield* Effect.fail(settled._tag === "Unreachable" || settled._tag === "Denied" ? settled.cause : new ConnectionLost());
+  }
+
+  /** Starts holding a connection, unless one is held already. */
+  private *connect(): Effect.fn.Return<void> {
+    if (Option.isSome(this.maybeHolding)) return;
+    // Set before anything else can run, so two first uses share one connection.
+    const started = yield* Deferred.make<void>();
+    const holding = yield* Effect.forkDetach(Effect.andThen(Deferred.await(started), Effect.gen(() => this.hold())));
+    this.maybeHolding = Option.some(holding);
+    yield* SubscriptionRef.set(this.connection, Connection.Connecting());
+    yield* Deferred.done(started, Exit.void);
+  }
+
+  /** Opens a client, and another each time one ends, until a token is denied. */
+  private *hold(): Effect.fn.Return<void> {
+    yield* pipe(
+      Effect.scoped(Effect.gen(() => this.openOnce())),
+      Effect.tapErrorTag("AccessTokenUnreachable", (cause) => SubscriptionRef.set(this.connection, Connection.Unreachable({ cause }))),
+      untilReached,
+      Effect.forever,
+      Effect.catchTag("AccessTokenRefused", (cause) => Effect.andThen(Effect.gen(() => this.refused()), Effect.fail(cause))),
+      Effect.catch((cause) => {
+        this.maybeHolding = Option.none();
+        return SubscriptionRef.set(this.connection, Connection.Denied({ cause }));
+      }),
+    );
+  }
+
+  private *openOnce() {
+    const token = yield* requestHeldToken(this.requestToken);
+    const signedIn = yield* openSignedInClient({ url: this.url, token, renew: untilReached(requestHeldToken(this.requestToken)) });
+    yield* SubscriptionRef.set(this.connection, Connection.Open(signedIn));
+    yield* Deferred.await(signedIn.ended);
+    yield* SubscriptionRef.set(this.connection, Connection.Connecting());
+  }
+}
+
+export const makeSignedInServer = Effect.fn(function* ({ name, url, requestToken, refused }: {
+  readonly name: string;
+  readonly url: string;
+  readonly requestToken: RequestAccessToken;
+  readonly refused: () => Effect.fn.Return<void>;
+}) {
+  const connection = yield* SubscriptionRef.make<Connection>(Connection.Closed());
+  return new SignedInServerImpl(name, url, requestToken, refused, connection) satisfies SignedInServer;
+});
