@@ -13,6 +13,15 @@ export type ServerAddress = Data.TaggedEnum<{
 }>;
 export const ServerAddress = Data.taggedEnum<ServerAddress>();
 
+const ORGANIZATION = "organization:";
+/** What a server's connection and copies are kept under. */
+export const organizationServerName = (organization: string) => ORGANIZATION + organization;
+export const isOrganizationServerName = (name: string) => name.startsWith(ORGANIZATION);
+export const serverNameOf = ServerAddress.$match({
+  Organization: ({ organization }) => organizationServerName(organization),
+  Billing: () => "billing",
+});
+
 /** What a call fails with: the server's own error, or why it had none to give. */
 export type CallFailed = TokenDenied | AccessTokenUnreachable | ConnectionLost | Error;
 
@@ -32,6 +41,8 @@ export interface SignedInServer extends LiveServer {
 export interface ISignedInServers {
   /** The same server until its address or the session changes. */
   get(address: ServerAddress): Effect.fn.Return<SignedInServer>;
+  /** Closes a server's connection and lets go of its token. One that is needed again asks for a new token. */
+  close(name: string): Effect.fn.Return<void>;
   /** Closes every connection. None outlives the session it was signed in with. */
   closeAll(): Effect.fn.Return<void>;
 }

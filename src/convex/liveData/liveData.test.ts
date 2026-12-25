@@ -5,7 +5,7 @@ import { makeFunctionReference, type Value } from "../functions";
 import { LiveRead } from "../liveRead";
 import { Answer, type LiveServer } from "../liveServer";
 import { LiveDataLive } from "./impl";
-import { LiveData, QueryErrors, SubscriptionLinger } from "./interface";
+import { AnswerListener, LiveData, SubscriptionLinger } from "./interface";
 import { SavedCopiesLive } from "./savedCopies/impl";
 
 const TOKEN = "session-token";
@@ -37,7 +37,7 @@ function fakeServer(name = "organization:one") {
 
 /** One launch of the app. Launches that share `saved` are the same device. */
 function launch(saved = new Map<string, string>(), { full = false } = {}) {
-  const errors: string[] = [];
+  const errors: string[] = [], heard: Array<{ server: string; query: string; data: Value }> = [];
   const device = Layer.succeed(KeyValueStore, makeStringOnly({
     get: (key) => Effect.sync(() => saved.get(key)),
     set: (key, value) => full ? Effect.fail(new KeyValueStoreError({ method: "set", message: "Full" })) : Effect.sync(() => { saved.set(key, value); }),
@@ -49,14 +49,14 @@ function launch(saved = new Map<string, string>(), { full = false } = {}) {
   const runtime = ManagedRuntime.make(pipe(
     LiveDataLive,
     Layer.provide(Layer.provide(SavedCopiesLive, device)),
-    Layer.provide(Layer.succeed(QueryErrors, { *answered({ error }) { errors.push(error.message); } })),
+    Layer.provide(Layer.succeed(AnswerListener, { *answered(answer) { heard.push(answer); }, *failed({ error }) { errors.push(error.message); } })),
     Layer.provide(Layer.succeed(SubscriptionLinger, Duration.millis(600))),
   ));
   const live = runtime.runSync(Effect.gen(function* () { return yield* LiveData; }));
   const run = <A>(generator: () => Effect.fn.Return<A>) => Effect.runSync(Effect.gen(generator));
   const read = (server: LiveServer, { args = {}, cache = true }: { args?: Record<string, Value>; cache?: boolean } = {}) =>
     run(() => live.query({ server, query, args: { sessionToken: TOKEN, ...args }, cache }));
-  return { live, run, read, saved, errors, signIn: (owner = alice) => run(() => live.openSession({ token: TOKEN, owner })) };
+  return { live, run, read, saved, errors, heard, signIn: (owner = alice) => run(() => live.openSession({ token: TOKEN, owner })) };
 }
 
 test("a query is followed once for every component that reads it, and each answer replaces the last", async () => {
@@ -224,6 +224,29 @@ test("a page that couldn't be drawn starts again from the server's answer", asyn
   expect(app.read(server, { args: { workflow: "shown" } })).toBe(shown);
   expect(shown.read()).toEqual(LiveRead.Live({ data: "answer" }));
   expect([...app.saved.keys()].join()).not.toContain("broken");
+});
+
+test("only what a server answers now is heard, and a server with nothing but a saved copy is still known", async () => {
+  const { server, give, answer } = fakeServer("organization:left & gone/ü");
+  const first = launch();
+  first.signIn();
+  first.read(server).subscribe(() => {});
+  await answer("one");
+  await answer("one");
+  await give(Answer.Interrupted());
+  await give(Answer.Unavailable({ error: new Error("Offline") }));
+  await give(Answer.Failed({ error: new Error("Broken") }));
+  expect(first.heard).toEqual([{ server: server.name, query: "workflowView:list", data: "one" }, { server: server.name, query: "workflowView:list", data: "one" }]);
+  await answer("two");
+
+  const second = launch(first.saved);
+  second.signIn();
+  expect([...second.run(() => second.live.getServers())]).toEqual([server.name]);
+  expect(second.read(server).read()).toEqual(LiveRead.Saved({ data: "two" }));
+  expect(second.heard).toEqual([]);
+  second.run(() => second.live.forgetServer(server.name));
+  expect([...second.run(() => second.live.getServers())]).toEqual([server.name]);
+  expect([...launch(second.saved).saved.keys()].join()).not.toContain("organization");
 });
 
 test("storage that fails costs the saved copy, not the page", async () => {

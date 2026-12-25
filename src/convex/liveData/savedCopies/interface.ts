@@ -27,6 +27,8 @@ export interface ISavedCopies {
   get(name: CopyName): Effect.fn.Return<Option.Option<Value>>;
   save(name: CopyName, value: Value): Effect.fn.Return<void>;
   remove(name: CopyName): Effect.fn.Return<void>;
+  /** The servers this account has saved copies of. */
+  getSavedServers(): Effect.fn.Return<ReadonlyArray<string>>;
   removeServer(server: string): Effect.fn.Return<void>;
   /** Deletes every copy and saves none until an account is opened. */
   close(): Effect.fn.Return<void>;

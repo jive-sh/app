@@ -168,3 +168,22 @@ test("an organization that refuses the account shows the refusal and deletes tha
     expect(pageErrors).toEqual([]);
   })));
 }, 60_000);
+
+test("leaving an organization with its workflow open closes the page and deletes that organization's copies", async () => {
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { page, pageErrors, server } = yield* openWorkflow();
+    const ofOrganization = (entries: ReadonlyArray<string>) => entries.filter((entry) => entry.includes("/organization=3A"));
+    expect(ofOrganization(yield* inBrowser("read what is saved", () => readSaved(page))).length).toBeGreaterThan(0);
+    server.leftOrganization = true;
+    yield* inBrowser("hear that the organization is gone", async () => {
+      await leaveAndReturn(page);
+      await page.locator(".jive-activity").waitFor({ state: "detached" });
+      // Nothing still being read may save its answer again.
+      await page.waitForTimeout(1_000);
+    });
+    const left = yield* inBrowser("read what is left", () => readSaved(page));
+    expect(ofOrganization(left)).toEqual([]);
+    expect(left.filter((entry) => entry.includes("organizations=3Alist"))).not.toEqual([]);
+    expect(pageErrors).toEqual([]);
+  })));
+}, 60_000);

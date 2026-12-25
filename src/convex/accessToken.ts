@@ -53,7 +53,7 @@ export type AccessTokenAnswer = Data.TaggedEnum<{
 }>;
 const AccessTokenAnswer = Data.taggedEnum<AccessTokenAnswer>();
 
-export const toAccessTokenAnswer = (request: RequestAccessToken): Effect.Effect<AccessTokenAnswer> => Effect.match(Effect.gen(request), {
+export const toAccessTokenAnswer = (request: Effect.Effect<AccessToken, TokenDenied | AccessTokenUnreachable>): Effect.Effect<AccessTokenAnswer> => Effect.match(request, {
   onSuccess: (accessToken) => AccessTokenAnswer.Granted({ accessToken }),
   onFailure: (error): AccessTokenAnswer => pipe(
     Match.value(error),

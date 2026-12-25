@@ -1,11 +1,10 @@
 import { convexToJson, jsonToConvex, type JSONValue } from "convex/values";
 import { Effect, Layer, Option, pipe, Schema } from "effect";
-import { KeyValueStore, prefix } from "effect/persistence/KeyValueStore";
+import { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { Value } from "../../functions";
 import resultShapes from "../resultShapes.json";
 import { SavedCopies, type CopyName, type ISavedCopies, type Owner } from "./interface";
 
-const FOLDER = "live-data/";
 const OWNER_KEY = "owner";
 
 const SavedOwner = Schema.fromJsonString(Schema.Struct({ username: Schema.String, createdAt: Schema.Number }));
@@ -18,8 +17,10 @@ const getResultShape = (query: string) => Option.fromUndefinedOr(shapes.get(quer
 
 /** A part of a key as a file name. `encodeURIComponent` never writes "=", so two parts never share a name. */
 const segment = (part: string) => encodeURIComponent(part).replaceAll("%", "=");
+const partOf = (name: string) => decodeURIComponent(name.replaceAll("=", "%"));
 
-const serverKey = (owner: Owner, server: string) => `${segment(`${owner.createdAt} ${owner.username}`)}/${segment(server)}/`;
+const ownerKey = (owner: Owner) => `${segment(`${owner.createdAt} ${owner.username}`)}/`;
+const serverKey = (owner: Owner, server: string) => `${ownerKey(owner)}${segment(server)}/`;
 
 /** The session token is an argument of many queries and never part of a key. */
 function keyOf(owner: Owner, { server, query, args }: CopyName): string {
@@ -75,6 +76,13 @@ class SavedCopiesImpl implements ISavedCopies {
     if (Option.isSome(this.maybeOwner)) yield* ignoringFailure(this.store.remove(keyOf(this.maybeOwner.value, name)));
   }
 
+  *getSavedServers() {
+    if (Option.isNone(this.maybeOwner)) return [];
+    const folder = ownerKey(this.maybeOwner.value);
+    const keys = yield* pipe(Effect.option(this.store.keys), Effect.map(Option.getOrElse(() => [])));
+    return [...new Set(keys.filter((key) => key.startsWith(folder)).map((key) => partOf(key.slice(folder.length).split("/")[0])))];
+  }
+
   *removeServer(server: string) {
     if (Option.isSome(this.maybeOwner)) yield* ignoringFailure(this.store.clearPrefix(serverKey(this.maybeOwner.value, server)));
   }
@@ -94,5 +102,5 @@ class SavedCopiesImpl implements ISavedCopies {
 }
 
 export const SavedCopiesLive = Layer.effect(SavedCopies, Effect.gen(function* () {
-  return new SavedCopiesImpl(prefix(yield* KeyValueStore, FOLDER));
+  return new SavedCopiesImpl(yield* KeyValueStore);
 }));

@@ -6,6 +6,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { Effect, Exit, Scope } from "effect";
 import { resolve } from "node:path";
 import { inBrowser, openWebsiteInBrowser, type WebsiteInBrowser } from "./support/browser";
+import { isOrganizationRefused } from "../src/problem";
 import { FAKE_TEAM, addPasskeyRow, fakeProjects, grantPlatformAdmin, publishOrganizationSample, seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
 import { MACHINE_IP_ADDRESS, claimSignatureOf, createMachineKey, openMachineSignInRequest, type MachineKey, type MachineSignInRequest } from "./support/machine";
 import { publishUsage } from "./support/usage";
@@ -129,6 +130,12 @@ test("creating an account on the login page lands on the home page, which shows 
   expect(publicKey).toMatch(/^ssh-ed25519 [A-Za-z0-9+/]+=* jive\.sh$/);
   yield* openKeychain();
   expect(yield* shownPublicKey()).toBe(publicKey);
+
+  // The app deletes an organization's saved copies on these two answers, which it can only tell by their words.
+  const isRefusedFor = (sessionToken: string) => Effect.promise(() =>
+    server.action(api.organizations.accessToken, { sessionToken, organization: "not-a-member" }).then(() => false, isOrganizationRefused));
+  expect(yield* isRefusedFor(token!)).toBe(true);
+  expect(yield* isRefusedFor("jive_no_such_session")).toBe(true);
 }));
 
 test("Copy puts the whole key line on the clipboard", Effect.gen(function* () {

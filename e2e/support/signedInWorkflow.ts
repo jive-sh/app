@@ -39,7 +39,7 @@ export const openSignedIn = Effect.fn(function* (path: string) {
   });
   /** What the servers say now. A test changes it while the page is open. */
   const server = {
-    offline: false, sessionEnded: false, refusesOrganization: false, waiting: 0, tokenSeconds: 3_600, tokensAsked: 0,
+    offline: false, sessionEnded: false, refusesOrganization: false, leftOrganization: false, waiting: 0, tokenSeconds: 3_600, tokensAsked: 0,
     /** How far the clock has moved on while the page was suspended. */
     suspendedFor: 0,
   };
@@ -59,7 +59,7 @@ export const openSignedIn = Effect.fn(function* (path: string) {
       case "accounts:me": return server.sessionEnded ? null : { username: args?.sessionToken, createdAt: 0, passkeys: [] };
       case "accounts:preferences": return { appearance: "light", tabStyle: "flat" };
       case "linkedDevices:list": return { activeWithinMs: 300_000, devices: [] };
-      case "organizations:list": return [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
+      case "organizations:list": return server.leftOrganization ? [] : [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
       case "organizations:requiredResources": return [];
       case "organizationMemberships:list": return { role: "member", users: [] };
       case "organizations:accessToken": return accessToken({ number: ++server.tokensAsked, seconds: server.tokenSeconds, now: Date.now() + server.suspendedFor });
@@ -108,7 +108,7 @@ export const openSignedIn = Effect.fn(function* (path: string) {
       }
       const refuse = (reason: string) => route.fulfill({ status: 200, headers, json: { status: "error", errorData: reason, errorMessage: reason, logLines: [] } });
       if (server.sessionEnded && name === "organizations:list") return await refuse(SESSION_ENDED);
-      if (server.refusesOrganization && name === "organizations:accessToken") return await refuse(NOT_A_MEMBER);
+      if ((server.refusesOrganization || server.leftOrganization) && name === "organizations:accessToken") return await refuse(NOT_A_MEMBER);
       if (ofOrganizationServer(name) && request.headers()["x-jive-fixture-token"] === undefined) return await refuse("Not a member");
       const value = answer(name, body?.args?.[0]);
       if (value === undefined) return await route.abort();

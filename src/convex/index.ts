@@ -1,5 +1,5 @@
 import { api } from "@jive-sh/server-client";
-import { Effect, Layer, ManagedRuntime, Option, pipe } from "effect";
+import { Effect, Layer, ManagedRuntime, Option, pipe, Schema } from "effect";
 import { isOrganizationRefused, isSessionEnded, Problem } from "../problem";
 import { serverWithoutRenewal } from "../server";
 import type { Organization } from "../session";
@@ -7,22 +7,45 @@ import { endSession, onSessionChanged, readSessionToken } from "../sessionState"
 import { toAccessTokenAnswer, type AccessToken, type AccessTokenAnswer, type RequestAccessToken } from "./accessToken";
 import { DiagramClient } from "./diagramClient";
 import { AccessTokenRefused, AccessTokenUnreachable, NoSession } from "./errors";
-import { ConvexError, makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "./functions";
+import { JIVE } from "./coreServer";
+import { ConvexError, getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType, type Value } from "./functions";
 import { deviceStore } from "./liveData/deviceStore";
 import { LiveDataLive } from "./liveData/impl";
-import { LiveData, QueryErrors } from "./liveData/interface";
+import { AnswerListener, LiveData } from "./liveData/interface";
 import { SavedCopiesLive } from "./liveData/savedCopies/impl";
 import { SignedInServersLive } from "./signedInServers/impl";
-import { ServerAccess, ServerAddress, SignedInServers, type SignedInServer } from "./signedInServers/interface";
+import {
+  isOrganizationServerName, organizationServerName, ServerAccess, ServerAddress, SignedInServers, type SignedInServer,
+} from "./signedInServers/interface";
 
 /**
  * The app's one way to Convex. Pages read through `hooks.ts` and call a server's mutations and actions through here;
  * `server.ts` does the same for Jive's own server. Nothing else imports Convex.
  */
 
-/** An ended session closes the app, whichever query heard of it. */
-const QueryErrorsLive = Layer.succeed(QueryErrors, {
-  *answered({ error, args: { sessionToken } }) {
+/** The account may no longer read this server, so its token and its copies go, in memory and on the device. */
+function* loseServer(name: string): Effect.fn.Return<void> {
+  yield* signedInServers.close(name);
+  yield* liveData.forgetServer(name);
+}
+
+const ListedOrganizations = Schema.Array(Schema.Struct({ name: Schema.String }));
+
+/** Loses every organization that Jive's server no longer lists for this account. */
+function* keepOnlyListed(answer: Value): Effect.fn.Return<void> {
+  const maybeListed = Schema.decodeUnknownOption(ListedOrganizations)(answer);
+  if (Option.isNone(maybeListed)) return;
+  const listed = new Set(maybeListed.value.map(({ name }) => organizationServerName(name)));
+  const lost = [...(yield* liveData.getServers())].filter((name) => isOrganizationServerName(name) && !listed.has(name));
+  for (const name of lost) yield* loseServer(name);
+}
+
+const AnswerListenerLive: Layer.Layer<AnswerListener> = Layer.succeed(AnswerListener, {
+  *answered({ server, query, data }) {
+    if (server === JIVE && query === getFunctionName(api.organizations.list)) yield* keepOnlyListed(data);
+  },
+  /** An ended session closes the app, whichever query heard of it. */
+  *failed({ error, args: { sessionToken } }) {
     if (typeof sessionToken === "string" && isSessionEnded(error)) yield* Effect.sync(() => void endSession(sessionToken));
   },
 });
@@ -58,7 +81,7 @@ const runtime = ManagedRuntime.make(pipe(
   Layer.provide(ServerAccessLive),
   Layer.provideMerge(LiveDataLive),
   Layer.provide(Layer.provide(SavedCopiesLive, deviceStore)),
-  Layer.provide(QueryErrorsLive),
+  Layer.provide(AnswerListenerLive),
 ));
 
 export const liveData = runtime.runSync(Effect.gen(function* () { return yield* LiveData; }));
@@ -111,6 +134,12 @@ export const reconnectToOrganization = (organization: OrganizationAddress): void
 export const openDiagramClient = (address: { readonly organization: string; readonly url: string }) =>
   new DiagramClient({ url: address.url, server: signedInServerAt(ServerAddress.Organization(address)), onClose: () => {} });
 
-/** A token for a diagram in the app's webview, which can't read the session. The webview asks over Expo's bridge. */
+/**
+ * A token for a diagram in the app's webview, which can't read the session. The webview asks over Expo's bridge. It has no
+ * copies of its own, so a refusal it hears of deletes the app's.
+ */
 export const accessTokenFor = (address: { readonly organization: string; readonly url: string }): Promise<AccessTokenAnswer> =>
-  Effect.runPromise(toAccessTokenAnswer(() => requestToken(ServerAddress.Organization(address))));
+  Effect.runPromise(toAccessTokenAnswer(pipe(
+    Effect.gen(() => requestToken(ServerAddress.Organization(address))),
+    Effect.tapErrorTag("AccessTokenRefused", () => Effect.gen(() => loseServer(organizationServerName(address.organization)))),
+  )));

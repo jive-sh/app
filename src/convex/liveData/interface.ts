@@ -30,7 +30,9 @@ export interface ILiveData {
   getSavedAnswer(name: CopyName): Effect.fn.Return<Option.Option<Value>>;
   /** Deletes every copy, in memory and on the device, and ends every subscription. */
   forget(): Effect.fn.Return<void>;
-  /** Deletes the copies of a server that refused the account. */
+  /** Every server with a copy here, in memory or saved, those of earlier launches included. */
+  getServers(): Effect.fn.Return<ReadonlySet<string>>;
+  /** Deletes the copies of a server the account may no longer read. */
   forgetServer(server: string): Effect.fn.Return<void>;
   /** Deletes the copies no component reads now, so the next one starts from the server's answer. */
   forgetUnread(): Effect.fn.Return<void>;
@@ -40,11 +42,12 @@ export interface ILiveData {
 }
 export class LiveData extends Context.Service<LiveData, ILiveData>()("LiveData") {}
 
-/** Hears of each error a server answers a live query with, so an ended session can close the app. */
-export interface IQueryErrors {
-  answered(failure: { readonly error: Error; readonly args: LiveCall["args"] }): Effect.fn.Return<void>;
+/** Hears what servers answer as they answer it, never a saved copy, for what an answer means beyond its own query. */
+export interface IAnswerListener {
+  answered(answer: { readonly server: string; readonly query: string; readonly data: Value }): Effect.fn.Return<void>;
+  failed(failure: { readonly error: Error; readonly args: LiveCall["args"] }): Effect.fn.Return<void>;
 }
-export class QueryErrors extends Context.Service<QueryErrors, IQueryErrors>()("QueryErrors") {}
+export class AnswerListener extends Context.Service<AnswerListener, IAnswerListener>()("AnswerListener") {}
 
 /** How long a query stays live after its last component leaves, so coming back finds it current. Its copy stays. */
 export const SubscriptionLinger = Context.Reference<Duration.Duration>("SubscriptionLinger", { defaultValue: () => Duration.minutes(5) });

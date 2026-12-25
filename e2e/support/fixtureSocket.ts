@@ -146,7 +146,7 @@ export function installFixtureSocket({ origin }: { origin: string }) {
         if (message.value !== undefined && expired(message.value)) {
           return this.publish({ type: "AuthError", error: "Token expired", baseVersion: message.baseVersion, authUpdateAttempted: true });
         }
-        this.token =message.tokenType === "User" ? message.value : undefined;
+        this.token = message.tokenType === "User" ? message.value : undefined;
         this.transition([], { identity: message.baseVersion + 1 });
         this.refresh();
       });

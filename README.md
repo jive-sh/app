@@ -179,7 +179,8 @@ answered with one of four cases.
 Each query and its arguments has one subscription and one copy, however many components read it. The copy outlives them.
 The subscription ends five minutes after the last one leaves (`SubscriptionLinger`). Copies are saved on the device under
 the account, the server, the query and its arguments, without the session token. They are deleted when the session ends or
-another account signs in, and an organization's when Jive's server refuses the account a token for it. An error a server
+another account signs in. An organization's are deleted when Jive's server refuses the account a token for it, or when a
+live `organizations:list` no longer names it. An error a server
 answers deletes that query's copy.
 
 `{ cache: false }` keeps an answer only while a component shows it and never saves it. Sign-in requests, a device's

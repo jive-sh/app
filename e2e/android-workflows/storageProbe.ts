@@ -7,7 +7,7 @@ import { deviceStore } from "../../src/convex/liveData/deviceStore";
  * Only in the fixture's build. Reads the app's store and an asynchronous one during the same first run of its code, and
  * writes to Android's log what each had by then. A page can show a saved copy at once only if its store answers at once.
  */
-const KEY = "storage-probe/value";
+const KEY = "storage-probe/a=20name";
 
 const atOnce = <A>(read: Exit.Exit<A, unknown>) => Exit.isSuccess(read) ? { answered: true, value: read.value } : { answered: false };
 
@@ -15,7 +15,7 @@ const synchronous = Effect.runSyncExit(Effect.provide(Effect.gen(function* () {
   const store = yield* KeyValueStore;
   const fromLastLaunch = (yield* store.get(KEY)) ?? "nothing";
   yield* store.set(KEY, "saved");
-  return { fromLastLaunch, justWritten: yield* store.get(KEY) };
+  return { fromLastLaunch, justWritten: yield* store.get(KEY), listed: (yield* store.keys).includes(KEY) };
 }), deviceStore));
 const asynchronous = Effect.runSyncExit(Effect.promise(() => SecureStore.getItemAsync("jive.storageProbe")));
 

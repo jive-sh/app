@@ -3,10 +3,11 @@ import { KeyValueStore, KeyValueStoreError, makeStringOnly } from "effect/persis
 import { Directory, File, Paths } from "expo-file-system";
 
 /**
- * The app's store: one file per key in Jive's private cache folder, which no other app can read, Android's backup
- * leaves out and the system may empty when storage runs low. Every call is synchronous, so a saved copy is there the
- * first time a page is drawn. A key is a path of file-safe names, and a prefix names a folder.
+ * The app's store: one file per key in a folder of its own in Jive's private cache, which no other app can read,
+ * Android's backup leaves out and the system may empty when storage runs low. Every call is synchronous, so a saved copy
+ * is there the first time a page is drawn. A key is a path of file-safe names, and a prefix names a folder.
  */
+const getFolder = () => new Directory(Paths.cache, "live-data");
 
 const attempt = <A>(method: string, run: () => A) =>
   Effect.try({ try: run, catch: (cause) => new KeyValueStoreError({ method, message: "The device's storage failed", cause }) });
@@ -14,27 +15,26 @@ const attempt = <A>(method: string, run: () => A) =>
 const filesIn = (folder: Directory): ReadonlyArray<File> =>
   folder.exists ? folder.list().flatMap((entry) => entry instanceof Directory ? filesIn(entry) : [entry]) : [];
 
+const removeFolder = (folder: Directory) => { if (folder.exists) folder.delete(); };
+
 export const deviceStore = Layer.succeed(KeyValueStore, makeStringOnly({
   get: (key) => attempt("get", () => {
-    const file = new File(Paths.cache, key);
+    const file = new File(getFolder(), key);
     // Effect's KeyValueStore wants a missing value this way.
     return Option.getOrUndefined(file.exists ? Option.some(file.textSync()) : Option.none());
   }),
   set: (key, value) => attempt("set", () => {
-    const file = new File(Paths.cache, key);
+    const file = new File(getFolder(), key);
     file.create({ intermediates: true, overwrite: true });
     file.writeSync(value);
   }),
   remove: (key) => attempt("remove", () => {
-    const file = new File(Paths.cache, key);
+    const file = new File(getFolder(), key);
     if (file.exists) file.delete();
   }),
-  clearPrefix: (prefix) => attempt("clearPrefix", () => {
-    const folder = new Directory(Paths.cache, prefix);
-    if (folder.exists) folder.delete();
-  }),
-  // The cache folder is shared with Android and Expo, so only a prefix of it may be listed or cleared.
-  clear: Effect.fail(new KeyValueStoreError({ method: "clear", message: "Clear a prefix instead" })),
-  keys: attempt("keys", () => filesIn(Paths.cache).map(({ uri }) => uri.slice(Paths.cache.uri.length + 1))),
-  size: attempt("size", () => filesIn(Paths.cache).length),
+  clearPrefix: (prefix) => attempt("clearPrefix", () => removeFolder(new Directory(getFolder(), prefix))),
+  clear: attempt("clear", () => removeFolder(getFolder())),
+  // A folder's address ends in a slash, and an address escapes characters a key has as they are.
+  keys: attempt("keys", () => filesIn(getFolder()).map(({ uri }) => decodeURIComponent(uri.slice(getFolder().uri.length)))),
+  size: attempt("size", () => filesIn(getFolder()).length),
 }));

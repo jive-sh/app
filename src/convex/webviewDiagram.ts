@@ -19,7 +19,7 @@ export function openWebviewDiagramClient({ organization, url, getAccessToken }: 
     *requestToken() {
       return yield* fromAccessTokenAnswer(yield* Effect.tryPromise({ try: getAccessToken, catch: (cause) => new AccessTokenUnreachable({ cause }) }));
     },
-    // The app asked for the token, so it has already deleted what the refusal covers.
+    // The app asked for the token (`accessTokenFor`) and deleted its copies when it was refused. There are none here.
     refused: function* () {},
   }));
   return new DiagramClient({ url, server, onClose: () => { Effect.runFork(Effect.gen(() => server.close())); } });

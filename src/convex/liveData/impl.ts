@@ -5,7 +5,7 @@ import { AtomRegistry, layer as atomRegistryLive } from "effect/reactivity/AtomR
 import { getFunctionName, type Value } from "../functions";
 import { hasData, LiveRead } from "../liveRead";
 import { Answer, type LiveServer } from "../liveServer";
-import { LiveData, QueryErrors, SubscriptionLinger, type ILiveData, type IQueryErrors, type LiveQuery, type LiveRequest } from "./interface";
+import { LiveData, AnswerListener, SubscriptionLinger, type ILiveData, type IAnswerListener, type LiveQuery, type LiveRequest } from "./interface";
 import { SavedCopies, type CopyName, type ISavedCopies, type Owner } from "./savedCopies/interface";
 
 interface Entry extends LiveQuery {
@@ -22,7 +22,7 @@ class LiveDataImpl implements ILiveData {
 
   constructor(
     private readonly copies: ISavedCopies,
-    private readonly errors: IQueryErrors,
+    private readonly listener: IAnswerListener,
     private readonly registry: AtomRegistry,
     private readonly linger: Duration.Duration,
   ) {}
@@ -64,6 +64,10 @@ class LiveDataImpl implements ILiveData {
     for (const listener of [...this.listeners]) listener();
   }
 
+  *getServers() {
+    return new Set([...[...this.servers.keys()].map(({ name }) => name), ...(yield* this.copies.getSavedServers())]);
+  }
+
   *forgetServer(name: string) {
     yield* this.copies.removeServer(name);
     for (const [server, entries] of this.servers) {
@@ -91,7 +95,7 @@ class LiveDataImpl implements ILiveData {
   };
 
   private *newEntry({ server, query, args, cache }: LiveRequest, dropped: () => void): Effect.fn.Return<Entry> {
-    const { copies, errors, registry } = this;
+    const { copies, listener, registry } = this;
     const name: CopyName = { server: server.name, query: getFunctionName(query), args };
     const last = make<LiveRead<Value>>(LiveRead.Loading());
     const copy = cache ? keepAlive(last) : last;
@@ -107,14 +111,14 @@ class LiveDataImpl implements ILiveData {
         const shown = registry.get(copy);
         // A new connection answers every query again. The same answer stays the same object, so nothing is drawn again for it.
         const known = hasData(shown) && Equal.equals(shown.data, data);
-        if (known && shown._tag === "Live") return;
-        registry.set(copy, LiveRead.Live({ data: known ? shown.data : data }));
+        if (!known || shown._tag !== "Live") registry.set(copy, LiveRead.Live({ data: known ? shown.data : data }));
         if (cache && !known) yield* copies.save(name, data);
+        yield* listener.answered({ server: name.server, query: name.query, data });
       }),
       Failed: Effect.fn(function* ({ error }) {
         registry.set(copy, LiveRead.Failed({ error }));
         if (cache) yield* copies.remove(name);
-        yield* errors.answered({ error, args });
+        yield* listener.failed({ error, args });
       }),
       Unavailable: ({ error }) => Effect.sync(() => {
         noLongerLive();
@@ -154,5 +158,5 @@ class LiveDataImpl implements ILiveData {
 }
 
 export const LiveDataLive = Layer.provide(Layer.effect(LiveData, Effect.gen(function* () {
-  return new LiveDataImpl(yield* SavedCopies, yield* QueryErrors, yield* AtomRegistry, yield* SubscriptionLinger);
+  return new LiveDataImpl(yield* SavedCopies, yield* AnswerListener, yield* AtomRegistry, yield* SubscriptionLinger);
 })), atomRegistryLive);

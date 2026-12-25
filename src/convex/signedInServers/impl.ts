@@ -1,11 +1,6 @@
 import { Effect, Layer, Option } from "effect";
-import { ServerAccess, ServerAddress, SignedInServers, type IServerAccess, type ISignedInServers, type SignedInServer } from "./interface";
+import { ServerAccess, serverNameOf, SignedInServers, type ServerAddress, type IServerAccess, type ISignedInServers, type SignedInServer } from "./interface";
 import { makeSignedInServer } from "./signedInServer";
-
-const nameOf = ServerAddress.$match({
-  Organization: ({ organization }) => `organization:${organization}`,
-  Billing: () => "billing",
-});
 
 interface Known {
   readonly url: string;
@@ -18,7 +13,7 @@ class SignedInServersImpl implements ISignedInServers {
   constructor(private readonly access: IServerAccess) {}
 
   *get(address: ServerAddress) {
-    const name = nameOf(address);
+    const name = serverNameOf(address);
     const maybeKnown = Option.fromUndefinedOr(this.known.get(name));
     if (Option.isSome(maybeKnown)) {
       if (maybeKnown.value.url === address.url) return maybeKnown.value.server;
@@ -29,6 +24,11 @@ class SignedInServersImpl implements ISignedInServers {
     });
     this.known.set(name, { url: address.url, server });
     return server;
+  }
+
+  *close(name: string) {
+    const maybeKnown = Option.fromUndefinedOr(this.known.get(name));
+    if (Option.isSome(maybeKnown)) yield* maybeKnown.value.server.close();
   }
 
   *closeAll() {

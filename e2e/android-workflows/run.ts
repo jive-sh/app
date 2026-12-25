@@ -738,10 +738,10 @@ async function checkKept(appearance: "light" | "dark") {
   await capture(appearance + "-kept-live");
   // The last launch's line.
   const probe = [...(await text("logcat", "-d")).matchAll(/JIVE_STORAGE_PROBE (\{.*\})/g)].at(-1)?.[1];
-  const storage = probe === undefined ? undefined : JSON.parse(probe) as { synchronous: { answered: boolean; value?: { fromLastLaunch: string } }; asynchronous: { answered: boolean } };
+  const storage = probe === undefined ? undefined : JSON.parse(probe) as { synchronous: { answered: boolean; value?: { fromLastLaunch: string; listed: boolean } }; asynchronous: { answered: boolean } };
   await record("process ended", { storage, shownWithoutServers, drawnWithinMs, spinner: spinning(launched), live: live !== undefined && drawsInFrame(live), marks },
     shownWithoutServers && marks?.document === true && live !== undefined && drawsInFrame(live)
-      && storage?.synchronous.value?.fromLastLaunch === "saved" && !storage.asynchronous.answered);
+      && storage?.synchronous.value?.fromLastLaunch === "saved" && storage.synchronous.value.listed && !storage.asynchronous.answered);
 
   const failed = results.filter(({ ok }) => !ok).map(({ check }) => check);
   if (failed.length > 0) throw new Error("The open workflow was not kept: " + failed.join(", ") + ". " + JSON.stringify(results));
