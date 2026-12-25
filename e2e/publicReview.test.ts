@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { checkEntry, checkOutcomes, checkTrace, checkFreePan, checkFullscreen, checkLinkedPanes, checkRecenter, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
+import { checkEntry, checkOutcomes, checkTrace, checkFreePan, checkFullscreen, checkLinkedPanes, checkEndpoints, checkKeyOverlay, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
 import { serveWebsite } from "./support/website";
 
 /** `/review/skill-refinement` with no session and no server: today's and the proposed skill refinement, drawn and compared. */
@@ -56,18 +56,13 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         return bounds.left >= 0 && bounds.right <= innerWidth;
       })).toBe(true);
       await shot("activity");
-      const key = activity.getByRole("button", { name: "Key", exact: true });
-      await key.click();
-      await activity.locator("#key .outcome > svg > path").waitFor();
-      await activity.locator("#key").getByText("Outcome", { exact: true }).waitFor();
-      await activity.locator("#key .merge-icon polygon").waitFor();
-      await key.click();
+      await checkKeyOverlay(activity, shot, false);
       await checkEntry(canvas);
       await checkFreePan(canvas);
       await zoom.getByRole("button", { name: "Zoom out" }).press("Enter");
       expect((await viewportOf(canvas)).scale).toBeLessThan(1);
       await canvas.press("ArrowDown");
-      const clipped = await checkRecenter(activity);
+      const clipped = await checkEndpoints(activity);
       if (width === 390) expect(clipped).toBe(true);
       await reset.press("Space");
       expect(await reset.textContent()).toBe("100%");
@@ -102,8 +97,8 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await checkTrace({ card: ab, scheme });
       await zoom.getByRole("button", { name: "Zoom in" }).click();
       await checkTrace({ card: ab, scheme });
-      await checkRecenter(activity);
-      await shot("recentered");
+      await checkEndpoints(activity);
+      await shot("endpoint");
       await reset.click();
       await checkEntry(canvas);
       expect((await viewportOf(canvas)).scale).toBeCloseTo(1, 2);

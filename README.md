@@ -98,19 +98,22 @@ outcome with the keyboard to trace the route.
 
 For workflows that declare model groups, **Model groups** below the diagram lists the models in preference
 order. **Step assignments** shows each step’s group and the active choice for new tasks. Both sections are
-read-only. Hover over, focus or tap a model icon to see its position, connector and remaining allowance by
-subscription window. Press **Escape** to dismiss the tooltip. Two accounts offering the same model have
+read-only. On each task, the first choice sits at the top left with smaller fallback icons below it.
+Hover over, focus or tap the stack to highlight the group and see its models, connectors and remaining
+allowance by subscription window in one table. Press **Escape** to dismiss it. Two accounts offering the same model have
 separate icons. Only the current installed version receives authorized connector names, allowances and active
 choices from the organization. Proposals and public reviews use the published definitions alone.
 
 Drag anywhere inside the diagram, including empty space, to pan past any edge. The dotted background moves with
 the graph. With the diagram in focus, use the arrow keys to pan. Pinch, turn the mouse wheel or use **Zoom in**
-and **Zoom out** to change the scale from 20% to 400%. Select **Recenter** to center the workflow in the visible
-part of the diagram at your current zoom. Select the percentage or press **Home** or **0** to return to the start
+and **Zoom out** to change the scale from 20% to 400%. Select the filled circle to center the next start or the
+ringed circle to center the next end in the visible canvas. Each button cycles through its own symbols at the
+current zoom. Select the percentage or press **Home** or **0** to return to the start
 at 100%. Drag beside the diagram to scroll the page. In **Side by side**, dragging moves both diagrams.
-Zoom, **Recenter** and reset affect only the diagram you use.
+Zoom, start and end navigation, and reset affect only the diagram you use.
 
-Choose **Expand workflow** to fill the screen with the canvas. Keep working at the same zoom with the same
+Open **Key** to read the symbols over the canvas while the diagram stays in place. The key scrolls independently.
+Choose **Expand workflow** to fill the space between the system bars. Keep working at the same zoom with the same
 path highlighted. Use **Exit fullscreen** at the top right, **Escape** in a browser or **Back** on Android
 to return to the page.
 
@@ -184,11 +187,12 @@ the version line. It saves what the page looked like at each of those steps to
 `.e2e/screenshots/`. On a laptop run it with `HOME` set to a scratch folder (`.e2e-home` is gitignored).
 
 The **Workflows diagram on Android** job runs on pushes to `main` and `check/` branches, on pull requests and
-on manual runs. It builds one fixture APK and over-the-air update from `e2e/android-workflows/`. On a
-412 × 915 dp emulator it opens the released `commentAnswering` graph in dark mode, force-stops the app and
-checks that it reopens on that workflow in light mode with model groups added. Each launch checks the update ID,
+on manual runs. It builds one fixture APK and over-the-air update from `e2e/android-workflows/`. It opens the
+released `commentAnswering` graph in dark mode with three-button navigation, force-stops the app and
+checks that it reopens on that workflow in light mode with gesture navigation and model groups added.
+The test compares the fullscreen canvas with the system bar bounds Android reports. Each launch checks the update ID,
 the first visible step and its connections, **In progress**, **Finished**, **Average**, path selection, fullscreen,
-pan, zoom, **Recenter** and scrolling beside the diagram. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
+pan, zoom, the key overlay, start and end navigation and scrolling beside the diagram. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
 artifact. A failure stops deploy planning and deployment.
 
 The pipeline audit runs the public review and organization workflow browser tests against the web export

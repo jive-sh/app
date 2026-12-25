@@ -117,7 +117,8 @@ interface DrawnDiagram {
   entryVisible: boolean;
   hasRuntime: boolean;
   canvas?: { width: number; height: number; left: number; top: number; bottom: number };
-  graphCenter?: { x: number; y: number };
+  startCenter?: { x: number; y: number };
+  endCenter?: { x: number; y: number };
   entry: { x: number; y: number };
   startOffset: number;
   nativeScroll: boolean;
@@ -126,7 +127,12 @@ interface DrawnDiagram {
   exitFullscreen?: { x: number; y: number };
   fullscreen: boolean;
   zoomIn?: { x: number; y: number };
-  recenter?: { x: number; y: number };
+  nextStart?: { x: number; y: number };
+  nextEnd?: { x: number; y: number };
+  key?: { x: number; y: number };
+  keyOpen: boolean;
+  keyBottom?: number;
+  groupOpen: boolean;
   resetZoom?: { x: number; y: number };
   average?: { x: number; y: number };
   statistic?: string;
@@ -160,21 +166,30 @@ async function inspectDiagram(revealActiveModel = false): Promise<DrawnDiagram |
     "const expand = center('button.expand[aria-label=\"Expand workflow\"]');",
     "const exitFullscreen = center('button.exit-fullscreen[aria-label=\"Exit fullscreen\"]');",
     "const fullscreen = !!scroller?.closest('dialog.fullscreen[open]');",
-    "const recenter = center('button.recenter');",
+    "const nextStart = center('button.next-start');",
+    "const nextEnd = center('button.next-end');",
+    "const key = center('button.key-toggle');",
+    "const legend = root?.querySelector('#key:not([hidden])');",
+    "const keyOpen = !!root?.querySelector('button.key-toggle[aria-expanded=true]') && !!legend;",
+    "const keyBottom = legend && legend.scrollHeight > legend.clientHeight ? legend.getBoundingClientRect().bottom : undefined;",
     "const resetZoom = center('button[aria-label=\"Reset zoom\"]');",
     "const average = center('button[data-stat=average]');",
     "const statistic = root?.querySelector('[data-control=stat] [aria-pressed=true]')?.textContent;",
     "const light = !!root?.querySelector('.editor.light');",
     "const panels = root?.querySelector('.canvas + .model-panels');",
     "const hasPanels = !!panels?.querySelector('#model-groups, #step-assignments');",
-    "const badges = flow?.querySelectorAll('[data-step=answer] .badges > button.model');",
-    revealActiveModel ? "badges?.[1]?.focus({ preventScroll: true }); badges?.[1]?.click();" : "",
+    "const stack = flow?.querySelector('[data-step=answer] .badges > button.model-stack');",
+    "const badges = stack?.querySelectorAll('.model');",
+    revealActiveModel ? "stack?.focus({ preventScroll: true }); stack?.click();" : "",
+    "const rows = root?.querySelectorAll('#hint table tbody tr');",
+    "const groupOpen = !!(rows?.length === 2 && rows[1].getAttribute('aria-current') === 'true'",
+    "&& rows[1].textContent.includes('Second account') && rows[1].textContent.includes('62.5% remaining'));",
     "const glyph = badge => badge.querySelector('.glyph[data-symbol=anthropic] > svg > path');",
     "const grouped = !!(badges?.length === 2 && badges[1].dataset.active === 'true' && !badges[0].dataset.active",
     "&& glyph(badges[1])?.getBoundingClientRect().width > 0 && glyph(badges[0])?.getAttribute('d')",
     "&& glyph(badges[1]).getAttribute('d') === glyph(badges[0]).getAttribute('d')",
-    "&& badges[1].getAttribute('aria-label')?.includes('claude-opus-5-5')",
-    "&& badges[1].getAttribute('aria-label')?.includes('Second account')",
+    "&& badges[0].getBoundingClientRect().bottom <= badges[1].getBoundingClientRect().top",
+    "&& stack.getAttribute('aria-label')?.includes('Writing') && stack.getAttribute('aria-label')?.includes('Second account')",
     "&& panels?.querySelector('.model-choice[aria-current=true] .model-connector')?.textContent === 'Second account'",
     "&& panels.querySelector('.model-choice[aria-current=true] .model-allowance')?.textContent.includes('62.5% remaining')",
     "&& panels.querySelector('#step-assignments .model-connector')?.textContent === 'Second account'",
@@ -217,8 +232,8 @@ async function inspectDiagram(revealActiveModel = false): Promise<DrawnDiagram |
     "&& rect.right > Math.max(0, canvas.left) && rect.left < Math.min(innerWidth, canvas.right); }).length : 0;",
     "return { url: location.href, ready: document.readyState, rootChildren: document.getElementById('root')?.childElementCount,",
     "hostOS: window.$$EXPO_DOM_HOST_OS, width: innerWidth, height: innerHeight, bodyHeight: document.body?.clientHeight,",
-    "zoomIn, recenter, average, statistic, light, hasPanels, grouped, hasOutcomes, mode, otherMode, entry: entry && { x: entry.left - canvas.left, y: entry.top - canvas.top },",
-    "graphCenter: center('.stage > .flow'), resetZoom, expand, exitFullscreen, fullscreen,",
+    "zoomIn, nextStart, nextEnd, key, keyOpen, keyBottom, groupOpen, average, statistic, light, hasPanels, grouped, hasOutcomes, mode, otherMode, entry: entry && { x: entry.left - canvas.left, y: entry.top - canvas.top },",
+    "startCenter: center('.stage > .flow .start'), endCenter: center('.stage > .flow .end'), resetZoom, expand, exitFullscreen, fullscreen,",
     "startOffset: start && start.left + start.width / 2 - canvas.left - canvas.width / 2,",
     "inputWire: inputWire && { x: inputWire.x, y: inputWire.y }, inputTraced,",
     "nativeScroll: !!(scroller && (scroller.scrollLeft || scroller.scrollTop || [style.overflowX, style.overflowY].some(v => v === 'auto' || v === 'scroll'))),",
@@ -256,21 +271,41 @@ async function requireDiagram({ ready, failure }: { ready: (frame: DrawnDiagram)
   return frame;
 }
 
-function graphCentered({ frame, visibleBottom, scale }: { frame: DrawnDiagram; visibleBottom: number; scale: number }) {
-  return frame.hasRuntime && !frame.nativeScroll && frame.scale === scale && frame.graphCenter !== undefined && frame.canvas !== undefined &&
-    Math.abs(frame.graphCenter.x - frame.canvas.left - frame.canvas.width / 2) < 1 &&
-    Math.abs(frame.graphCenter.y - (frame.canvas.top + Math.min(frame.canvas.bottom, visibleBottom)) / 2) < 1;
+function symbolCentered({ frame, visibleBottom, scale, symbol }: {
+  frame: DrawnDiagram; visibleBottom: number; scale: number; symbol: "startCenter" | "endCenter";
+}) {
+  const point = frame[symbol];
+  return frame.hasRuntime && !frame.nativeScroll && frame.scale === scale && point !== undefined && frame.canvas !== undefined &&
+    Math.abs(point.x - frame.canvas.left - frame.canvas.width / 2) < 1 &&
+    Math.abs(point.y - (frame.canvas.top + Math.min(frame.canvas.bottom, visibleBottom)) / 2) < 1;
+}
+
+// Read the OS bar edges independently of the app. The app's own header and scrolling page can also be inset twice.
+async function systemBounds(appearance: string): Promise<Bounds> {
+  const display = await shell("dumpsys", "window", "displays");
+  await Bun.write(evidence + appearance + "-display.txt", display);
+  const bar = (name: "statusBars" | "navigationBars") => {
+    const line = display.split("\n").find(row => row.includes("type=" + name + " ") && row.includes("visible=true"));
+    const frame = line?.match(/frame=(\[\d+,\d+\]\[\d+,\d+\])/i)?.[1];
+    const bounds = frame && boundsOf('bounds="' + frame + '"');
+    if (!bounds) throw new Error("No Android " + name + " bounds in " + line);
+    return bounds;
+  };
+  const status = bar("statusBars");
+  const navigation = bar("navigationBars");
+  return { left: status.left, right: status.right, top: status.bottom, bottom: navigation.top };
 }
 
 async function checkFullscreen({ appearance, xml, webView, traced }: {
   appearance: "light" | "dark"; xml: string; webView: Bounds; traced: DrawnDiagram;
 }) {
-  // Measure the usable Android screen before the header disappears, excluding both system bars.
+  const screen = await systemBounds(appearance);
   const header = boundsOf(xml.match(/<node [^>]*content-desc="Sections"[^>]*>/)?.[0] ?? "");
   const scroll = boundsOf(xml.match(/<node [^>]*class="android\.widget\.ScrollView"[^>]*>/)?.[0] ?? "");
-  if (!header || !scroll) throw new Error("Missing Android page bounds");
+  if (!header || !scroll || Math.abs(header.top - screen.top) > 1 || Math.abs(scroll.bottom - screen.bottom) > 1) {
+    throw new Error("Android page did not match its system bars: " + JSON.stringify({ screen, header, scroll }));
+  }
   const embedded = touchTarget({ view: webView, width: traced.width });
-  const screen = { ...scroll, top: header.top };
   const fills = (view: Bounds | undefined, target: Bounds) => view !== undefined &&
     Math.abs(view.top - target.top) <= 1 && Math.abs(view.bottom - target.bottom) <= 1 &&
     Math.abs(view.left - target.left) <= 1 && Math.abs(view.right - target.right) <= 1;
@@ -298,6 +333,16 @@ async function checkFullscreen({ appearance, xml, webView, traced }: {
     const expanded = touchTarget({ view, width: full.width });
     let scale = full.scale;
     if (exit === "button") {
+      if (!full.key || full.keyOpen) throw new Error("Expected a closed workflow key");
+      await expanded.press(full.key);
+      const opened = await requireDiagram({ ready: frame => frame.keyOpen, failure: "Key did not open" });
+      if (opened.canvas?.top !== full.canvas.top || opened.canvas.height !== full.canvas.height ||
+        opened.startCenter?.y !== full.startCenter?.y || !opened.inputTraced || opened.scale !== full.scale) {
+        throw new Error("Opening Key shifted the canvas or lost the selected path");
+      }
+      await capture(appearance + "-key");
+      await expanded.press(full.key);
+      await requireDiagram({ ready: frame => !frame.keyOpen, failure: "Key did not close" });
       const x = expanded.screenX(full.width / 2);
       const y = full.canvas.top + 20;
       await shell("input", "swipe", x, expanded.screenY(y), x, expanded.screenY(y + 80), "350");
@@ -316,11 +361,11 @@ async function checkFullscreen({ appearance, xml, webView, traced }: {
         failure: "Zoom in did not enlarge the selected graph in fullscreen",
       });
       scale = zoomed.scale;
-      if (!zoomed.recenter) throw new Error("Missing fullscreen Recenter control");
-      await expanded.press(zoomed.recenter);
+      if (!zoomed.nextEnd) throw new Error("Missing fullscreen Next end control");
+      await expanded.press(zoomed.nextEnd);
       await requireDiagram({
-        ready: frame => frame.fullscreen && frame.inputTraced && graphCentered({ frame, visibleBottom: full.height, scale }),
-        failure: "Recenter did not center the selected graph at the current zoom in fullscreen",
+        ready: frame => frame.fullscreen && frame.inputTraced && symbolCentered({ frame, visibleBottom: full.height, scale, symbol: "endCenter" }),
+        failure: "Next end did not center the first end at the current zoom in fullscreen",
       });
       await capture(appearance + "-fullscreen-centered");
       await expanded.press(control);
@@ -353,6 +398,12 @@ try {
   await adb("install", "-r", "android/app/build/outputs/apk/release/app-release.apk");
   await adb("logcat", "-c");
   for (const appearance of ["dark", "light"] as const) {
+    const navigation = appearance === "dark" ? "threebutton" : "gestural";
+    await shell("cmd", "overlay", "enable-exclusive", "--category", "com.android.internal.systemui.navbar." + navigation);
+    if (appearance === "light") {
+      await shell("wm", "size", "896x2000");
+      await shell("wm", "density", "348");
+    }
     fixture.configure(appearance);
     await checkDiagram(appearance);
     await shell("am", "force-stop", app);
@@ -387,13 +438,21 @@ async function checkDiagram(appearance: "light" | "dark") {
     throw new Error("After force-stop, Jive did not reopen jive-sh › Workflows › commentAnswering without taps");
   }
   // Use the outer WebView's visible bounds, available even before the accessibility tree includes its controls.
-  const webView = webViewIn(xml);
+  let webView = webViewIn(xml);
   const topHasFigure = webView !== undefined && diagram?.canvas !== undefined &&
     (webView.bottom - webView.top) / ((webView.right - webView.left) / diagram.width) - diagram.canvas.top >= visibleCanvasHeight;
   if (graphReads < 1 || activityReads < 1 || !drawsInFrame(diagram) || !topHasFigure || !webView || !diagram?.canvas || !diagram.zoomIn) {
     for (let step = 0; step < 5; step++) await shell("input", "swipe", "410", "1500", "410", "650", "350");
     await shot("comment-answering-figures");
-    throw new Error("The registered commentAnswering diagram is absent from the top of the 412 × 915 Android screen");
+    throw new Error("The registered commentAnswering diagram is absent from the top of the Android screen");
+  }
+
+  if (appearance === "light") {
+    // Enter fullscreen from a partially scrolled page with the toolbar still visible.
+    await shell("input", "swipe", String(webView.left / 2), "1100", String(webView.left / 2), "1010", "750");
+    const moved = webViewIn(await shot("before-expand"));
+    if (!moved || moved.top >= webView.top) throw new Error("Could not scroll the page before expanding");
+    webView = moved;
   }
 
   if (!diagram.hasOutcomes || diagram.light !== (appearance === "light") ||
@@ -403,6 +462,19 @@ async function checkDiagram(appearance: "light" | "dark") {
 
   // Drive the native touch path. A DOM event alone would bypass the surrounding Android ScrollView.
   const { pixels, screenY, press } = touchTarget({ view: webView, width: diagram.width });
+  const visibleBottom = (webView.bottom - webView.top) / pixels;
+  if (!diagram.key) throw new Error("Missing Key control");
+  await press(diagram.key);
+  const withKey = await requireDiagram({
+    ready: frame => frame.keyOpen && frame.keyBottom !== undefined && frame.keyBottom <= visibleBottom + 1,
+    failure: "The open key did not fit the visible WebView",
+  });
+  if (withKey.canvas?.top !== diagram.canvas.top || withKey.startCenter?.y !== diagram.startCenter?.y) {
+    throw new Error("Opening the embedded key moved the workflow");
+  }
+  await shot("key-overlay");
+  await press(diagram.key);
+  await requireDiagram({ ready: frame => !frame.keyOpen, failure: "The embedded key did not close" });
   if (!diagram.inputWire || diagram.inputTraced) throw new Error("Expected an unselected task input path");
   await press(diagram.inputWire);
   const traced = await requireDiagram({
@@ -461,14 +533,13 @@ async function checkDiagram(appearance: "light" | "dark") {
   const afterZoom = webViewIn(await shot("zoomed"));
   if (afterZoom?.top !== webView.top) throw new Error("Tapping Zoom in moved the Android page");
 
-  if (!zoomed.recenter) throw new Error("Missing Recenter control");
-  await press(zoomed.recenter);
-  const visibleBottom = (webView.bottom - webView.top) / pixels;
-  const isCentered = (frame: DrawnDiagram) => graphCentered({ frame, visibleBottom, scale: zoomed.scale });
+  if (!zoomed.nextStart) throw new Error("Missing Next start control");
+  await press(zoomed.nextStart);
+  const isCentered = (frame: DrawnDiagram) => symbolCentered({ frame, visibleBottom, scale: zoomed.scale, symbol: "startCenter" });
   const centered = await waitForDiagram(isCentered);
-  await Bun.write(prefix + "recentered.json", JSON.stringify({ visibleBottom, centered }, null, 2));
-  if (!centered || !isCentered(centered) || webViewIn(await shot("recentered"))?.top !== webView.top) {
-    throw new Error("Recenter did not center the workflow at the current zoom without scrolling the page");
+  await Bun.write(prefix + "start-centered.json", JSON.stringify({ visibleBottom, centered }, null, 2));
+  if (!centered || !isCentered(centered) || webViewIn(await shot("start-centered"))?.top !== webView.top) {
+    throw new Error("Next start did not center the start at the current zoom without scrolling the page");
   }
   if (!centered.resetZoom) throw new Error("Missing Reset zoom control");
   await press(centered.resetZoom);
@@ -490,6 +561,7 @@ async function checkDiagram(appearance: "light" | "dark") {
   }
   if (appearance === "light") {
     await inspectDiagram(true);
+    await requireDiagram({ ready: frame => frame.groupOpen, failure: "Missing model group table or active allowance" });
     await shot("active-model");
   }
 }

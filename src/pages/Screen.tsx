@@ -1,6 +1,6 @@
 import Constants from "expo-constants";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
-import { AccessibilityInfo, Keyboard, Platform, StatusBar, TextInput, View, type ScrollView as NativeScrollView } from "react-native";
+import { AccessibilityInfo, Keyboard, Platform, requireNativeComponent, StatusBar, TextInput, UIManager, View, type ScrollView as NativeScrollView, type ViewProps } from "react-native";
 import { useBuildUpdate } from "../appBuildUpdate";
 import { updateStatusText, useAppUpdate } from "../appUpdate";
 import { topInset } from "../insets/topInset";
@@ -14,11 +14,15 @@ import { ScrollView, YStack } from "../theme/tamagui";
 import { UpdateRequiredPage } from "./UpdateRequiredPage";
 
 /**
- * Android draws the app under its status bar and its navigation bar. React Native reports the status bar's height and
- * not the navigation bar's, so the bottom is the tallest one, three buttons (48); the gesture bar is shorter.
+ * React Native's JS SafeAreaView is a plain View on Android. Its bundled Android view reads the system bars
+ * and display cutout from WindowInsets, including the smaller gesture bar. Keep the old padding only for
+ * runtimes without that view. Adding it on top of the system's insets leaves bands around a fullscreen diagram.
  */
-const TOP_INSET = Platform.OS === "android" ? topInset({ fromWindow: StatusBar.currentHeight, fromResources: Constants.statusBarHeight }) : 0;
-const BOTTOM_INSET = Platform.OS === "android" ? 48 : 0;
+const AndroidSafeArea = Platform.OS === "android" && UIManager.hasViewManagerConfig("RCTSafeAreaView")
+  ? requireNativeComponent<ViewProps>("RCTSafeAreaView") : undefined;
+const needsPadding = Platform.OS === "android" && !AndroidSafeArea;
+const TOP_INSET = needsPadding ? topInset({ fromWindow: StatusBar.currentHeight, fromResources: Constants.statusBarHeight }) : 0;
+const BOTTOM_INSET = needsPadding ? 48 : 0;
 
 /** The room left between the field being typed into and the keyboard. */
 const FIELD_ROOM = 16;
@@ -70,7 +74,7 @@ export function Screen({ children, sessionProblem }: { readonly children: ReactN
   const keyboardTop = useKeyboardTop();
   const [appBottom, setAppBottom] = useState(0);
   const covered = coveredBy({ appBottom, keyboardTop });
-  return (
+  const content = (
     <KeyboardTopContext.Provider value={keyboardTop}>
     <VersionTextContext.Provider value={updateText === undefined ? version : `${version} · ${updateText}`}>
       <YStack flex={1} bg="background" pb={Math.max(BOTTOM_INSET, covered)} onLayout={({ nativeEvent }) => setAppBottom(nativeEvent.layout.y + nativeEvent.layout.height)}>
@@ -82,6 +86,9 @@ export function Screen({ children, sessionProblem }: { readonly children: ReactN
     </VersionTextContext.Provider>
     </KeyboardTopContext.Provider>
   );
+  return AndroidSafeArea
+    ? <AndroidSafeArea style={{ flex: 1, backgroundColor: palette.background }}>{content}</AndroidSafeArea>
+    : content;
 }
 
 /**

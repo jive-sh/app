@@ -4,7 +4,7 @@ import type { StepStatsResult } from "@jive-sh/workflow-platform/dashboard/index
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
-import type { Locator } from "playwright";
+import type { CDPSession, Locator } from "playwright";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { checkOutcomes, checkEntry, checkLinkedPanes, clickInDiagram, dragUp, panTo, viewportOf } from "./support/activityCanvas";
 import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
@@ -131,11 +131,11 @@ async function checkStaticModels(activity: Locator) {
   await panels.getByText("Connector unavailable", { exact: true }).first().waitFor();
   expect(await panels.textContent()).not.toMatch(/First account|Second account|62\.5%/);
   expect(await activity.locator('.model[data-active=true], .model-choice[aria-current=true]').count()).toBe(0);
-  expect(await activity.locator(".flow:not(.measuring) .model").first().getAttribute("aria-label")).toContain("Active choice unknown");
+  expect(await activity.locator(".flow:not(.measuring) .model-stack").first().getAttribute("aria-label")).toContain("Active choice unknown");
 }
 
-async function checkModelDetails({ activity, card, shot }: {
-  activity: Locator; card: Locator; shot: (frame: string) => Promise<unknown>;
+async function checkModelDetails({ activity, card, shot, devtools }: {
+  activity: Locator; card: Locator; shot: (frame: string) => Promise<unknown>; devtools: CDPSession;
 }) {
   const panels = activity.locator(".canvas + .model-panels");
   for (const name of ["Model groups", "Step assignments"]) {
@@ -167,7 +167,9 @@ async function checkModelDetails({ activity, card, shot }: {
   expect(await activity.locator("#definition pre").textContent()).not.toMatch(/First account|Second account|primaryInference|backupInference|remainingPercent/);
 
   const kind = card.locator(".badges > button.kind");
-  const models = card.locator(".badges > button.model");
+  const stack = card.locator(".badges > button.model-stack");
+  const models = stack.locator(".model");
+  expect(await stack.count()).toBe(1);
   expect(await models.count()).toBe(2);
   expect(await models.first().getAttribute("data-active")).toBeNull();
   expect(await models.last().getAttribute("data-active")).toBe("true");
@@ -179,23 +181,40 @@ async function checkModelDetails({ activity, card, shot }: {
   expect(glyphs[1]!.drawing).toBe(glyphs[0]!.drawing);
   expect(glyphs[1]!.width).toBeGreaterThan(0);
   expect(await card.evaluate(node => {
-    const badges = node.querySelector(".badges")!.getBoundingClientRect();
+    const [first, second] = Array.from(node.querySelectorAll(".model"), logo => logo.getBoundingClientRect());
     const title = node.querySelector(".copy .name")!.getBoundingClientRect();
+    const comment = node.querySelector(".comment")!.getBoundingClientRect();
     const task = node.getBoundingClientRect();
-    return badges.left < task.left && badges.right < task.left + task.width / 2 && badges.bottom <= title.top;
+    return first!.left < task.left && first!.right < title.left && first!.bottom < second!.top &&
+      first!.width > second!.width && second!.bottom < comment.top &&
+      Math.abs(first!.left + first!.width / 2 - second!.left - second!.width / 2) < 1;
   })).toBe(true);
   const hint = activity.getByRole("tooltip");
   await panTo(kind);
   await kind.hover();
   await hint.getByText("Agentic work", { exact: true }).waitFor();
+  const borders = () => models.evaluateAll(icons => icons.map(icon => getComputedStyle(icon).borderTopColor));
+  const neutral = await borders();
   await models.first().hover();
-  expect(await hint.textContent()).toMatch(/claude-opus-5-5.*First account.*1 of 2.*0% remaining.*Unavailable/s);
-  await models.first().press("Tab");
-  expect(await models.last().evaluate(model => model.matches(":focus-visible"))).toBe(true);
-  expect(await hint.textContent()).toMatch(/claude-opus-5-5.*Second account.*Writing · 2 of 2.*Active for new tasks.*62\.5% remaining/s);
-  await models.last().press("Escape");
+  await hint.locator("strong", { hasText: /^Writing$/ }).waitFor();
+  const highlighted = await borders();
+  expect(highlighted.every((color, index) => color !== neutral[index])).toBe(true);
+  const rows = hint.locator("tbody tr");
+  expect(await hint.locator("thead th").allTextContents()).toEqual(["Model", "Connector", "Subscription remaining"]);
+  expect(await rows.locator("th").allTextContents()).toEqual(["claude-opus-5-5", "claude-opus-5-5"]);
+  expect(await rows.locator("td:first-of-type").allTextContents()).toEqual(["First account", "Second account"]);
+  expect(await rows.locator("td:last-of-type").allTextContents()).toEqual([
+    "5h · 0% remaining\n7d · Unavailable", "5h · 62.5% remaining\n7d · 80% remaining",
+  ]);
+  expect(await rows.last().getAttribute("aria-current")).toBe("true");
+  await models.last().hover();
+  expect(await borders()).toEqual(highlighted);
+  await kind.press("Tab");
+  expect(await stack.evaluate(button => button.matches(":focus-visible"))).toBe(true);
+  expect(await rows.count()).toBe(2);
+  await stack.press("Escape");
   await hint.waitFor({ state: "hidden" });
-  await models.last().click();
+  await stack.click();
   await activity.page().mouse.move(0, 0);
   expect(await hint.textContent()).toContain("Second account");
   await shot("active-model");
@@ -203,6 +222,60 @@ async function checkModelDetails({ activity, card, shot }: {
   expect(await activity.page().getByRole("dialog", { name: /Comments on/ }).count()).toBe(0);
   await activity.page().keyboard.press("Escape");
   await hint.waitFor({ state: "hidden" });
+  const page = activity.page();
+  const size = page.viewportSize()!;
+  if (size.width === 390) {
+    // A model group remains one touch target. Its table must not shrink with the diagram.
+    await activity.getByRole("button", { name: "Expand workflow" }).click();
+    await page.setViewportSize({ width: size.width, height: 300 });
+    const out = activity.getByRole("button", { name: "Zoom out" });
+    for (let i = 0; i < 7; i++) await out.click();
+    await panTo(stack);
+    const point = await stack.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    });
+    await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    try {
+      await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      await devtools.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } finally {
+      await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    }
+    await hint.locator("table").waitFor();
+    await hint.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+    expect(await hint.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight &&
+        node.scrollWidth <= node.clientWidth + 1 && parseFloat(getComputedStyle(node).fontSize) >= 12;
+    })).toBe(true);
+    await shot("model-stack-touch");
+    expect(await hint.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+    await stack.press("PageDown");
+    expect(await hint.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    await stack.press("PageUp");
+    expect(await hint.evaluate(node => node.scrollTop)).toBe(0);
+    const swipe = await hint.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.bottom - 16 };
+    });
+    await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    try {
+      await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [swipe] });
+      for (const offset of [24, 48, 72]) {
+        await devtools.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: swipe.x, y: swipe.y - offset }] });
+      }
+      await devtools.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitForFunction(node => node && node.scrollTop > 0, await hint.elementHandle());
+      expect(await hint.isVisible()).toBe(true);
+    } finally {
+      await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    }
+    await page.mouse.click(1, 1);
+    await activity.getByRole("button", { name: "Reset zoom" }).click();
+    await activity.getByRole("button", { name: "Exit fullscreen" }).click();
+    await page.setViewportSize(size);
+  }
   await panels.evaluate(element => element.scrollIntoView({ block: "center" }));
 }
 
@@ -218,7 +291,7 @@ const views = [
 test.each(views)("workflow page at $width px, $scheme, installed: $installed", async ({ width, height, scheme, installed }) => {
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { origin } = yield* serveWebsite();
-    const { page, pageErrors } = yield* openWebsiteInBrowser({
+    const { page, pageErrors, authenticator } = yield* openWebsiteInBrowser({
       origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
     });
     const deadline = Date.now() + 90_000;
@@ -745,7 +818,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(tracedCounts.running).not.toBe(neutral.running);
       expect(tracedCounts.waiting).not.toBe(neutral.waiting);
       expect(tracedCounts.waiting === tracedCounts.zero).toBe(scheme === "dark");
-      await checkModelDetails({ activity, card: judgeCard, shot });
+      await checkModelDetails({ activity, card: judgeCard, shot, devtools: authenticator.devtools });
       await shot("model-details");
       await panTo(judgeCard.locator(".question"));
       expect(await judgeCard.locator(".question").evaluate(question => {
@@ -1026,7 +1099,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await page.getByText("skillRefinement", { exact: true }).count()).toBe(0);
       const computeLimit = compute.getByRole("group", { name: "Run limit" });
       await compute.getByRole("button", { name: /Timer\. Every 1 minute/ }).waitFor();
-      const classifier = compute.locator(".flow:not(.measuring) [data-step=check] .badges > button.model");
+      const classifier = compute.locator(".flow:not(.measuring) [data-step=check] .badges > button.model-stack");
       await classifier.waitFor();
       const computeActivity = compute.locator(".jive-activity");
       if (scheme === "dark") {
@@ -1037,8 +1110,8 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         expect(await computeActivity.getByRole("button", { name: /[0-9]+ (waiting|queued|running)|^Finished$/ }).count()).toBe(0);
       } else {
         await computeActivity.locator("#step-assignments .model-connector").filter({ hasText: "Review account" }).waitFor();
-        await classifier.and(compute.locator('[data-active="true"]')).waitFor();
-        expect(await classifier.getAttribute("data-icon")).toBe("typesafe");
+        await classifier.locator('.model[data-active="true"]').waitFor();
+        expect(await classifier.locator(".model").getAttribute("data-icon")).toBe("typesafe");
         expect(await classifier.getAttribute("aria-label")).toMatch(/Jev.*Review account.*Subscription windows unsupported/s);
         await computeActivity.getByRole("button", { name: "Finished", exact: true }).click();
         await computeActivity.locator(".flow:not(.measuring) [data-step=check]").getByText("0 ran · —", { exact: true }).waitFor();

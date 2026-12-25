@@ -259,30 +259,31 @@ export async function checkEntry(canvas: Locator) {
   expect(start.visible).toBe(true);
 }
 
-export async function checkRecenter(activity: Locator) {
+async function checkEndpoint(activity: Locator, kind: "start" | "end", index: number) {
   const canvas = activity.locator(".canvas");
-  const button = activity.getByRole("button", { name: "Recenter" });
+  const button = activity.getByRole("button", { name: "Next " + kind, exact: true });
+  expect(await button.textContent()).toBe("");
   const percentage = activity.getByRole("button", { name: "Reset zoom" });
   await button.evaluate(element => element.scrollIntoView({ block: "center" }));
   const before = await viewportOf(canvas);
   const zoom = await percentage.textContent();
   await button.click();
-  const offset = await canvas.evaluate(element => new Promise<{ x: number; y: number; clipped: boolean }>(resolve => {
+  const offset = await canvas.evaluate((element, target) => new Promise<{ x: number; y: number; clipped: boolean }>(resolve => {
     const observer = new IntersectionObserver(([entry]) => {
       observer.disconnect();
       const visible = entry!.intersectionRect;
       // Both observers can run in one delivery. Measure after the renderer has applied its pan.
       requestAnimationFrame(() => {
-        const graph = element.querySelector(".stage > .flow")!.getBoundingClientRect();
+        const symbol = element.querySelectorAll(".stage > .flow ." + target.kind)[target.index]!.getBoundingClientRect();
         resolve({
-          x: graph.left + graph.width / 2 - visible.left - visible.width / 2,
-          y: graph.top + graph.height / 2 - visible.top - visible.height / 2,
+          x: symbol.left + symbol.width / 2 - visible.left - visible.width / 2,
+          y: symbol.top + symbol.height / 2 - visible.top - visible.height / 2,
           clipped: visible.height < entry!.boundingClientRect.height - 1,
         });
       });
     });
     observer.observe(element);
-  }));
+  }), { kind, index });
   expect(Math.abs(offset.x)).toBeLessThan(1);
   expect(Math.abs(offset.y)).toBeLessThan(1);
   expect((await viewportOf(canvas)).scale).toBeCloseTo(before.scale, 5);
@@ -290,10 +291,62 @@ export async function checkRecenter(activity: Locator) {
   return offset.clipped;
 }
 
+/** Alternate the controls to catch a shared cursor. Visit the first symbol of each kind twice. */
+export async function checkEndpoints(activity: Locator) {
+  const flow = activity.locator(".stage > .flow");
+  const starts = await flow.locator(".start").count();
+  const ends = await flow.locator(".end").count();
+  expect(starts).toBeGreaterThan(1);
+  expect(ends).toBeGreaterThan(1);
+  let clipped = false;
+  for (let i = 0; i <= Math.max(starts, ends); i++) {
+    if (i <= starts) clipped = await checkEndpoint(activity, "start", i % starts);
+    if (i <= ends) await checkEndpoint(activity, "end", i % ends);
+  }
+  return clipped;
+}
+
 const canvasFrame = (canvas: Locator) => canvas.evaluate(element => {
   const { x, y, width, height } = element.getBoundingClientRect();
   return { x, y, width, height };
 });
+
+export async function checkKeyOverlay(activity: Locator, shot: (name: string) => Promise<unknown>, fullscreen: boolean) {
+  const key = activity.getByRole("button", { name: "Key", exact: true });
+  const panel = activity.locator("#key");
+  const canvas = activity.locator(".canvas");
+  await key.scrollIntoViewIfNeeded();
+  const frame = await canvasFrame(canvas);
+  const before = await viewportOf(canvas);
+  await key.click();
+  await panel.locator(".outcome > svg > path").waitFor();
+  await panel.getByText("Outcome", { exact: true }).waitFor();
+  await panel.locator(".merge-icon polygon").waitFor();
+  expect(await key.getAttribute("aria-expanded")).toBe("true");
+  expect(await canvasFrame(canvas)).toEqual(frame);
+  expect(await viewportOf(canvas)).toEqual(before);
+  const overlay = await canvasFrame(panel);
+  expect(overlay.y + overlay.height).toBeGreaterThan(frame.y);
+  await shot(fullscreen ? "fullscreen-key" : "key");
+  expect(await panel.evaluate(element => {
+    element.scrollTop = element.scrollHeight;
+    return element.scrollTop > 0 && element.lastElementChild!.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom + 1;
+  })).toBe(true);
+  expect(await viewportOf(canvas)).toEqual(before);
+  if (fullscreen) {
+    await activity.page().keyboard.press("Escape");
+    expect(await activity.locator("dialog.fullscreen[open]").count()).toBe(1);
+  } else {
+    await key.click();
+    await panel.waitFor({ state: "hidden" });
+    await key.click();
+    await activity.locator(".toolbar").click({ position: { x: 4, y: 4 } });
+  }
+  await panel.waitFor({ state: "hidden" });
+  expect(await key.getAttribute("aria-expanded")).toBe("false");
+  expect(await canvasFrame(canvas)).toEqual(frame);
+  expect(await viewportOf(canvas)).toEqual(before);
+}
 
 /** Exercise the same selected route through both ways of leaving the full-window canvas. */
 export async function checkFullscreen({ activity, route, shot }: {
@@ -324,8 +377,26 @@ export async function checkFullscreen({ activity, route, shot }: {
   expect(control.y).toBeGreaterThanOrEqual(0);
   expect(control.y).toBeLessThan(36);
   await canvas.press("ArrowDown");
-  await checkRecenter(activity);
+  await checkEndpoint(activity, "end", 0);
+  await checkKeyOverlay(activity, shot, true);
+  await settled();
   await shot("fullscreen");
+  if (window.width === 390) {
+    for (const width of [320, 360, window.width]) {
+      await activity.page().setViewportSize({ ...window, width });
+      const controls = await activity.locator(".toolbar button:visible").evaluateAll(buttons => buttons.map(button => {
+        const { left, right, top, height } = button.getBoundingClientRect();
+        return { left, right, middle: top + height / 2 };
+      }));
+      expect(controls.length).toBe(7);
+      for (const [index, rect] of controls.entries()) {
+        expect(rect.left).toBeGreaterThanOrEqual(controls[index - 1]?.right ?? 0);
+        expect(rect.right).toBeLessThanOrEqual(width);
+        expect(Math.abs(rect.middle - controls[0]!.middle)).toBeLessThan(1);
+      }
+    }
+    await settled();
+  }
   await exit.click();
   await expand.waitFor();
   await settled();
@@ -405,7 +476,7 @@ export async function checkLinkedPanes(activity: Locator) {
     }
   }
   const other = await viewportOf(second);
-  await checkRecenter(activity.first());
+  await checkEndpoint(activity.first(), "start", 0);
   expect(await viewportOf(second)).toEqual(other);
 }
 
