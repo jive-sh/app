@@ -717,11 +717,6 @@ const expectBackground = Effect.fn(function* (expected: string) {
     yield* Effect.sleep("50 millis");
     shown = yield* backgroundColour();
   }
-  if (shown !== expected) console.log("BACKGROUND", expected, shown, JSON.stringify(yield* inBrowser("say why", () => browser.page.evaluate(() => ({
-    browserIsDark: matchMedia("(prefers-color-scheme: dark)").matches,
-    chosen: [...document.querySelectorAll("[role=radio][aria-checked=true]")].map((option) => option.textContent),
-    saved: Object.entries(sessionStorage).filter(([key]) => key.includes("preferences")).map(([, value]) => value),
-  })))));
   expect(shown).toBe(expected);
   yield* Effect.sleep("200 millis");
   expect(yield* backgroundColour()).toBe(expected);
