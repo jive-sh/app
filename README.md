@@ -230,7 +230,8 @@ server's own sentence.
 ## Reading and calling Convex
 
 Only `src/convex` imports Convex, for Jive's own server and for organizations' servers. A test fails when any other file in
-`src` does.
+`src` does. The native passkey provider (`modules/passkey-provider`, `plugins/passkeyProvider`) runs outside the app's
+JavaScript and has a small client of its own.
 
 A component reads with `useLiveQuery` or `useOrganizationQuery` (`src/liveQueries.ts`): a query and its arguments,
 answered with one of four cases.
@@ -305,7 +306,7 @@ the first visible step and its connections, **In progress**, **Finished**, **Ave
 comments and **Back** in fullscreen, pan, zoom, the key overlay, start and end navigation and scrolling beside the diagram. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
 artifact. A failure stops deploy planning and deployment.
 
-The pipeline audit runs the kept copies, public review, organization workflow, return and session browser tests against the web export
+The pipeline audit runs the kept copies, npm publishing status, public review, organization workflow, return and session browser tests against the web export
 with fixture servers. They check phone and desktop layouts in both themes, including linked comparisons,
 path selection, fullscreen, centering at different zoom levels, comments, task inspection and the separation of live and static model details. Screenshots go
 to `.e2e/public-review/`, `.e2e/workflow-page/` and `.e2e/workflow-fullscreen/`. The shared pipeline includes them in `build-output` on
