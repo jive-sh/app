@@ -8,6 +8,7 @@ import { toAccessTokenAnswer, type AccessToken, type AccessTokenAnswer, type Req
 import { DiagramClient } from "./diagramClient";
 import { AccessTokenRefused, AccessTokenUnreachable, NoSession } from "./errors";
 import { JIVE } from "./coreServer";
+import { readOnce } from "./liveServer";
 import { ConvexError, getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType, type Value } from "./functions";
 import { deviceStore } from "./liveData/deviceStore";
 import { LiveDataLive } from "./liveData/impl";
@@ -107,11 +108,17 @@ const signedInServerAt = (address: ServerAddress): SignedInServer => Effect.runS
 export const getOrganizationServer = (organization: OrganizationAddress): Option.Option<SignedInServer> =>
   Option.map(getAddress(organization), signedInServerAt);
 
+/** The same, by its name and address alone. */
+export const organizationServerAt = (address: { readonly organization: string; readonly url: string }): SignedInServer =>
+  signedInServerAt(ServerAddress.Organization(address));
+
 /** The billing server at `url`, from `billing:mine`. */
 export const billingServerAt = (url: string): SignedInServer => signedInServerAt(ServerAddress.Billing({ url }));
 
-/** A server's mutations and actions, for code that awaits a promise. */
+/** One-time calls to a server, for code that awaits a promise. */
 export const callsTo = (server: SignedInServer) => ({
+  query: <Query extends FunctionReference<"query">>(query: Query, args: FunctionArgs<Query>): Promise<FunctionReturnType<Query>> =>
+    Effect.runPromise(readOnce(server, { query, args })),
   mutation: <Mutation extends FunctionReference<"mutation">>(mutation: Mutation, args: FunctionArgs<Mutation>): Promise<FunctionReturnType<Mutation>> =>
     Effect.runPromise(Effect.gen(() => server.mutation(mutation, args))),
   action: <Action extends FunctionReference<"action">>(action: Action, args: FunctionArgs<Action>): Promise<FunctionReturnType<Action>> =>
@@ -132,7 +139,7 @@ export const reconnectToOrganization = (organization: OrganizationAddress): void
 
 /** What a diagram drawn in this page reads the organization's server with. It shares the page's connection. */
 export const openDiagramClient = (address: { readonly organization: string; readonly url: string }) =>
-  new DiagramClient({ url: address.url, server: signedInServerAt(ServerAddress.Organization(address)), onClose: () => {} });
+  new DiagramClient({ url: address.url, server: organizationServerAt(address), onClose: () => {} });
 
 /**
  * A token for a diagram in the app's webview, which can't read the session. The webview asks over Expo's bridge. It has no

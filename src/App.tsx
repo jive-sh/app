@@ -12,6 +12,7 @@ import { ApproveSignInRequestPage } from "./pages/ApproveSignInRequestPage";
 import { HomePage } from "./pages/HomePage";
 import { Page, Screen } from "./pages/Screen";
 import { SignInPage } from "./pages/SignInPage";
+import { usePasskeyProviderSync } from "./passkeyProvider/usePasskeyProviderSync";
 import { usePublicReview } from "./publicReview";
 import { failureOf, isSessionEnded } from "./problem";
 import { recordSessionActivity } from "./server";
@@ -131,6 +132,7 @@ export default function App() {
     };
   }, [activity, token]);
   const preferences = useAccountPreferences(session);
+  usePasskeyProviderSync(session);
   const review = usePublicReview();
   const page = review !== null ? <Page>{review}</Page>
     : visit?.kind === "approve"

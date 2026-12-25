@@ -1,5 +1,6 @@
 import type { ConvexReactClient } from "convex/react";
 import { Data, Effect, Option, pipe, Queue, Result, Stream } from "effect";
+import { ConnectionLost } from "./errors";
 import type { AnyQuery, Value } from "./functions";
 
 /** One query and its arguments. */
@@ -25,6 +26,18 @@ export interface LiveServer {
   readonly name: string;
   answers(call: LiveCall): Stream.Stream<Answer>;
 }
+
+/** One answer, for code that asks once. Fails when the server answers with an error or can't be used now. */
+export const readOnce = Effect.fn(function* (server: LiveServer, call: LiveCall) {
+  const answer = yield* pipe(
+    server.answers(call),
+    Stream.filter(({ _tag }) => _tag !== "Interrupted"),
+    Stream.runHead,
+    Effect.map(Option.getOrElse(() => Answer.Interrupted())),
+  );
+  if (answer._tag === "Answered") return answer.data;
+  return yield* Effect.fail(answer._tag === "Interrupted" ? new ConnectionLost() : answer.error);
+});
 
 export const toError = (cause: unknown): Error => cause instanceof Error ? cause : new Error(String(cause));
 

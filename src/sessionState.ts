@@ -1,4 +1,6 @@
+import { convexUrl } from "@jive-sh/server-client";
 import { deviceCredentials } from "./device";
+import { passkeyProviderBridge } from "./passkeyProvider";
 import { forgetLastPlace } from "./place/storage";
 import { preferenceStorage } from "./preferenceStorage";
 
@@ -14,7 +16,11 @@ function change<A>(task: () => Promise<A>): Promise<A> {
 
 async function forgetSessionCaches() {
   for (const listener of changeListeners) listener();
-  await Promise.all([preferenceStorage.forgetOldCache().catch(() => undefined), forgetLastPlace().catch(() => undefined)]);
+  await Promise.all([
+    preferenceStorage.forgetOldCache().catch(() => undefined),
+    forgetLastPlace().catch(() => undefined),
+    passkeyProviderBridge.clearAll().catch(() => undefined),
+  ]);
 }
 
 export const readSessionToken = () => changing.then(() => deviceCredentials.readStoredToken());
@@ -22,6 +28,7 @@ export const rememberSession = (token: string, expiresAt: number) => change(asyn
   if (await deviceCredentials.readStoredToken() !== token) await forgetSessionCaches();
   await deviceCredentials.storeToken(token);
   await deviceCredentials.storeSessionExpiry(expiresAt);
+  await passkeyProviderBridge.syncSession({ sessionToken: token, serverUrl: convexUrl }).catch(() => undefined);
 });
 
 export const sessionIsCurrent = (token: string) => change(async () => await deviceCredentials.readStoredToken() === token);

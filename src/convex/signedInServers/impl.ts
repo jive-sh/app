@@ -14,15 +14,17 @@ class SignedInServersImpl implements ISignedInServers {
 
   *get(address: ServerAddress) {
     const name = serverNameOf(address);
+    // One address, however its last slash is written, so two readers never replace each other's connection.
+    const url = address.url.replace(/\/+$/, "");
     const maybeKnown = Option.fromUndefinedOr(this.known.get(name));
     if (Option.isSome(maybeKnown)) {
-      if (maybeKnown.value.url === address.url) return maybeKnown.value.server;
+      if (maybeKnown.value.url === url) return maybeKnown.value.server;
       yield* Effect.forkDetach(Effect.gen(() => maybeKnown.value.server.close()));
     }
     const server: SignedInServer = yield* makeSignedInServer({
-      name, url: address.url, requestToken: () => this.access.requestToken(address), refused: () => this.access.refused(name),
+      name, url, requestToken: () => this.access.requestToken(address), refused: () => this.access.refused(name),
     });
-    this.known.set(name, { url: address.url, server });
+    this.known.set(name, { url, server });
     return server;
   }
 

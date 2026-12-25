@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { Effect, Fiber, Stream } from "effect";
 import { AccessTokenRefused, AccessTokenUnreachable, ConnectionLost, NoSession } from "../errors";
 import { makeFunctionReference } from "../functions";
-import type { Answer } from "../liveServer";
+import { readOnce, type Answer } from "../liveServer";
 import { makeSignedInServer } from "./signedInServer";
 
 /** Convex's real client against a small sync server, which writes down each message and whether its token was valid. */
@@ -114,6 +114,7 @@ function signIn(url: string, seconds = 600) {
   return {
     core, heard, follow,
     mutate: () => Effect.runPromise(Effect.gen(() => server.mutation(write, {}))),
+    readOnce: () => Effect.runPromise(readOnce(server, { query: read, args: {} })),
     act: () => Effect.runPromise(Effect.gen(() => server.action(act, {}))),
     answers: () => heard.filter(({ _tag }) => _tag === "Answered").length,
   };
@@ -172,6 +173,22 @@ test("a connection that opens again by itself after a suspension sends nothing u
   suspend(11 * 60_000);
   await until(() => app.answers() === 2);
   expect(app.core.asked).toBe(2);
+  expect(state.untrusted).toEqual([]);
+});
+
+test("a one-time read needs a valid token like everything else, and leaves nothing followed", async () => {
+  const { state, url } = startServer();
+  const app = signIn(url);
+  /** What was sent while the token was good arrives before the clock moves on. */
+  const arrived = () => until(() => state.messages.filter((type) => type === "ModifyQuerySet").length % 2 === 0);
+  expect(await app.readOnce()).toBe("answer");
+  await arrived();
+  suspend(11 * 60_000);
+  expect(await app.readOnce()).toBe("answer");
+  await arrived();
+  app.core.says = "unreachable";
+  suspend(11 * 60_000);
+  await expect(app.readOnce()).rejects.toBeInstanceOf(AccessTokenUnreachable);
   expect(state.untrusted).toEqual([]);
 });
 

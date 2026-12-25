@@ -1,7 +1,7 @@
 import { ConvexClient } from "convex/browser";
-import { Effect, Option, pipe, Stream } from "effect";
+import { Effect, Stream } from "effect";
 import type { AnyQuery, FunctionArgs, FunctionReturnType } from "./functions";
-import { Answer, type LiveServer } from "./liveServer";
+import { Answer, readOnce, type LiveServer } from "./liveServer";
 
 /**
  * The client the workflow platform's diagram asks for, which must be one of Convex's own. It is disabled, so it opens no
@@ -31,14 +31,7 @@ export class DiagramClient extends ConvexClient {
   }
 
   override query<Query extends AnyQuery>(query: Query, args: FunctionArgs<Query>): Promise<Awaited<FunctionReturnType<Query>>> {
-    return Effect.runPromise(pipe(
-      this.server.answers({ query, args }),
-      Stream.filter(({ _tag }) => _tag !== "Interrupted"),
-      Stream.runHead,
-      Effect.map(Option.getOrElse(() => Answer.Interrupted())),
-      Effect.flatMap((answer) => answer._tag === "Answered" ? Effect.succeed(answer.data as Awaited<FunctionReturnType<Query>>)
-        : Effect.fail(answer._tag === "Interrupted" ? new Error("The connection was closed") : answer.error)),
-    ));
+    return Effect.runPromise(readOnce(this.server, { query, args })) as Promise<Awaited<FunctionReturnType<Query>>>;
   }
 
   override async close() {
