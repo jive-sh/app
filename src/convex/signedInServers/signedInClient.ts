@@ -38,7 +38,8 @@ export const openSignedInClient = Effect.fn(function* ({ url, token, renew }: {
     return !Deferred.isDoneUnsafe(ended);
   };
 
-  // Settles only with a token: a client that gets none is closed, and closing it drops what waits here.
+  // Convex pauses its connection until this answers, and stays paused for good if it fails. So it never fails: a denial
+  // ends the client, whose replacement doesn't depend on it, and closing the client drops what waits here.
   const renewed = Effect.gen(function* () {
     const answered = yield* Deferred.make<string>();
     yield* Effect.forkIn(Effect.matchEffect(renew, {

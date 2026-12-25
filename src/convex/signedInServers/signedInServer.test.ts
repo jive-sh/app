@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { Effect, Fiber, Stream } from "effect";
-import { AccessTokenRefused, AccessTokenUnreachable, ConnectionLost } from "../errors";
+import { AccessTokenRefused, AccessTokenUnreachable, ConnectionLost, NoSession } from "../errors";
 import { makeFunctionReference } from "../functions";
 import type { Answer } from "../liveServer";
 import { makeSignedInServer } from "./signedInServer";
@@ -82,10 +82,14 @@ function startServer() {
     },
   });
   opened.push(() => { void server.stop(true); });
-  return { state, url: `http://127.0.0.1:${server.port}`, drop: () => { for (const socket of [...sockets]) socket.terminate(); } };
+  /** Turns down the token it holds, as a server does whose clock is ahead. Convex then pauses until it has another. */
+  const turnDownToken = () => {
+    for (const socket of sockets) socket.send(JSON.stringify({ type: "AuthError", error: "Token expired", baseVersion: socket.data.version.identity - 1, authUpdateAttempted: false }));
+  };
+  return { state, url: `http://127.0.0.1:${server.port}`, turnDownToken, drop: () => { for (const socket of [...sockets]) socket.terminate(); } };
 }
 
-type Core = "grants" | "unreachable" | "refuses";
+type Core = "grants" | "unreachable" | "refuses" | "signedOut" | "breaks";
 function signIn(url: string, seconds = 600) {
   const core = { says: "grants" as Core, asked: 0, refusals: 0 };
   const server = Effect.runSync(makeSignedInServer({
@@ -94,6 +98,8 @@ function signIn(url: string, seconds = 600) {
     *requestToken() {
       core.asked++;
       if (core.says === "unreachable") return yield* Effect.fail(new AccessTokenUnreachable({ cause: new Error("Failed to fetch") }));
+      if (core.says === "signedOut") return yield* Effect.fail(new NoSession());
+      if (core.says === "breaks") return yield* Effect.die(new Error("The keystore can't be read"));
       if (core.says === "refuses") return yield* Effect.fail(new AccessTokenRefused({ cause: "Not a member" }));
       return tokenLasting(seconds, core.asked);
     },
@@ -227,3 +233,71 @@ test("a call the server never answered before the token ran out fails instead of
   state.holdsCalls = false;
   void next.catch(() => {});
 });
+
+/** The two ways Convex asks for another token: before the one it holds runs out, and when a server turns it down. */
+const renewals = [
+  { when: "its time comes", ask: async () => {} },
+  { when: "the server turns the token down", ask: async (server: ReturnType<typeof startServer>) => { server.turnDownToken(); } },
+];
+
+test.each(["unreachable", "breaks"] as const)("a first token that is %s for now connects by itself once there is one", async (failure) => {
+  const { state, url } = startServer();
+  const app = signIn(url);
+  app.core.says = failure;
+  app.follow();
+  await until(() => app.heard.some(({ _tag }) => _tag === "Unavailable"));
+  expect(state.connections).toBe(0);
+  app.core.says = "grants";
+  await until(() => app.answers() === 1);
+  expect(await app.mutate()).toBe("written");
+  expect(state.untrusted).toEqual([]);
+});
+
+test.each(["refuses", "signedOut"] as const)("a first token that core %s opens nothing, and the next sign-in connects", async (denial) => {
+  const { state, url } = startServer();
+  const app = signIn(url);
+  app.core.says = denial;
+  app.follow();
+  await until(() => app.heard.at(-1)?._tag === "Failed");
+  await expect(app.act()).rejects.toBeInstanceOf(denial === "refuses" ? AccessTokenRefused : NoSession);
+  expect(state.connections).toBe(0);
+  app.core.says = "grants";
+  expect(await app.act()).toBe("done");
+  await until(() => app.answers() === 1);
+  expect(state).toMatchObject({ connections: 1, untrusted: [] });
+});
+
+for (const { when, ask } of renewals) {
+  test.each(["unreachable", "breaks"] as const)("when " + when + " and core is %s, the next token connects by itself", async (failure) => {
+    const server = startServer();
+    const app = signIn(server.url, 32);
+    app.follow();
+    await until(() => app.answers() === 1);
+    app.core.says = failure;
+    const asked = app.core.asked;
+    await ask(server);
+    await until(() => app.core.asked > asked + 1);
+    app.core.says = "grants";
+    await until(() => server.state.messages.filter((type) => type === "Authenticate").length >= 2);
+    expect(await app.mutate()).toBe("written");
+    expect(app.heard.some(({ _tag }) => _tag === "Failed")).toBe(false);
+    expect(server.state.untrusted).toEqual([]);
+  }, 20_000);
+
+  test.each(["refuses", "signedOut"] as const)("when " + when + " and core %s, the connection closes, and the next sign-in connects", async (denial) => {
+    const server = startServer();
+    const app = signIn(server.url, 32);
+    app.follow();
+    await until(() => app.answers() === 1);
+    app.core.says = denial;
+    await ask(server);
+    await until(() => app.heard.at(-1)?._tag === "Failed");
+    const sent = server.state.messages.length;
+    await Bun.sleep(300);
+    expect(server.state.messages.length).toBe(sent);
+    app.core.says = "grants";
+    expect(await app.mutate()).toBe("written");
+    await until(() => app.answers() === 2);
+    expect(server.state).toMatchObject({ connections: 2, untrusted: [] });
+  }, 20_000);
+}

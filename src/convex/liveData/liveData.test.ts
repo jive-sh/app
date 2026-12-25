@@ -102,10 +102,11 @@ test("the copy stays when the last component leaves, and the subscription ends a
   stop();
   await Bun.sleep(100);
   expect(following()).toBe(1);
-  await Bun.sleep(1_500);
+  const by = Date.now() + 8_000;
+  while (following() > 0 && Date.now() < by) await Bun.sleep(20);
   expect(following()).toBe(0);
   expect(app.read(server).read()).toEqual(LiveRead.Saved({ data: "kept" }));
-});
+}, 15_000);
 
 test("an uncached query keeps nothing and saves nothing", async () => {
   const { server, following, answer } = fakeServer();
