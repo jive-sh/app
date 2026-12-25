@@ -21,6 +21,24 @@ export function installFixtureSocket({ origin }: { origin: string }) {
   }) as typeof window.fetch;
   window.addEventListener("focus", refreshed);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshed(); });
+  // A test drops the connections, or takes the page offline until it says otherwise. Convex's client reconnects by itself.
+  let offline = false;
+  const dropAll = () => { for (const socket of [...sockets]) socket.drop(); };
+  window.addEventListener("fixture-drop", dropAll);
+  window.addEventListener("fixture-offline", () => { offline = true; dropAll(); });
+  window.addEventListener("fixture-online", () => { offline = false; window.dispatchEvent(new Event("online")); });
+
+  // A suspended page's clock moves on while its timers stand still.
+  const now = Date.now.bind(Date);
+  let suspendedFor = 0;
+  Date.now = () => now() + suspendedFor;
+  window.addEventListener("fixture-suspended", (event) => { suspendedFor += (event as CustomEvent<number>).detail; });
+  const expired = (token: string) => {
+    const claims = token.split(".")[1];
+    return claims !== undefined && JSON.parse(atob(claims.replaceAll("-", "+").replaceAll("_", "/"))).exp * 1000 <= Date.now();
+  };
+  const expiredTokens: string[] = [];
+  Object.assign(window, { fixtureExpiredTokens: expiredTokens });
 
   function timestamp(value: number): string {
     const bytes = new Uint8Array(8);
@@ -48,6 +66,7 @@ export function installFixtureSocket({ origin }: { origin: string }) {
   class FixtureSocket extends EventTarget {
     onopen: (() => void) | null = null;
     onmessage: ((event: MessageEvent) => void) | null = null;
+    onclose: ((event: CloseEvent) => void) | null = null;
     readyState: number = NativeSocket.CONNECTING;
     private queries = new Map<number, Query>();
     private reads = new Map<number, object>();
@@ -59,9 +78,12 @@ export function installFixtureSocket({ origin }: { origin: string }) {
     constructor() {
       super();
       sockets.add(this);
-      queueMicrotask(() => {
+      // A connection opens in a later task, and listeners added before `onopen` was set hear of it first, as in a browser.
+      setTimeout(() => {
         if (this.readyState !== NativeSocket.CONNECTING) return;
+        if (offline) return this.drop();
         this.readyState = NativeSocket.OPEN;
+        this.dispatchEvent(new Event("open"));
         this.onopen?.();
       });
     }
@@ -69,6 +91,13 @@ export function installFixtureSocket({ origin }: { origin: string }) {
     close() {
       this.readyState = NativeSocket.CLOSED;
       sockets.delete(this);
+      queueMicrotask(() => this.onclose?.(new CloseEvent("close", { code: 1000 })));
+    }
+
+    drop() {
+      this.readyState = NativeSocket.CLOSED;
+      sockets.delete(this);
+      this.onclose?.(new CloseEvent("close", { code: 1006 }));
     }
 
     private publish(message: unknown) {
@@ -105,7 +134,11 @@ export function installFixtureSocket({ origin }: { origin: string }) {
     send(data: string) {
       const message = JSON.parse(data) as Message;
       if (message.type === "Authenticate") queueMicrotask(() => {
-        this.token = message.tokenType === "User" ? message.value : undefined;
+        if (message.value !== undefined && expired(message.value)) {
+          expiredTokens.push(message.value);
+          return this.publish({ type: "AuthError", error: "Token expired", baseVersion: message.baseVersion, authUpdateAttempted: true });
+        }
+        this.token =message.tokenType === "User" ? message.value : undefined;
         this.transition([], { identity: message.baseVersion + 1 });
         this.refresh();
       });

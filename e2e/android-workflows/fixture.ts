@@ -35,8 +35,15 @@ const manifest = {
 };
 
 const now = Date.now();
-const claims = Buffer.from(JSON.stringify({ iat: Math.floor(now / 1000), exp: Math.floor(now / 1000) + 600 })).toString("base64url");
-const token = "eyJhbGciOiJub25lIn0." + claims + ".";
+/** Real access tokens last ten minutes. A test shortens them to outlast one while Jive is away. */
+let tokenSeconds = 600;
+let tokensIssued = 0;
+const issueToken = () => {
+  const iat = Math.floor(Date.now() / 1000);
+  const claims = Buffer.from(JSON.stringify({ iat, exp: iat + tokenSeconds, number: ++tokensIssued })).toString("base64url");
+  return { token: "eyJhbGciOiJub25lIn0." + claims + ".", expiresAt: (iat + tokenSeconds) * 1000 };
+};
+const tokenExpired = (token: string) => JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()).exp * 1000 <= Date.now();
 const budget = { inUse: 0, limit: 1 };
 const budgets = { agents: budget, cpu: budget };
 const figures = { lines: [], steps: [], ends: [], budgets };
@@ -62,7 +69,8 @@ const answers: Record<string, unknown> = {
   "linkedDevices:list": { activeWithinMs: 300000, devices: [] },
   "sessions:renew": { username: "android-fixture", sessionExpiresAt: now + 3600000 },
   "organizations:list": [{ name: "jive-sh", codeRepositories: [], convexServer: { hosting: "managed", url: origin } }],
-  "organizations:accessToken": { token, expiresAt: now + 600000 },
+  "organizations:requiredResources": [],
+  "organizationMemberships:list": { role: "member", users: [] },
   "connectors:groups": { canConnect: false, categories: [] },
   "workflowView:list": [{
     name: graph.name, usesAgents: true, usesCode: true,
@@ -98,6 +106,7 @@ const childAnswers: Record<string, unknown> = {
 const resolve = ({ udfPath, source, args }: { udfPath: string; source: string; args?: Args | undefined }) => {
   const path = udfPath.replace(".js:", ":");
   console.log(source, path);
+  if (path === "organizations:accessToken") return { status: "success", value: issueToken(), logLines: [] };
   if (args?.[0]?.workflow === child.name && Object.hasOwn(childAnswers, path)) return { status: "success", value: childAnswers[path], logLines: [] };
   return Object.hasOwn(answers, path)
     ? { status: "success", value: answers[path], logLines: [] }
@@ -110,7 +119,12 @@ export function startFixture() {
   let activityReads = 0;
   let connections = 0;
   let sessionCheck: { asked: PromiseWithResolvers<void>; answered: PromiseWithResolvers<void> } | undefined;
-  const server = Bun.serve<{ id: number; version: Version; counter: number; member: boolean }>({
+  let expiredTokens = 0;
+  let memberReads = 0;
+  type State = { id: number; version: Version; counter: number; member: boolean };
+  const sockets = new Set<Bun.ServerWebSocket<State>>();
+  let held: { http: boolean; asked: PromiseWithResolvers<void>; released: PromiseWithResolvers<void>; reads: Array<() => void> } | undefined;
+  const server = Bun.serve<State>({
     hostname: "127.0.0.1",
     port: 8765,
     async fetch(request, server) {
@@ -137,11 +151,17 @@ export function startFixture() {
           sessionCheck.asked.resolve();
           await sessionCheck.answered.promise;
         }
+        if (held?.http) {
+          server.timeout(request, 120);
+          await held.released.promise;
+        }
         if (body.path !== undefined) return Response.json(resolve({ udfPath: body.path, source: "HTTP", args: body.args }));
       }
       return new Response(null, { status: 404 });
     },
     websocket: {
+      open(socket) { sockets.add(socket); },
+      close(socket) { sockets.delete(socket); },
       message(socket, raw) {
         const packet = JSON.parse(raw.toString()) as Packet;
         const state = socket.data;
@@ -152,23 +172,33 @@ export function startFixture() {
           send({ type: "Transition", startVersion, endVersion: state.version, modifications });
         };
         if (packet.type === "Authenticate") {
-          state.member = packet.tokenType === "User" && packet.value === token;
+          if (packet.value !== undefined && tokenExpired(packet.value)) {
+            expiredTokens++;
+            send({ type: "AuthError", error: "Token expired", baseVersion: packet.baseVersion, authUpdateAttempted: true });
+            return;
+          }
+          state.member = packet.tokenType === "User";
           transition({ identity: packet.baseVersion + 1 }, []);
         } else if (packet.type === "ModifyQuerySet") {
-          const modifications = packet.modifications.map((query) => {
+          // An organization's server confirms the token first, so held reads leave the app signed in with no data.
+          const answer = () => transition({ querySet: packet.newVersion }, packet.modifications.map((query) => {
             const { queryId } = query;
             if (query.type === "Remove") return { type: "QueryRemoved", queryId };
-            if (query.udfPath.replace(".js:", ":") === "workflowView:workflow") graphReads++;
-            if (query.udfPath.replace(".js:", ":") === "workflowView:activityRuntime") {
-              if (!state.member) return { type: "QueryFailed", queryId, errorMessage: "Missing organization token", journal: null, logLines: [] };
-              activityReads++;
+            const path = query.udfPath.replace(".js:", ":");
+            if (/^(connectors|workflowView|workflows|proposals|workflowComments):/.test(path) && !state.member) {
+              return { type: "QueryFailed", queryId, errorMessage: "Missing organization token", journal: null, logLines: [] };
             }
+            if (path === "workflowView:workflow") graphReads++;
+            if (path === "workflowView:list") memberReads++;
+            if (path === "workflowView:activityRuntime") activityReads++;
             const result = resolve({ udfPath: query.udfPath, source: "socket " + state.id, args: query.args });
             return result.status === "success"
               ? { type: "QueryUpdated", queryId, value: result.value, journal: null, logLines: [] }
               : { type: "QueryFailed", queryId, errorMessage: result.errorMessage, journal: null, logLines: [] };
-          });
-          transition({ querySet: packet.newVersion }, modifications);
+          }));
+          if (held === undefined) return answer();
+          held.reads.push(answer);
+          held.asked.resolve();
         } else if (packet.type === "Action" || packet.type === "Mutation") {
           const result = resolve({ udfPath: packet.udfPath, source: "socket " + state.id });
           const action = packet.type === "Action";
@@ -208,9 +238,29 @@ export function startFixture() {
       },
     };
   }
+  /** Leaves every live read unanswered, and every other call too with `http`, until released. */
+  function holdAnswers({ http }: { readonly http: boolean }) {
+    const hold = { http, asked: Promise.withResolvers<void>(), released: Promise.withResolvers<void>(), reads: [] as Array<() => void> };
+    held = hold;
+    return {
+      asked: hold.asked.promise,
+      release() {
+        held = undefined;
+        hold.released.resolve();
+        for (const read of hold.reads) read();
+      },
+    };
+  }
+  /** Ends every connection without a goodbye, as a lost network does. */
+  function dropConnections() {
+    for (const socket of [...sockets]) socket.terminate();
+  }
   /** Publishes a newer update, which the app restarts into the next time it comes to the front. */
   function offerUpdate() {
     update = updateNow();
   }
-  return { server, updateId: () => update.id, configure, holdSessionCheck, offerUpdate, isRunningUpdate: () => runningUpdate === update.id, graphReads: () => graphReads, activityReads: () => activityReads };
+  return { server, updateId: () => update.id, configure, holdSessionCheck, holdAnswers, dropConnections, offerUpdate,
+    setTokenSeconds: (seconds: number) => { tokenSeconds = seconds; },
+    expiredTokens: () => expiredTokens, memberReads: () => memberReads,
+    isRunningUpdate: () => runningUpdate === update.id, graphReads: () => graphReads, activityReads: () => activityReads };
 }

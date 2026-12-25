@@ -651,6 +651,98 @@ async function checkReopen(appearance: "light" | "dark") {
   await reopensHere("update");
 }
 
+const spinning = (xml: string) => /class="android\.widget\.ProgressBar"/.test(xml);
+const within = (wait: Promise<unknown>, milliseconds: number) => Promise.race([wait.then(() => true), Bun.sleep(milliseconds).then(() => false)]);
+/** The workflow as its graph draws it, with or without the server's live counts. */
+const drawn = (frame: DrawnDiagram) => frame.visibleShapes > 2 && frame.entryVisible;
+
+/**
+ * Keeps the open workflow through a lost connection, through being offline for longer than an access token lasts, and
+ * through Android ending the app. Runs all three before failing, so one run says which of them hold.
+ */
+async function checkKept(appearance: "light" | "dark") {
+  const results: Array<{ check: string; ok: boolean }> = [];
+  const record = async (check: string, facts: object, ok: boolean) => {
+    results.push({ check, ok, ...facts });
+    console.log("Kept", JSON.stringify(results.at(-1)));
+    await Bun.write(evidence + appearance + "-kept.json", JSON.stringify(results, null, 2));
+  };
+  const open = async (name: string) => {
+    await shell("am", "force-stop", app);
+    await launch();
+    await requireDiagram({ ready: drawsInFrame, failure: "The workflow did not open before " + name });
+    await markDiagram();
+    return webViewIn(await capture(appearance + "-kept-before-" + name));
+  };
+  const read = async (name: string, bounds: Bounds | undefined) => {
+    const xml = await capture(appearance + "-kept-" + name);
+    const kept = await readMarks().catch(() => undefined);
+    const inPlace = bounds !== undefined && JSON.stringify(webViewIn(xml)) === JSON.stringify(bounds);
+    return { document: kept?.document === true, drawing: kept?.drawing === true, inPlace, spinner: spinning(xml) };
+  };
+  const untouched = (seen: Awaited<ReturnType<typeof read>>) => seen.document && seen.drawing && seen.inPlace && !seen.spinner;
+
+  const beforeDrop = await open("reconnect");
+  await leaveJive();
+  fixture.dropConnections();
+  const hold = fixture.holdAnswers({ http: false });
+  await launch();
+  const reconnected = await within(hold.asked, 40000);
+  await Bun.sleep(2000);
+  const during = await read("reconnecting", beforeDrop);
+  hold.release();
+  await Bun.sleep(4000);
+  const after = await read("reconnected", beforeDrop);
+  await record("reconnect", { reconnected, during, after }, reconnected && untouched(during) && untouched(after));
+
+  fixture.setTokenSeconds(25);
+  const beforeOffline = await open("offline");
+  await adb("reverse", "--remove", "tcp:8765");
+  fixture.dropConnections();
+  await Bun.sleep(20000);
+  const offline = await read("offline", beforeOffline);
+  await leaveJive();
+  await Bun.sleep(15000);
+  const reads = fixture.memberReads();
+  await adb("reverse", "tcp:8765", "tcp:8765");
+  await launch();
+  const recoverBy = Date.now() + 40000;
+  while (fixture.memberReads() === reads && Date.now() < recoverBy) await Bun.sleep(300);
+  const recovered = fixture.memberReads() > reads;
+  await Bun.sleep(3000);
+  const online = await read("online", beforeOffline);
+  const expiredTokensSent = fixture.expiredTokens();
+  await record("offline past the access token", { recovered, expiredTokensSent, offline, online },
+    recovered && expiredTokensSent === 0 && untouched(offline) && untouched(online));
+  fixture.setTokenSeconds(600);
+
+  await open("process-ended");
+  await leaveJive();
+  const killBy = Date.now() + 30000;
+  while (await processId() !== undefined && Date.now() < killBy) {
+    await shell("am", "kill", app);
+    await Bun.sleep(500);
+  }
+  if (await processId() !== undefined) throw new Error("Android did not end Jive in the background");
+  const silence = fixture.holdAnswers({ http: true });
+  const startedAt = Date.now();
+  await launch();
+  const first = await waitForDiagram(drawn).catch(() => undefined);
+  const shownWithoutServers = first !== undefined && drawn(first);
+  const drawnWithinMs = Date.now() - startedAt;
+  const launched = await capture(appearance + "-kept-launched");
+  if (shownWithoutServers) await markDiagram();
+  silence.release();
+  const live = await waitForDiagram(drawsInFrame).catch(() => undefined);
+  const marks = await readMarks().catch(() => undefined);
+  await capture(appearance + "-kept-live");
+  await record("process ended", { shownWithoutServers, drawnWithinMs, spinner: spinning(launched), live: live !== undefined && drawsInFrame(live), marks },
+    shownWithoutServers && marks?.document === true && live !== undefined && drawsInFrame(live));
+
+  const failed = results.filter(({ ok }) => !ok).map(({ check }) => check);
+  if (failed.length > 0) throw new Error("The open workflow was not kept: " + failed.join(", ") + ". " + JSON.stringify(results));
+}
+
 try {
   await shell("wm", "size", "824x1830");
   await shell("wm", "density", "320");
@@ -667,7 +759,10 @@ try {
     }
     fixture.configure(appearance);
     await checkDiagram(appearance);
-    if (appearance === "dark") await checkReopen(appearance);
+    if (appearance === "dark") {
+      await checkReopen(appearance);
+      await checkKept(appearance);
+    }
     await shell("am", "force-stop", app);
   }
 } catch (error) {

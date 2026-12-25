@@ -1,105 +1,34 @@
-import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
-import { activityOfGraph, activityRuntime } from "@jive-sh/workflow-platform";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import type { Page } from "playwright";
-import { today } from "../src/reviews/skillRefinement";
-import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { inBrowser } from "./support/browser";
 import { setForeground } from "./support/foreground";
-import { serveWebsite } from "./support/website";
+import { awaitDiagram, leaveAndReturn, openSignedIn, TOKEN, workflowPath } from "./support/signedInWorkflow";
 
-const TOKEN = "jive.session.token";
-const organization = "fixture-organization";
-const figures = { lines: [], steps: [], ends: [], budgets: { agents: { inUse: 0, limit: 0 }, cpu: { inUse: 0, limit: 0 } } };
 const evidence = ".e2e/return-to-app";
+mkdirSync(evidence, { recursive: true });
 
-/** Holds the session check a return starts, so the page can be read while Jive is still waiting for its answer. */
-interface SessionCheck {
-  readonly started: PromiseWithResolvers<void>;
-  readonly answered: PromiseWithResolvers<void>;
-}
-
-/** Opens a page whose servers are answered here, each account by its own session token. */
-const openSignedIn = Effect.fn(function* (path: string) {
-  const { origin } = yield* serveWebsite();
-  const { page, pageErrors, authenticator } = yield* openWebsiteInBrowser({
-    origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
-  });
-  const held: { check?: SessionCheck } = {};
-  const answer = (name: string | undefined, args: { sessionToken?: string; asOf?: number } | undefined) => {
-    switch (name) {
-      case "sessions:renew": return { username: args?.sessionToken, sessionExpiresAt: Date.now() + 3_600_000 };
-      case "accounts:me": return { username: args?.sessionToken, createdAt: 0, passkeys: [] };
-      case "accounts:preferences": return { appearance: "light", tabStyle: "flat" };
-      case "linkedDevices:list": return { activeWithinMs: 300_000, devices: [] };
-      case "organizations:list": return [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
-      case "organizations:accessToken": return { token: "fixture-member", expiresAt: Date.now() + 3_600_000 };
-      case "connectors:groups": return { canConnect: false, categories: [] };
-      case "workflowView:list": return [{ name: today.name, usesAgents: true, usesCode: false,
-        registered: { version: "v1", queued: 0, inSteps: 0, ends: [], budgets: figures.budgets } }];
-      case "workflowView:workflow": return { graph: today, version: "v1" };
-      case "workflowView:activityRuntime": return activityRuntime({
-        asOf: args?.asOf ?? Date.now(), workflow: activityOfGraph(today), running: [], queued: [], arrivals: [], attempts: [], completions: [],
-      }, { metrics: "finished" });
-      case "workflowView:counts": return figures;
-      case "workflowView:workflowPause": return false;
-      case "workflowView:spendingLimit": return { limit: null, reading: null, failedSince: null, holds: false };
-      case "workflowView:stepRuns": return { page: [], isDone: true, continueCursor: "" };
-      case "workflowView:stepStats": return { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, perTask: { wallSeconds: { median: 0 } } };
-      case "signInRequests:describe": return { status: "pending", expiresAt: Date.now() + 60_000, callers: [] };
-      case "auth:signInOptions": return { options: { challenge: "Zml4dHVyZQ", rpId: "localhost", userVerification: "required" } };
-      case "auth:signIn": return { sessionToken: "second-account", expiresAt: Date.now() + 3_600_000 };
-      case "workflows:requirements": case "proposals:list": case "workflowComments:list": return [];
-      default: return undefined;
+/** Reads the page while the session check that `start` causes is still waiting, then lets it be answered. */
+const readWhileChecking = Effect.fn(function* <A>({ hold, start, read }: {
+  readonly hold: Effect.Success<ReturnType<typeof openSignedIn>>["hold"];
+  readonly start: () => Promise<unknown>;
+  readonly read: () => Promise<A>;
+}) {
+  // The check of a return reads the account once over HTTP. The live subscription is a separate read.
+  const check = hold(({ name, subscription }) => name === "accounts:me" && !subscription);
+  // Until the check is answered, any redraw comes from the return itself and not from a newer reading.
+  const readings = hold(({ name }) => name === "workflowView:activityRuntime");
+  return yield* inBrowser("read the page during the session check", async () => {
+    try {
+      await start();
+      await check.asked;
+      return await read();
+    } finally {
+      check.release();
+      readings.release();
     }
-  };
-
-  yield* inBrowser("open the page signed in", async () => {
-    mkdirSync(evidence, { recursive: true });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.route("**/*", async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.origin === origin) return await route.continue();
-      if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-      const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-      if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-      if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-      const body = request.postDataJSON();
-      const name = body?.path?.replace(".js:", ":");
-      // The check of a return reads the account once over HTTP. The live subscription is a separate read.
-      if (name === "accounts:me" && held.check !== undefined && request.headers()["x-jive-fixture-subscription"] !== "true") {
-        held.check.started.resolve();
-        await held.check.answered.promise;
-      }
-      // Until the check is answered, any redraw comes from the return itself and not from a newer reading.
-      if (name === "workflowView:activityRuntime") await held.check?.answered.promise;
-      const value = answer(name, body?.args?.[0]);
-      if (value === undefined) return await route.abort();
-      await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-    });
-    await page.goto(origin);
-    await page.evaluate((key) => sessionStorage.setItem(key, "first-account"), TOKEN);
-    await page.goto(origin + path);
   });
-
-  /** Reads the page while the session check that `start` causes is still waiting, then lets it be answered. */
-  const readWhileChecking = Effect.fn(function* <A>(steps: { readonly start: () => Promise<unknown>; readonly read: () => Promise<A> }) {
-    const check: SessionCheck = { started: Promise.withResolvers(), answered: Promise.withResolvers() };
-    held.check = check;
-    return yield* inBrowser("read the page during the session check", async () => {
-      try {
-        await steps.start();
-        await check.started.promise;
-        return await steps.read();
-      } finally {
-        delete held.check;
-        check.answered.resolve();
-      }
-    });
-  });
-  return { page, pageErrors, authenticator, readWhileChecking };
 });
 
 /** What the person sees of the diagram, and whether it is still the drawing marked by `markDrawing`. */
@@ -119,11 +48,6 @@ const readDiagram = (page: Page) => page.locator(".jive-activity").evaluate((ele
   };
 });
 
-const leaveAndReturn = async (page: Page) => {
-  await setForeground(page, false);
-  await setForeground(page, true);
-};
-
 const markDrawing = (page: Page) => page.locator(".jive-activity").evaluate((element) => {
   const root = [...element.querySelectorAll("*")].map(child => child.shadowRoot).find(shadow => shadow !== null)!;
   Object.assign(element, { opened: true });
@@ -132,11 +56,10 @@ const markDrawing = (page: Page) => page.locator(".jive-activity").evaluate((ele
 
 test.each([{ view: "page" }, { view: "fullscreen" }] as const)("returning to a workflow leaves its $view in place while the session is checked", async ({ view }) => {
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const { page, pageErrors, readWhileChecking } = yield* openSignedIn(`/organizations?name=${organization}&tab=workflows&workflow=${today.name}`);
+    const { page, pageErrors, hold } = yield* openSignedIn(workflowPath);
     const before = yield* inBrowser("scroll to the diagram, zoom in and select a line", async () => {
       const diagram = page.locator(".jive-activity");
-      await diagram.locator(".flow:not(.measuring) [data-step=judge]").waitFor();
-      await diagram.getByText("0 running", { exact: true }).first().waitFor();
+      await awaitDiagram(page);
       const top = (await readDiagram(page)).top;
       await page.mouse.move(195, 320);
       await page.mouse.wheel(0, 60);
@@ -163,7 +86,7 @@ test.each([{ view: "page" }, { view: "fullscreen" }] as const)("returning to a w
     expect(before).toMatchObject({ samePage: true, sameDrawing: true, shown: true, fullscreen: view === "fullscreen" });
     expect(before.selectedLines).toBeGreaterThan(0);
 
-    const checking = yield* readWhileChecking({ start: () => leaveAndReturn(page), read: async () => {
+    const checking = yield* readWhileChecking({ hold, start: () => leaveAndReturn(page), read: async () => {
       await page.waitForTimeout(200);
       await page.screenshot({ path: `${evidence}/${view}-checking.png` });
       return { diagram: await readDiagram(page), spinners: await page.getByRole("progressbar").filter({ visible: true }).count() };
@@ -203,7 +126,7 @@ test("returning as another account opens that account's page without the first a
 
 test("signing in over an open session never shows the first account's page", async () => {
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const { page, pageErrors, authenticator, readWhileChecking } = yield* openSignedIn("/login?request=fixture&approval=fixture-secret");
+    const { page, pageErrors, authenticator, hold } = yield* openSignedIn("/login?request=fixture&approval=fixture-secret");
     yield* inBrowser("give the browser the second account's passkey", async () => {
       const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
       await authenticator.devtools.send("WebAuthn.addCredential", {
@@ -218,6 +141,7 @@ test("signing in over an open session never shows the first account's page", asy
     const approve = page.getByRole("button", { name: "Approve", exact: true });
     yield* inBrowser("open the request signed in as the first account", () => approve.waitFor());
     const tabs = yield* readWhileChecking({
+      hold,
       start: () => approve.click(),
       read: async () => {
         await page.getByRole("progressbar").filter({ visible: true }).waitFor();
