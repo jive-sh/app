@@ -168,6 +168,10 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
 
       offline = true;
       await page.goto(origin + "/keychain");
+      // Offline, a launch opens on what the last one saved. With nothing saved there is only Retry.
+      await button("Add a passkey").waitFor();
+      await page.evaluate(() => { for (const key of Object.keys(sessionStorage)) if (key.startsWith("live-data/")) sessionStorage.removeItem(key); });
+      await page.goto(origin + "/keychain");
       await button("Retry").waitFor();
       await capture("retry");
       expect(errors).toEqual([]);

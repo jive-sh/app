@@ -53,6 +53,7 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
           case "accounts:preferences": value = { appearance: "system", tabStyle: style }; break;
           // The organization's server is reached by address; the fixture answers it at Jive's.
           case "organizations:list": value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
+          case "organizations:accessToken": value = { token: "fixture-org-access", expiresAt: Date.now() + 600_000 }; break;
           case "workflowView:list": value = installed; break;
           case "workflows:requirements":
             value = connected && args.workflow === "Another workflow" ? [{
