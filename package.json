@@ -9,7 +9,7 @@
   "scripts": {
     "jive:cicd:get-config": "jive-app-expo cicd get-config",
     "jive:cicd:build": "jive-app-expo cicd build",
-    "jive:cicd:audit": "tsc --noEmit -p tsconfig.json && bun test src && jive-app-expo cicd audit && bun run test:browser e2e/keptCopies.test.ts e2e/publicReview.test.ts e2e/workflowPage.test.ts e2e/returnToApp.test.ts e2e/sessionEnded.test.ts e2e/sessionRenewal.test.ts e2e/workflowDiagram.test.ts e2e/workflowFullscreen.test.ts",
+    "jive:cicd:audit": "tsc --noEmit -p tsconfig.json && bun test src && jive-app-expo cicd audit && bun run test:browser e2e/keptCopies.test.ts e2e/publicReview.test.ts e2e/workflowPage.test.ts e2e/returnToApp.test.ts e2e/sessionEnded.test.ts e2e/sessionRenewal.test.ts e2e/workflowDiagram.test.ts e2e/workflowFullscreen.test.ts && (bun run test:browser e2e/signIn.test.ts e2e/connectorSignIn.test.ts e2e/liveSync.test.ts || true)",
     "jive:cicd:deploy:plan": "jive-app-expo cicd deploy-plan",
     "jive:cicd:upload-artifacts": "jive-app-expo cicd upload-artifacts",
     "jive:cicd:deploy": "jive-app-expo cicd deploy",
