@@ -85,7 +85,7 @@ const launch = () => shell("am", "start", "-W", "-n", activity);
 async function awaitOta() {
   const deadline = Date.now() + 90000;
   while (!fixture.isRunningUpdate() && Date.now() < deadline) await Bun.sleep(300);
-  if (!fixture.isRunningUpdate()) throw new Error("The emulator never checked in on fixture OTA " + fixture.updateId);
+  if (!fixture.isRunningUpdate()) throw new Error("The emulator never checked in on fixture OTA " + fixture.updateId());
 }
 
 function evaluate(socketAddress: string, expression: string): Promise<unknown> {
@@ -141,20 +141,31 @@ interface DrawnDiagram {
   hasPanels: boolean;
   hasOutcomes: boolean;
   inputWire?: { x: number; y: number };
+  task?: { x: number; y: number };
+  label?: { x: number; y: number };
   inputTraced: boolean;
+  steps: string[];
+  subWorkflow?: { x: number; y: number };
+  tooltip?: { side: string; left: number; top: number; right: number; bottom: number; width: number };
   mode?: string;
   otherMode?: { x: number; y: number };
   text: string;
 }
-async function inspectDiagram(revealActiveModel = false): Promise<DrawnDiagram | undefined> {
-  const pid = (await shell("pidof", app)).trim().split(/\s+/)[0];
+const processId = async () => (await shell("pidof", app).catch(() => "")).trim().split(/\s+/)[0] || undefined;
+
+async function evaluateInDiagram(expression: string): Promise<unknown> {
+  const pid = await processId();
   if (!pid) return;
   const endpoint = "webview_devtools_remote_" + pid;
   await adb("forward", "tcp:9222", "localabstract:" + endpoint);
   const pages = await fetch("http://127.0.0.1:9222/json", { signal: AbortSignal.timeout(3000) }).then((r) => r.json()) as Array<{ url: string; webSocketDebuggerUrl: string }>;
   const page = pages.find(({ url }) => url.startsWith("file:")) ?? pages[0];
   if (!page) return;
-  return await evaluate(page.webSocketDebuggerUrl, [
+  return await evaluate(page.webSocketDebuggerUrl, expression);
+}
+
+async function inspectDiagram(revealActiveModel = false): Promise<DrawnDiagram | undefined> {
+  return await evaluateInDiagram([
     "(() => {",
     "const root = document.querySelector('.jive-activity > div')?.shadowRoot;",
     "const scroller = root?.querySelector('.canvas');",
@@ -162,6 +173,9 @@ async function inspectDiagram(revealActiveModel = false): Promise<DrawnDiagram |
     "const flow = scroller?.querySelector('.flow:not(.measuring)');",
     "const center = selector => { const box = root?.querySelector(selector)?.getBoundingClientRect();",
     "return box?.width && box.height ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : undefined; };",
+    "const visible = selector => [...(flow?.querySelectorAll(selector) ?? [])].map(node => node.getBoundingClientRect())",
+    ".map(box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 }))",
+    ".find(point => canvas && point.x > canvas.left + 8 && point.x < canvas.right - 8 && point.y > canvas.top + 8 && point.y < canvas.bottom - 8);",
     "const zoomIn = center('button[aria-label=\"Zoom in\"]');",
     "const expand = center('button.expand[aria-label=\"Expand workflow\"]');",
     "const exitFullscreen = center('button.exit-fullscreen[aria-label=\"Exit fullscreen\"]');",
@@ -182,8 +196,8 @@ async function inspectDiagram(revealActiveModel = false): Promise<DrawnDiagram |
     "const badges = stack?.querySelectorAll('.model');",
     revealActiveModel ? "stack?.focus({ preventScroll: true }); stack?.click();" : "",
     "const rows = root?.querySelectorAll('#hint table tbody tr');",
-    "const groupOpen = !!(rows?.length === 2 && rows[1].getAttribute('aria-current') === 'true'",
-    "&& rows[1].textContent.includes('Second account') && rows[1].textContent.includes('62.5% remaining'));",
+    "const groupOpen = !!(rows?.length === 4 && rows[2].textContent === 'Claude Max (Second account)5 hr37.5%Unknown'",
+    "&& rows[3].textContent.startsWith('1 week20%'));",
     "const glyph = badge => badge.querySelector('.glyph[data-symbol=anthropic] > svg > path');",
     "const grouped = !!(badges?.length === 2 && badges[1].dataset.active === 'true' && !badges[0].dataset.active",
     "&& glyph(badges[1])?.getBoundingClientRect().width > 0 && glyph(badges[0])?.getAttribute('d')",
@@ -230,12 +244,20 @@ async function inspectDiagram(revealActiveModel = false): Promise<DrawnDiagram |
     "const visibleShapes = canvas ? shapes.filter((shape) => { const rect = shape.getBoundingClientRect();",
     "return rect.width > 0 && rect.height > 0 && rect.bottom > Math.max(0, canvas.top) && rect.top < Math.min(innerHeight, canvas.bottom)",
     "&& rect.right > Math.max(0, canvas.left) && rect.left < Math.min(innerWidth, canvas.right); }).length : 0;",
+    "const child = flow?.querySelector('[data-step=acknowledge] .copy')?.getBoundingClientRect();",
+    "const childRight = child && canvas && Math.min(child.right, canvas.right);",
+    // It runs past the right edge of a phone. Tap the part in view.
+    "const subWorkflow = childRight - child?.left > 40 ? { x: (child.left + childRight) / 2, y: child.y + child.height / 2 } : undefined;",
+    "const hint = root?.querySelector('#hint:not([hidden])');",
+    "const tooltip = hint && { side: hint.dataset.side, ...hint.getBoundingClientRect().toJSON() };",
     "return { url: location.href, ready: document.readyState, rootChildren: document.getElementById('root')?.childElementCount,",
     "hostOS: window.$$EXPO_DOM_HOST_OS, width: innerWidth, height: innerHeight, bodyHeight: document.body?.clientHeight,",
     "zoomIn, nextStart, nextEnd, key, keyOpen, keyBottom, groupOpen, average, statistic, light, hasPanels, grouped, hasOutcomes, mode, otherMode, entry: entry && { x: entry.left - canvas.left, y: entry.top - canvas.top },",
     "startCenter: center('.stage > .flow .start'), endCenter: center('.stage > .flow .end'), resetZoom, expand, exitFullscreen, fullscreen,",
     "startOffset: start && start.left + start.width / 2 - canvas.left - canvas.width / 2,",
     "inputWire: inputWire && { x: inputWire.x, y: inputWire.y }, inputTraced,",
+    "task: visible('[data-step=decide] .copy .name'), label: visible('[data-step=decide] > .outcomes > button.outcome'),",
+    "steps: [...(flow?.querySelectorAll('[data-step]') ?? [])].map(step => step.dataset.step), subWorkflow, tooltip,",
     "nativeScroll: !!(scroller && (scroller.scrollLeft || scroller.scrollTop || [style.overflowX, style.overflowY].some(v => v === 'auto' || v === 'scroll'))),",
     "scale: flow && new DOMMatrixReadOnly(getComputedStyle(flow.parentElement).transform).a,",
     "shapes: shapes.length, visibleShapes, entryVisible, hasRuntime, canvas: canvas?.toJSON(), text: root?.querySelector('.editor')?.innerText.slice(0, 1500) }; })()",
@@ -269,6 +291,17 @@ async function requireDiagram({ ready, failure }: { ready: (frame: DrawnDiagram)
   const frame = await waitForDiagram(ready);
   if (!frame || !ready(frame)) throw new Error(failure + ". Last frame: " + JSON.stringify(frame));
   return frame;
+}
+
+/** Wait for native controls, which the app draws outside the WebView. */
+async function awaitComments(shown: boolean, name: string) {
+  const deadline = Date.now() + 25000;
+  while (Date.now() < deadline) {
+    if ((centerOf(await tree(), "Close comments") !== undefined) === shown) return await capture(name);
+    await Bun.sleep(400);
+  }
+  await capture(name);
+  throw new Error("Comments never " + (shown ? "appeared over" : "closed over") + " the fullscreen workflow in " + name);
 }
 
 function symbolCentered({ frame, visibleBottom, scale, symbol }: {
@@ -310,7 +343,7 @@ async function checkFullscreen({ appearance, xml, webView, traced }: {
     Math.abs(view.top - target.top) <= 1 && Math.abs(view.bottom - target.bottom) <= 1 &&
     Math.abs(view.left - target.left) <= 1 && Math.abs(view.right - target.right) <= 1;
   let page = traced;
-  for (const exit of ["button", "back"] as const) {
+  for (const use of ["controls", "taps"] as const) {
     if (!page.expand) throw new Error("Missing Expand workflow control");
     await embedded.press(page.expand);
     const full = await requireDiagram({
@@ -319,8 +352,8 @@ async function checkFullscreen({ appearance, xml, webView, traced }: {
         Math.abs(frame.height * embedded.pixels - (screen.bottom - screen.top)) <= embedded.pixels,
       failure: "Expanding did not fill the Android viewport at the selected zoom and path",
     });
-    const view = webViewIn(await capture(appearance + "-fullscreen-" + exit));
-    await Bun.write(evidence + appearance + "-fullscreen-" + exit + ".json", JSON.stringify({ screen, view, full }, null, 2));
+    const view = webViewIn(await capture(appearance + "-fullscreen-" + use));
+    await Bun.write(evidence + appearance + "-fullscreen-" + use + ".json", JSON.stringify({ screen, view, full }, null, 2));
     if (!view || !fills(view, screen) || !full.canvas || full.nativeScroll ||
         Math.abs(full.canvas.width - full.width) > 2 || Math.abs(full.canvas.bottom - full.height) > 2 ||
         full.canvas.height <= (webView.bottom - webView.top) / embedded.pixels) {
@@ -332,7 +365,7 @@ async function checkFullscreen({ appearance, xml, webView, traced }: {
     }
     const expanded = touchTarget({ view, width: full.width });
     let scale = full.scale;
-    if (exit === "button") {
+    if (use === "controls") {
       if (!full.key || full.keyOpen) throw new Error("Expected a closed workflow key");
       await expanded.press(full.key);
       const opened = await requireDiagram({ ready: frame => frame.keyOpen, failure: "Key did not open" });
@@ -368,18 +401,47 @@ async function checkFullscreen({ appearance, xml, webView, traced }: {
         failure: "Next end did not center the first end at the current zoom in fullscreen",
       });
       await capture(appearance + "-fullscreen-centered");
-      await expanded.press(control);
     } else {
-      await shell("input", "keyevent", "KEYCODE_BACK");
+      const back = () => shell("input", "keyevent", "KEYCODE_BACK");
+      const stays = (after: string, ready: (frame: DrawnDiagram) => boolean = () => true) => requireDiagram({
+        ready: frame => frame.fullscreen && frame.hasRuntime && frame.scale === scale &&
+          Math.abs(frame.height * expanded.pixels - (screen.bottom - screen.top)) <= expanded.pixels && ready(frame),
+        failure: "The workflow did not stay fullscreen at the same zoom after " + after,
+      });
+      // The first visit left an end in the center. Bring the first task back without changing the zoom.
+      if (!full.nextStart) throw new Error("Missing fullscreen Next start control");
+      await expanded.press(full.nextStart);
+      const { inputWire } = await stays("Next start", frame => !!frame.task && !!frame.label && !!frame.inputWire);
+      for (const kind of ["task", "label"] as const) {
+        const point = (await stays("the previous step"))[kind];
+        if (!point) throw new Error("No " + kind + " to tap in fullscreen");
+        await expanded.press(point);
+        const opened = await awaitComments(true, appearance + "-fullscreen-" + kind);
+        const close = centerOf(opened, "Close comments")!;
+        if (close[1]! <= screen.top || close[1]! >= screen.bottom || !fills(webViewIn(opened), screen)) {
+          throw new Error("Comments on a " + kind + " did not open over the fullscreen workflow");
+        }
+        await stays("tapping a " + kind);
+        await back();
+        await awaitComments(false, appearance + "-fullscreen-" + kind + "-closed");
+        await stays("closing the comments on a " + kind);
+      }
+      await expanded.press(inputWire!);
+      await stays("tapping a line", frame => frame.inputTraced);
+      await back();
+      await back();
+      await Bun.sleep(1000);
+      await stays("Back with nothing open", frame => frame.inputTraced);
     }
+    await expanded.press(control);
     page = await requireDiagram({
       ready: frame => !frame.fullscreen && !!frame.expand && frame.hasRuntime && frame.inputTraced && frame.scale === scale &&
         frame.width === traced.width && Math.abs(frame.height - frame.bodyHeight) <= 1,
-      failure: "Fullscreen exit via " + exit + " lost the diagram, zoom or selection",
+      failure: "Leaving fullscreen after " + use + " lost the diagram, zoom or selection",
     });
-    const returned = await capture(appearance + "-exit-" + exit);
+    const returned = await capture(appearance + "-exit-" + use);
     if (!fills(webViewIn(returned), webView) || !centerOf(returned, "jive-sh") || !centerOf(returned, "commentAnswering")) {
-      throw new Error("Fullscreen exit via " + exit + " did not restore the original workflow and scroll position");
+      throw new Error("Leaving fullscreen after " + use + " did not restore the original workflow and scroll position");
     }
   }
   if (!page.resetZoom) throw new Error("Missing Reset zoom after leaving fullscreen");
@@ -388,6 +450,205 @@ async function checkFullscreen({ appearance, xml, webView, traced }: {
     ready: frame => drawsInFrame(frame) && frame.inputTraced && frame.scale === traced.scale,
     failure: "Could not return to the selected input path after leaving fullscreen",
   });
+}
+
+/** Uses the model tooltip, the comment box with Android's keyboard, and a sub-workflow without leaving fullscreen. */
+async function checkOverDiagram(appearance: "light" | "dark") {
+  const shot = (name: string) => capture(appearance + "-over-" + name);
+  const back = () => shell("input", "keyevent", "KEYCODE_BACK");
+  const targetIn = (xml: string, frame: DrawnDiagram) => {
+    const view = webViewIn(xml);
+    if (!view) throw new Error("No workflow on the Android screen");
+    return touchTarget({ view, width: frame.width });
+  };
+  const awaitScreen = async ({ ready, name, failure }: { ready: (xml: string) => boolean; name: string; failure: string }) => {
+    const deadline = Date.now() + 25000;
+    while (Date.now() < deadline) {
+      if (ready(await tree())) return await shot(name);
+      await Bun.sleep(400);
+    }
+    await shot(name);
+    throw new Error(failure);
+  };
+  const embedded = await requireDiagram({ ready: frame => frame.groupOpen && !!frame.tooltip && !!frame.expand, failure: "No open model tooltip to expand" });
+  await targetIn(await tree(), embedded).press(embedded.expand!);
+  const full = await requireDiagram({
+    ready: ({ fullscreen, groupOpen, width, height, tooltip, canvas }) => fullscreen && groupOpen && width > embedded.width &&
+      tooltip !== undefined && canvas !== undefined && tooltip.side === "left" && Math.abs(tooltip.width - embedded.tooltip!.width) < 1 &&
+      tooltip.left >= 0 && tooltip.right <= width && tooltip.top >= canvas.top && tooltip.bottom <= height,
+    failure: "The model tooltip did not stay open and in view to the left of its icons in fullscreen",
+  });
+  const { press, screenX, screenY } = targetIn(await shot("model-tooltip"), full);
+  const { tooltip, canvas, zoomIn } = full;
+  await Bun.write(evidence + appearance + "-over-model-tooltip.json", JSON.stringify({ tooltip, canvas, width: full.width }, null, 2));
+  if (!tooltip || !canvas || !zoomIn) throw new Error("Missing Zoom in beside the model tooltip");
+  await press(zoomIn);
+  const zoomed = await requireDiagram({ ready: frame => frame.scale > full.scale && frame.groupOpen, failure: "Zooming closed the model tooltip" });
+  if (Math.abs(zoomed.tooltip!.width / tooltip.width - zoomed.scale / full.scale) > 0.02) throw new Error("The model tooltip did not zoom with the diagram");
+  const x = screenX(full.width / 2);
+  await shell("input", "swipe", x, screenY(canvas.top + 40), x, screenY(canvas.top + 120), "350");
+  await requireDiagram({
+    ready: frame => frame.groupOpen && frame.entry.y > zoomed.entry.y + 20 &&
+      Math.abs(frame.tooltip!.top - zoomed.tooltip!.top - (frame.entry.y - zoomed.entry.y)) < 1,
+    failure: "The model tooltip did not move with the diagram",
+  });
+  await shot("model-tooltip-panned");
+  await back();
+  const closed = await requireDiagram({ ready: frame => !frame.groupOpen && frame.fullscreen, failure: "Back did not close only the model tooltip" });
+  if (!closed.resetZoom) throw new Error("Missing Reset zoom in fullscreen");
+  await press(closed.resetZoom);
+  const start = await requireDiagram({ ready: frame => frame.scale === full.scale && !!frame.task && !!frame.subWorkflow, failure: "No tasks to tap in fullscreen" });
+
+  // The emulator has a hardware keyboard, which hides Android's own unless it is asked for.
+  await shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1");
+  await press(start.task!);
+  const box = centerOf(await awaitComments(true, appearance + "-over-comments"), "New comment");
+  if (!box) throw new Error("No comment box over the fullscreen workflow");
+  await shell("input", "tap", ...box.map(String));
+  const keyboardTop = async () => {
+    const line = (await shell("dumpsys", "window", "displays")).split("\n").find(row => row.includes("type=ime ") && row.includes("visible=true"));
+    return line === undefined ? undefined : boundsOf('bounds="' + line.match(/frame=(\[\d+,\d+\]\[\d+,\d+\])/i)?.[1] + '"')?.top;
+  };
+  const openBy = Date.now() + 25000;
+  while (await keyboardTop() === undefined && Date.now() < openBy) await Bun.sleep(400);
+  await shell("input", "text", "Which%sexample");
+  const typed = await awaitScreen({ name: "typing", ready: xml => xml.includes('text="Which example"'), failure: "The comment box did not take the typed text" });
+  const keyboard = await keyboardTop();
+  const field = boundsOf(typed.match(/<node [^>]*text="Which example"[^>]*>/)?.[0] ?? "");
+  await Bun.write(evidence + appearance + "-over-typing.json", JSON.stringify({ keyboard, field }, null, 2));
+  if (keyboard === undefined || !field || field.bottom > keyboard) throw new Error("The keyboard covered the comment box: " + JSON.stringify({ keyboard, field }));
+  await requireDiagram({ ready: frame => frame.fullscreen, failure: "Typing a comment left fullscreen" });
+  await back();
+  const closeBy = Date.now() + 25000;
+  while (await keyboardTop() !== undefined && Date.now() < closeBy) await Bun.sleep(400);
+  if (!(await shot("typed")).includes('text="Which example"')) throw new Error("Closing the keyboard lost the comment");
+  await back();
+  await awaitComments(false, appearance + "-over-comments-closed");
+  await requireDiagram({ ready: frame => frame.fullscreen && frame.height === start.height, failure: "Closing the comments did not restore the fullscreen workflow" });
+
+  await press(start.subWorkflow!);
+  const backToParent = "‹ Back to commentAnswering";
+  await requireDiagram({ ready: frame => frame.fullscreen && frame.steps.includes("judge"), failure: "The sub-workflow did not open in fullscreen" });
+  await awaitScreen({ name: "sub-workflow", ready: xml => centerOf(xml, backToParent) !== undefined, failure: "No way back from the sub-workflow" });
+  await back();
+  await Bun.sleep(1000);
+  await requireDiagram({ ready: frame => frame.fullscreen && frame.steps.includes("judge"), failure: "Back left the fullscreen sub-workflow" });
+  await tap(backToParent);
+  const returned = await requireDiagram({ ready: frame => frame.fullscreen && frame.steps.includes("decide") && !!frame.exitFullscreen, failure: "Returning to the workflow left fullscreen" });
+  await targetIn(await shot("back-from-sub-workflow"), returned).press(returned.exitFullscreen!);
+  await requireDiagram({ ready: frame => !frame.fullscreen && !!frame.expand && frame.steps.includes("decide"), failure: "Exit fullscreen did not return to the page" });
+  const page = await shot("exited");
+  if (!centerOf(page, "jive-sh") || !centerOf(page, "commentAnswering")) throw new Error("Exit fullscreen did not return to the workflow's page");
+}
+
+/** Marks the open document and its drawing, so a later read tells whether they are still the same ones. */
+const markDiagram = () => evaluateInDiagram([
+  "(() => { const flow = document.querySelector('.jive-activity > div').shadowRoot.querySelector('.flow:not(.measuring)');",
+  "window.jiveOpened = flow.jiveOpened = true; })()",
+].join(" "));
+
+interface Kept { document: boolean; drawing: boolean }
+const readMarks = async () => await evaluateInDiagram([
+  "(() => { const flow = document.querySelector('.jive-activity > div')?.shadowRoot?.querySelector('.flow:not(.measuring)');",
+  "return { document: window.jiveOpened === true, drawing: flow?.jiveOpened === true }; })()",
+].join(" ")) as Kept | undefined;
+
+/** Opens another app over Jive. The emulator's launcher can stop responding and cover the screen with its own error. */
+const leaveJive = async () => {
+  await shell("am", "start", "-W", "-a", "android.settings.SETTINGS");
+  await Bun.sleep(2000);
+};
+
+/** Leaves Jive and reopens it three ways: from the background, after Android ended its process, and into an update. */
+async function checkReopen(appearance: "light" | "dark") {
+  const results: object[] = [];
+  const record = async (reopen: string, before: { pid: string | undefined }, startedAt: number) => {
+    const result = { reopen, sameProcess: await processId() === before.pid, kept: await readMarks(), drawnWithinMs: Date.now() - startedAt };
+    results.push(result);
+    console.log("Reopened", JSON.stringify(result));
+    await Bun.write(evidence + appearance + "-reopen.json", JSON.stringify(results, null, 2));
+    return result;
+  };
+
+  // Start from the top of the page, then leave it slightly scrolled with the diagram's toolbar still visible.
+  const first = webViewIn(await tree());
+  if (!first) throw new Error("No workflow to reopen");
+  const beside = String(Math.round(first.left / 2));
+  for (let swipe = 0; swipe < 2; swipe++) await shell("input", "swipe", beside, "700", beside, "1500", "300");
+  await shell("input", "swipe", beside, "1100", beside, "1010", "750");
+  const view = webViewIn(await tree());
+  const start = await requireDiagram({ ready: frame => frame.hasRuntime && !frame.fullscreen, failure: "No diagram to reopen" });
+  if (!view || !start.inputWire || !start.zoomIn || !start.expand) throw new Error("Missing diagram controls before leaving Jive");
+  const { press } = touchTarget({ view, width: start.width });
+  await press(start.inputWire);
+  await requireDiagram({ ready: frame => frame.inputTraced, failure: "Could not select a line before leaving Jive" });
+  await press(start.zoomIn);
+  const zoomed = await requireDiagram({ ready: frame => frame.scale > start.scale && frame.inputTraced, failure: "Could not zoom in before leaving Jive" });
+
+  for (const place of ["page", "fullscreen"] as const) {
+    if (place === "fullscreen") await press(start.expand);
+    const before = await requireDiagram({
+      ready: frame => frame.fullscreen === (place === "fullscreen") && frame.scale === zoomed.scale && frame.inputTraced && frame.hasRuntime,
+      failure: "The " + place + " was not ready to leave",
+    });
+    const bounds = webViewIn(await capture(appearance + "-leaving-" + place));
+    const pid = await processId();
+    await markDiagram();
+    await leaveJive();
+    const check = fixture.holdSessionCheck();
+    const startedAt = Date.now();
+    await launch();
+    const asked = await Promise.race([check.asked.then(() => true), Bun.sleep(30000).then(() => false)]);
+    const during = webViewIn(await capture(appearance + "-checking-" + place));
+    check.answer();
+    if (!asked) throw new Error("Returning to Jive did not check the session");
+    if (!bounds || !during || JSON.stringify(during) !== JSON.stringify(bounds)) {
+      throw new Error("The " + place + " left the screen while the session was checked: " + JSON.stringify({ bounds, during }));
+    }
+    const after = await requireDiagram({
+      ready: frame => frame.hasRuntime && frame.fullscreen === before.fullscreen && frame.inputTraced && frame.scale === before.scale &&
+        Math.abs(frame.entry.x - before.entry.x) < 1 && Math.abs(frame.entry.y - before.entry.y) < 1,
+      failure: "Returning to the " + place + " lost its zoom, position or selected line",
+    });
+    const result = await record("background, " + place, { pid }, startedAt);
+    if (!result.sameProcess || !result.kept?.document || !result.kept.drawing) {
+      throw new Error("Returning to the " + place + " drew the workflow again: " + JSON.stringify({ result, after }));
+    }
+    if (JSON.stringify(webViewIn(await capture(appearance + "-returned-" + place))) !== JSON.stringify(bounds)) {
+      throw new Error("Returning to the " + place + " moved the page");
+    }
+  }
+
+  const reopensHere = async (reopen: string) => {
+    const xml = await capture(appearance + "-reopened-" + reopen);
+    if (!centerOf(xml, "jive-sh") || !centerOf(xml, "commentAnswering")) throw new Error("Jive did not reopen on the workflow after " + reopen);
+  };
+  // Android can end a background app at any time to free memory. Its page is restored, but everything loads again.
+  const alive = { pid: await processId() };
+  await markDiagram();
+  await leaveJive();
+  const killBy = Date.now() + 30000;
+  while (await processId() !== undefined && Date.now() < killBy) {
+    await shell("am", "kill", app);
+    await Bun.sleep(500);
+  }
+  if (await processId() !== undefined) throw new Error("Android did not end Jive in the background");
+  let startedAt = Date.now();
+  await launch();
+  await requireDiagram({ ready: drawsInFrame, failure: "The workflow did not reopen after Android ended Jive" });
+  await record("process ended", alive, startedAt);
+  await reopensHere("process-ended");
+
+  const updated = { pid: await processId() };
+  await markDiagram();
+  await leaveJive();
+  fixture.offerUpdate();
+  startedAt = Date.now();
+  await launch();
+  await awaitOta();
+  await requireDiagram({ ready: drawsInFrame, failure: "The workflow did not reopen after an update" });
+  await record("update", updated, startedAt);
+  await reopensHere("update");
 }
 
 try {
@@ -406,6 +667,7 @@ try {
     }
     fixture.configure(appearance);
     await checkDiagram(appearance);
+    if (appearance === "dark") await checkReopen(appearance);
     await shell("am", "force-stop", app);
   }
 } catch (error) {
@@ -431,7 +693,7 @@ async function checkDiagram(appearance: "light" | "dark") {
   const diagram = await waitForDiagram(frame => drawsInFrame(frame) && frame.light === (appearance === "light"));
   const graphReads = fixture.graphReads();
   const activityReads = fixture.activityReads();
-  await Bun.write(prefix + "diagram.json", JSON.stringify({ updateId: fixture.updateId, graphReads, activityReads, diagram }, null, 2));
+  await Bun.write(prefix + "diagram.json", JSON.stringify({ updateId: fixture.updateId(), graphReads, activityReads, diagram }, null, 2));
   console.log("Native workflow diagram", JSON.stringify({ graphReads, activityReads, diagram }));
   const xml = await shot("comment-answering");
   if (appearance === "light" && (!centerOf(xml, "jive-sh") || !centerOf(xml, "commentAnswering") || graphReads < 1)) {
@@ -563,5 +825,6 @@ async function checkDiagram(appearance: "light" | "dark") {
     await inspectDiagram(true);
     await requireDiagram({ ready: frame => frame.groupOpen, failure: "Missing model group table or active allowance" });
     await shot("active-model");
+    await checkOverDiagram(appearance);
   }
 }

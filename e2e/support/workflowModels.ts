@@ -26,12 +26,12 @@ export const memberModels = (graph: WorkflowGraph) => activityModelGroups({
   resolve: ({ resource }) => {
     switch (resource) {
       case "primaryInference": return {
-        icon: "anthropic", connector: "First account", available: false,
+        icon: "anthropic", connector: "First account", plan: "Claude Max", available: false,
         windows: [{ window: "5h", remainingPercent: 0 }, { window: "7d", remainingPercent: null }],
       };
       case "backupInference": return {
-        icon: "", connector: "Second account", available: true,
-        windows: [{ window: "5h", remainingPercent: 62.5 }, { window: "7d", remainingPercent: 80 }],
+        icon: "", connector: "Second account", plan: "Claude Max", available: true,
+        windows: [{ window: "5h", remainingPercent: 62.5 }, { window: "7d", remainingPercent: 80, resetsAt: Date.now() + 78 * 60 * 60_000 }],
       };
       case "classifier": return { icon: "typesafe", connector: "Review account", available: true, windows: [] };
     }

@@ -1,5 +1,6 @@
 import type { WorkflowGraph } from "@jive-sh/workflow-platform";
 import type { DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
+import type { ReactNode } from "react";
 import type { Organization } from "../session";
 
 /** What tapping an element of the diagram reports: its workflow, its graph key (`step:judge`) and its drawn name. */
@@ -34,6 +35,12 @@ export interface WorkflowDiagramProps {
   readonly onElement: (element: TappedElement) => void;
   /** The app opens the address of this parent step. */
   readonly onOpenSubWorkflow?: (step: string) => void;
+  /** Open in fullscreen, as the diagram this one replaces was. Read once, when it is first drawn. */
+  readonly startFullscreen?: boolean;
+  /** Where a sub-workflow is and the way back to its parent. Drawn over the diagram while it is fullscreen. */
+  readonly path?: ReactNode;
+  /** What a tap opened, drawn over the diagram while it is fullscreen. Escape and Android's Back close it. */
+  readonly panel?: { readonly content: ReactNode; readonly close: () => void };
   readonly dark: boolean;
   readonly address: string;
 }

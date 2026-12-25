@@ -4,11 +4,19 @@ import {
   postComment, setReaction, TAGGABLE_AGENTS, useWorkflowComments, type CommentVersion, type WorkflowComment,
 } from "../organizationWorkflowView";
 import { failureOf } from "../problem";
+import { RevealingScrollView } from "../keyboard/RevealingScrollView";
 import type { Organization } from "../session";
 import { ActionButton, ErrorText, Text, TextField } from "../theme/components";
 import { Dim, RowName } from "../theme/rows";
 import { WEIGHT_STRONG } from "../theme/shape";
 import { ScrollView, XStack, YStack } from "../theme/tamagui";
+import { OVER_DIAGRAM } from "../workflowDiagram/fullscreen";
+
+/** Wide enough for the comments to take one side of a fullscreen diagram. */
+const BESIDE = 700;
+
+/** What is typed and not yet sent, by the box it is typed in, so it survives entering or leaving fullscreen. */
+export type CommentDrafts = Map<string, string>;
 
 /** An element's key in words for its heading: `step:verifyCase` is "Step: Verify case", `end:installed` "End state: installed". */
 export function elementWords(key: string): string {
@@ -48,7 +56,8 @@ const isPlan = (comment: WorkflowComment) => comment.author.kind === "agent" && 
  * The comments on one element of one version of a workflow, live: its conversations, each its first comment and the
  * replies, a box to reply in each and one to start a new one. An agent's post is labelled with the agent and drawn in a
  * box with a square corner, a person's in a plain one; neither rests on colour. Typing "@" offers the agents a comment
- * can tag. On a phone it is a sheet over the bottom of the page; on a wide screen, a column beside the diagram.
+ * can tag. On a phone it is a sheet over the bottom of the page; on a wide screen, a column beside the diagram. `over`
+ * is for a fullscreen diagram: the same sheet over its lower part, at the right on a wide screen, clear of its toolbar.
  */
 export function CommentSheet(props: {
   readonly organization: Pick<Organization, "name" | "convexServer">;
@@ -57,15 +66,20 @@ export function CommentSheet(props: {
   readonly element: string;
   readonly label: string;
   readonly focusComment?: string;
-  readonly placement: "sheet" | "side";
+  readonly placement: "sheet" | "side" | "over";
+  readonly drafts: CommentDrafts;
   readonly onClose: () => void;
 }) {
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const read = useWorkflowComments(props.organization, { workflow: props.workflow, version: props.version });
   const conversations = read.status === "success" ? read.data.find((one) => one.element === props.element)?.conversations ?? [] : [];
-  const sheet = props.placement === "sheet";
-  const frame = sheet
-    ? { style: Platform.OS === "web" ? ({ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20 } as const) : undefined, maxH: Math.round(height * 0.7), borderTopWidth: 2 }
+  const over = props.placement === "over";
+  const beside = over && width >= BESIDE;
+  const Scroller = over ? RevealingScrollView : ScrollView;
+  const draftOf = (conversation: string) => JSON.stringify([props.workflow, props.version, props.element, conversation]);
+  const frame = over
+    ? { style: { ...OVER_DIAGRAM, right: 0, bottom: 0, width: beside ? 400 : "100%", maxHeight: "70%" } as const, borderTopWidth: 2, borderLeftWidth: beside ? 2 : 0 }
+    : props.placement === "sheet" ? { style: Platform.OS === "web" ? ({ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20 } as const) : undefined, maxH: Math.round(height * 0.7), borderTopWidth: 2 }
     : {};
   return (
     <YStack role="dialog" aria-label={`Comments on ${props.label}`} bg="background" borderColor="border-color" {...frame}>
@@ -76,7 +90,7 @@ export function CommentSheet(props: {
         </YStack>
         <ActionButton emphasis="secondary" size="small" label="Close comments" onPress={props.onClose}>Close</ActionButton>
       </XStack>
-      <ScrollView>
+      <Scroller>
         <YStack px="4" py="3" gap="4">
           {read.status === "pending" ? <Dim>Loading</Dim> : null}
           {read.status === "error" ? <ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText> : null}
@@ -85,12 +99,12 @@ export function CommentSheet(props: {
             <YStack key={conversation} role="group" aria-label="Conversation" gap="2" borderBottomWidth={1} borderColor="line-color" pb="3">
               {comments.map((comment) => <CommentBubble key={comment.id} comment={comment} focused={comment.id === props.focusComment}
                 onApprove={isPlan(comment) ? () => setReaction(props.organization, { comment: comment.id, emoji: "👍", on: true }) : undefined} />)}
-              <Composer label="Reply" onSend={(text) => postComment(props.organization, { workflow: props.workflow, version: props.version, element: props.element, conversation, text })} />
+              <Composer label="Reply" drafts={props.drafts} draft={draftOf(conversation)} onSend={(text) => postComment(props.organization, { workflow: props.workflow, version: props.version, element: props.element, conversation, text })} />
             </YStack>
           ))}
-          <Composer label="New comment" onSend={(text) => postComment(props.organization, { workflow: props.workflow, version: props.version, element: props.element, text })} />
+          <Composer label="New comment" drafts={props.drafts} draft={draftOf("new")} onSend={(text) => postComment(props.organization, { workflow: props.workflow, version: props.version, element: props.element, text })} />
         </YStack>
-      </ScrollView>
+      </Scroller>
     </YStack>
   );
 }
@@ -119,8 +133,17 @@ function CommentBubble({ comment, focused, onApprove }: { readonly comment: Work
 }
 
 /** A box to write a comment in, with Send; typing "@" lists the agents a comment can tag. */
-function Composer({ label, onSend }: { readonly label: string; readonly onSend: (text: string) => Promise<unknown> }) {
-  const [text, setText] = useState("");
+function Composer({ label, drafts, draft, onSend }: {
+  readonly label: string;
+  readonly drafts: CommentDrafts;
+  readonly draft: string;
+  readonly onSend: (text: string) => Promise<unknown>;
+}) {
+  const [text, show] = useState(() => drafts.get(draft) ?? "");
+  const setText = (next: string) => {
+    drafts.set(draft, next);
+    show(next);
+  };
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
   const typed = tagBeingTyped(text);

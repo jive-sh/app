@@ -17,6 +17,7 @@ import type { TappedElement, WorkflowDiagramProps } from "./interface";
 export default function WorkflowDiagramDom(props: {
   readonly ref: Ref<DOMImperativeFactory>;
   readonly expandedHeight: number | undefined;
+  readonly startFullscreen?: boolean;
   readonly getVisibleRange: NonNullable<ActivityOptions["getVisibleRange"]>;
   readonly onFullscreenChange: NonNullable<ActivityOptions["onFullscreenChange"]>;
   readonly onPan?: (delta: PanDelta) => Promise<void>;
@@ -39,8 +40,8 @@ export default function WorkflowDiagramDom(props: {
   const panGroup = props.onPan === undefined ? undefined : group;
   const receive = usePanRelay({ group: panGroup, send: delta => void props.onPan?.(delta) });
   useDOMImperativeHandle<DOMImperativeFactory>(props.ref, () => ({
-    exitFullscreen() {
-      activity.current?.exitFullscreen();
+    dismiss() {
+      activity.current?.dismiss();
     },
     pan(dx, dy) {
       if (typeof dx === "number" && typeof dy === "number") receive({ dx, dy });
@@ -70,7 +71,7 @@ export default function WorkflowDiagramDom(props: {
       ...(props.expandedHeight === undefined ? { padding: "8px 0" } : { height: props.expandedHeight, overflow: "hidden" }),
       fontFamily: "sans-serif" }}>
       <DiagramCanvas panGroup={panGroup} workflow={props.workflow} source={props.source} {...(props.compare === undefined ? {} : { compare: props.compare })}
-        getVisibleRange={props.getVisibleRange} onFullscreenChange={props.onFullscreenChange} activity={activity}
+        getVisibleRange={props.getVisibleRange} startFullscreen={props.startFullscreen} onFullscreenChange={props.onFullscreenChange} activity={activity}
         commentCounts={counts} onElement={(tapped) => void props.onElement(tapped)}
         {...(props.onOpenSubWorkflow === undefined ? {} : { onOpenSubWorkflow: (step: string) => void props.onOpenSubWorkflow?.(step) })}
         dark={props.dark} connection={connection} />

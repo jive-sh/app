@@ -177,6 +177,10 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
         yield* inBrowser("start GitHub sign-in after the session expires", async () => { await startGitHubSignIn(page); expired = true; validation.resolve(); });
         yield* returnToPage();
       } else {
+        // A page's own first reading can still be loading once its tab shows.
+        yield* inBrowser("let the page finish loading", async () => {
+          while (await page.getByRole("progressbar").filter({ visible: true }).count() > 0) await page.waitForTimeout(20);
+        });
         expired = true;
         if (name === "navigate") {
           const readsBefore = accountReads;
@@ -187,9 +191,10 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
         } else {
           yield* returnToPage();
           yield* inBrowser("wait for the next account answer to be pending", () => validating.promise);
-          yield* inBrowser("hide private content until the answer", async () => {
-            if (shown === "Name") await page.getByLabel("Name", { exact: true }).waitFor({ state: "hidden" });
-            else await page.getByText(shown, { exact: true }).first().waitFor({ state: "hidden" });
+          yield* inBrowser("keep the page on screen until the answer", async () => {
+            const content = shown === "Name" ? page.getByLabel("Name", { exact: true }) : page.getByText(shown, { exact: true }).first();
+            expect(await content.isVisible()).toBe(true);
+            expect(await page.getByRole("progressbar").filter({ visible: true }).count()).toBe(0);
           });
         }
         validation.resolve();

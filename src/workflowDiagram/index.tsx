@@ -1,10 +1,10 @@
 import type { DOMImperativeFactory } from "expo/dom";
-import { useContext, useEffect, useMemo, useRef, type ComponentRef } from "react";
-import { BackHandler, Platform, View, useWindowDimensions } from "react-native";
-import { PageViewportContext } from "../pages/Screen";
+import { useMemo, useRef } from "react";
+import { Platform, View, useWindowDimensions } from "react-native";
 import { organizationServers } from "../server";
 import { useAppearance } from "../theme";
 import type { WorkflowDiagramProps } from "./interface";
+import { useFullscreenFrame } from "./useFullscreenFrame";
 import { usePanRelay, type PanDelta } from "./usePanRelay";
 import WorkflowDiagramDom from "./WorkflowDiagramDom";
 
@@ -22,22 +22,11 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
   const url = props.organization?.convexServer?.url;
   const organization = props.organization?.name;
   const diagram = useRef<DOMImperativeFactory>(null);
-  const frame = useRef<ComponentRef<typeof View>>(null);
-  const viewport = useContext(PageViewportContext);
-  const expanded = viewport?.fullscreen?.frame === frame;
-  const expandedHeight = expanded ? viewport.height : undefined;
-  const setFullscreen = viewport?.setFullscreen;
-  useEffect(() => {
-    if (!expanded) return;
-    const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      diagram.current?.exitFullscreen?.();
-      return true;
-    });
-    return () => {
-      back.remove();
-      setFullscreen?.(undefined);
-    };
-  }, [expanded, setFullscreen]);
+  const { frame, viewport, expandedHeight } = useFullscreenFrame({
+    address: props.address, start: props.startFullscreen === true,
+    onBack: () => props.panel === undefined ? diagram.current?.dismiss?.() : props.panel.close(),
+  });
+  const expanded = expandedHeight !== undefined;
   const receive = usePanRelay({
     group: props.panGroup,
     send: ({ dx, dy }) => diagram.current?.pan?.(dx, dy),
@@ -46,8 +35,8 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
   return (
     <View ref={frame} style={expanded ? { height: expandedHeight } : { paddingHorizontal: 16 }}>
       <WorkflowDiagramDom ref={diagram} workflow={props.workflow} source={props.source}
-        expandedHeight={expandedHeight}
-        onFullscreenChange={async (open) => setFullscreen?.(open ? { frame, address: props.address } : undefined)}
+        expandedHeight={expandedHeight} startFullscreen={props.startFullscreen}
+        onFullscreenChange={async (open) => viewport?.setFullscreen(open ? { frame, address: props.address } : undefined)}
         getVisibleRange={async (viewportHeight) => {
           const page = viewport?.area.current?.getBoundingClientRect();
           const bounds = frame.current?.getBoundingClientRect();
@@ -69,6 +58,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
           ...(expanded ? { containerStyle: { width: "100%", height: expandedHeight, maxHeight: expandedHeight } }
             : android ? { containerStyle: { width: "100%", minHeight: Math.round(height / 2) } } : {}),
         }} />
+      {expanded ? <>{props.path}{props.panel?.content}</> : null}
     </View>
   );
 }

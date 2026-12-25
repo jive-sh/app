@@ -9,6 +9,7 @@ import { elementWords } from "../pages/CommentSheet";
 import { Dim, PageColumn, Row, RowName, Segmented } from "../theme/rows";
 import { XStack, YStack } from "../theme/tamagui";
 import { WorkflowDiagram, type TappedElement } from "../workflowDiagram";
+import { OVER_DIAGRAM, useFullscreenDiagram } from "../workflowDiagram/fullscreen";
 
 const REVIEW_PATH = "/review/";
 
@@ -36,10 +37,13 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
   const [chosen, setChosen] = useState<Showing>("proposed");
   const [panGroup] = useState<DiagramPanGroup>(() => new Set());
   const [tapped, setTapped] = useState<ReviewSelection>();
+  const fullscreen = useFullscreenDiagram();
   const showing: Showing = chosen === "both" && !wide ? "proposed" : chosen;
   const current = review.today[review.workflow]!;
   const proposed = review.proposed[review.workflow]!;
   const sides: ReadonlyArray<"today" | "proposed"> = showing === "both" ? ["today", "proposed"] : [showing];
+  const close = () => setTapped(undefined);
+  const bar = tapped === undefined ? null : <CommentBar review={review} tapped={tapped} onClose={close} />;
   return (
     <PageColumn wide>
       <YStack px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
@@ -55,12 +59,13 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
             <WorkflowDiagram workflow={review.workflow} source={{ kind: "static", graphs: side === "today" ? review.today : review.proposed }}
               compare={{ current, proposed, side: side === "today" ? "current" : "proposed", otherGraphs: side === "today" ? review.proposed : review.today }}
               {...(showing === "both" ? { panGroup } : {})}
+              {...(fullscreen && bar !== null ? { panel: { content: bar, close } } : {})}
               commentCounts={NO_COMMENTS} dark={scheme === "dark"} address={window.location.href}
               onElement={(element) => { if (element.workflow === review.workflow || element.subSteps) setTapped({ ...element, side }); }} />
           </YStack>
         ))}
       </XStack>
-      {tapped === undefined ? null : <CommentBar review={review} tapped={tapped} onClose={() => setTapped(undefined)} />}
+      {fullscreen ? null : bar}
     </PageColumn>
   );
 }
@@ -81,7 +86,7 @@ function CommentBar({ review, tapped, onClose }: {
     workflow: { workflow: review.workflow, version: tapped.side === "today" ? review.comments.today : review.comments.proposed, element: tapped.key, subSteps: tapped.subSteps },
   });
   return (
-    <XStack role="region" aria-label="Tapped element" style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20 }}
+    <XStack role="region" aria-label="Tapped element" style={{ ...OVER_DIAGRAM, left: 0, right: 0, bottom: 0 }}
       bg="background" borderTopWidth={2} borderColor="border-color" px="4" py="3" gap="3" items="center">
       <YStack flex={1}>
         <Value>{elementWords(tapped.key)}</Value>

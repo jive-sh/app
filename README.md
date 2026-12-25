@@ -33,6 +33,10 @@ The app and website call `sessions:renew` on signed-in launch and when returning
 and user input share a five-minute limit between attempts. The app does not call this mutation from routine
 polls or notification handlers. Authenticated device check-ins also renew the session on the server. The returned expiry is stored for the current token. A null reply clears that session and opens sign-in.
 
+Returning to Jive leaves the open page on screen while the session is checked behind it. The page is replaced only when the
+session has ended or another account signs in. After Android ends the app in the background, or an update restarts it, the
+app reopens the last page and loads its data again.
+
 The session token is sent as the `sessionToken` argument of each call. `src/` holds only React Native code; the web
 build is react-native-web. What differs by platform is one interface per concern, with `index.web.ts` for the website
 and `index.ts` for the app, which Metro picks by platform:
@@ -114,8 +118,10 @@ Zoom, start and end navigation, and reset affect only the diagram you use.
 
 Open **Key** to read the symbols over the canvas while the diagram stays in place. The key scrolls independently.
 Choose **Expand workflow** to fill the space between the system bars. Keep working at the same zoom with the same
-path highlighted. Use **Exit fullscreen** at the top right, **Escape** in a browser or **Back** on Android
-to return to the page.
+path highlighted. Comments open over the lower part of the diagram, and a sub-workflow shows its path and
+**Back to** the workflow it belongs to along the bottom. **Escape** in a browser or **Back** on Android closes
+the comments, key, tooltip or task list that is open. Only **Exit fullscreen** at the top right returns to the page.
+Text you typed and didn’t send stays in the comment box when you expand the workflow or exit.
 
 Select a step to see its access details and, on an installed workflow, its runs and transcript names below the diagram.
 On a phone, close the comments sheet to read those details. For a step that opens a sub-workflow, select its comment
@@ -190,15 +196,20 @@ The **Workflows diagram on Android** job runs on pushes to `main` and `check/` b
 on manual runs. It builds one fixture APK and over-the-air update from `e2e/android-workflows/`. It opens the
 released `commentAnswering` graph in dark mode with three-button navigation, force-stops the app and
 checks that it reopens on that workflow in light mode with gesture navigation and model groups added.
+In dark mode it also leaves Jive and returns from the page and from fullscreen, holding the session check open to confirm
+the diagram stays drawn where it was. It then reopens Jive after Android ends its process and after a newer update, and
+records which of the three kept the process, the document and the drawing in `dark-reopen.json`.
+In light mode it expands the workflow with the model tooltip open, types a comment with Android's keyboard up, and opens a
+sub-workflow and comes back, all without leaving fullscreen.
 The test compares the fullscreen canvas with the system bar bounds Android reports. Each launch checks the update ID,
 the first visible step and its connections, **In progress**, **Finished**, **Average**, path selection, fullscreen,
-pan, zoom, the key overlay, start and end navigation and scrolling beside the diagram. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
+comments and **Back** in fullscreen, pan, zoom, the key overlay, start and end navigation and scrolling beside the diagram. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
 artifact. A failure stops deploy planning and deployment.
 
-The pipeline audit runs the public review and organization workflow browser tests against the web export
+The pipeline audit runs the public review, organization workflow, return and session browser tests against the web export
 with fixture servers. They check phone and desktop layouts in both themes, including linked comparisons,
 path selection, fullscreen, centering at different zoom levels, comments, task inspection and the separation of live and static model details. Screenshots go
-to `.e2e/public-review/` and `.e2e/workflow-page/`. The shared pipeline includes them in `build-output` on
+to `.e2e/public-review/`, `.e2e/workflow-page/` and `.e2e/workflow-fullscreen/`. The shared pipeline includes them in `build-output` on
 deploying runs.
 
 ## Devices

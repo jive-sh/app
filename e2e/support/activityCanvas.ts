@@ -243,7 +243,7 @@ export async function dragUp(target: Locator) {
 }
 
 export async function checkEntry(canvas: Locator) {
-  // A snapshot or updated comment count replaces the flow. Read both boxes from the persistent canvas.
+  // A snapshot can move the layout. Read both boxes from the persistent canvas once it has settled.
   await canvas.locator(".flow.measuring").waitFor({ state: "detached" });
   const start = await canvas.evaluate(element => {
     const frame = element.getBoundingClientRect();
@@ -348,7 +348,7 @@ export async function checkKeyOverlay(activity: Locator, shot: (name: string) =>
   expect(await viewportOf(canvas)).toEqual(before);
 }
 
-/** Exercise the same selected route through both ways of leaving the full-window canvas. */
+/** Keep the selected route in the full-window canvas, which only its exit button leaves. */
 export async function checkFullscreen({ activity, route, shot }: {
   activity: Locator; route: Locator; shot: (name: string) => Promise<unknown>;
 }) {
@@ -404,7 +404,10 @@ export async function checkFullscreen({ activity, route, shot }: {
   expect(await canvasFrame(canvas)).toEqual(original);
   await expand.click();
   await exit.waitFor();
-  await activity.page().keyboard.press("Escape");
+  for (let press = 0; press < 3; press++) await activity.page().keyboard.press("Escape");
+  await settled();
+  expect(await activity.locator("dialog.fullscreen[open]").count()).toBe(1);
+  await exit.click();
   await expand.waitFor();
   await settled();
   expect(await expand.evaluate(button => button.matches(":focus"))).toBe(true);

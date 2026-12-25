@@ -6,9 +6,10 @@ import {
 } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import type { ConvexClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { WORKFLOW_VIEW_QUERIES } from "../organizationWorkflowView";
 import { followActivity } from "./activityRuntime";
+import { FullscreenOverlay } from "./FullscreenOverlay";
 import type { WorkflowDiagramProps } from "./interface";
 
 /** The organization's member reads, under the names the dashboard calls them by. */
@@ -31,7 +32,7 @@ interface DiagramConnection {
   readonly open: () => ConvexClient;
 }
 
-type DiagramCanvasProps = Pick<WorkflowDiagramProps, "workflow" | "source" | "compare" | "panGroup" | "commentCounts" | "onElement" | "onOpenSubWorkflow" | "dark"> & {
+type DiagramCanvasProps = Pick<WorkflowDiagramProps, "workflow" | "source" | "compare" | "panGroup" | "commentCounts" | "onElement" | "onOpenSubWorkflow" | "dark" | "startFullscreen" | "path" | "panel"> & {
   /** Live measurements and run inspection share the organization's connection. */
   readonly connection: DiagramConnection | undefined;
   readonly getVisibleRange?: ActivityOptions["getVisibleRange"];
@@ -47,6 +48,9 @@ interface Child {
 /** An organization routes child workflows by address. A signed-out review stays inside its published graphs. */
 export function DiagramCanvas(props: DiagramCanvasProps) {
   const [trail, setTrail] = useState<readonly Child[]>([]);
+  // Kept here so the diagram stays fullscreen when a child, a new version or another theme draws it again.
+  const [fullscreen, setFullscreen] = useState(props.startFullscreen === true);
+  const [overlay] = useState(() => document.createElement("div"));
   const name = trail.at(-1)?.name ?? props.workflow;
   const graph = props.source.kind === "live" ? props.source.graph : props.source.graphs[name];
   // Remove the previous member snapshot and inspection panel in the same render as a source change.
@@ -58,19 +62,32 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
     : props.compare?.side === "current" ? { side: "current" as const, current: graph, proposed: other }
     : { side: "proposed" as const, current: other, proposed: graph };
 
+  const path = trail.length === 0 ? null : <nav aria-label="Workflows shown" style={fullscreen ? { ...FULLSCREEN_PATH, colorScheme: props.dark ? "dark" : "light" } : { margin: "0 16px" }}>
+    <button type="button" onClick={() => setTrail(trail.slice(0, -1))}>Back to {workflowWords(back)}</button>
+    {" "}{[props.workflow, ...trail.map(child => child.name)].map(workflowWords).join(" › ")}
+    {other === undefined && props.compare?.side === "proposed" ? " · New workflow" : null}
+  </nav>;
+
   return <>
-    {trail.length === 0 ? null : <nav aria-label="Workflows shown" style={{ margin: "0 16px" }}>
-      <button type="button" onClick={() => setTrail(trail.slice(0, -1))}>Back to {workflowWords(back)}</button>
-      {" "}{[props.workflow, ...trail.map(child => child.name)].map(workflowWords).join(" › ")}
-      {other === undefined && props.compare?.side === "proposed" ? " · New workflow" : null}
-    </nav>}
+    {fullscreen ? <FullscreenOverlay overlay={overlay} path={<>{path}{props.path}</>} panel={props.panel} /> : path}
     {graph === undefined ? <p>Sub-workflow unavailable</p> : <ActivityDiagram key={JSON.stringify([name, props.source.kind, scope])} {...props} graph={graph} compare={comparison}
+      fullscreen={fullscreen} overlay={overlay} onFullscreenChange={async open => { setFullscreen(open); await props.onFullscreenChange?.(open); }}
       onElement={element => props.onElement(trail.length === 0 ? element : { ...element, subSteps: trail.map(child => child.step) })}
       onNavigate={child => setTrail([...trail, child])} />}
   </>;
 }
 
-function ActivityDiagram(props: DiagramCanvasProps & { readonly graph: WorkflowGraph; readonly onNavigate: (child: Child) => void }) {
+/** At the foot of a fullscreen diagram, clear of its toolbar. */
+const FULLSCREEN_PATH: CSSProperties = {
+  position: "fixed", left: 0, right: 0, bottom: 0, padding: "12px 16px", borderTop: "1px solid GrayText", background: "Canvas", color: "CanvasText",
+};
+
+function ActivityDiagram(props: DiagramCanvasProps & {
+  readonly graph: WorkflowGraph;
+  readonly onNavigate: (child: Child) => void;
+  readonly fullscreen: boolean;
+  readonly overlay: HTMLElement;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLSelectElement>(null);
@@ -83,7 +100,8 @@ function ActivityDiagram(props: DiagramCanvasProps & { readonly graph: WorkflowG
   const definition = JSON.stringify(props.graph);
   const comparison = JSON.stringify(props.compare);
   const live = props.source.kind === "live";
-  useEffect(() => {
+  // Before the browser paints, so replacing a fullscreen diagram never shows the page behind it.
+  useLayoutEffect(() => {
     const element = host.current;
     if (element === null || panel.current === null || picker.current === null || pie.current === null) return;
     const { graph, compare, connection, panGroup, dark } = latest.current;
@@ -111,7 +129,8 @@ function ActivityDiagram(props: DiagramCanvasProps & { readonly graph: WorkflowG
     renderedCounts.current = latest.current.commentCounts;
     const mounted = mountActivity({
       ...data, element, panGroup, getVisibleRange: latest.current.getVisibleRange,
-      onFullscreenChange: latest.current.onFullscreenChange, commentCounts: renderedCounts.current,
+      fullscreen: latest.current.fullscreen, overlay: latest.current.overlay,
+      onFullscreenChange: async open => { await latest.current.onFullscreenChange?.(open); }, commentCounts: renderedCounts.current,
     });
     // The Expo WebView grows with its contents. Limit the canvas independently of that measurement.
     mounted.scroller.style.maxHeight = "min(640px, 75svh)";

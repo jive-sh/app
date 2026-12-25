@@ -24,7 +24,7 @@ import { Spinner, YStack } from "./theme/tamagui";
 
 type State =
   | { readonly status: "starting" | "signingOut" | "signedOut" }
-  | { readonly status: "signedIn"; readonly session: Session; readonly checking?: boolean; readonly problem?: string }
+  | { readonly status: "signedIn"; readonly session: Session; readonly problem?: string }
   | { readonly status: "failed"; readonly message: string };
 
 export default function App() {
@@ -45,8 +45,9 @@ function AppContent() {
     if ((foreground && checking.current) || deliberateSignOut.current) return;
     checking.current = true;
     const current = ++generation.current;
-    setState((previous) => previous.status === "signedIn" ? { ...previous, checking: true }
-      : previous.status === "signedOut" && foreground ? previous : { status: "starting" });
+    // Returning to Jive leaves the open page on screen while its session is checked. A new sign-in may be another
+    // account, so it always replaces the page.
+    setState((previous) => foreground && (previous.status === "signedIn" || previous.status === "signedOut") ? previous : { status: "starting" });
     try {
       const session = await loadSession(foreground);
       if (current === generation.current) setState(session === undefined ? { status: "signedOut" } : { status: "signedIn", session });
@@ -55,7 +56,7 @@ function AppContent() {
         if (isSessionEnded(cause)) setState({ status: "signedOut" });
         else {
           const message = failureOf(cause);
-          setState((previous) => previous.status === "signedIn" ? { ...previous, checking: false, problem: message } : { status: "failed", message });
+          setState((previous) => previous.status === "signedIn" ? { ...previous, problem: message } : { status: "failed", message });
         }
       }
     } finally {
@@ -126,7 +127,6 @@ function AppContent() {
     };
   }, [activity, token]);
   const preferences = useAccountPreferences(session);
-  const pending = state.status === "signedIn" && state.checking === true;
   const review = usePublicReview();
   const page = review !== null ? <Page>{review}</Page>
     : visit?.kind === "approve"
@@ -139,17 +139,13 @@ function AppContent() {
 
   return (
     <ThemeProvider preferences={preferences}>
-      <Screen sessionProblem={state.status === "signedIn" && !pending ? state.problem : undefined}>
+      <Screen sessionProblem={state.status === "signedIn" ? state.problem : undefined}>
         {state.status === "starting" || state.status === "signingOut" || !preferences.ready ? <Waiting />
           : state.status === "failed" ? <Page><PageContent>
             <ErrorText>{state.message}</ErrorText>
             <ActionButton emphasis="primary" onPress={() => void refresh()}>Retry</ActionButton>
           </PageContent></Page>
-            : <>
-              {/* Keep drafts and approval flows mounted during a foreground check. */}
-              <YStack onTouchStart={Platform.OS === "web" ? undefined : activity} style={{ flex: 1, display: pending ? "none" : "flex" }}><LiveSession.Provider value={token}>{page}</LiveSession.Provider></YStack>
-              {pending ? <Waiting /> : null}
-            </>}
+            : <YStack flex={1} onTouchStart={Platform.OS === "web" ? undefined : activity}><LiveSession.Provider value={token}>{page}</LiveSession.Provider></YStack>}
       </Screen>
     </ThemeProvider>
   );

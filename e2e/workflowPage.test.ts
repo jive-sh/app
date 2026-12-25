@@ -185,9 +185,8 @@ async function checkModelDetails({ activity, card, shot, devtools }: {
     const title = node.querySelector(".copy .name")!.getBoundingClientRect();
     const comment = node.querySelector(".comment")!.getBoundingClientRect();
     const task = node.getBoundingClientRect();
-    return first!.left < task.left && first!.right < title.left && first!.bottom < second!.top &&
-      first!.width > second!.width && second!.bottom < comment.top &&
-      Math.abs(first!.left + first!.width / 2 - second!.left - second!.width / 2) < 1;
+    return first!.right < title.left && first!.bottom < second!.top && first!.width > second!.width && second!.bottom < comment.top &&
+      [first!, second!].every(logo => Math.abs(logo.left + logo.width / 2 - task.left) < 1);
   })).toBe(true);
   const hint = activity.getByRole("tooltip");
   await panTo(kind);
@@ -200,18 +199,19 @@ async function checkModelDetails({ activity, card, shot, devtools }: {
   const highlighted = await borders();
   expect(highlighted.every((color, index) => color !== neutral[index])).toBe(true);
   const rows = hint.locator("tbody tr");
-  expect(await hint.locator("thead th").allTextContents()).toEqual(["Model", "Connector", "Subscription remaining"]);
-  expect(await rows.locator("th").allTextContents()).toEqual(["claude-opus-5-5", "claude-opus-5-5"]);
-  expect(await rows.locator("td:first-of-type").allTextContents()).toEqual(["First account", "Second account"]);
-  expect(await rows.locator("td:last-of-type").allTextContents()).toEqual([
-    "5h · 0% remaining\n7d · Unavailable", "5h · 62.5% remaining\n7d · 80% remaining",
+  expect(await hint.locator("thead th").allTextContents()).toEqual(["Subscription", "Window", "Used", "Resets"]);
+  expect(await rows.evaluateAll(all => all.map(row => Array.from(row.children, cell => cell.textContent)))).toEqual([
+    ["Claude Max (First account)", "5 hr", "100%", "Unknown"], ["1 week", "Unknown", "Unknown"],
+    ["Claude Max (Second account)", "5 hr", "37.5%", "Unknown"], ["1 week", "20%", "3d 6h"],
   ]);
-  expect(await rows.last().getAttribute("aria-current")).toBe("true");
+  const [panel, icons] = [(await hint.boundingBox())!, (await stack.boundingBox())!];
+  expect(panel.x + panel.width).toBeLessThanOrEqual(icons.x);
+  expect(await hint.evaluate(node => node.querySelector("table")!.getBoundingClientRect().right < node.getBoundingClientRect().right)).toBe(true);
   await models.last().hover();
   expect(await borders()).toEqual(highlighted);
   await kind.press("Tab");
   expect(await stack.evaluate(button => button.matches(":focus-visible"))).toBe(true);
-  expect(await rows.count()).toBe(2);
+  expect(await rows.count()).toBe(4);
   await stack.press("Escape");
   await hint.waitFor({ state: "hidden" });
   await stack.click();
@@ -225,55 +225,49 @@ async function checkModelDetails({ activity, card, shot, devtools }: {
   const page = activity.page();
   const size = page.viewportSize()!;
   if (size.width === 390) {
-    // A model group remains one touch target. Its table must not shrink with the diagram.
+    // A model group remains one touch target, and its tooltip is part of the diagram at any zoom.
     await activity.getByRole("button", { name: "Expand workflow" }).click();
     await page.setViewportSize({ width: size.width, height: 300 });
     const out = activity.getByRole("button", { name: "Zoom out" });
-    for (let i = 0; i < 7; i++) await out.click();
+    for (let i = 0; i < 3; i++) await out.click();
     await panTo(stack);
-    const point = await stack.evaluate(button => {
-      const rect = button.getBoundingClientRect();
-      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    });
-    await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-    try {
-      await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-      await devtools.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    } finally {
-      await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    }
-    await hint.locator("table").waitFor();
-    await hint.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
-    expect(await hint.evaluate(node => {
-      const box = node.getBoundingClientRect();
-      return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight &&
-        node.scrollWidth <= node.clientWidth + 1 && parseFloat(getComputedStyle(node).fontSize) >= 12;
-    })).toBe(true);
-    await shot("model-stack-touch");
-    expect(await hint.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
-    await stack.press("PageDown");
-    expect(await hint.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-    await stack.press("PageUp");
-    expect(await hint.evaluate(node => node.scrollTop)).toBe(0);
-    const swipe = await hint.evaluate(node => {
-      const box = node.getBoundingClientRect();
-      return { x: box.left + box.width / 2, y: box.bottom - 16 };
-    });
-    await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-    try {
-      await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [swipe] });
-      for (const offset of [24, 48, 72]) {
-        await devtools.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: swipe.x, y: swipe.y - offset }] });
+    const touch = async (from: Locator, dy: number) => {
+      const point = await from.evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      });
+      await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+      try {
+        await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+        for (const part of dy ? [dy / 2, dy] : []) {
+          await devtools.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: point.x, y: point.y + part }] });
+        }
+        await devtools.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } finally {
+        await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
       }
-      await devtools.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await page.waitForFunction(node => node && node.scrollTop > 0, await hint.elementHandle());
-      expect(await hint.isVisible()).toBe(true);
-    } finally {
-      await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    }
-    await page.mouse.click(1, 1);
+    };
+    await touch(stack, 0);
+    await hint.locator("table").waitFor();
+    await page.waitForFunction(node => {
+      const box = node!.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+    }, await hint.elementHandle());
+    await shot("model-stack-touch");
+    const offset = async () => {
+      const [panel, icons] = [(await hint.boundingBox())!, (await stack.boundingBox())!];
+      return { x: Math.round(panel.x + panel.width - icons.x), y: Math.round(panel.y - icons.y), top: panel.y };
+    };
+    const opened = await offset();
+    await touch(hint, -24);
+    const panned = await offset();
+    expect({ x: panned.x, y: panned.y }).toEqual({ x: opened.x, y: opened.y });
+    expect(panned.top - opened.top).toBeCloseTo(-24, 0);
     await activity.getByRole("button", { name: "Reset zoom" }).click();
     await activity.getByRole("button", { name: "Exit fullscreen" }).click();
+    expect(await hint.isVisible()).toBe(true);
+    await page.keyboard.press("Escape");
+    await hint.waitFor({ state: "hidden" });
     await page.setViewportSize(size);
   }
   await panels.evaluate(element => element.scrollIntoView({ block: "center" }));
@@ -1112,7 +1106,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await computeActivity.locator("#step-assignments .model-connector").filter({ hasText: "Review account" }).waitFor();
         await classifier.locator('.model[data-active="true"]').waitFor();
         expect(await classifier.locator(".model").getAttribute("data-icon")).toBe("typesafe");
-        expect(await classifier.getAttribute("aria-label")).toMatch(/Jev.*Review account.*Subscription windows unsupported/s);
+        expect(await classifier.getAttribute("aria-label")).toMatch(/Jev.*Review account.*No usage windows/s);
         await computeActivity.getByRole("button", { name: "Finished", exact: true }).click();
         await computeActivity.locator(".flow:not(.measuring) [data-step=check]").getByText("0 ran · —", { exact: true }).waitFor();
         expect(await computeActivity.locator(".workflow-summary .totals").textContent()).toBe("0 finished");

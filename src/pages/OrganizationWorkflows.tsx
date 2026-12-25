@@ -1,5 +1,5 @@
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useWindowDimensions } from "react-native";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Platform, useWindowDimensions } from "react-native";
 import * as Linking from "expo-linking";
 import { api } from "@jive-sh/server-client";
 import { retentionOf, type WorkflowGraph } from "@jive-sh/workflow-platform";
@@ -28,13 +28,14 @@ import { Dropdown, type DropdownOption } from "../theme/Dropdown";
 import { DenseRow, Dim, Row, RowName, Segmented } from "../theme/rows";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { WorkflowDiagram, type TappedElement, type WorkflowDiagramProps } from "../workflowDiagram";
+import { OVER_DIAGRAM, useEndFullscreen, useEndFullscreenWithPage, useFullscreenDiagram } from "../workflowDiagram/fullscreen";
+import { FullscreenPending } from "../workflowDiagram/FullscreenPending";
 import { AddConnector, CommitLink } from "./AddConnector";
-import { CommentSheet, elementWords } from "./CommentSheet";
+import { CommentSheet, elementWords, type CommentDrafts } from "./CommentSheet";
 import { OrganizationSpendingLimit } from "./OrganizationSpendingLimit";
 import { OrganizationWorkflowPause } from "./OrganizationWorkflowPause";
 import type { OrganizationPageProps } from "./organizationTabs";
 import { UNKNOWN } from "./organizationTexts";
-import { PageViewportContext } from "./Screen";
 import { WorkflowErrorBoundary } from "./WorkflowErrorBoundary";
 import { WorkflowSetup } from "./WorkflowSetup";
 import { WorkflowAgentQueues } from "./WorkflowAgentQueues";
@@ -184,7 +185,11 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
 }) {
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
-  const fullscreen = useContext(PageViewportContext)?.fullscreen;
+  const fullscreen = useFullscreenDiagram();
+  useEndFullscreenWithPage();
+  // In the app a fullscreen diagram fills the page, so what is beside it makes room. A browser draws it above the page.
+  const filling = Platform.OS === "web" ? undefined : fullscreen;
+  const [drafts] = useState<CommentDrafts>(() => new Map());
   const { scheme } = useAppearance();
   const installed = workflow !== undefined;
   const requirements = useWorkflowRequirements(organization, installed ? name : undefined);
@@ -225,11 +230,16 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
     onFocus({ workflow: name, version });
   };
   const versionOfSide = (side: "current" | "proposed") => (side === "current" ? currentVersion : compared?.ref ?? currentVersion);
+  const addressOf = (side: "current" | "proposed") => workflowAddress(organization.name, { workflow: name, version: versionOfSide(side) });
   const open = (side: "current" | "proposed") => (element: TappedElement) => {
     if (element.workflow !== name) return;
     onFocus({ workflow: name, version: versionOfSide(side), element: element.key });
   };
   const sides: ReadonlyArray<"current" | "proposed"> = showing === "both" ? ["current", "proposed"] : [showing === "proposed" && compared !== undefined ? "proposed" : "current"];
+  useEndFullscreen({ unavailable: subSteps.length === 0 && sides.some((side) => {
+    const read = side === "current" ? currentRead : proposed;
+    return addressOf(side) === fullscreen?.address && (read.status === "error" || (read.status === "success" && read.data === null));
+  }) });
   // The page is headed by the shown version's description; side by side, by today's.
   const describedGraph = sides[0] === "proposed" ? proposedGraph : runningGraph;
   const versionOptions = [
@@ -240,8 +250,16 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
   if (subSteps.length > 0) {
     const current = focus.version === currentVersion;
     return <SubWorkflowAtStep organization={organization} focus={focus} onFocus={onFocus} live={current && installed}
-      parentRead={current ? currentRead : proposed} trail={[name]} parentSteps={[]} remaining={subSteps} dark={scheme === "dark"} wide={wide} />;
+      parentRead={current ? currentRead : proposed} trail={[name]} parentSteps={[]} remaining={subSteps} dark={scheme === "dark"} wide={wide} drafts={drafts} />;
   }
+  const closeComments = () => {
+    drafts.clear();
+    onFocus({ workflow: name, version: focus.version });
+  };
+  const comments = (placement: "sheet" | "side" | "over") => focus.element === undefined ? null
+    : <CommentSheet organization={organization} workflow={name} version={commentVersionOf(focus.version)} element={focus.element}
+      label={elementWords(focus.element)} focusComment={focus.comment} placement={placement} drafts={drafts} onClose={closeComments} />;
+  const panel = focus.element === undefined || !fullscreen ? undefined : { content: comments("over"), close: closeComments };
 
   return (
     <YStack role="group" aria-label={"Workflow " + name}>
@@ -262,35 +280,31 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
       <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
         {sides.map((side) => {
           const read = side === "current" ? currentRead : proposed;
-          const address = workflowAddress(organization.name, { ...focus, version: versionOfSide(side) });
-          return <YStack key={side} flex={1} minW={wide ? 0 : "100%"} display={fullscreen && fullscreen.address !== address ? "none" : "flex"}
-            borderRightWidth={!fullscreen && sides.length > 1 && side === "current" ? 1 : 0} borderColor="line-color">
+          const address = addressOf(side);
+          // Coming back from a sub-workflow, the diagram it was opened from takes over fullscreen.
+          const startFullscreen = fullscreen !== undefined && versionOfSide(side) === focus.version;
+          return <YStack key={side} flex={1} minW={wide ? 0 : "100%"} display={filling && filling.address !== address ? "none" : "flex"}
+            borderRightWidth={!filling && sides.length > 1 && side === "current" ? 1 : 0} borderColor="line-color">
             {sides.length > 1 ? <Row><RowName>{side === "current" ? installed ? "Current" : "Today (main)" : "Proposed"}</RowName></Row> : null}
-            {read.status === "pending" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
+            {read.status === "pending" ? startFullscreen ? <FullscreenPending address={address} /> : <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
               : read.status === "error" ? <Row><ErrorText>Couldn’t load this workflow.</ErrorText></Row>
               : read.data === null ? <Row><Dim>This workflow version is unavailable.</Dim></Row>
               : <SideDiagram organization={organization} workflow={name} live={installed} side={side} dark={scheme === "dark"} graph={read.data.graph}
-              address={address}
+              address={address} startFullscreen={startFullscreen} panel={panel}
               compare={showing !== "current" && runningGraph && proposedGraph ? { current: runningGraph, proposed: proposedGraph, side } : undefined}
               panGroup={showing === "both" ? panGroup : undefined} innerGraphs={innerGraphs}
               version={versionOfSide(side)} onElement={open(side)}
               onOpenSubWorkflow={(step) => onFocus(atSubSteps({ workflow: name, version: versionOfSide(side) }, [step]))} />}
           </YStack>;
         })}
-        {focus.element !== undefined && wide ? <YStack display={fullscreen ? "none" : "flex"} w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">
-          <CommentSheet organization={organization} workflow={name} version={commentVersionOf(focus.version)} element={focus.element}
-            label={elementWords(focus.element)} focusComment={focus.comment} placement="side"
-            onClose={() => onFocus({ workflow: name, version: focus.version })} />
-        </YStack> : null}
+        {focus.element !== undefined && wide && !fullscreen ? <YStack w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">{comments("side")}</YStack> : null}
       </XStack>
       {workflow !== undefined ? <>
         <WorkflowSummary organization={organization} workflow={workflow} graph={running} canManage={groups?.canConnect === true} />
         <WorkflowFigures workflow={workflow} requirements={requirements.status === "success" ? requirements.data : undefined} groups={groups} />
       </> : null}
       {workflow !== undefined && runningGraph !== undefined ? <WorkflowRunFigures organization={organization} workflow={name} graph={runningGraph} /> : null}
-      {focus.element !== undefined && !wide ? <CommentSheet organization={organization} workflow={name} version={commentVersionOf(focus.version)}
-        element={focus.element} label={elementWords(focus.element)} focusComment={focus.comment} placement="sheet"
-        onClose={() => onFocus({ workflow: name, version: focus.version })} /> : null}
+      {!wide && !fullscreen ? comments("sheet") : null}
     </YStack>
   );
 }
@@ -314,6 +328,9 @@ function SideDiagram(props: {
   readonly version: string;
   readonly dark: boolean;
   readonly address: string;
+  readonly startFullscreen: boolean;
+  readonly path?: WorkflowDiagramProps["path"];
+  readonly panel?: WorkflowDiagramProps["panel"];
   readonly graph: WorkflowGraph;
   readonly compare?: WorkflowDiagramProps["compare"];
   readonly panGroup?: WorkflowDiagramProps["panGroup"];
@@ -338,6 +355,7 @@ function SideDiagram(props: {
     <WorkflowDiagram workflow={props.workflow} source={source} panGroup={props.panGroup}
       {...(source.kind === "live" ? { organization: props.organization } : {})}
       {...(compare === undefined ? {} : { compare })} commentCounts={counts} onElement={props.onElement}
+      startFullscreen={props.startFullscreen} path={props.path} panel={props.panel}
       onOpenSubWorkflow={props.onOpenSubWorkflow} dark={props.dark} address={props.address} />
     <WorkflowRetention graph={graph} />
   </>;
@@ -368,7 +386,7 @@ function WorkflowRetention({ graph }: { readonly graph: WorkflowGraph }) {
 }
 
 /** Resolve one step at a time, under the address's version. A child workflow never falls back to another ref. */
-function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, trail, parentSteps, remaining, dark, wide }: {
+function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, trail, parentSteps, remaining, dark, wide, drafts }: {
   readonly organization: Organization;
   readonly focus: WorkflowFocus;
   readonly onFocus: (focus: WorkflowFocus) => void;
@@ -379,9 +397,10 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
   readonly remaining: ReadonlyArray<string>;
   readonly dark: boolean;
   readonly wide: boolean;
+  readonly drafts: CommentDrafts;
 }) {
   const [step, ...rest] = remaining;
-  const fullscreen = useContext(PageViewportContext)?.fullscreen;
+  const fullscreen = useFullscreenDiagram();
   const child = parentRead.status === "success" && parentRead.data !== null
     ? parentRead.data.graph.steps.find(({ id }) => id === step)?.workflow?.name
     : undefined;
@@ -404,24 +423,31 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
       node.scrollIntoView({ block: "nearest" });
     }
   }, [address, pending]);
+  const ready = child !== undefined && graph !== undefined;
+  useEndFullscreen({ unavailable: !pending && !ready });
   if (graph !== undefined && rest.length > 0) {
     return <SubWorkflowAtStep key={step} organization={organization} focus={focus} onFocus={onFocus} live={live}
-      parentRead={read} trail={nextTrail} parentSteps={path} remaining={rest} dark={dark} wide={wide} />;
+      parentRead={read} trail={nextTrail} parentSteps={path} remaining={rest} dark={dark} wide={wide} drafts={drafts} />;
   }
-  const ready = child !== undefined && graph !== undefined;
   const loadFailed = parentRead.status === "error" || (child !== undefined && read.status === "error");
   const copied = copy?.address === address ? copy.ok : undefined;
+  const closeComments = () => {
+    drafts.clear();
+    onFocus(atSubSteps(focus, path));
+  };
   const comments = focus.element === undefined || !ready ? null
     : <CommentSheet organization={organization} workflow={child} version={commentVersionOf(focus.version)}
-      element={focus.element} label={elementWords(focus.element)} focusComment={focus.comment} placement={wide ? "side" : "sheet"}
-      onClose={() => onFocus(atSubSteps(focus, path))} />;
+      element={focus.element} label={elementWords(focus.element)} focusComment={focus.comment} placement={fullscreen ? "over" : wide ? "side" : "sheet"}
+      drafts={drafts} onClose={closeComments} />;
+  const backLabel = `‹ Back to ${trail.at(-1)}`;
+  const goBack = () => onFocus(atSubSteps(focus, parentSteps));
   return <YStack role="group" aria-label={`Sub-workflow ${label}`}>
     <YStack ref={header} px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
       <Dim>{nextTrail.join(" › ")}</Dim>
       <RowName>{label}</RowName>
       <Dim>{live ? "Current" : focus.version === MAIN_BRANCH ? "Today (main)" : `Proposed · ${focus.version}`}</Dim>
       <XStack flexWrap="wrap" gap="2">
-        <ActionButton emphasis="secondary" size="small" onPress={() => onFocus(atSubSteps(focus, parentSteps))}>{`‹ Back to ${trail.at(-1)}`}</ActionButton>
+        <ActionButton emphasis="secondary" size="small" onPress={goBack}>{backLabel}</ActionButton>
         {!ready ? null : <ActionButton emphasis="secondary" size="small"
           onPress={() => void clipboard.write(address).then(() => setCopy({ address, ok: true }), () => setCopy({ address, ok: false }))}>
           {copied === true ? "Copied" : "Copy link"}
@@ -429,7 +455,7 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
       </XStack>
       {copied === false ? <ErrorText mt="0" text="left">Copy failed</ErrorText> : null}
     </YStack>
-    {pending ? <Row><Dim>Loading sub-workflow…</Dim></Row>
+    {pending ? fullscreen ? <FullscreenPending address={address} /> : <Row><Dim>Loading sub-workflow…</Dim></Row>
       : !ready ? <Row><Value>Sub-workflow unavailable</Value>
         <Dim>{loadFailed ? "Couldn’t load this sub-workflow." : "This step is unavailable in the linked version."}</Dim></Row>
         : <>
@@ -439,13 +465,19 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
             <YStack flex={1} minW={wide ? 0 : "100%"}>
               <SideDiagram organization={organization} workflow={child} live={live} side={live ? "current" : "proposed"} version={focus.version}
                 dark={dark} address={address} graph={graph}
+                startFullscreen={fullscreen !== undefined} panel={comments === null || !fullscreen ? undefined : { content: comments, close: closeComments }}
+                path={<XStack role="navigation" aria-label="Workflows shown" style={{ ...OVER_DIAGRAM, left: 0, right: 0, bottom: 0 }}
+                  bg="background" borderTopWidth={1} borderColor="border-color" px="4" py="2" gap="3" items="center">
+                  <ActionButton emphasis="secondary" size="small" onPress={goBack}>{backLabel}</ActionButton>
+                  <Dim flex={1}>{nextTrail.join(" › ")}</Dim>
+                </XStack>}
                 innerGraphs={innerGraphs}
                 onOpenSubWorkflow={(next) => onFocus(atSubSteps(focus, [...path, next]))}
                 onElement={(element) => onFocus({ ...atSubSteps(focus, path), element: element.key })} />
             </YStack>
-            {wide && comments !== null ? <YStack display={fullscreen ? "none" : "flex"} w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">{comments}</YStack> : null}
+            {wide && comments !== null && !fullscreen ? <YStack w={400} shrink={0} borderLeftWidth={1} borderColor="line-color">{comments}</YStack> : null}
           </XStack>
-          {!wide ? comments : null}
+          {!wide && !fullscreen ? comments : null}
         </>}
   </YStack>;
 }
