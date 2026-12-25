@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { Option, pipe } from "effect";
 import ts from "typescript";
 import resultShapes from "./resultShapes.json";
 
@@ -41,9 +42,9 @@ function readShapes(): Record<string, string> {
   const checker = program.getTypeChecker();
   const shapes = new Map<string, string>();
   const add = (name: string, reference: ts.Type) => {
-    const [kind, result] = ["_type", "_returnType"].map((key) => checker.getPropertyOfType(reference, key));
-    if (kind === undefined || result === undefined || checker.typeToString(checker.getTypeOfSymbol(kind)) !== `"query"`) return;
-    shapes.set(name, createHash("sha256").update(describe(checker, checker.getTypeOfSymbol(result))).digest("hex").slice(0, 16));
+    const typeOf = (key: string) => Option.map(Option.fromUndefinedOr(checker.getPropertyOfType(reference, key)), (field) => checker.getTypeOfSymbol(field));
+    if (!Option.exists(typeOf("_type"), (kind) => checker.typeToString(kind) === `"query"`)) return;
+    Option.map(typeOf("_returnType"), (result) => shapes.set(name, createHash("sha256").update(describe(checker, result)).digest("hex").slice(0, 16)));
   };
   const visit = (node: ts.Node): void => {
     // `api.accounts.me`, from @jive-sh/server-client
@@ -51,10 +52,12 @@ function readShapes(): Record<string, string> {
       add(`${node.expression.name.text}:${node.name.text}`, checker.getTypeAtLocation(node));
     }
     // `makeFunctionReference<"query", …>("workflowView:list")`
-    if (ts.isCallExpression(node) && node.expression.getText() === "makeFunctionReference" && node.typeArguments !== undefined) {
-      const [name] = node.arguments;
-      const literal = name === undefined ? undefined : checker.getTypeAtLocation(name);
-      if (literal?.isStringLiteral()) add(literal.value, checker.getTypeAtLocation(node));
+    if (ts.isCallExpression(node) && node.expression.getText() === "makeFunctionReference" && (node.typeArguments ?? []).length > 0) {
+      pipe(
+        Option.fromUndefinedOr(node.arguments[0]),
+        Option.map((name) => checker.getTypeAtLocation(name)),
+        Option.map((name) => { if (name.isStringLiteral()) add(name.value, checker.getTypeAtLocation(node)); }),
+      );
     }
     ts.forEachChild(node, visit);
   };
@@ -64,7 +67,7 @@ function readShapes(): Record<string, string> {
 
 test("every query's saved copy is tied to the shape this version reads", async () => {
   const shapes = readShapes();
-  if (process.env["UPDATE_SHAPES"] === "1") return void await Bun.write(SHAPES, JSON.stringify(shapes, undefined, 2) + "\n");
+  if (process.env["UPDATE_SHAPES"] === "1") return void await Bun.write(SHAPES, JSON.stringify(shapes, Object.keys(shapes), 2) + "\n");
   expect(Object.keys(shapes)).toContain("workflowView:workflow");
   expect<Record<string, string>>(resultShapes).toEqual(shapes);
 }, 120_000);

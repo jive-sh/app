@@ -113,6 +113,8 @@ class SignedInServerImpl implements SignedInServer {
   private *hold(): Effect.fn.Return<void> {
     yield* pipe(
       Effect.scoped(Effect.gen(() => this.openOnce())),
+      // Storage that can't be read or an address Convex rejects must not leave pages loading with nothing trying again.
+      Effect.catchDefect((cause) => Effect.fail(new AccessTokenUnreachable({ cause }))),
       Effect.tapErrorTag("AccessTokenUnreachable", (cause) => SubscriptionRef.set(this.connection, Connection.Unreachable({ cause }))),
       untilReached,
       Effect.forever,

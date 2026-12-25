@@ -100,8 +100,9 @@ async function keepSession({ sessionToken, expiresAt }: { sessionToken: string; 
 
 /** The stored session with the account an earlier launch saved for it, to show before the server has answered. */
 export async function savedSession(): Promise<Option.Option<Session>> {
-  const token = await storedToken();
-  if (token === undefined) return Option.none();
+  const maybeToken = Option.fromUndefinedOr(await storedToken());
+  if (Option.isNone(maybeToken)) return Option.none();
+  const token = maybeToken.value;
   const maybeSaved = await withCurrentSession({
     token,
     run: () => Effect.runPromise(Effect.gen(function* () {
@@ -110,7 +111,7 @@ export async function savedSession(): Promise<Option.Option<Session>> {
     })),
   });
   return pipe(
-    maybeSaved ?? Option.none(),
+    Option.flatten(Option.fromUndefinedOr(maybeSaved)),
     Option.flatMap(Schema.decodeUnknownOption(Account)),
     Option.map((account) => ({ token, account })),
   );
@@ -133,14 +134,14 @@ export async function loadSession(renewOnForeground = false): Promise<Session | 
       await endSession(token);
       continue;
     }
-    const opened = await withCurrentSession({
+    const maybeOpened = Option.fromUndefinedOr(await withCurrentSession({
       token,
       run: async () => {
         await Effect.runPromise(Effect.gen(() => liveData.openSession({ token, owner: account })));
         return { token, account };
       },
-    });
-    if (opened !== undefined) return opened;
+    }));
+    if (Option.isSome(maybeOpened)) return maybeOpened.value;
   }
 }
 

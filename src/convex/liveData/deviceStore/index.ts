@@ -17,6 +17,7 @@ const filesIn = (folder: Directory): ReadonlyArray<File> =>
 export const deviceStore = Layer.succeed(KeyValueStore, makeStringOnly({
   get: (key) => attempt("get", () => {
     const file = new File(Paths.cache, key);
+    // Effect's KeyValueStore takes a missing value as undefined.
     return file.exists ? file.textSync() : undefined;
   }),
   set: (key, value) => attempt("set", () => {

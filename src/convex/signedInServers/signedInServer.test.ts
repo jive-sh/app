@@ -178,6 +178,16 @@ test("a token is renewed on the open connection before it runs out", async () =>
   expect(state).toMatchObject({ connections: 1, untrusted: [] });
 }, 15_000);
 
+test("a token that has already run out counts as none, and isn't asked for without a pause", async () => {
+  const { state, url } = startServer();
+  const app = signIn(url, 5);
+  app.follow();
+  await until(() => app.heard.some(({ _tag }) => _tag === "Unavailable"));
+  await Bun.sleep(300);
+  expect(state.connections).toBe(0);
+  expect(app.core.asked).toBe(1);
+});
+
 test("a refusal closes the connection and says nothing to the server", async () => {
   const { state, url } = startServer();
   const app = signIn(url);

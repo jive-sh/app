@@ -33,7 +33,9 @@ export const requestHeldToken = Effect.fn(function* (request: RequestAccessToken
   const askedAt = Date.now();
   const { token, expiresAt } = yield* Effect.gen(request);
   const lifetime = expiresAt - Option.getOrElse(getIssuedAt(token), () => askedAt);
-  return { token, trustedUntil: askedAt + lifetime - EXPIRY_MARGIN_MS } satisfies HeldToken;
+  const trustedUntil = askedAt + lifetime - EXPIRY_MARGIN_MS;
+  if (trustedUntil <= Date.now()) return yield* Effect.fail(new AccessTokenUnreachable({ cause: "The token ran out on its way here" }));
+  return { token, trustedUntil } satisfies HeldToken;
 });
 
 /** What asking for a token came to, as plain data, for the diagram's webview, which only JSON reaches. */
