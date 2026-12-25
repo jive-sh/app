@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { KeyValueStore, KeyValueStoreError, makeStringOnly } from "effect/persistence/KeyValueStore";
 import { Directory, File, Paths } from "expo-file-system";
 
@@ -17,8 +17,8 @@ const filesIn = (folder: Directory): ReadonlyArray<File> =>
 export const deviceStore = Layer.succeed(KeyValueStore, makeStringOnly({
   get: (key) => attempt("get", () => {
     const file = new File(Paths.cache, key);
-    // Effect's KeyValueStore takes a missing value as undefined.
-    return file.exists ? file.textSync() : undefined;
+    // Effect's KeyValueStore wants a missing value this way.
+    return Option.getOrUndefined(file.exists ? Option.some(file.textSync()) : Option.none());
   }),
   set: (key, value) => attempt("set", () => {
     const file = new File(Paths.cache, key);
