@@ -25,7 +25,9 @@ function describe(checker: ts.TypeChecker, type: ts.Type, open: ReadonlyArray<ts
   if (depth >= 0) return `^${open.length - depth}`;
   const inside = [...open, type];
   if (type.isUnion()) return type.types.map((member) => describe(checker, member, inside)).sort().join(" | ");
-  if ((type.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) === 0) return checker.typeToString(type);
+  // By its parts: a document id is a string and a tag, and a string's own methods come from whichever libraries are loaded.
+  if (type.isIntersection()) return type.types.map((part) => describe(checker, part, inside)).sort().join(" & ");
+  if ((type.flags & ts.TypeFlags.Object) === 0) return checker.typeToString(type);
   if (checker.isTupleType(type)) return `[${checker.getTypeArguments(type as ts.TypeReference).map((item) => describe(checker, item, inside)).join(", ")}]`;
   if (checker.isArrayType(type)) return `Array<${describe(checker, checker.getTypeArguments(type as ts.TypeReference)[0]!, inside)}>`;
   const fields = checker.getPropertiesOfType(type).map((property) => {
