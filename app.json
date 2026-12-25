@@ -15,6 +15,10 @@
     "web": {
       "output": "single"
     },
+    "ios": {
+      "bundleIdentifier": "sh.jive.app",
+      "supportsTablet": true
+    },
     "android": {
       "package": "sh.jive.app",
       "googleServicesFile": "./google-services.json",
@@ -33,6 +37,7 @@
     "plugins": [
       "expo-secure-store",
       "expo-notifications",
+      "./plugins/withPasskeyProvider",
       [
         "expo-splash-screen",
         {
