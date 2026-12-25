@@ -55,6 +55,72 @@ and `index.ts` for the app, which Metro picks by platform:
 | `src/appBuildUpdate` | Nothing to do | On launch and each return to the front: reads `https://jive.sh/install-links.json`, and when the build it names runs a newer runtime than the installed APK, so no over-the-air update can reach it, every page is replaced by **Please update the app** and one button, **Download the update** (`src/pages/UpdateRequiredPage.tsx`). The app hands that build's APK to the browser with `Linking.openURL` once by itself (the device's check-in then reports `newBuildFetched`) and again on each tap; the browser downloads it and opens its download page, where installing it is one tap. When the browser can't be handed it, the page says so under the button. An install-links file that names no newer build, or doesn't decode, shows the app; one that can't be read leaves the screen as it was |
 | `src/runningVersion` | This package's version | This package's version, the runtime version and channel, and the running update's id and publish time (`expo-updates`) |
 | `src/siteHeader` | Jive's header above every page: the mark (`jiveMark.ts`) and "Jive" link to the homepage in the theme's text colour | None: Android shows the mark as the app's icon |
+| `src/passkeyProvider` | No-op (`index.web.ts`) | Native OS Passkey Provider bridge (`modules/passkey-provider`) syncing the session token, server URL, cached organizations, and org passkey identities (`keys:listPasskeys`) into shared native storage and `ASCredentialIdentityStore`, cleared on sign-out |
+
+## OS Passkey Provider (iOS 17+, macOS 14+, Android 14+)
+
+`@jive-sh/app` includes a native OS Passkey Provider configured by `./plugins/withPasskeyProvider` and backed by the
+local Expo module `modules/passkey-provider` so organization passkeys appear natively as **Jive (\<org\>)** in system
+passkey sheets across mobile browsers, desktop Mac browsers, and apps.
+
+- **Shared session and org bridge:** `src/sessionState.ts` mirrors the signed-in `sessionToken` and `@jive-sh/server`
+  `convexUrl` into native shared storage on sign-in, and `src/passkeyProvider/usePasskeyProviderSync.ts` syncs the
+  account's organizations (`organizations:list`) and registered passkeys (`keys:listPasskeys`). On sign-out
+  (`endSession` / `clearPreferencesIfSignedOut`), all shared tokens, cached organizations, cached passkeys, and
+  `ASCredentialIdentityStore` entries are cleared.
+  - **iOS 17+ / macOS 14+:** `sessionToken` is stored in the shared Data Protection Keychain
+    (`kSecUseDataProtectionKeychain`, access group `$(AppIdentifierPrefix)group.sh.jive.app`), while non-secret
+    metadata (`serverUrl`, cached organizations, cached passkeys) lives in `UserDefaults(suiteName: "group.sh.jive.app")`.
+    Registered passkeys are synced to `ASCredentialIdentityStore` as `ASPasskeyCredentialIdentity` entries.
+  - **Android 14+:** `sessionToken`, `serverUrl`, cached organizations, and cached passkeys are stored in Android
+    Keystore-backed `EncryptedSharedPreferences` (`AES256_GCM` master key) shared inside `sh.jive.app`.
+- **iOS 17+ & macOS 14+ AutoFill Credential Provider Extension (`plugins/passkeyProvider/ios/`):**
+  - The Expo config plugin adds the `JiveCredentialProvider` app extension target
+    (`sh.jive.app.JiveCredentialProvider`, `NSExtensionPointIdentifier = com.apple.authentication-services-credential-provider-ui`,
+    `ProvidesPasskeys = YES`, `ProvidesPasswords = NO`, `ShowsConfigurationUI = YES`, `SUPPORTS_MACCATALYST = YES`,
+    iOS 17.0+ / macOS 14.0+).
+  - `CredentialProviderViewController` implements `provideCredentialWithoutUserInteraction(for:)`,
+    `prepareInterface(forPasskeyRegistration:)`, `prepareInterfaceToProvideCredential(for:)`,
+    `prepareCredentialList(for:requestParameters:)`, and `prepareInterfaceForExtensionConfiguration()`.
+  - Each ceremony exchanges `sessionToken` at `@jive-sh/server` (`/api/action` `organizations:accessToken`) for a
+    10-minute organization JWT, calls the organization's Convex server (`keys:createPasskey`, `keys:lookupPasskey`, or
+    `keys:signPasskeyAssertion` with `$bytes` encoding), converts the 64-byte raw ECDSA `r||s` assertion signature to
+    ASN.1 DER required by `ASPasskeyAssertionCredential`, and returns `ASPasskeyRegistrationCredential` or
+    `ASPasskeyAssertionCredential`.
+- **Android 14+ Credential Provider Service (`modules/passkey-provider/android/`):**
+  - The Expo config plugin wires `sh.jive.passkeyprovider.JiveCredentialProviderService`
+    (`android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE`, `android.service.credentials.CredentialProviderService`
+    intent filter, `res/xml/jive_credential_provider.xml` declaring `androidx.credentials.TYPE_PUBLIC_KEY_CREDENTIAL`)
+    and `sh.jive.passkeyprovider.JivePasskeyActivity` into `AndroidManifest.xml`.
+  - Handles `onBeginCreateCredentialRequest` and `onBeginGetCredentialRequest`, offers **Jive (\<org\>)** entries in
+    the Android Credential Manager sheet, exchanges `sessionToken` via `organizations:accessToken`, calls
+    `keys:createPasskey` / `keys:lookupPasskey` / `keys:signPasskeyAssertion`, converts raw `r||s` to ASN.1 DER, and
+    returns W3C WebAuthn JSON via `CreatePublicKeyCredentialResponse` / `GetCredentialResponse(PublicKeyCredential)`.
+
+### Signing & EAS Provisioning Requirements
+
+Because the OS Passkey Provider adds native code (`modules/passkey-provider`, the iOS/macOS AutoFill extension target,
+and the Android `CredentialProviderService`), shipping it requires a new native runtime build (`expo.version` bump in
+`app.json`). On older runtimes that do not yet carry `JivePasskeyProvider`, the JS bridge detects the missing module
+and degrades to a safe no-op so over-the-air updates do not crash.
+
+- **Android (EAS Build):** No extra Play Console or EAS provisioning records beyond the existing `sh.jive.app`
+  keystore; users enable **Jive** under **Settings → Passwords, passkeys & accounts** on Android 14+.
+- **iOS / macOS (Apple Developer Portal & EAS Build):**
+  1. Link an Apple Developer Program membership to the `jive-sh/jive-sh` EAS project and add `"ios"` to
+     `jive["app-expo"].native.platforms` in `package.json` when ready to build iOS.
+  2. Register App Group **`group.sh.jive.app`** in Apple Developer Portal (**Certificates, Identifiers & Profiles →
+     Identifiers → App Groups**).
+  3. Enable the **App Groups** capability (`group.sh.jive.app`) and **AutoFill Credential Provider** capability on
+     both App IDs:
+     - Main app: **`sh.jive.app`**
+     - Extension: **`sh.jive.app.JiveCredentialProvider`**
+  4. Ensure EAS Build generates/holds provisioning profiles for both `sh.jive.app` and
+     `sh.jive.app.JiveCredentialProvider` (the plugin already declares the extension and entitlements in
+     `extra.eas.build.experimental.ios.appExtensions` so `eas build --platform ios` provisions both profiles
+     automatically once the Apple team is linked).
+  5. For native macOS 14+ / Mac Catalyst distribution, enable **Mac Catalyst** on both App IDs in Apple Developer
+     Portal and sign with a Mac / Developer ID or Mac App Store provisioning profile carrying the same App Group.
 
 ## The mark
 
