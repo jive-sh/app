@@ -14,7 +14,9 @@ await mock.module("expo-secure-store", () => ({
   deleteItemAsync: async (key: string) => { keystore.delete(key); },
 }));
 await mock.module("react-native-passkeys", () => ({}));
-await mock.module("react-native", () => ({ Platform: { OS: "android" }, AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } }));
+await mock.module("react-native", () => ({
+  Platform: { OS: "android" }, AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) }, Linking: { openURL: async () => {} },
+}));
 
 /** Files by path, spelled as Android's module spells addresses: a folder's ends in a slash, and "=" is escaped. */
 const files = new Map<string, string>();

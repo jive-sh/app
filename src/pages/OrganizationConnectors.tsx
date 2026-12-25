@@ -14,6 +14,7 @@ import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { CommitLink } from "./AddConnector";
 import { ConnectorField } from "./ConnectorField";
 import { ConnectorConnection } from "./ConnectorConnection";
+import { ConnectorPasskeySetup } from "./ConnectorPasskeySetup";
 import { NpmTrustedPublishing } from "./NpmTrustedPublishing";
 import type { OrganizationPageProps } from "./organizationTabs";
 
@@ -119,6 +120,7 @@ function ConnectorPage({ organization, catalog, entry, account: selectedAccount,
       ? <InstallConnector organization={organization} label={entry.name} name={entry.packageName} catalog={catalog} />
       : <>
         {account === undefined ? null : <ConnectorAccounts connector={connector} account={account} onChoose={(id) => { setAddingAccount(false); onAccount(id); }} />}
+        {account?.passkeySetup === undefined ? null : <ConnectorPasskeySetup key={account.connectionId} organization={organization} connectorName={connector.name} connectionId={account.connectionId} passkeySetup={account.passkeySetup} canConnect={catalog.canConnect} />}
         <ResourceChoices key={account?.connectionId ?? "new"} organization={organization} connector={connector} account={account}
           canConnect={catalog.canConnect} onConnected={(connectionId) => { setAddingAccount(false); onAccount(connectionId); }} />
         {account?.resources && account.resources.length > 0 ? <YStack>
