@@ -1,3 +1,5 @@
+import { Option } from "effect";
+
 /** One figure of a deployment's usage, as `organizations:usage` answers it. */
 export interface UsageMetric {
   readonly metric: string;
@@ -34,8 +36,8 @@ export function usageFigure({ unit, currentMonth }: Pick<UsageMetric, "unit" | "
 }
 
 export const usageLines = (metrics: ReadonlyArray<UsageMetric>): ReadonlyArray<{ readonly label: string; readonly figure: string }> =>
-  metrics.map((one) => ({ label: LABELS[one.metric] ?? wordsOf(one.metric), figure: usageFigure(one) }));
+  metrics.map((one) => ({ label: Option.getOrElse(Option.fromUndefinedOr(LABELS[one.metric]), () => wordsOf(one.metric)), figure: usageFigure(one) }));
 
-/** Whether Convex has loaded the whole month: nothing when it has, a word when it hasn't. */
-export const usageLoading = (seedStatus: string): string | undefined =>
-  seedStatus === "complete" ? undefined : seedStatus === "failed" ? "Incomplete" : "Loading";
+/** Whether Convex has loaded the whole month: none when it has, a word when it hasn't. */
+export const getUsageLoading = (seedStatus: string): Option.Option<string> =>
+  seedStatus === "complete" ? Option.none() : Option.some(seedStatus === "failed" ? "Incomplete" : "Loading");

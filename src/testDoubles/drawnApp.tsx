@@ -61,18 +61,23 @@ await mock.module("@tamagui/config/v6", () => ({
   defaultConfig: { themes: { light: {}, dark: {} }, fonts: { body: { family: "System", weight: {} } }, settings: {} },
 }));
 
+/** The phone's screen, in its own pixels. */
+const PHONE_SCREEN = { width: 412, height: 915 };
+export const screen = { ...PHONE_SCREEN };
+
 const nothingToRemove = { remove() {} };
+/** The addresses the app opened, and the texts it copied. */
 export const opened: Array<string> = [];
+const openURL = async (url: string) => {
+  opened.push(url);
+};
 await mock.module("react-native", () => ({
   AccessibilityInfo: { addEventListener: () => nothingToRemove, isScreenReaderEnabled: async () => false },
   AppState: { currentState: "active", addEventListener: () => nothingToRemove },
+  BackHandler: { addEventListener: () => nothingToRemove },
   Clipboard: { setString: (text: string) => opened.push("copied " + text) },
   Keyboard: { addListener: () => nothingToRemove },
-  Linking: {
-    openURL: async (url: string) => {
-      opened.push(url);
-    },
-  },
+  Linking: { openURL },
   Platform: { OS: "android" },
   StatusBar: Object.assign(box("statusbar"), { currentHeight: 24 }),
   TextInput: { State: { currentlyFocusedInput: () => ABSENT } },
@@ -80,7 +85,7 @@ await mock.module("react-native", () => ({
   View: box("view"),
   requireNativeComponent: () => box("native"),
   useColorScheme: () => "light",
-  useWindowDimensions: () => ({ width: 412, height: 915, scale: 2, fontScale: 1 }),
+  useWindowDimensions: () => ({ ...screen, scale: 2, fontScale: 1 }),
 }));
 
 /** The link Android opened the app with, and the notification the person tapped. */
@@ -88,6 +93,7 @@ export const arrival = { maybeUrl: Option.none<string>(), maybeResponse: Option.
 await mock.module("expo-linking", () => ({
   addEventListener: () => nothingToRemove,
   clearInitialURL() {},
+  openURL,
   getLinkingURL: () => orAbsent(arrival.maybeUrl),
   useLinkingURL: () => orAbsent(arrival.maybeUrl),
 }));
@@ -127,6 +133,10 @@ export class PlayedServers {
   private give(name: string, answer: (args: Readonly<Record<string, unknown>>) => Answer): void {
     this.answers.set(name, answer);
     for (const follower of this.followers) if (follower.name === name) follower.give(answer(follower.args));
+  }
+  /** Leaves a query unanswered, for who follows it from now on. */
+  forget(name: string): void {
+    this.answers.delete(name);
   }
   /** What a mutation or an action comes to. */
   reply(name: string, answer: () => Promise<unknown>): void {
@@ -261,6 +271,8 @@ export interface DrawnApp {
   type(field: string, text: string): Promise<void>;
   /** Ticks a checkbox. */
   tick(name: string): Promise<void>;
+  /** What the last component of a kind, such as the diagram, tells the page by one of its props. */
+  tell(kind: string, handler: string, ...args: ReadonlyArray<unknown>): Promise<void>;
   /** Waits for what the app is doing, such as an answer on its way. */
   settle(): Promise<void>;
   close(): Promise<void>;
@@ -314,6 +326,14 @@ export async function openApp({ signedIn }: { readonly signedIn: boolean } = { s
     press: (name) => actOn(handlersOf(name, "onPress").slice(0, 1)),
     pressLast: (name) => actOn(handlersOf(name, "onPress").slice(-1)),
     type: (field, text) => actOn(handlersOf(field, "onChangeText").slice(0, 1), text),
+    tell: (kind, handler, ...args) => actOn(
+      elementsIn(container)
+        .filter(({ nodeName }) => nodeName === "app-" + kind)
+        .flatMap((element) => Option.toArray(Option.liftPredicate(Predicate.isFunction)(element.props[handler])))
+        .slice(-1)
+        .map((run) => (...given: ReadonlyArray<unknown>): unknown => Reflect.apply(run, {}, given)),
+      ...args,
+    ),
     tick: (name) => actOn(handlersOf(name, "onCheckedChange").slice(0, 1), true),
     settle,
     async close() {
@@ -330,6 +350,7 @@ export async function resetApp(): Promise<void> {
   resetPhone();
   keystore.clear();
   servers.reset();
+  Object.assign(screen, PHONE_SCREEN);
   opened.length = 0;
   fetched.length = 0;
   arrival.maybeUrl = Option.none();

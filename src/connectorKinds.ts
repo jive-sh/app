@@ -12,15 +12,11 @@ export function connectorKinds(packages: ReadonlyArray<{ readonly name: string }
     name.startsWith(prefix) && name.length > prefix.length ? [name.slice(prefix.length)] : [])))].sort();
 }
 
-export function mergePackageIndexReads(input: {
+export function mergePackageIndexReads({ providers, abstracts }: {
   readonly providers: LiveRead<ReadonlyArray<{ readonly name: string }>>;
   readonly abstracts: LiveRead<ReadonlyArray<{ readonly name: string }>>;
 }): LiveRead<ReadonlyArray<{ readonly name: string }>> {
-  const { providers, abstracts } = input;
   if (providers._tag === "Failed") return providers;
   if (abstracts._tag === "Failed") return abstracts;
-  return mapRead(allOf([providers, abstracts]), ([providerPackages, abstractPackages]) => [
-    ...providerPackages,
-    ...abstractPackages,
-  ]);
+  return mapRead(allOf([providers, abstracts]), (both) => both.flat());
 }

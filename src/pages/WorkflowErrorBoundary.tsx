@@ -1,29 +1,38 @@
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Option } from "effect";
+import { Component, type ErrorInfo } from "react";
 import { forgetUnreadAnswers } from "../convex";
 import { reportWorkflowRenderError } from "../crashReports";
-import { ActionButton, ErrorText } from "../theme/components";
+import { ErrorText, SmallButton } from "../theme/components";
+import type { Content } from "../theme/content";
 import { Row } from "../theme/rows";
 
-export class WorkflowErrorBoundary extends Component<{
-  readonly children: ReactNode;
-  readonly message?: string;
-  readonly retryLabel?: string;
-  readonly layoutFallback?: (retry: ReactNode) => ReactNode;
-}, { failed: boolean }> {
-  state = { failed: false };
+interface Props {
+  readonly children: Content;
+  /** What is said in place of what couldn't be drawn. */
+  readonly message: string;
+  /** What Retry is called to a screen reader. */
+  readonly retryLabel: string;
+  /** Draws that message and Retry inside a page of its own, or as they are. */
+  readonly layout: (retry: Content) => Content;
+}
+/** For the workflows as a whole. */
+export const WORKFLOWS_PROBLEM = { message: "Workflows couldn’t open.", retryLabel: "Retry" };
+export const inPlace = (retry: Content): Content => retry;
+
+export class WorkflowErrorBoundary extends Component<Props, { readonly failed: boolean }> {
+  override state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
 
-  componentDidCatch(cause: Error, { componentStack }: ErrorInfo) {
-    reportWorkflowRenderError(cause, componentStack ?? "");
+  override componentDidCatch(cause: Error, info: ErrorInfo) {
+    reportWorkflowRenderError(cause, Option.getOrElse(Option.fromNullishOr(info.componentStack), () => ""));
   }
 
-  render() {
+  override render() {
     if (!this.state.failed) return this.props.children;
-    const { message = "Workflows couldn’t open.", retryLabel = "Retry" } = this.props;
-    const retry = <Row>
+    const { message, retryLabel, layout } = this.props;
+    return layout(<Row>
       <ErrorText mt="0" text="left">{message}</ErrorText>
-      <ActionButton emphasis="secondary" size="small" label={retryLabel} onPress={() => { forgetUnreadAnswers(); this.setState({ failed: false }); }}>Retry</ActionButton>
-    </Row>;
-    return this.props.layoutFallback === undefined ? retry : this.props.layoutFallback(retry);
+      <SmallButton emphasis="secondary" aria-label={retryLabel} onPress={() => { forgetUnreadAnswers(); this.setState({ failed: false }); }}>Retry</SmallButton>
+    </Row>);
   }
 }

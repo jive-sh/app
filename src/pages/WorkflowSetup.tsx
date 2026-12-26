@@ -1,4 +1,5 @@
 import type { ConnectorGroups } from "../organizationConnectorsData";
+import { Option } from "effect";
 import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { connectorLabel } from "../connectorSignIn";
@@ -9,7 +10,7 @@ import { Dim, RowName } from "../theme/rows";
 import { XStack, YStack } from "../theme/tamagui";
 import { resourceChoices } from "../workflowResourceChoices";
 import type { InstallAvailability } from "../organizationDependenciesData";
-import { ConnectorField } from "./ConnectorField";
+import { ChoiceField } from "./ConnectorField";
 
 export const packageLabel = (name: string) => connectorLabel(name.startsWith(workflowPrefix) ? name.slice(workflowPrefix.length) : name);
 
@@ -30,7 +31,7 @@ export function WorkflowSetup({ packages, canManage, groups, catalogProblem, onC
   const chosen = packages?.find(({ name }) => name === packageName);
   const rows = chosen?.status === "ready" ? chosen.workflows.flatMap((workflow) => workflow.resources.map((resource) => {
     const key = JSON.stringify([workflow.name, resource.name]);
-    const { connectors } = resourceChoices({ groups, resource });
+    const { connectors } = resourceChoices({ maybeGroups: Option.fromUndefinedOr(groups), resource });
     const connector = resource.connectorPresent && connectors.length === 1 ? connectors[0] : undefined;
     return { key, workflow: workflow.name, resource, connector };
   })) : [];
@@ -57,8 +58,8 @@ export function WorkflowSetup({ packages, canManage, groups, catalogProblem, onC
 
   return <YStack px="4" py="3" gap="3">
     <RowName>Add workflow</RowName>
-    <ConnectorField name="Workflow" value={chosen === undefined ? packages?.length === 0 ? "None yet" : "Choose a workflow" : packageLabel(chosen.name)}
-      options={busy ? [] : packages?.map(({ name }) => ({ key: name, label: packageLabel(name) })) ?? []} selected={packageName}
+    <ChoiceField name="Workflow" value={chosen === undefined ? packages?.length === 0 ? "None yet" : "Choose a workflow" : packageLabel(chosen.name)}
+      options={busy ? [] : packages?.map(({ name }) => ({ key: name, label: packageLabel(name) })) ?? []} maybeSelected={Option.fromUndefinedOr(packageName)}
       onChoose={(name) => { setProblem(undefined); setPackage(name); }} />
     <>
       {rows.length > 0 ? <Dim>Needs</Dim> : chosen?.status === "ready" ? <Dim>No connectors</Dim> : null}

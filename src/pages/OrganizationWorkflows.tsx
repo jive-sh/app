@@ -9,7 +9,7 @@ import type { TamaguiElement } from "@tamagui/core";
 import { withoutRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
 import { hasData, type LiveRead, useLiveQuery } from "../liveQueries";
-import { addDependency, useDependencyAdditions, useInstallAvailability, type DependencyCommit } from "../organizationDependenciesData";
+import { addDependency, useCanInstall, useDependencyAdditions, type DependencyCommit } from "../organizationDependenciesData";
 import { useOrganizationConnectorGroups, type ConnectorGroups } from "../organizationConnectorsData";
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../organizationDependencyAdd";
 import {
@@ -36,8 +36,8 @@ import { CommentSheet, elementWords, type CommentDrafts } from "./CommentSheet";
 import { OrganizationSpendingLimit } from "./OrganizationSpendingLimit";
 import { OrganizationWorkflowPause } from "./OrganizationWorkflowPause";
 import type { OrganizationPageProps } from "./organizationTabs";
-import { UNKNOWN } from "./organizationTexts";
-import { WorkflowErrorBoundary } from "./WorkflowErrorBoundary";
+import { UNKNOWN } from "./deviceTexts";
+import { inPlace, WorkflowErrorBoundary, WORKFLOWS_PROBLEM } from "./WorkflowErrorBoundary";
 import { WorkflowSetup } from "./WorkflowSetup";
 import { WorkflowAgentQueues } from "./WorkflowAgentQueues";
 import { endedText, fileWritesText, limitText, medianText, mostStoppedText, runOutputText, runOutputsText, runText, stepStopsText, stopReasonsText, taskPartsText, taskTotalText, taskTotalsOf, type TaskTotals } from "./workflowRunTexts";
@@ -70,7 +70,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
   const groups = hasData(connectors) ? connectors.data : undefined;
   const canAdd = ORGANIZATION_DEPENDENCY_ADD_ENABLED && groups?.canConnect === true;
   const showAdd = canAdd && adding;
-  const availability = useInstallAvailability(organization, groups, showAdd);
+  const availability = useCanInstall({ organization, maybeGroups: Option.fromUndefinedOr(groups), enabled: showAdd });
   const publicIndex = useLiveQuery(api.packageIndex.list, showAdd ? { kind: "workflow" } : "skip");
   const catalog = useWorkflowCatalog({ name, enabled: showAdd });
   const workflows = hasData(read) ? read.data : [];
@@ -148,7 +148,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
       : read._tag === "Loading" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>
         : workflowFocus === undefined
           ? workflows.length === 0 ? <Row><Dim>None</Dim></Row> : <WorkflowOverview workflows={workflows} onOpen={select} />
-          : <WorkflowErrorBoundary key={workflowFocus.workflow}>
+          : <WorkflowErrorBoundary key={workflowFocus.workflow} {...WORKFLOWS_PROBLEM} layout={inPlace}>
             <OpenWorkflow organization={organization} name={workflowFocus.workflow} workflow={chosen} groups={groups}
               focus={workflowFocus} onFocus={onWorkflowFocusChange} />
           </WorkflowErrorBoundary>}
@@ -160,10 +160,10 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
 function OrganizationWorkflowControls({ organization, canManage }: { readonly organization: Organization; readonly canManage: boolean }) {
   const admission = useOrganizationWorkflowPause(organization);
   return <>
-    <WorkflowErrorBoundary message="Workflow admission couldn’t open." retryLabel="Retry workflow admission">
+    <WorkflowErrorBoundary message="Workflow admission couldn’t open." retryLabel="Retry workflow admission" layout={inPlace}>
       <OrganizationWorkflowPause organization={organization} canManage={canManage} read={admission} />
     </WorkflowErrorBoundary>
-    <WorkflowErrorBoundary message="The spending limit couldn’t open." retryLabel="Retry spending limit">
+    <WorkflowErrorBoundary message="The spending limit couldn’t open." retryLabel="Retry spending limit" layout={inPlace}>
       <OrganizationSpendingLimit organization={organization} canManage={canManage} admissionOpen={hasData(admission) && !admission.data} />
     </WorkflowErrorBoundary>
   </>;

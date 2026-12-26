@@ -1,11 +1,13 @@
+import { Option } from "effect";
 import { useState } from "react";
 import { Spinner, YStack } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
-import { problemOf } from "../problem";
+import { getProblemLabel } from "../problem";
 import { createOrganization, type Organization } from "../session";
-import { ActionButton, ErrorText, TextField } from "../theme/components";
+import { ErrorText, PageButton, SmallButton, TextField } from "../theme/components";
+import { drawSome } from "../theme/drawSome";
 import { Field, Segmented } from "../theme/rows";
-import { showsBilling } from "../billingTexts";
+import { getShownBilling } from "../billingTexts";
 import { BillingField, useMyBilling } from "./BillingDetails";
 import { RequiredResourcesStep } from "./RequiredResourcesStep";
 
@@ -15,6 +17,11 @@ const HOSTINGS: ReadonlyArray<{ readonly option: Hosting; readonly label: string
   { option: "managed", label: "Managed" },
   { option: "selfHosted", label: "Self-hosted" },
 ];
+
+type State =
+  | { readonly status: "editing"; readonly maybeProblem: Option.Option<string> }
+  | { readonly status: "creating" }
+  | { readonly status: "requiring"; readonly organization: Pick<Organization, "name" | "convexServer"> };
 
 /**
  * "+ New": creates an organization. The person
@@ -29,15 +36,10 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
   const [hosting, setHosting] = useState<Hosting>("managed");
   const [url, setUrl] = useState("");
   const [adminKey, setAdminKey] = useState("");
-  const [state, setState] = useState<
-    | { readonly status: "editing"; readonly problem?: string | undefined }
-    | { readonly status: "creating" }
-    | { readonly status: "requiring"; readonly organization: Pick<Organization, "name" | "convexServer"> }
-  >({ status: "editing" });
+  const [state, setState] = useState<State>({ status: "editing", maybeProblem: Option.none() });
   useHoldRestart(state.status === "creating" || [name, url, adminKey].some((text) => text !== ""));
-  const billing = useMyBilling();
-  const billingShown = hosting === "managed" && showsBilling(billing);
-  const waitsForCard = billingShown && billing.managed.status !== "allowed";
+  const maybeBilling = Option.filter(getShownBilling(useMyBilling()), () => hosting === "managed");
+  const waitsForCard = Option.exists(maybeBilling, ({ managed }) => managed.status !== "allowed");
 
   const create = async () => {
     setState({ status: "creating" });
@@ -48,28 +50,34 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
       if (organization.convexServer.hosting === "managed") setState({ status: "requiring", organization });
       else await onCreated(organization.name);
     } catch (cause) {
-      setState({ status: "editing", problem: problemOf(cause) });
+      setState({ status: "editing", maybeProblem: getProblemLabel(cause) });
     }
   };
 
   if (state.status === "requiring") {
-    return <YStack role="group" aria-label="New organization"><RequiredResourcesStep organization={state.organization} onDone={() => onCreated(state.organization.name)} /><ActionButton emphasis="secondary" size="small" onPress={() => void onCreated(state.organization.name)}>Set up later</ActionButton></YStack>;
+    const { organization } = state;
+    return (
+      <YStack role="group" aria-label="New organization">
+        <RequiredResourcesStep organization={organization} onDone={() => onCreated(organization.name)} />
+        <SmallButton emphasis="secondary" onPress={() => { onCreated(organization.name); }}>Set up later</SmallButton>
+      </YStack>
+    );
   }
   return (
     <YStack role="group" aria-label="New organization">
       <Field name="Name"><TextField aria-label="Name" value={name} onChangeText={setName} autoCapitalize="none" maxLength={80} /></Field>
       <Field name="Hosting"><Segmented name="Hosting" options={HOSTINGS} chosen={hosting} onChoose={setHosting} /></Field>
-      {hosting === "selfHosted" ? (
+      {hosting === "selfHosted" && (
         <>
           <Field name="Server address"><TextField aria-label="Server address" placeholder="https://" value={url} onChangeText={setUrl} autoCapitalize="none" /></Field>
           <Field name="Admin key"><TextField aria-label="Admin key" value={adminKey} onChangeText={setAdminKey} type="password" secureTextEntry autoCapitalize="none" /></Field>
         </>
-      ) : null}
-      {billingShown ? <BillingField billing={billing} /> : null}
+      )}
+      {drawSome(maybeBilling, (billing) => <BillingField billing={billing} />)}
       <YStack mx="4" my="4" items="stretch">
         {state.status === "creating" ? <Spinner color="color" />
-          : <ActionButton emphasis={waitsForCard ? "secondary" : "primary"} disabled={waitsForCard} onPress={() => void create()}>Create</ActionButton>}
-        {state.status === "editing" && state.problem !== undefined ? <ErrorText text="left">{state.problem}</ErrorText> : null}
+          : <PageButton emphasis={waitsForCard ? "secondary" : "primary"} disabled={waitsForCard} onPress={() => { create(); }}>Create</PageButton>}
+        {state.status === "editing" && drawSome(state.maybeProblem, (problem) => <ErrorText text="left">{problem}</ErrorText>)}
       </YStack>
     </YStack>
   );

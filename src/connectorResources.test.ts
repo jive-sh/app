@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { asksForRequiredResource, droppedResourcesText, enabledResources, offerGroups, requestedResources, resourceKey, type ConnectorOffer } from "./connectorResources";
+import { Option } from "effect";
+import { asksForRequiredResource, enabledResources, getDroppedResourcesText, getRequestedResources, offerGroups, resourceKey, type ConnectorOffer } from "./connectorResources";
 
 const offer = (provider: string, resourceType: string, label: string): ConnectorOffer =>
   ({ provider, resourceType, label, description: "", permissions: [] });
@@ -25,22 +26,22 @@ test("label what a connection has as its connector offers it, and a type no long
 });
 
 test("request every checked offer in the server's order, and nothing when none is checked", () => {
-  expect(requestedResources({ offers, checked: keys() })).toBeUndefined();
-  expect(requestedResources({ offers, checked: keys(pages, repositories) })).toEqual([
+  expect(getRequestedResources({ offers, checked: keys() })).toEqual(Option.none());
+  expect(getRequestedResources({ offers, checked: keys(pages, repositories) })).toEqual(Option.some([
     { provider: "git-host", resourceType: "repository" },
     { provider: "static-site-host", resourceType: "site" },
-  ]);
-  expect(requestedResources({ offers, checked: new Set(["compute/worker"]) })).toBeUndefined();
+  ]));
+  expect(getRequestedResources({ offers, checked: new Set(["compute/worker"]) })).toEqual(Option.none());
 });
 
 test.each([
-  { name: "everything it has is checked again", checked: [repositories, organizations, pages], text: undefined },
-  { name: "one is left out", checked: [repositories, pages], text: "Organizations stop working, because they aren’t checked." },
-  { name: "two are left out", checked: [pages], text: "Repositories and Organizations stop working, because they aren’t checked." },
-  { name: "three are left out", checked: [], text: "Repositories, Organizations and Pages sites stop working, because they aren’t checked." },
-])("say what stops working when $name", ({ checked, text }) => {
+  { name: "everything it has is checked again", checked: [repositories, organizations, pages], maybeText: Option.none() },
+  { name: "one is left out", checked: [repositories, pages], maybeText: Option.some("Organizations stop working, because they aren’t checked.") },
+  { name: "two are left out", checked: [pages], maybeText: Option.some("Repositories and Organizations stop working, because they aren’t checked.") },
+  { name: "three are left out", checked: [], maybeText: Option.some("Repositories, Organizations and Pages sites stop working, because they aren’t checked.") },
+])("say what stops working when $name", ({ checked, maybeText }) => {
   const enabled = enabledResources({ offers, enabled: offers });
-  expect(droppedResourcesText({ enabled, requested: checked })).toBe(text);
+  expect(getDroppedResourcesText({ enabled, requested: checked })).toEqual(maybeText);
 });
 
 test.each([

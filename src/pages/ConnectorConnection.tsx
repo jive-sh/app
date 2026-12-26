@@ -1,53 +1,67 @@
-import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
+import { Option } from "effect";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { Linking } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
 import type { RequestedResource } from "../connectorResources";
-import { connectorApprovalUrl, connectorInputs, connectorLabel, type ConnectorConnectDeclaration, type ConnectorSignInResult, type WaitingForConnector } from "../connectorSignIn";
+import { connectorApprovalUrl, connectorLabel, getConnectorInputs, readSignInReply, type ConnectorConnectDeclaration, type ConnectorSignInReply, type WaitingForConnector } from "../connectorSignIn";
 import { connectorSignIn } from "../organizationConnectorsData";
 import { onForeground } from "../foreground";
 import type { Organization } from "../session";
 import { Problem, failureOf } from "../problem";
-import { ActionButton, Actions, ErrorText, TextField, Value } from "../theme/components";
+import { Actions, SmallButton, TextField, Value } from "../theme/components";
+import type { Content } from "../theme/content";
+import { drawSome, RowProblem } from "../theme/drawSome";
 import { Dim, RowName } from "../theme/rows";
-import { BORDER_WIDTH, RADIUS_CONTROL } from "../theme/shape";
+import { OUTLINE, RADIUS_CONTROL } from "../theme/shape";
 import { Spinner, YStack } from "../theme/tamagui";
-import { ConnectorField } from "./ConnectorField";
+import { createTimer } from "../timer";
+import { ChoiceField } from "./ConnectorField";
 
 type State =
   | { readonly status: "form" }
   | { readonly status: "starting" }
   | { readonly status: "waiting"; readonly request: WaitingForConnector };
 
-export function ConnectorConnection({ organization, mount, name, declaration, requested, fields, cancelLabel, onConnected, onProgress, onCancel, startAtOnce = false }: {
+interface ConnectorSignInProps {
   readonly organization: Pick<Organization, "name" | "convexServer">;
   readonly mount: string;
   readonly name: string;
   readonly declaration: ConnectorConnectDeclaration;
   /** The resource types the new credential is asked for, which the connection then has. */
   readonly requested: ReadonlyArray<RequestedResource>;
-  readonly fields: ReactNode;
+  /** What the page shows above the sign-in's own fields. */
+  readonly fields: Content;
   readonly onConnected: (connectionId: string) => void;
   readonly cancelLabel: string;
-  readonly onProgress?: (inProgress: boolean) => void;
+  readonly onProgress: (inProgress: boolean) => void;
   readonly onCancel: () => void;
   /** Starts the sign-in when shown, with no tap, for a connector whose sign-in asks nothing. */
-  readonly startAtOnce?: boolean;
-}) {
+  readonly startAtOnce: boolean;
+}
+
+/** What a refused sign-in says, by the reason the organization's server gives. */
+function refusalText(reason: string, name: string): string {
+  if (reason === "expired") return "Expired";
+  if (reason === "denied") return "Denied";
+  if (reason === "additional accounts are unavailable until activated for this organization") return "Additional accounts aren’t enabled for this organization";
+  return reason.includes("couldn't start authorization") ? `Couldn’t start ${name} sign-in. Try again.` : "Not allowed";
+}
+
+export function ConnectorSignIn({ organization, mount, name, declaration, requested, fields, cancelLabel, onConnected, onProgress, onCancel, startAtOnce }: ConnectorSignInProps) {
   const [state, setState] = useState<State>({ status: "form" });
   const [values, setValues] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [copied, setCopied] = useState(false);
-  const [problem, setProblem] = useState<string>();
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
   useHoldRestart(state.status !== "form" || [...values.values()].some((value) => value !== ""));
-  const request = state.status === "waiting" ? state.request : undefined;
   const signIn = useMemo(() => connectorSignIn({ organization, mount }), [organization, mount]);
 
   const fail = (message: string) => {
-    setProblem(message);
+    setProblem(Option.some(message));
     setState({ status: "form" });
-    onProgress?.(false);
+    onProgress(false);
   };
-  const applyReply = (reply: ConnectorSignInResult) => {
+  const applyReply = (reply: ConnectorSignInReply) => {
     switch (reply.status) {
       case "waiting":
         if (reply.step.kind !== declaration.steps[0].kind) throw new Problem("Invalid sign-in step");
@@ -58,88 +72,85 @@ export function ConnectorConnection({ organization, mount, name, declaration, re
         onConnected(reply.step.connectionId);
         break;
       case "refused":
-        fail(reply.reason === "expired" ? "Expired"
-          : reply.reason === "denied" ? "Denied"
-            : reply.reason === "additional accounts are unavailable until activated for this organization" ? "Additional accounts aren’t enabled for this organization"
-              : reply.reason.includes("couldn't start authorization") ? `Couldn’t start ${name} sign-in. Try again.`
-                : "Not allowed");
+        fail(refusalText(reply.reason, name));
         break;
     }
   };
-  const applyPoll = useEffectEvent((reply: ConnectorSignInResult) => {
-    try { applyReply(reply); } catch (cause) { fail(failureOf(cause)); }
+  const applyPoll = useEffectEvent((answer: unknown) => {
+    try { applyReply(readSignInReply(answer)); } catch (cause) { fail(failureOf(cause)); }
   });
   const expire = useEffectEvent(() => fail("Expired"));
 
   useEffect(() => {
-    if (request === undefined) return;
+    if (state.status !== "waiting") return () => {};
+    const { request } = state;
     let active = true;
     let polling = false;
-    let timer: ReturnType<typeof setTimeout>;
+    const next = createTimer();
     const end = () => {
       active = false;
-      clearTimeout(timer);
+      next.stop();
       expire();
     };
     const check = async () => {
       if (!active || polling) return;
-      clearTimeout(timer);
+      next.stop();
       if (Date.now() >= request.step.expiresAt) return end();
       polling = true;
       try {
-        const reply = await signIn.poll(request);
-        if (active) applyPoll(reply);
+        const answer = await signIn.poll(request);
+        if (active) applyPoll(answer);
       } catch {
         if (active) wait();
       } finally {
         polling = false;
       }
     };
-    const wait = () => {
-      timer = setTimeout(() => void check(), Math.max(0, Math.min(request.step.pollAfterMs, request.step.expiresAt - Date.now())));
-    };
+    const wait = () => next.start(check, Math.max(0, Math.min(request.step.pollAfterMs, request.step.expiresAt - Date.now())));
     wait();
     const deadline = setTimeout(end, Math.max(0, request.step.expiresAt - Date.now()));
-    const stopForeground = onForeground(() => void check());
-    return () => { active = false; clearTimeout(timer); clearTimeout(deadline); stopForeground(); };
-  }, [request, signIn]);
+    const stopForeground = onForeground(() => { check(); });
+    return () => { active = false; next.stop(); clearTimeout(deadline); stopForeground(); };
+  }, [state, signIn]);
 
   const updateInput = (name: string, value: string) => {
     setValues((before) => new Map(before).set(name, value));
-    setProblem(undefined);
+    setProblem(Option.none());
   };
   const connect = async () => {
-    const inputs = connectorInputs(declaration.inputs, values);
-    if (inputs === undefined) { setProblem("Required"); return; }
-    setProblem(undefined);
+    const maybeInputs = getConnectorInputs(declaration.inputs, values);
+    if (Option.isNone(maybeInputs)) { setProblem(Option.some("Required")); return; }
+    setProblem(Option.none());
     setCopied(false);
     setState({ status: "starting" });
-    onProgress?.(true);
-    try { applyReply(await signIn.start({ inputs, requested })); } catch (cause) { fail(failureOf(cause)); }
+    onProgress(true);
+    try { applyReply(readSignInReply(await signIn.start({ inputs: maybeInputs.value, requested }))); } catch (cause) { fail(failureOf(cause)); }
   };
-  useEffect(() => {
-    if (startAtOnce && declaration.inputs.length === 0) void connect();
-    // Once, when shown.
-  }, []);
-  const error = problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>;
-  const cancel = <ActionButton emphasis="secondary" size="small" onPress={onCancel}>{cancelLabel}</ActionButton>;
+  const startWhenShown = useEffectEvent(() => {
+    if (startAtOnce && declaration.inputs.length === 0) connect();
+  });
+  useEffect(() => { startWhenShown(); }, []);
+
+  const error = <RowProblem maybeProblem={maybeProblem} />;
+  const cancel = <SmallButton emphasis="secondary" onPress={onCancel}>{cancelLabel}</SmallButton>;
   const title = `Connect ${name}`;
   if (state.status === "starting") return <><RowName>{title}</RowName><Spinner color="color" self="flex-start" /></>;
   if (state.status === "waiting") {
     const { step } = state.request;
-    const code = step.kind === "device-code" && step.userCode !== "" ? step.userCode : undefined;
+    const maybeCode = step.kind === "device-code" && step.userCode !== "" ? Option.some(step.userCode) : Option.none();
+    const succeed = () => setProblem(Option.none());
     return <>
       <RowName>{title}</RowName>
-      {code === undefined ? null : <YStack borderWidth={BORDER_WIDTH} rounded={RADIUS_CONTROL} borderStyle="dashed" borderColor="border-color" items="center" p="3">
+      {drawSome(maybeCode, (code) => <YStack {...OUTLINE} rounded={RADIUS_CONTROL} borderStyle="dashed" borderColor="border-color" items="center" p="3">
         <Value fontSize={24} letterSpacing={3}>{code}</Value>
-      </YStack>}
+      </YStack>)}
       <Actions>
-        <ActionButton emphasis="primary" size="small" onPress={() => {
-          void Linking.openURL(connectorApprovalUrl(step)).then(() => setProblem(undefined), () => setProblem("Open failed"));
-        }}>{`Open ${name}`}</ActionButton>
-        {code === undefined ? null : <ActionButton emphasis="secondary" size="small" onPress={() => {
-          void clipboard.write(code).then(() => { setCopied(true); setProblem(undefined); }, () => setProblem("Copy failed"));
-        }}>{copied ? "Copied" : "Copy code"}</ActionButton>}
+        <SmallButton emphasis="primary" onPress={() => {
+          Linking.openURL(connectorApprovalUrl(step)).then(succeed, () => setProblem(Option.some("Open failed")));
+        }}>{`Open ${name}`}</SmallButton>
+        {drawSome(maybeCode, (code) => <SmallButton emphasis="secondary" onPress={() => {
+          clipboard.write(code).then(() => { setCopied(true); succeed(); }, () => setProblem(Option.some("Copy failed")));
+        }}>{copied ? "Copied" : "Copy code"}</SmallButton>)}
       </Actions>
       <YStack gap="1"><Dim>Status</Dim><Value>Waiting for you to approve…</Value></YStack>
       <Actions>{cancel}</Actions>
@@ -150,12 +161,16 @@ export function ConnectorConnection({ organization, mount, name, declaration, re
     {fields}
     {declaration.inputs.map(({ name, input }) => {
       const label = connectorLabel(name);
-      const value = values.get(name);
-      return input._tag === "Choice" ? <ConnectorField key={name} name={label} value={value || `Choose ${label.toLowerCase()}`} selected={value}
+      const maybeValue = Option.fromUndefinedOr(values.get(name));
+      return input._tag === "Choice" ? <ChoiceField key={name} name={label} value={Option.getOrElse(maybeValue, () => `Choose ${label.toLowerCase()}`)} maybeSelected={maybeValue}
         options={input.options.map((option) => ({ key: option, label: option }))} onChoose={(value) => updateInput(name, value)} />
-        : <YStack key={name} gap="1"><Dim>{label}</Dim><TextField aria-label={label} value={value ?? ""} onChangeText={(value) => updateInput(name, value)} /></YStack>;
+        : <YStack key={name} gap="1"><Dim>{label}</Dim><TextField aria-label={label} value={Option.getOrElse(maybeValue, () => "")} onChangeText={(value: string) => updateInput(name, value)} /></YStack>;
     })}
-    <Actions><ActionButton emphasis="primary" size="small" onPress={() => void connect()}>{title}</ActionButton>{cancel}</Actions>
+    <Actions><SmallButton emphasis="primary" onPress={() => { connect(); }}>{title}</SmallButton>{cancel}</Actions>
     {error}
   </>;
 }
+
+/** `ConnectorSignIn` for the page that has no fields of its own and doesn't follow the progress. */
+export const ConnectorConnection = ({ fields: _, ...props }: Omit<ConnectorSignInProps, "fields" | "onProgress"> & { readonly fields: unknown }) =>
+  <ConnectorSignIn {...props} fields={<></>} onProgress={() => {}} />;

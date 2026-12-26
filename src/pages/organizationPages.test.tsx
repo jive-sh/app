@@ -171,6 +171,38 @@ describe("the resources an organization requires", () => {
     expect(servers.callsOf("connectors:startSignIn")).toEqual([started, started]);
   });
 
+  test.each([
+    { name: "names another connector's account", reply: { status: "completed", step: { kind: "done", connectionId: "gitea:one" } } },
+    { name: "is done another way than declared", reply: { ...WAITING, step: { kind: "oauth-pkce", authorizationUrl: "https://example.com/approve", expiresAt: NOW + MINUTE, pollAfterMs: 1 } } },
+    { name: "sends the person to an address that isn't https", reply: { ...WAITING, step: { ...WAITING.step, verificationUrl: "http://example.com/device" } } },
+    { name: "sends the person to an address with credentials", reply: { ...WAITING, step: { ...WAITING.step, verificationUrlComplete: "https://someone:secret@example.com/device" } } },
+    { name: "is out of reach", reply: ABSENT },
+  ])("a sign-in that $name connects nothing", async ({ name, reply }) => {
+    servers.answer("connectors:groups", groups(GITHUB));
+    servers.reply("connectors:startSignIn", reply === ABSENT ? unreachable : async () => reply);
+    const app = await openOrganizations();
+    await walk(app, [[name, () => app.press("Connect GitHub")]]);
+    expect(servers.callsOf("connectors:repositoryChoices")).toEqual([]);
+    expect(opened).toEqual([]);
+  });
+
+  test("a sign-in that nobody approves in time ends", async () => {
+    servers.answer("connectors:groups", groups(GITHUB));
+    servers.reply("connectors:startSignIn", async () => ({ ...WAITING, step: { ...WAITING.step, pollAfterMs: 10 } }));
+    // As on a phone that slept, whose own timer for the end hasn't run yet.
+    servers.reply("connectors:pollSignIn", async () => {
+      setSystemTime(NOW + 11 * MINUTE);
+      return { ...WAITING, step: { ...WAITING.step, pollAfterMs: 10 } };
+    });
+    const app = await openOrganizations();
+    await walk(app, [["too late", async () => {
+      await app.press("Connect GitHub");
+      await Bun.sleep(60);
+      await app.settle();
+    }]]);
+    expect(servers.callsOf("connectors:pollSignIn").length).toBe(1);
+  });
+
   test("are chosen from what the account reaches, and Jive checks the choice", async () => {
     servers.answer("connectors:groups", groups({ ...GITHUB, connections: [account("github:one", "first")] }));
     servers.reply("connectors:repositoryChoices", async () => ({ status: "refused", reason: "Sign in again" }));
@@ -360,7 +392,7 @@ describe("Connectors", () => {
       ["its commit opened", () => app.press("0123456")],
       ["deployed", async () => {
         servers.answer("dependencies:additions", { status: "read", additions: [
-          { package: "jive-connector-gitea", kind: "connector", version: "1.2.3", commit: "0123456789abcdef0123456789abcdef01234567", repository: "studio/../infra", addedBy: "amber", addedAt: NOW, deployed: true },
+          { package: "jive-connector-gitea", kind: "connector", version: "1.2.3", commit: "0123456789abcdef0123456789abcdef01234567", repository: "studio/..", addedBy: "amber", addedAt: NOW, deployed: true },
         ] });
         await app.settle();
       }],
