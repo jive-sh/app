@@ -6,6 +6,7 @@ import { deviceCredentials } from "./device";
 import { checkIns } from "./deviceCheckIn/checkIns";
 import { liveData } from "./convex";
 import { JIVE } from "./convex/coreServer";
+import { passkeyProviderReporter } from "./passkeyProvider/reporter";
 import { phoneApproval } from "./phoneApproval";
 import { failureOf, isAlreadyHere, Problem } from "./problem";
 import { server, serverWithoutRenewal, sessionRenewal, validateSessionAccount } from "./server";
@@ -96,6 +97,7 @@ async function keepSession({ sessionToken, expiresAt }: { sessionToken: string; 
   await rememberSession(sessionToken, expiresAt);
   sessionRenewal.opened(sessionToken);
   void checkIns.signedIn();
+  void passkeyProviderReporter.checkAndReport(sessionToken);
 }
 
 /** The stored session with the account an earlier launch saved for it, to show before the server has answered. */

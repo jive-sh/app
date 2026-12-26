@@ -6,7 +6,7 @@
       "name": "@jive-sh/app",
       "dependencies": {
         "@expo/metro-runtime": "58.0.16",
-        "@jive-sh/server-client": "0.68.0",
+        "@jive-sh/server-client": "0.69.0",
         "@jive-sh/workflow-platform": "4.3.0",
         "@simplewebauthn/browser": "^14.0.0",
         "@tamagui/config": "3.3.3",
@@ -381,7 +381,7 @@
 
     "@jest/types": ["@jest/types@29.6.3", "", { "dependencies": { "@jest/schemas": "^29.6.3", "@types/istanbul-lib-coverage": "^2.0.0", "@types/istanbul-reports": "^3.0.0", "@types/node": "*", "@types/yargs": "^17.0.8", "chalk": "^4.0.0" } }, "sha512-u3UPsIilWKOM3F9CXtrG8LEJmNxwoCQC/XVj4IKYXvvpx7QIi/Kg1LI5uDmDpKlac62NUtX7eLjRh+jVZcLOzw=="],
 
-    "@jive-sh/server-client": ["@jive-sh/server-client@0.68.0", "", { "peerDependencies": { "convex": "^1.48.0" } }, "sha512-z9bPd8Sh+DodJjyr9Aip6HmAixr3HIuTc2WmTPdVrnL2ojktcMMvenbNzMeNftUZfq9railrSYs8jAhHMJc3eg=="],
+    "@jive-sh/server-client": ["@jive-sh/server-client@0.69.0", "", { "peerDependencies": { "convex": "^1.48.0" } }, "sha512-U58MFRIFzGQh6rQCJIoA4K7O3qvizXBCc2ZhTq+4KaDI3BmHFxKNwS5CG+3Ydxvl7ueF1Nkp+PGfw3JcWIO0Ew=="],
 
     "@jive-sh/workflow-platform": ["@jive-sh/workflow-platform@4.3.0", "", { "dependencies": { "@convex-dev/state-machines": "0.2.1" }, "peerDependencies": { "convex": "^1.51.0", "effect": "^4.1.7", "elkjs": "^0.12.2" }, "optionalPeers": ["elkjs"] }, "sha512-ERVUgqY6qZ+vCuMyhKWRYdP2yYxIn4t5NQ423nqOlEOsySNvUNByDEAJ2gK1Hvi1AQSuhZBV6JUahtsFgD8xdQ=="],
 

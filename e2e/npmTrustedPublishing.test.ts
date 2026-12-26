@@ -20,6 +20,16 @@ test.each([360, 412])("connector passkey setup deep-link and read-only trusted p
     });
     let passkeyRegistered = false;
     let verifiedAt: number | null = null;
+    let passkeyProviders: ReadonlyArray<{
+      readonly sessionId: string;
+      readonly name?: string;
+      readonly osName?: string;
+      readonly kind?: "computer" | "phone" | "browser" | "unknown";
+      readonly thisDevice: boolean;
+      readonly thisSession: boolean;
+      readonly passkeyProviderEnabled: true;
+      readonly passkeyProviderUpdatedAt?: number;
+    }> = [];
     const offer = { provider: "package-registry", resourceType: "package", label: "Packages", description: "Packages", permissions: ["publish"] };
     mkdirSync(".e2e/layout", { recursive: true });
     const capture = (state: string) => page.screenshot({ path: `.e2e/layout/connector-passkey-${width}-${state}.png` });
@@ -49,6 +59,7 @@ test.each([360, 412])("connector passkey setup deep-link and read-only trusted p
         let value: unknown;
         switch (body?.path?.replace(".js:", ":")) {
           case "sessions:renew": value = { username: "fixture-user", sessionExpiresAt: Date.now() + 60_000 }; break;
+          case "sessions:passkeyProviders": value = passkeyProviders; break;
           case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
           case "accounts:preferences": value = { appearance: "system", tabStyle: "flat" }; break;
           case "organizations:list": value = [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
@@ -97,16 +108,31 @@ test.each([360, 412])("connector passkey setup deep-link and read-only trusted p
       await button("I've added the key").waitFor();
     });
 
-    yield* inBrowser("gates Step 2 deep link behind Step 1, then verifies read-only trusted publishing, refusal reason, and verified state", async () => {
-      // Step 1 blocks Step 2 and Step 3 until confirmed.
+    yield* inBrowser("reactively hard-blocks Step 2 behind Step 1 at 0 ready devices, unlocks automatically at ≥1 device, then verifies refusal and verified state", async () => {
+      // Step 1 hard-blocks Step 2 and Step 3 with no manual bypass while 0 devices report passkeyProviderEnabled.
       expect(await page.getByText("1. Enable Jive as a passkey provider", { exact: true }).count()).toBe(1);
+      await page.getByText("Required first", { exact: true }).waitFor();
+      expect(await button("I've enabled it").count()).toBe(0);
       expect(await page.getByRole("link", { name: "Open npm 2FA settings", exact: true }).count()).toBe(0);
       expect(await button("Open npm 2FA settings").isDisabled()).toBe(true);
       expect(await button("I've added the key").isDisabled()).toBe(true);
       await capture("step1-blocked");
 
-      await button("I've enabled it").click();
+      // Once a signed-in native device enables Jive as a passkey provider, Step 1 unlocks automatically without a click.
+      passkeyProviders = [{
+        sessionId: "sess-android",
+        name: "Pixel 9",
+        osName: "Android",
+        kind: "phone",
+        thisDevice: false,
+        thisSession: false,
+        passkeyProviderEnabled: true,
+        passkeyProviderUpdatedAt: Date.now(),
+      }];
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await page.getByText("✓ Enabled", { exact: true }).waitFor();
+      await page.getByText("Passkey provider ready on Pixel 9", { exact: true }).waitFor();
+      expect(await page.getByText(/Use a phone or tablet/).count()).toBe(1);
 
       const link = page.getByRole("link", { name: "Open npm 2FA settings", exact: true });
       expect(await link.evaluate((element) => ({
