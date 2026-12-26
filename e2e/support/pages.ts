@@ -15,10 +15,10 @@ const EVERY_METRIC = [
 ];
 
 const SESSION_TOKEN_KEY = "jive.session.token";
-const PROGRAMS = ["launchd", "agenticloud-connect", "jive login"];
+const PROGRAMS = ["launchd", "agenticloud-connect", "jive"];
 
 /** What a person decides from on the approval page, and the buttons they decide with. */
-const APPROVAL = ["Approve Sign-In?", "launchd › agenticloud-connect › jive login", "Toronto, Ontario, CA", "203.0.113.7", "Approve"];
+const APPROVAL = ["Approve Sign-In?", "launchd › agenticloud-connect › jive", "Toronto, Ontario, CA", "203.0.113.7", "Approve"];
 
 /** One page as a person would reach it, with the texts and controls that must be on it. */
 export interface OpenPage {
@@ -68,7 +68,7 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* inBrowser("show this device", () => page.getByRole("group", { name: "This device", exact: true }).waitFor());
   const session = (yield* token())!;
   const key = yield* createMachineKey();
-  const machineRequest = () => openMachineSignInRequest({ siteUrl: input.siteUrl, key, osName: "Layout MacBook Pro", previousSessionToken: session, programs: PROGRAMS });
+  const machineRequest = () => openMachineSignInRequest({ siteUrl: input.siteUrl, key, osName: "Layout MacBook Pro", previousSessionToken: session, executableNames: PROGRAMS });
   const openRequest = Effect.fn(function* (request: { readonly loginUrl: string }) {
     const url = new URL(request.loginUrl);
     yield* goto(url.pathname + url.search);

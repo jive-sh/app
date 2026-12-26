@@ -19,6 +19,9 @@ export function DropdownSelectionMark({ selected }: { readonly selected: boolean
   return <XStack aria-hidden w={8} h={8} shrink={0} bg={selected ? "primary-background" : "transparent"} />;
 }
 
+/** The website's header, two strips of tabs and one line of the page: what a dropped list leaves room for in a short window. */
+const ROOM_BESIDE_LIST = 200;
+
 export function Dropdown({ label, listLabel, shown, maybeShownDetail, open, onToggle, options }: {
   readonly label: string;
   readonly listLabel: string;
@@ -34,7 +37,7 @@ export function Dropdown({ label, listLabel, shown, maybeShownDetail, open, onTo
       <TabStrip label={label} first={false} compact={false}
         tabs={[{ key: label, label: shown, maybeDetail: maybeShownDetail, selected: true, maybeOpen: Option.some(open), onPress: onToggle }]} />
       {open && (
-        <ScrollView role="list" aria-label={listLabel} bg="strip-background" maxH={Math.max(138, height / 2)}>
+        <ScrollView role="list" aria-label={listLabel} bg="strip-background" maxH={Math.max(138, Math.min(height / 2, height - ROOM_BESIDE_LIST))}>
           {options.map(({ key, label, maybeDetail, selected, accent, onPress }) => (
             <XStack key={key} role="button" tabIndex={0} aria-pressed={selected}
               aria-label={Option.match(maybeDetail, { onNone: () => label, onSome: (detail) => label + " " + detail })}

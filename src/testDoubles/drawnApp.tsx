@@ -84,7 +84,7 @@ await mock.module("react-native", () => ({
   UIManager: { hasViewManagerConfig: () => false },
   View: box("view"),
   requireNativeComponent: () => box("native"),
-  useColorScheme: () => "light",
+  Appearance: { getColorScheme: () => "light", addChangeListener: () => nothingToRemove },
   useWindowDimensions: () => ({ ...screen, scale: 2, fontScale: 1 }),
 }));
 

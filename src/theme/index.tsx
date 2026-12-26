@@ -1,10 +1,10 @@
 import { Option } from "effect";
 import { createContext, useContext, useMemo } from "react";
-import { useColorScheme } from "react-native";
 import { tamaguiConfig } from "../../tamagui.config";
 import type { AppearanceChoice, PreferenceChange, Preferences, TabStyle } from "../preferences";
 import { LOOKS, type LookName, type Palette, type Scheme } from "./palettes";
 import { LookTheme } from "./LookTheme";
+import { useSystemScheme } from "./systemScheme";
 import { TamaguiProvider } from "./tamagui";
 import type { Content } from "./content";
 
@@ -33,7 +33,7 @@ export function ThemeProvider({ children, preferences }: {
   readonly children: Content;
   readonly preferences: { readonly values: Preferences; readonly choose: (change: PreferenceChange) => void; readonly maybeProblem: Option.Option<string> };
 }) {
-  const systemScheme: Scheme = Option.contains(Option.fromNullishOr(useColorScheme()), "dark") ? "dark" : "light";
+  const systemScheme: Scheme = Option.contains(Option.fromNullishOr(useSystemScheme()), "dark") ? "dark" : "light";
   const { appearance: choice, theme: look, tabStyle } = preferences.values;
   const { choose, maybeProblem } = preferences;
   const scheme = choice === "system" ? systemScheme : choice;

@@ -165,13 +165,13 @@ test("approving a program's sign-in request on the login page ends on the home p
 }));
 
 const MACHINE_OS_NAME = "E2E MacBook Pro";
-const PROGRAMS = ["launchd", "agenticloud-connect", "jive login"];
+const PROGRAMS = ["launchd", "agenticloud-connect", "jive"];
 let machineKey: MachineKey;
 
 /** Opens a request from the test's machine for the browser's account, as `jive-daemon` would for `PROGRAMS`. */
 const openMachineRequest = Effect.fn(function* (previousSessionToken?: string) {
   const token = previousSessionToken ?? (yield* sessionToken());
-  return yield* openMachineSignInRequest({ siteUrl, key: machineKey, osName: MACHINE_OS_NAME, previousSessionToken: token!, programs: PROGRAMS });
+  return yield* openMachineSignInRequest({ siteUrl, key: machineKey, osName: MACHINE_OS_NAME, previousSessionToken: token!, executableNames: PROGRAMS });
 });
 
 /** The program's claim, signed with the machine's key, gets a session for the browser's account. */
@@ -193,7 +193,7 @@ test("a machine's request shows the programs, the machine, its trust and its add
   const request = yield* openMachineRequest();
   yield* openRequestPage(request);
 
-  expect(yield* inBrowser("read Asked by", () => detailRow("asked by").textContent())).toBe("asked bylaunchd › agenticloud-connect › jive login");
+  expect(yield* inBrowser("read Asked by", () => detailRow("asked by").textContent())).toBe("asked bylaunchd › agenticloud-connect › jive");
   const keyName = (yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: request.requestId })))?.machine?.keyName;
   expect(keyName).toMatch(/^[a-z]+-[a-z]+-[a-z]+$/);
   expect(yield* inBrowser("read Device", () => detailRow("device").textContent())).toBe(`device${MACHINE_OS_NAME} · key ${keyName}`);
@@ -269,7 +269,7 @@ test("the home page lists the machine with its key name, trust, place and last s
   yield* inBrowser("open its history", () => browser.page.getByRole("button", { name: "History of E2E work laptop" }).click());
   const history = machineCard("E2E work laptop").getByRole("list", { name: "Login history" });
   yield* inBrowser("read an approval", () => history.getByText(/^✓ Approved/).first().waitFor());
-  yield* inBrowser("read when, what asked and where from", () => history.getByText(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M · .*jive login.* · Toronto, Ontario, CA$/).first().waitFor());
+  yield* inBrowser("read when, what asked and where from", () => history.getByText(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M · launchd › agenticloud-connect › jive · Toronto, Ontario, CA$/).first().waitFor());
   yield* screenshot("home-machine-history");
   yield* inBrowser("hide its history", () => browser.page.getByRole("button", { name: "Hide history of E2E work laptop" }).click());
   expect(yield* inBrowser("count histories", () => history.count())).toBe(0);
@@ -759,6 +759,26 @@ test("Appearance: System follows the browser, Light and Dark override it, and th
   yield* inBrowser("make the browser light", () => browser.page.emulateMedia({ colorScheme: "light" }));
   yield* expectBackground("rgb(18, 18, 18)");
   yield* chooseAppearance("System", "system");
+  yield* expectBackground("rgb(255, 255, 255)");
+
+  // A page that draws between the browser's change and the event for it still ends up in the browser's setting.
+  yield* inBrowser("make the browser dark", () => browser.page.emulateMedia({ colorScheme: "dark" }));
+  yield* expectBackground("rgb(18, 18, 18)");
+  yield* chooseAppearance("Dark", "dark");
+  yield* inBrowser("make the browser light and choose System before the page hears of it", async () => {
+    const chosen = browser.page.evaluate(() => new Promise<void>((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        if (matchMedia("(prefers-color-scheme: dark)").matches) { channel.port2.postMessage("look again"); return; }
+        for (const option of document.querySelectorAll<HTMLElement>("[role=radio][aria-label=System]")) option.click();
+        resolve();
+      };
+      channel.port2.postMessage("look");
+    }));
+    await browser.page.emulateMedia({ colorScheme: "light" });
+    await chosen;
+  });
+  yield* inBrowser("show System chosen", () => browser.page.getByRole("radio", { name: "System", checked: true }).waitFor());
   yield* expectBackground("rgb(255, 255, 255)");
 }));
 

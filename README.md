@@ -290,7 +290,7 @@ A server checks membership on each read, so a copy never stands in for a check.
 
 ## End-to-end test
 
-`bun run test:e2e` (`e2e/signIn.e2e.ts`) drives the web export the deploy uploads (`dist/web/Production`, written by
+`bun run test:e2e` runs every browser test, each `e2e/*.e2e.ts`. The sign-in test (`e2e/signIn.e2e.ts`) drives the web export the deploy uploads (`dist/web/Production`, written by
 `jive:cicd:build`) in headless Chromium with Chrome's virtual passkey authenticator, against `@jive-sh/server` on an
 anonymous local Convex backend. The server is cloned into the gitignored `.e2e/` at the commit the installed
 `@jive-sh/server-client` was generated from (its `deployment.sourceCommitSha`), and the page's calls to the client's
@@ -330,8 +330,13 @@ the first visible step and its connections, **In progress**, **Finished**, **Ave
 comments and **Back** in fullscreen, pan, zoom, the key overlay, start and end navigation and scrolling beside the diagram. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
 artifact. A failure stops deploy planning and deployment.
 
-The pipeline audit runs the kept copies, npm publishing status, public review, organization workflow, return and session browser tests against the web export
-with fixture servers. They check phone and desktop layouts in both themes, including linked comparisons,
+The pipeline audit runs every browser test against the web export, so a failing one stops the release, and so does one in a
+new `e2e/*.e2e.ts` file with nothing else to change. Four of them stand up real Convex servers on the runner: sign-in,
+layout and live sync run `@jive-sh/server`, and connector sign-in runs a small stand-in for an organization’s server. The
+audit deletes both servers once the tests pass (`test:e2e:remove-servers`), because the shared pipeline uploads the whole
+folder for the deploy job.
+
+The tests that use fixture servers check phone and desktop layouts in both themes, including linked comparisons,
 path selection, fullscreen, centering at different zoom levels, comments, task inspection and the separation of live and static model details. Screenshots go
 to `.e2e/public-review/`, `.e2e/workflow-page/` and `.e2e/workflow-fullscreen/`. The shared pipeline includes them in `build-output` on
 deploying runs.

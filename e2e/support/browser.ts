@@ -33,7 +33,11 @@ export const openWebsiteInBrowser = Effect.fn(function* (input: {
   );
   const context = yield* inBrowser("open a context", () => browser.newContext());
   yield* inBrowser("allow the clipboard", () => context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: input.origin }));
-  const page = yield* inBrowser("open a page", () => context.newPage());
+  // A request still being answered when the browser closes, such as a check-in, would otherwise fail a finished suite.
+  const page = yield* Effect.acquireRelease(
+    inBrowser("open a page", () => context.newPage()),
+    (page) => Effect.ignore(inBrowser("stop answering requests", () => page.unrouteAll({ behavior: "ignoreErrors" }))),
+  );
   const pageErrors: Array<string> = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
 
