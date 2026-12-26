@@ -1,0 +1,165 @@
+import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
+import { expect, test } from "bun:test";
+import { Effect } from "effect";
+import { mkdirSync } from "node:fs";
+import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { serveWebsite } from "./support/website";
+
+/** The Connectors list with several accounts in each status, and what an owner does from there. Every name is invented. */
+const organization = "fixture-org";
+const sessionToken = "connector-accounts-fixture";
+const connected = { _tag: "Connected" };
+const deviceCode = { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] };
+const offer = (provider: string, resourceType: string, label: string) => ({ provider, resourceType, label, description: label, permissions: ["read"] });
+const packages = offer("package-registry", "package", "Packages");
+const passkeyStep = {
+  _tag: "OrganizationPasskey", step: "passkey", rpId: "www.npmjs.com", instructions: "Click Add Security Key and choose Jive (fixture-org)",
+  url: "https://www.npmjs.com/settings/fixture-npm-bot/tfa", signerConfigured: true,
+};
+const connector = (input: { readonly mount: string; readonly name: string; readonly offers: ReadonlyArray<object>; readonly connections: ReadonlyArray<object> }) =>
+  ({ system: input.mount, connectHosts: ["app"], connect: deviceCode, resourceTypes: [], ...input });
+
+test.each([
+  { name: "phone", width: 412, height: 915 },
+  { name: "desktop", width: 1280, height: 900 },
+])("each connector lists its accounts and their statuses on a $name", async ({ width, height }) => {
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { origin } = yield* serveWebsite();
+    const { page, pageErrors } = yield* openWebsiteInBrowser({
+      origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
+    });
+    let jiraStatus: object = { _tag: "SignInExpired" };
+    let cloudflareStatus: object = { _tag: "SignInExpired" };
+    let completedAt: number | undefined;
+    let keyAdded = false;
+    const completions: Array<unknown> = [];
+    const catalog = () => ({
+      canConnect: true,
+      categories: [{ kind: "git-host", name: "Git host", connectors: [
+        connector({ mount: "github", name: "GitHub", offers: [offer("git-host", "repository", "Repositories")], connections: [
+          { connectionId: "github:1", accountName: "fixture-owner", resources: null, enabled: [], status: connected },
+          { connectionId: "github:2", accountName: "fixture-release-bot", resources: null, enabled: [], status: { _tag: "SignInExpired" } },
+        ] }),
+        connector({ mount: "npm", name: "npm", offers: [packages], connections: [
+          { connectionId: "npm:1", accountName: "fixture-npm-bot", resources: null, enabled: [packages],
+            status: completedAt === undefined ? { _tag: "SetupIncomplete", missing: ["passkey"] } : connected,
+            setup: [{ ...passkeyStep, ...(completedAt === undefined ? {} : { completedAt }) }] },
+        ] }),
+        connector({ mount: "cloudflare", name: "Cloudflare", offers: [offer("domain-host", "zone", "Zones")], connections: [
+          { connectionId: "cloudflare:1", accountName: "Fixture Domains", resources: null, enabled: [offer("domain-host", "zone", "Zones")], status: cloudflareStatus },
+        ] }),
+        connector({ mount: "jira", name: "Jira", offers: [], connections: [
+          { connectionId: "jira:1", accountName: "Fixture Person at fixture.example", resources: null, enabled: [], status: jiraStatus },
+        ] }),
+        connector({ mount: "digitalocean", name: "DigitalOcean", offers: [offer("compute", "worker", "Workers")], connections: [] }),
+      ] }],
+    });
+    mkdirSync(".e2e/layout", { recursive: true });
+    const capture = async (state: string) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: `.e2e/layout/connector-accounts-${width}-${state}.png` });
+    };
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const back = () => page.getByRole("link", { name: "Back to Connectors", exact: true }).click();
+    const rows = () => page.getByRole("button", { name: /^Open / }).evaluateAll((found) => found.map((row) => row.getAttribute("aria-label")));
+
+    yield* inBrowser("serve the connectors", async () => {
+      await page.setViewportSize({ width, height });
+      await page.route("**/*", async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.origin === origin) return await route.continue();
+        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
+        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
+        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
+        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
+        const body = request.postDataJSON();
+        const args = body?.args?.[0];
+        let value: unknown;
+        switch (body?.path?.replace(".js:", ":")) {
+          case "sessions:renew": value = { username: "fixture-user", sessionExpiresAt: Date.now() + 60_000 }; break;
+          case "sessions:passkeyProviders": value = [{ sessionId: "phone", name: "Fixture phone", thisDevice: false, thisSession: false, passkeyProviderEnabled: true }]; break;
+          case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
+          case "accounts:preferences": value = { appearance: "system", tabStyle: "flat" }; break;
+          case "organizations:list": value = [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
+          case "organizations:accessToken": value = { token: "fixture-org-access", expiresAt: Date.now() + 60_000 }; break;
+          case "connectors:groups": value = catalog(); break;
+          case "connectors:request": value = { warning: "Can edit zones." }; break;
+          case "connectors:completeSetupStep":
+            completions.push(args);
+            if (keyAdded) completedAt = Date.now();
+            value = keyAdded ? { status: "completed" } : { status: "refused", reason: "npm didn't accept the key: npm asked for a different security key" };
+            break;
+          case "connectors:startSignIn": value = { status: "waiting", requestId: "request", step: {
+            kind: "device-code", userCode: "FIXT-1111", verificationUrl: "https://example.com/approval", expiresAt: Date.now() + 60_000, pollAfterMs: 250,
+          } };
+            expect(["jira", "cloudflare"]).toContain(args.mount);
+            if (args.mount === "jira") jiraStatus = connected; else cloudflareStatus = connected;
+            break;
+          case "connectors:pollSignIn": value = { status: "completed", step: { kind: "done", connectionId: `${args.mount}:1` } }; break;
+          case "packageIndex:list": value = args.kind === "connector" ? [{ name: "jive-connector-maple", kind: "connector", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/jive-connector-maple" }] : []; break;
+          default: return await route.abort();
+        }
+        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
+      });
+      await page.goto(origin + "/organizations");
+      await button("Sign in").waitFor();
+      await page.evaluate((token) => sessionStorage.setItem("jive.session.token", token), sessionToken);
+      await page.reload();
+      await button("Open GitHub").waitFor();
+    });
+
+    yield* inBrowser("list each account under its connector", async () => {
+      expect(await rows()).toEqual([
+        "Open Cloudflare", "Open Cloudflare Fixture Domains, Sign-in expired",
+        "Open DigitalOcean, Not connected",
+        "Open GitHub", "Open GitHub fixture-owner, Connected", "Open GitHub fixture-release-bot, Sign-in expired",
+        "Open Jira", "Open Jira Fixture Person at fixture.example, Sign-in expired",
+        "Open maple, Not installed",
+        "Open npm", "Open npm fixture-npm-bot, Setup incomplete",
+      ]);
+      await capture("list");
+    });
+
+    yield* inBrowser("open the account that was chosen, and show the same statuses there", async () => {
+      await button("Open GitHub fixture-release-bot, Sign-in expired").click();
+      const shown = page.getByRole("radio", { name: "fixture-release-bot, Sign-in expired", exact: true });
+      await shown.waitFor();
+      expect(await shown.getAttribute("aria-checked")).toBe("true");
+      await page.getByText("✓ Shown · Sign-in expired", { exact: true }).waitFor();
+      expect(await page.getByRole("radio", { name: "fixture-owner, Connected", exact: true }).getAttribute("aria-checked")).toBe("false");
+      await capture("several-accounts");
+      await back();
+    });
+
+    yield* inBrowser("sign in again to an expired account, with and without resources to choose", async () => {
+      await button("Open Cloudflare Fixture Domains, Sign-in expired").click();
+      await page.getByText("Fixture Domains · Sign-in expired", { exact: true }).waitFor();
+      await capture("expired-account");
+      await page.getByRole("checkbox", { name: "Zones", exact: true }).click();
+      await button("Create new token").click();
+      await page.getByText("Fixture Domains · Connected", { exact: true }).waitFor();
+      await back();
+      await button("Open Jira Fixture Person at fixture.example, Sign-in expired").click();
+      await button("Sign in to Jira").click();
+      await page.getByText("Fixture Person at fixture.example · Connected", { exact: true }).waitFor();
+      expect(await button("Sign in to Jira").count()).toBe(0);
+      await back();
+    });
+
+    yield* inBrowser("complete npm's step only once npm accepts the key", async () => {
+      await button("Open npm fixture-npm-bot, Setup incomplete").click();
+      await page.getByText("fixture-npm-bot · Setup incomplete", { exact: true }).waitFor();
+      await button("I've added the key").click();
+      await page.getByText("npm didn't accept the key: npm asked for a different security key", { exact: true }).waitFor();
+      await capture("setup-refused");
+      keyAdded = true;
+      await button("I've added the key").click();
+      await page.getByText("✓ Passkey registered", { exact: true }).waitFor();
+      expect(completions).toEqual([{ connectionId: "npm:1", step: "passkey" }, { connectionId: "npm:1", step: "passkey" }]);
+      await back();
+      await button("Open npm fixture-npm-bot, Connected").waitFor();
+    });
+    expect(pageErrors).toEqual([]);
+  })));
+}, 60_000);

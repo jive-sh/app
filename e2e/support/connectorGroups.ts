@@ -32,7 +32,7 @@ export function publicIndex(kind: unknown, names: ReadonlyArray<string> = ["jive
 }
 
 export async function chooseGitHub(page: Page): Promise<void> {
-  await page.getByRole("button", { name: /^Open GitHub, (?:Not connected|Connected)$/ }).click();
+  await page.getByRole("button", { name: /^Open GitHub(?:, Not connected)?$/ }).click();
 }
 
 export async function startGitHubSignIn(page: Page): Promise<void> {

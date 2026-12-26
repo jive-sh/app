@@ -7,14 +7,14 @@ import {
   passkeySetupView,
   resolvePasskeyProviderGate,
   safeAndroidInstallUrl,
-  type MarkPasskeyVerifiedResult,
   type PasskeyPlatform,
   type PasskeySetup,
+  type PasskeyVerifyReply,
   type WebPasskeyProvidersState,
 } from "../connectorPasskeySetup";
 import { onForeground } from "../foreground";
 import { useLiveQuery, useLiveSession } from "../liveQueries";
-import { markPasskeyVerified } from "../organizationConnectorsData";
+import { completePasskeySetup } from "../organizationConnectorsData";
 import { passkeyProviderBridge } from "../passkeyProvider";
 import type { PasskeyProviderStatus } from "../passkeyProvider/interface";
 import { passkeyProviderReporter } from "../passkeyProvider/reporter";
@@ -53,7 +53,7 @@ export type ConnectorPasskeySetupProps = {
   readonly passkeySetup: PasskeySetup;
   readonly canConnect: boolean;
   /** Optional override used in tests. */
-  readonly onVerify?: (connectionId: string) => Promise<MarkPasskeyVerifiedResult>;
+  readonly onVerify?: (connectionId: string) => Promise<PasskeyVerifyReply>;
   /** Optional initial native provider status used in unit tests. */
   readonly initialProviderStatus?: "checking" | PasskeyProviderStatus;
   /** Optional initial manual Step 1 confirmation used in unit tests. */
@@ -65,13 +65,13 @@ export type ConnectorPasskeySetupProps = {
 };
 
 /**
- * Generic deep-link passkey setup card for any connector connection reporting `passkeySetup`.
+ * Generic deep-link passkey setup card for one passkey step of a connector account.
  * Shows a subtle verified indicator once registered, or a gated 3-step setup flow:
  * 1. Blocking prerequisite to enable Jive as the OS passkey provider (OS-verified on Android 14+ /
  *    iOS 17+ / macOS 14+ with automatic foreground re-check and session reporting; reactively gated on web via
  *    `sessions:passkeyProviders` so Steps 2 & 3 unlock automatically as soon as a signed-in device enables Jive).
  * 2. Validated HTTPS deep link + instructions to register the passkey on the provider's 2FA page.
- * 3. "I've added the key" verification button (`connectors:markPasskeyVerified`).
+ * 3. "I've added the key" button, which has the connector check the key at its own system (`connectors:completeSetupStep`).
  */
 export function ConnectorPasskeySetup({
   organization,
@@ -230,7 +230,7 @@ export function ConnectorPasskeySetup({
     try {
       const reply = onVerify !== undefined
         ? await onVerify(connectionId)
-        : await markPasskeyVerified({ organization, connectionId });
+        : await completePasskeySetup({ organization, connectionId, completion: passkeySetup.completion });
       const outcome = interpretPasskeyVerifyReply(reply);
       if (outcome.verified) {
         setVerifiedLocally(true);

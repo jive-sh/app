@@ -132,8 +132,9 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
     for (const name of names) expect(await box(name).getAttribute("aria-checked")).toBe("false");
   };
   const organizationServer = new URL(serverUrl);
-  const openConnector = async (name: string, state: string) => {
-    await button(`Open ${name}, ${state}`).click();
+  /** `row`: "Not connected", or one of its accounts and that account's status. */
+  const openConnector = async (name: string, row: string) => {
+    await button(row.includes(", ") ? `Open ${name} ${row}` : `Open ${name}, ${row}`).click();
     await page.getByText(name, { exact: true }).first().waitFor();
   };
   const back = () => page.getByRole("link", { name: "Back to Connectors", exact: true }).click();
@@ -207,14 +208,14 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
       await setup.getByRole("button", { name: "Connect GitHub", exact: true }).waitFor();
       expect(tokensAsked.length).toBeGreaterThan(previousRequests);
     }
-    const connected = scenario === "sign-in" ? "Connected" : "Not connected";
-    await button(`Open Cloudflare, ${connected}`).waitFor();
+    const cloudflareRows = scenario === "sign-in" ? ["Open Cloudflare", "Open Cloudflare fixture-cloudflare, Connected"] : ["Open Cloudflare, Not connected"];
+    await button(cloudflareRows[0]!).waitFor();
     expect(tokensAsked[0]).toEqual({ sessionToken, organization });
     const githubRows = scenario === "coexistence"
-      ? ["Open GitHub (gitHostGithub), Connected", "Open GitHub (github), Not connected"].sort((a, b) => a.localeCompare(b))
+      ? ["Open GitHub (gitHostGithub)", "Open GitHub (gitHostGithub) legacy-github, Connected", "Open GitHub (github), Not connected"]
       : ["Open GitHub, Not connected"];
     expect(await page.getByRole("button", { name: /^Open / }).evaluateAll((rows) => rows.map((row) => row.getAttribute("aria-label"))))
-      .toEqual([`Open Cloudflare, ${connected}`, "Open DigitalOcean, Not connected", ...githubRows, "Open jira, Not installed"]);
+      .toEqual([...cloudflareRows, "Open DigitalOcean, Not connected", ...githubRows, "Open jira, Not installed"]);
     await capture("0-connectors");
   });
 
@@ -242,7 +243,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
       await action("Choose").click();
       await setup.waitFor({ state: "detached" });
       await page.reload();
-      await button("Open GitHub, Connected").waitFor();
+      await button("Open GitHub fixture-org-bot, Connected").waitFor();
       expect(await setup.count()).toBe(0);
       expect(saves).toBe(2);
       expect(pageErrors).toEqual([]);
@@ -267,7 +268,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
   if (scenario === "coexistence") {
     yield* inBrowser("keep offers and sign-ins attached to their GitHub mounts", async () => {
       const pages = [{ provider: "static-site-host", resourceType: "site" }];
-      await openConnector("GitHub (gitHostGithub)", "Connected");
+      await openConnector("GitHub (gitHostGithub)", "legacy-github, Connected");
       await page.getByText("legacy-github · Connected", { exact: true }).waitFor();
       expect(await page.getByText("Enabled", { exact: true }).count()).toBe(0);
       expect(await page.getByRole("checkbox").count()).toBe(0);
@@ -366,11 +367,11 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
     await expectUnchecked(["Repositories", "Organizations", "Pages sites"]);
     expect(await page.getByRole("button", { name: /^Create new token$|^Sign in/ }).count()).toBe(0);
     await back();
-    await button("Open GitHub, Connected").waitFor();
+    await button("Open GitHub fixture-org-bot, Connected").waitFor();
   });
 
   yield* inBrowser("replace Cloudflare's token with exactly the checked resources", async () => {
-    await openConnector("Cloudflare", "Connected");
+    await openConnector("Cloudflare", "fixture-cloudflare, Connected");
     await page.getByText("fixture-cloudflare · Connected", { exact: true }).waitFor();
     await page.getByText("Enabled", { exact: true }).waitFor();
     await enabledRow("Zones", "Domain host").waitFor();

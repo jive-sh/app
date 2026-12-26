@@ -2,12 +2,17 @@ import { makeFunctionReference } from "./convex/functions";
 import type { PasskeyProviderStatus } from "./passkeyProvider/interface";
 
 /**
- * Generic passkey-backed 2FA setup for a connector connection (`connectors:groups` -> `passkeySetup`,
- * verified via `connectors:markPasskeyVerified`). Driven entirely by server-provided metadata so any
- * passkey-backed connector works without system-specific UI code.
+ * Generic passkey-backed 2FA setup for a connector connection (`connectors:groups` -> `setup`, completed via
+ * `connectors:completeSetupStep`). Driven entirely by server-provided metadata so any passkey-backed connector works
+ * without system-specific UI code. A server older than jive-abstract-organization 0.36.0 sends one `passkeySetup` and
+ * takes `connectors:markPasskeyVerified` instead.
  */
 
+/** How a person's "I've added the key" reaches the server. */
+export type SetupCompletion = { readonly _tag: "CompleteStep"; readonly step: string } | { readonly _tag: "MarkVerified" };
+
 export type PasskeySetup = {
+  readonly completion: SetupCompletion;
   readonly rpId: string;
   readonly tfaSetupUrl: string | null;
   readonly instructions: string;
@@ -68,6 +73,14 @@ export const markPasskeyVerifiedRef = makeFunctionReference<
   MarkPasskeyVerifiedResult
 >("connectors:markPasskeyVerified");
 
+export type CompleteSetupStepResult = { readonly status: "completed" } | { readonly status: "refused"; readonly reason: string };
+
+export const completeSetupStepRef = makeFunctionReference<
+  "action",
+  { connectionId: string; step: string },
+  CompleteSetupStepResult
+>("connectors:completeSetupStep");
+
 const VALID_RP_ID = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 
 /**
@@ -120,6 +133,7 @@ export function decodePasskeySetup(raw: unknown): PasskeySetup | undefined {
     return undefined;
   }
   return {
+    completion: { _tag: "MarkVerified" },
     rpId: record.rpId,
     tfaSetupUrl: record.tfaSetupUrl,
     instructions: record.instructions,
@@ -127,6 +141,30 @@ export function decodePasskeySetup(raw: unknown): PasskeySetup | undefined {
     verified: record.verified,
     verifiedAt: record.verifiedAt,
   };
+}
+
+/** One of an account's setup steps (`setup`), or none for a kind of step this app doesn't know. */
+function decodeSetupStep(raw: unknown): ReadonlyArray<PasskeySetup> {
+  if (typeof raw !== "object" || raw === null) return [];
+  const { _tag, step, rpId, instructions, url, signerConfigured, completedAt } = raw as Record<string, unknown>;
+  if (_tag !== "OrganizationPasskey" || typeof step !== "string" || typeof rpId !== "string" || typeof instructions !== "string"
+    || typeof signerConfigured !== "boolean") return [];
+  return [{
+    completion: { _tag: "CompleteStep", step },
+    rpId,
+    tfaSetupUrl: typeof url === "string" ? url : null,
+    instructions,
+    signerConfigured,
+    verified: typeof completedAt === "number",
+    verifiedAt: typeof completedAt === "number" ? completedAt : null,
+  }];
+}
+
+/** The passkey steps of an account, from the server's `setup`, or from an older server's one `passkeySetup`. */
+export function decodeAccountSetup(account: { readonly setup?: unknown; readonly passkeySetup?: unknown }): ReadonlyArray<PasskeySetup> {
+  if (Array.isArray(account.setup)) return account.setup.flatMap(decodeSetupStep);
+  const passkeySetup = decodePasskeySetup(account.passkeySetup);
+  return passkeySetup === undefined ? [] : [passkeySetup];
 }
 
 /** Picks the best human-readable label for a ready passkey-provider device, or `undefined` when unnamed. */
@@ -389,24 +427,34 @@ export function passkeySetupView(input: {
 }
 
 export type PasskeyMutationClient = {
+  action(
+    action: typeof completeSetupStepRef,
+    args: { connectionId: string; step: string },
+  ): Promise<CompleteSetupStepResult>;
   mutation(
     mutation: typeof markPasskeyVerifiedRef,
     args: { connectionId: string },
   ): Promise<MarkPasskeyVerifiedResult>;
 };
 
-export async function markPasskeyVerifiedOnClient(
+/** What either server answers "I've added the key" with. */
+export type PasskeyVerifyReply = MarkPasskeyVerifiedResult | CompleteSetupStepResult;
+
+export async function completePasskeySetupOnClient(
   client: PasskeyMutationClient,
-  connectionId: string,
-): Promise<MarkPasskeyVerifiedResult> {
-  return await client.mutation(markPasskeyVerifiedRef, { connectionId });
+  input: { readonly connectionId: string; readonly completion: SetupCompletion },
+): Promise<PasskeyVerifyReply> {
+  const { connectionId, completion } = input;
+  return completion._tag === "CompleteStep"
+    ? await client.action(completeSetupStepRef, { connectionId, step: completion.step })
+    : await client.mutation(markPasskeyVerifiedRef, { connectionId });
 }
 
-/** Interprets a `connectors:markPasskeyVerified` reply for UI state updates. */
+/** Interprets the server's reply for UI state updates. */
 export function interpretPasskeyVerifyReply(
-  reply: MarkPasskeyVerifiedResult,
+  reply: PasskeyVerifyReply,
 ): { readonly verified: true } | { readonly verified: false; readonly error: string } {
-  if (reply.status === "verified") return { verified: true };
+  if (reply.status !== "refused") return { verified: true };
   const reason = reply.reason.trim();
   return { verified: false, error: reason === "" ? "Passkey not verified" : reason };
 }

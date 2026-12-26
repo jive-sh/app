@@ -104,7 +104,7 @@ test.each([360, 412])("connector passkey setup deep-link and read-only trusted p
       await button("Sign in").waitFor();
       await page.evaluate((token) => sessionStorage.setItem("jive.session.token", token), sessionToken);
       await page.reload();
-      await button("Open npm, Connected").click();
+      await button("Open npm fixture-npm, Setup incomplete").click();
       await button("I've added the key").waitFor();
     });
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cloneElement, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
-import type { MarkPasskeyVerifiedResult, PasskeySetup } from "../connectorPasskeySetup";
+import type { PasskeySetup, PasskeyVerifyReply } from "../connectorPasskeySetup";
 import { ConvexError } from "../convex/functions";
 import { hasData, LiveRead } from "../convex/liveRead";
 
@@ -12,7 +12,7 @@ const buttonHandlers = new Map<string, { readonly disabled: boolean; readonly on
 const platformState = { OS: "web" as "web" | "ios" | "android" | "macos" };
 const markPasskeyCalls: string[] = [];
 const reportedStatuses: Array<{ readonly sessionToken: string; readonly status: string }> = [];
-let nextVerifyReply: MarkPasskeyVerifiedResult = { status: "refused", reason: "Not registered yet" };
+let nextVerifyReply: PasskeyVerifyReply = { status: "refused", reason: "Not registered yet" };
 let mockSessionToken: string | undefined = "session-token-1";
 let webPasskeyProvidersRead: LiveRead<ReadonlyArray<{
   readonly sessionId: string;
@@ -94,7 +94,7 @@ const npmTrustRows: Record<string, ReadonlyArray<{ packageName: string; reposito
 
 await mock.module("../organizationConnectorsData", () => ({
   CONNECTORS_UNAVAILABLE: "Connectors unavailable",
-  markPasskeyVerified: async ({ connectionId }: { readonly connectionId: string }) => {
+  completePasskeySetup: async ({ connectionId }: { readonly connectionId: string }) => {
     markPasskeyCalls.push(connectionId);
     return nextVerifyReply;
   },
@@ -124,6 +124,7 @@ const { NpmTrustedPublishing } = await import("./NpmTrustedPublishing");
 const org = { name: "jive-sh", codeRepositories: [], convexServer: { hosting: "managed" as const, url: "https://org.convex.cloud" } };
 
 const baseSetup = (overrides: Partial<PasskeySetup> = {}): PasskeySetup => ({
+  completion: { _tag: "CompleteStep", step: "passkey" },
   rpId: "registry.example.org",
   tfaSetupUrl: "https://registry.example.org/settings/bot/tfa",
   instructions: "Click Add Security Key and choose Jive (jive-sh)",

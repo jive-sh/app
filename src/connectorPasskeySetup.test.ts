@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { getFunctionName } from "./convex/functions";
 import {
+  completePasskeySetupOnClient,
+  completeSetupStepRef,
+  decodeAccountSetup,
   decodePasskeySetup,
   interpretPasskeyVerifyReply,
-  markPasskeyVerifiedOnClient,
   markPasskeyVerifiedRef,
   passkeyProviderStepView,
   passkeySetupUrl,
@@ -11,11 +13,12 @@ import {
   readyPasskeyDeviceLabel,
   resolvePasskeyProviderGate,
   safeAndroidInstallUrl,
-  type MarkPasskeyVerifiedResult,
+  type PasskeyVerifyReply,
   type PasskeySetup,
 } from "./connectorPasskeySetup";
 
 const unverifiedSetup = (overrides: Partial<PasskeySetup> = {}): PasskeySetup => ({
+  completion: { _tag: "MarkVerified" },
   rpId: "example.com",
   tfaSetupUrl: "https://example.com/settings/alice/tfa",
   instructions: "Click Add Security Key and choose Jive (acme)",
@@ -73,6 +76,7 @@ describe("decodePasskeySetup", () => {
     expect(decodePasskeySetup(pending)).toEqual(pending);
 
     const verified: PasskeySetup = {
+      completion: { _tag: "MarkVerified" },
       rpId: "www.npmjs.com",
       tfaSetupUrl: null,
       instructions: "Click Add Security Key and choose Jive (jive-sh)",
@@ -84,44 +88,51 @@ describe("decodePasskeySetup", () => {
   });
 });
 
-describe("markPasskeyVerifiedOnClient", () => {
-  test("invokes connectors:markPasskeyVerified and returns verified status", async () => {
-    const calls: Array<{ name: string; args: unknown }> = [];
-    const expected: MarkPasskeyVerifiedResult = {
-      status: "verified",
-      connectionId: "npm:conn-1",
-      account: "jive-bot",
-      passkeyId: "pk_123",
-      verifiedAt: 1_700_000_000_000,
-    };
-    const result = await markPasskeyVerifiedOnClient(
-      {
-        async mutation(ref, args) {
-          calls.push({ name: getFunctionName(ref), args });
-          return expected;
-        },
-      },
-      "npm:conn-1",
-    );
-    expect(getFunctionName(markPasskeyVerifiedRef)).toBe("connectors:markPasskeyVerified");
-    expect(calls).toEqual([{ name: "connectors:markPasskeyVerified", args: { connectionId: "npm:conn-1" } }]);
-    expect(result).toEqual(expected);
+describe("decodeAccountSetup", () => {
+  const step = { _tag: "OrganizationPasskey", step: "passkey", rpId: "www.npmjs.com", instructions: "Add the key", url: "https://www.npmjs.com/settings/bot/tfa", signerConfigured: true };
+
+  test("reads each step the server sends, done or not, and completes it by its name", () => {
+    expect(decodeAccountSetup({ setup: [step, { ...step, step: "second", url: undefined, completedAt: 1_700_000_000_000 }] })).toEqual([
+      { completion: { _tag: "CompleteStep", step: "passkey" }, rpId: "www.npmjs.com", tfaSetupUrl: step.url, instructions: "Add the key", signerConfigured: true, verified: false, verifiedAt: null },
+      { completion: { _tag: "CompleteStep", step: "second" }, rpId: "www.npmjs.com", tfaSetupUrl: null, instructions: "Add the key", signerConfigured: true, verified: true, verifiedAt: 1_700_000_000_000 },
+    ]);
   });
 
-  test("preserves refused.reason when the org passkey has not been created yet", async () => {
-    const refused: MarkPasskeyVerifiedResult = {
-      status: "refused",
-      reason: "No passkey found for www.npmjs.com yet. Add a security key first.",
-    };
-    const result = await markPasskeyVerifiedOnClient(
-      {
-        async mutation() {
-          return refused;
-        },
-      },
-      "npm:conn-1",
-    );
-    expect(result).toEqual(refused);
+  test("prefers the steps to the older field beside them, and leaves out a kind of step it doesn't know", () => {
+    expect(decodeAccountSetup({ setup: [{ ...step, _tag: "Something newer" }, step], passkeySetup: unverifiedSetup() })).toHaveLength(1);
+    expect(decodeAccountSetup({ setup: [] })).toEqual([]);
+  });
+
+  test("reads an older server's one passkeySetup, and nothing from an account without any", () => {
+    expect(decodeAccountSetup({ passkeySetup: unverifiedSetup() })).toEqual([unverifiedSetup()]);
+    expect(decodeAccountSetup({})).toEqual([]);
+  });
+});
+
+describe("completePasskeySetupOnClient", () => {
+  const recording = (reply: PasskeyVerifyReply) => {
+    const calls: Array<{ readonly name: string; readonly args: unknown }> = [];
+    const answer = async (ref: unknown, args: unknown) => { calls.push({ name: getFunctionName(ref as never), args }); return reply as never; };
+    return { calls, client: { action: answer, mutation: answer } };
+  };
+
+  test("has the server check a step, and returns its answer", async () => {
+    const { calls, client } = recording({ status: "completed" });
+    expect(await completePasskeySetupOnClient(client, { connectionId: "npm:conn-1", completion: { _tag: "CompleteStep", step: "passkey" } })).toEqual({ status: "completed" });
+    expect(calls).toEqual([{ name: "connectors:completeSetupStep", args: { connectionId: "npm:conn-1", step: "passkey" } }]);
+    expect(getFunctionName(completeSetupStepRef)).toBe("connectors:completeSetupStep");
+  });
+
+  test("calls markPasskeyVerified on an older server, and keeps why it refused", async () => {
+    const refused = { status: "refused", reason: "No passkey found for www.npmjs.com yet. Add a security key first." } as const;
+    const { calls, client } = recording(refused);
+    expect(await completePasskeySetupOnClient(client, { connectionId: "npm:conn-1", completion: { _tag: "MarkVerified" } })).toEqual(refused);
+    expect(calls).toEqual([{ name: "connectors:markPasskeyVerified", args: { connectionId: "npm:conn-1" } }]);
+    expect(getFunctionName(markPasskeyVerifiedRef)).toBe("connectors:markPasskeyVerified");
+  });
+
+  test("a completed step reads as verified", () => {
+    expect(interpretPasskeyVerifyReply({ status: "completed" })).toEqual({ verified: true });
   });
 
   test("interprets verified, refused with reason, and blank refusal replies", () => {

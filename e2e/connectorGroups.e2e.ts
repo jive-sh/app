@@ -102,7 +102,7 @@ test.each(matrix)("Connector form at $width px in $scheme with $style tabs", asy
       await capture("signed-out");
       await page.evaluate((token) => sessionStorage.setItem("jive.session.token", token), sessionToken);
       await page.reload();
-      await button("Open npm, Connected").click();
+      await button("Open npm fixture-npm, Connected").click();
       await page.getByText(packageName, { exact: true }).waitFor();
       await capture("connected");
     });
@@ -133,8 +133,8 @@ test.each(matrix)("Connector form at $width px in $scheme with $style tabs", asy
     });
 
     yield* inBrowser("handle several connected accounts and keep the unsupported redirect unavailable", async () => {
-      await button("Open DigitalOcean, Connected").click();
-      const account = page.getByRole("radio", { name: "Your DigitalOcean team", exact: true });
+      await button("Open DigitalOcean A different team, Connected").click();
+      const account = page.getByRole("radio", { name: "Your DigitalOcean team, Connected", exact: true });
       await account.click();
       expect(await account.getAttribute("aria-checked")).toBe("true");
       await box("Workers").click();

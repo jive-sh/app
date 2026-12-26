@@ -1,4 +1,5 @@
 import { hasData } from "../liveQueries";
+import { accountStatusLabel } from "../connectorAccountStatus";
 import { useRef, useState } from "react";
 import { connectorKinds, disconnectConnection, installedConnectors, reassignRepositoryAccount, signsInHere, useConnectorKinds, useConnectorPackageNames, useConnectorRequestWarning, useOrganizationConnectorGroups, type Connector, type ConnectorAccount, type ConnectorGroups } from "../organizationConnectorsData";
 import { useHoldRestart, withoutRestart } from "../appUpdate";
@@ -40,7 +41,7 @@ export function OrganizationConnectors({ organization, connectorSelection, onCon
   const installedForPackage = entries.filter(({ packageName }) => packageEntryId(packageName) === selectedId);
   const open = entries.find(({ id }) => id === selectedId)
     ?? (installedForPackage.length === 1 ? installedForPackage[0] : undefined);
-  if (open === undefined) return <ConnectorList entries={entries} onOpen={(entryId) => onConnectorSelectionChange({ entryId })} />;
+  if (open === undefined) return <ConnectorList entries={entries} onOpen={onConnectorSelectionChange} />;
   return <ConnectorPage key={open.id} organization={organization} catalog={read.data} entry={open} account={connectorSelection?.account}
     onAccount={(account) => onConnectorSelectionChange({ entryId: open.id, account })}
     onBack={() => onConnectorSelectionChange({})} />;
@@ -74,18 +75,30 @@ function connectorEntries(input: {
   return [...installed, ...published].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-const connectionState = (connector: Connector | undefined) =>
-  connector === undefined ? "Not installed" : connector.connections.length === 0 ? "Not connected" : "Connected";
+/** What a connector with no account reads. One with accounts has a status for each. */
+const withoutAccount = (connector: Connector | undefined) => connector === undefined ? "Not installed" : "Not connected";
+const accountsOf = ({ connector }: ConnectorEntry): ReadonlyArray<ConnectorAccount> => connector === undefined ? [] : connector.connections;
+const accountLabel = ({ accountName }: ConnectorAccount) => accountName ?? "Account";
 
-function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<ConnectorEntry>; readonly onOpen: (entryId: string) => void }) {
+/** Every connector, with each of its accounts and that account's status under it. */
+function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<ConnectorEntry>; readonly onOpen: (selection: ConnectorSelection) => void }) {
   if (entries.length === 0) return <Row><Dim>None</Dim></Row>;
-  return <>{entries.map(({ id, name, connector }) => {
-    const state = connectionState(connector);
-    return <XStack key={id} role="button" tabIndex={0} aria-label={`Open ${name}, ${state}`} onPress={() => onOpen(id)} cursor="pointer"
-      borderBottomWidth={1} borderColor="line-color" px="4" minH={52} items="center" gap="3">
-      <Text fontSize={16} flex={1}>{name}</Text>
-      <Dim>{state} ›</Dim>
-    </XStack>;
+  return <>{entries.map((entry) => {
+    const accounts = accountsOf(entry);
+    const state = withoutAccount(entry.connector);
+    return <YStack key={entry.id} borderBottomWidth={1} borderColor="line-color">
+      <XStack role="button" tabIndex={0} aria-label={accounts.length === 0 ? `Open ${entry.name}, ${state}` : `Open ${entry.name}`}
+        onPress={() => onOpen({ entryId: entry.id })} cursor="pointer" px="4" minH={52} items="center" gap="3">
+        <Text fontSize={16} flex={1}>{entry.name}</Text>
+        <Dim>{accounts.length === 0 ? `${state} ›` : "›"}</Dim>
+      </XStack>
+      {accounts.map((account) => <XStack key={account.connectionId} role="button" tabIndex={0}
+        aria-label={`Open ${entry.name} ${accountLabel(account)}, ${accountStatusLabel[account.status]}`}
+        onPress={() => onOpen({ entryId: entry.id, account: account.connectionId })} cursor="pointer" pl="8" pr="4" minH={44} items="center" gap="3">
+        <Text fontSize={15} flex={1} numberOfLines={1}>{accountLabel(account)}</Text>
+        <Dim>{accountStatusLabel[account.status]} ›</Dim>
+      </XStack>)}
+    </YStack>;
   })}</>;
 }
 
@@ -114,13 +127,13 @@ function ConnectorPage({ organization, catalog, entry, account: selectedAccount,
         <Dim fontSize={15}>‹ Connectors</Dim>
       </XStack>
       <Text fontSize={22} fontWeight={WEIGHT_STRONG}>{entry.name}</Text>
-      {account === undefined ? <Dim fontSize={15}>{connectionState(connector)}</Dim> : null}
+      {accountsOf(entry).length === 0 ? <Dim fontSize={15}>{withoutAccount(connector)}</Dim> : null}
     </YStack>
     {connector === undefined
       ? <InstallConnector organization={organization} label={entry.name} name={entry.packageName} catalog={catalog} />
       : <>
         {account === undefined ? null : <ConnectorAccounts connector={connector} account={account} onChoose={(id) => { setAddingAccount(false); onAccount(id); }} />}
-        {account?.passkeySetup === undefined ? null : <ConnectorPasskeySetup key={account.connectionId} organization={organization} connectorName={connector.name} connectionId={account.connectionId} passkeySetup={account.passkeySetup} canConnect={catalog.canConnect} />}
+        {account?.setup.map((step) => <ConnectorPasskeySetup key={`${account.connectionId}/${step.rpId}`} organization={organization} connectorName={connector.name} connectionId={account.connectionId} passkeySetup={step} canConnect={catalog.canConnect} />)}
         <ResourceChoices key={account?.connectionId ?? "new"} organization={organization} connector={connector} account={account}
           canConnect={catalog.canConnect} onConnected={(connectionId) => { setAddingAccount(false); onAccount(connectionId); }} />
         {account?.resources && account.resources.length > 0 ? <YStack>
@@ -133,7 +146,7 @@ function ConnectorPage({ organization, catalog, entry, account: selectedAccount,
   </>;
 }
 
-/** The connected account, or each one with the shown one marked ✓ when the organization connected several. */
+/** The connected account and its status, or each one with the shown one marked ✓ when the organization connected several. */
 function ConnectorAccounts({ connector, account, onChoose }: {
   readonly connector: Connector;
   readonly account: ConnectorAccount;
@@ -141,15 +154,15 @@ function ConnectorAccounts({ connector, account, onChoose }: {
 }) {
   if (connector.connections.length === 1) return <XStack borderBottomWidth={1} borderColor="line-color" px="4" py="3" gap="3" items="center">
     <Text fontSize={15} flex={1}>Account</Text>
-    <Dim>{account.accountName === null ? "Connected" : `${account.accountName} · Connected`}</Dim>
+    <Dim>{account.accountName === null ? accountStatusLabel[account.status] : `${account.accountName} · ${accountStatusLabel[account.status]}`}</Dim>
   </XStack>;
   return <>
     <RowLabel>Accounts</RowLabel>
     {connector.connections.map((connection) => <XStack key={connection.connectionId} role="radio" tabIndex={0} aria-checked={connection === account}
-      aria-label={connection.accountName ?? "Connected account"} onPress={() => onChoose(connection.connectionId)} cursor="pointer"
+      aria-label={`${accountLabel(connection)}, ${accountStatusLabel[connection.status]}`} onPress={() => onChoose(connection.connectionId)} cursor="pointer"
       borderBottomWidth={1} borderColor="line-color" px="4" py="3" gap="3" items="center">
-      <Text fontSize={15} flex={1}>{connection.accountName ?? "Connected account"}</Text>
-      <Dim>{connection === account ? "✓ Shown" : "Connected"}</Dim>
+      <Text fontSize={15} flex={1}>{accountLabel(connection)}</Text>
+      <Dim>{connection === account ? `✓ Shown · ${accountStatusLabel[connection.status]}` : accountStatusLabel[connection.status]}</Dim>
     </XStack>)}
   </>;
 }
@@ -179,7 +192,8 @@ function ResourceChoices({ organization, connector, account, canConnect, onConne
   const replacing = account !== undefined;
   const groupLabel = (name: string) => <RowLabel textTransform="uppercase" letterSpacing={0.8} pb="1">{name}</RowLabel>;
   if (!selectsResources) {
-    if (replacing || !canConnect) return null;
+    // A working account has nothing to sign in for. One whose sign-in expired signs in again here.
+    if (!canConnect || (account !== undefined && account.status !== "SignInExpired")) return null;
     return <YStack px="4" py="3" gap="3">
       {!signsInHere(connector) ? <Dim>Sign-in unavailable</Dim>
         : signingInFor !== undefined ? <ConnectorConnection organization={organization} mount={connector.mount} name={connector.name} declaration={connector.connect}

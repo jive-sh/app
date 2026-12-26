@@ -4,7 +4,8 @@ import { makeFunctionReference } from "./convex/functions";
 import { useMemo } from "react";
 import { connectorKinds, mergePackageIndexReads } from "./connectorKinds";
 import type { ConnectorOffer, RequestedResource } from "./connectorResources";
-import { decodePasskeySetup, markPasskeyVerifiedOnClient, type MarkPasskeyVerifiedResult, type PasskeySetup } from "./connectorPasskeySetup";
+import { type AccountStatus, decodeAccountStatus } from "./connectorAccountStatus";
+import { completePasskeySetupOnClient, decodeAccountSetup, type PasskeySetup, type PasskeyVerifyReply, type SetupCompletion } from "./connectorPasskeySetup";
 import type { ConnectorConnectDeclaration, ConnectorSignInResult, WaitingForConnector } from "./connectorSignIn";
 import { hasData, type LiveRead, useLiveQuery, useOrganizationQuery } from "./liveQueries";
 import { Problem } from "./problem";
@@ -16,7 +17,7 @@ import type { Organization } from "./session";
  * for the signed-in account (`convex/`). Jive's own server keeps no connector data.
  */
 
-export type { MarkPasskeyVerifiedResult, PasskeySetup };
+export type { PasskeySetup };
 
 export type ConnectorResource = { readonly type: string; readonly id: string; readonly name: string; readonly url?: string };
 export type ConnectorAccount = {
@@ -25,8 +26,9 @@ export type ConnectorAccount = {
   readonly resources: ReadonlyArray<ConnectorResource> | null;
   /** The resource types this connection's credential was signed in for, which the gate lets its functions act on. */
   readonly enabled: ReadonlyArray<RequestedResource>;
-  /** Optional passkey-backed 2FA setup state reported by org servers supporting automated 2FA. */
-  readonly passkeySetup?: PasskeySetup;
+  readonly status: AccountStatus;
+  /** The passkey steps a person does at the connector's own system, done or not. */
+  readonly setup: ReadonlyArray<PasskeySetup>;
 };
 export type RepositoryAccount = { readonly id: string; readonly name: string; readonly connectionId: string | null };
 export type Connector = {
@@ -57,10 +59,12 @@ export type ConnectorGroups = {
 export const signsInHere = (connector: Connector): connector is Connector & { readonly connect: ConnectorConnectDeclaration } =>
   connector.connect !== null && connector.connect.steps[0].kind === "device-code" && connector.connectHosts.includes("app");
 
-type ListedAccount = Omit<ConnectorAccount, "resources" | "enabled" | "passkeySetup"> & {
+type ListedAccount = Pick<ConnectorAccount, "connectionId" | "accountName"> & {
   readonly resources: ReadonlyArray<ConnectorResource | RequestedResource> | null;
   readonly enabled?: ReadonlyArray<RequestedResource>;
-  readonly passkeySetup?: PasskeySetup | null;
+  readonly status?: unknown;
+  readonly setup?: unknown;
+  readonly passkeySetup?: unknown;
 };
 type ListedGroups = Omit<ConnectorGroups, "categories"> & {
   readonly categories: ReadonlyArray<Omit<ConnectorGroups["categories"][number], "connectors"> & {
@@ -95,13 +99,14 @@ export function useOrganizationConnectorGroups({ organization, enabled = true }:
             ...connector,
             offers: connector.offers ?? [],
             connections: connector.connections.map((account) => {
-              const passkeySetup = decodePasskeySetup(account.passkeySetup);
+              const setup = decodeAccountSetup(account);
               return {
                 connectionId: account.connectionId,
                 accountName: account.accountName,
                 resources: account.resources?.filter((resource) => "id" in resource) ?? null,
                 enabled: account.enabled ?? account.resources?.filter((resource) => "provider" in resource) ?? [],
-                ...(passkeySetup === undefined ? {} : { passkeySetup }),
+                status: decodeAccountStatus({ status: account.status, setup }),
+                setup,
               };
             }),
           })),
@@ -195,10 +200,12 @@ export async function reassignRepositoryAccount(input: {
   if (!await organizationCalls(organization, CONNECTORS_UNAVAILABLE).mutation(reassign, args)) throw new Problem("Couldn’t change the repository’s account");
 }
 
-/** Verify on the organization's server that an org passkey was registered for this connection. */
-export async function markPasskeyVerified(input: {
+/** Has the organization's server check that the organization's passkey was added to this account. */
+export async function completePasskeySetup(input: {
   readonly organization: Pick<Organization, "name" | "convexServer">;
   readonly connectionId: string;
-}): Promise<MarkPasskeyVerifiedResult> {
-  return await markPasskeyVerifiedOnClient(organizationCalls(input.organization, CONNECTORS_UNAVAILABLE), input.connectionId);
+  readonly completion: SetupCompletion;
+}): Promise<PasskeyVerifyReply> {
+  const { organization, ...completed } = input;
+  return await completePasskeySetupOnClient(organizationCalls(organization, CONNECTORS_UNAVAILABLE), completed);
 }
