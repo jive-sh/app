@@ -2,6 +2,7 @@ import { api } from "@jive-sh/server-client";
 import { organizationCalls } from "./convex";
 import { makeFunctionReference } from "./convex/functions";
 import { useMemo } from "react";
+import { connectorKinds, mergePackageIndexReads } from "./connectorKinds";
 import type { ConnectorOffer, RequestedResource } from "./connectorResources";
 import { decodePasskeySetup, markPasskeyVerifiedOnClient, type MarkPasskeyVerifiedResult, type PasskeySetup } from "./connectorPasskeySetup";
 import type { ConnectorConnectDeclaration, ConnectorSignInResult, WaitingForConnector } from "./connectorSignIn";
@@ -110,13 +111,20 @@ export function useOrganizationConnectorGroups({ organization, enabled = true }:
   }, [read]);
 }
 
-/** A provider kind's abstract, by the name it has from jive-abstract-connector 0.10.0 on and by the name it had before. */
-const providerAbstractPrefixes = ["jive-abstract-resource-provider-", "jive-abstract-connector-"];
+export { connectorKinds, mergePackageIndexReads };
 
-export function connectorKinds(packages: ReadonlyArray<{ readonly name: string }>): string[] {
-  return [...new Set(packages.flatMap(({ name }) => providerAbstractPrefixes.flatMap((prefix) =>
-    name.startsWith(prefix) && name.length > prefix.length ? [name.slice(prefix.length)] : [])))].sort();
-}
+export type IndexedPackage = {
+  readonly name: string;
+  readonly kind: "abstraction" | "connector" | "resource-provider" | "workflow";
+  readonly firstSeenAt: number;
+  readonly npmUrl: string;
+};
+
+const packageIndexList = makeFunctionReference<
+  "query",
+  { kind?: IndexedPackage["kind"] },
+  ReadonlyArray<IndexedPackage>
+>("packageIndex:list");
 
 /**
  * Each connector the organization installed, once: `connectors:groups` lists a connector under every provider it
@@ -140,7 +148,11 @@ export function useConnectorRequestWarning(input: {
   });
 }
 
-export const useConnectorKinds = () => useLiveQuery(api.packageIndex.list, { kind: "abstraction" });
+export function useConnectorKinds(): LiveRead<ReadonlyArray<{ readonly name: string }>> {
+  const providers = useLiveQuery(packageIndexList, { kind: "resource-provider" });
+  const abstracts = useLiveQuery(api.packageIndex.list, { kind: "abstraction" });
+  return useMemo(() => mergePackageIndexReads({ providers, abstracts }), [providers, abstracts]);
+}
 
 /** Every published connector package's name, from Jive's public package index. */
 export const useConnectorPackageNames = () => useLiveQuery(api.packageIndex.list, { kind: "connector" });

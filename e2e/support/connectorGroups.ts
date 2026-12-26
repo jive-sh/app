@@ -25,7 +25,9 @@ export function fixtureGitHubGroup({ connected, owner, account = "fixture-accoun
 }
 
 export function publicIndex(kind: unknown, names: ReadonlyArray<string> = ["jive-abstract-connector-git-host", "jive-connector-git-host-github"]) {
-  const prefix = kind === "abstraction" ? "jive-abstract-" : "jive-connector-";
+  const prefix = kind === "abstraction" ? "jive-abstract-"
+    : kind === "resource-provider" ? "jive-resource-provider-"
+    : "jive-connector-";
   return names.filter((name) => name.startsWith(prefix)).map((name) => ({ name, kind, firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + name }));
 }
 

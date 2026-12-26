@@ -26,7 +26,8 @@ const publish = makeFunctionReference<"mutation", { deployed: boolean; installBl
 const lockBlocked = "This organization’s lockfile requires lockfile preparation.";
 /** Connector packages by account type, and two by provider kind and system, the layout before jive-abstract-connector 0.10.0, which the tab doesn't offer. */
 const indexedConnectors = ["jive-connector-cloudflare", "jive-connector-digitalocean", "jive-connector-github", "jive-connector-jira",
-  "jive-connector-git-host-github", "jive-connector-task-board-jira"];
+  "jive-connector-git-host-github", "jive-connector-task-board-jira", "jive-connector-observability-datadog"];
+const indexedResourceProviders = ["jive-resource-provider-observability"];
 const indexedAbstracts = ["jive-abstract-connector", "jive-abstract-connector-git-host", "jive-abstract-resource-provider-git-host",
   "jive-abstract-resource-provider-task-board", "jive-abstract-resource-provider-domain-host"];
 const jira = "jive-connector-jira";
@@ -183,7 +184,10 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           break;
         case "packageIndex:list": {
           const kind = args?.kind;
-          const names = kind === "abstraction" ? indexedAbstracts : kind === "workflow" ? ["jive-agentic-workflow-example"] : indexedConnectors;
+          const names = kind === "abstraction" ? indexedAbstracts
+            : kind === "resource-provider" ? indexedResourceProviders
+            : kind === "workflow" ? ["jive-agentic-workflow-example"]
+            : indexedConnectors;
           value = names.map((name) => ({ name, kind, firstSeenAt: 0, npmUrl: `https://www.npmjs.com/package/${name}` }));
           break;
         }
