@@ -292,7 +292,7 @@ A server checks membership on each read, so a copy never stands in for a check.
 
 ## End-to-end test
 
-`bun run test:e2e` (`e2e/signIn.test.ts`) drives the web export the deploy uploads (`dist/web/Production`, written by
+`bun run test:e2e` (`e2e/signIn.e2e.ts`) drives the web export the deploy uploads (`dist/web/Production`, written by
 `jive:cicd:build`) in headless Chromium with Chrome's virtual passkey authenticator, against `@jive-sh/server` on an
 anonymous local Convex backend. The server is cloned into the gitignored `.e2e/` at the commit the installed
 `@jive-sh/server-client` was generated from (its `deployment.sourceCommitSha`), and the page's calls to the client's

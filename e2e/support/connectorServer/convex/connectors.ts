@@ -2,7 +2,7 @@ import { actionGeneric, internalMutationGeneric, makeFunctionReference, mutation
 import { v } from "convex/values";
 
 /**
- * An organization's own server as `connectorSignIn.test.ts` stands one up: the connector functions the app's Connectors
+ * An organization's own server as `connectorSignIn.e2e.ts` stands one up: the connector functions the app's Connectors
  * flow calls (`connectors:groups`, `connectors:request`, `connectors:startSignIn`, `connectors:pollSignIn`,
  * `connectors:disconnect`), over one connector per account type, as jive-abstract-connector 0.10.0 lays them out: GitHub
  * and Cloudflare sign in by device code, DigitalOcean by a redirect, and Jira once its installation deploys. Each

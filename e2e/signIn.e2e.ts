@@ -511,7 +511,7 @@ test("Organization Billing and Workflows update open pages as new managed server
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=billing`);
   yield* inBrowser("wait for Billing to load", () => hosting(SELF_HOSTED).waitFor());
   expect(yield* inBrowser("read the self-hosted hosting", () => organizationCard(SELF_HOSTED).textContent())).toBe("HostingSelf-hosted");
-  // The Workflows tab reads the organization's own server, which this local backend doesn't run: workflowPage.test.ts covers it.
+  // The Workflows tab reads the organization's own server, which this local backend doesn't run: workflowPage.e2e.ts covers it.
 }));
 
 test("the third level is Connectors and Billing: each has its own address, and + New has neither", Effect.gen(function* () {

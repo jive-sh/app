@@ -1,15 +1,10 @@
 {
-  "extends": "expo/tsconfig.base",
+  "extends": ["expo/tsconfig.base", "jive-abstract-app-expo/tsconfig.package.json"],
   "compilerOptions": {
-    "strict": true,
-    "allowImportingTsExtensions": true,
-    "noEmit": true
-  },
-  "include": [
-    "index.ts",
-    "tamagui.config.ts",
-    "src/**/*.ts",
-    "src/**/*.tsx",
-    "e2e/**/*.ts"
-  ]
+    "exactOptionalPropertyTypes": false,
+    "noImplicitOverride": false,
+    "noImplicitReturns": false,
+    "noUncheckedIndexedAccess": false,
+    "noUnusedLocals": false
+  }
 }
