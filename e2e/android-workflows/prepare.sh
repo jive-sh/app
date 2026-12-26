@@ -15,11 +15,16 @@ sha256sum .e2e/android-workflows/comment-answering.json
 
 # This checkout is disposable. Route only the test build to the fixture and enable WebView inspection.
 sed -i 's|https://u.expo.dev/e882dece-57c7-4915-aade-baafb77f0a0c|http://127.0.0.1:8765/updates|' app.json
+grep -Fq '127.0.0.1:8765' app.json
 sed -i 's|https://jive.sh/install-links.json|http://127.0.0.1:8765/install-links.json|' src/appBuildUpdate/newerBuild.ts
+grep -Fq '127.0.0.1:8765' src/appBuildUpdate/newerBuild.ts
 sed -i 's|^import { convexUrl } from "@jive-sh/server-client";|const convexUrl = "http://127.0.0.1:8765";|' src/convex/coreServer.ts
 grep -Fq '127.0.0.1:8765' src/convex/coreServer.ts
 sed -i 's|^import { convexSiteUrl } from "@jive-sh/server-client";|const convexSiteUrl = "http://127.0.0.1:8765";|' src/deviceCheckIn/checkIns.ts
-sed -i '/readStoredToken: async () =>/c\  readStoredToken: async () => "android-workflows-fixture",' src/device/index.ts
+grep -Fq '127.0.0.1:8765' src/deviceCheckIn/checkIns.ts
+# Without this the app opens signed out, and never asks the fixture for anything.
+sed -i '/getStoredToken: async () =>/c\  getStoredToken: async () => Option.some("android-workflows-fixture"),' src/device/index.ts
+grep -Fq 'android-workflows-fixture' src/device/index.ts
 sed -i '/dom={{/ s/dom={{/dom={{ webviewDebuggingEnabled: true,/' src/workflowDiagram/index.tsx
 grep -Fq 'webviewDebuggingEnabled: true' src/workflowDiagram/index.tsx
 

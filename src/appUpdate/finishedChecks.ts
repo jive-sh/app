@@ -1,7 +1,7 @@
 import { Option } from "effect";
 
 /**
- * What the app's last finished update check ended in during this run (`finishedCheckOf`), and who is told when one
+ * What the app's last finished update check ended in during this run (`getFinishedCheck`), and who is told when one
  * finishes: the device's check-in, so the server records it beside the version that ran it. The website never checks.
  */
 export interface FinishedChecks {
