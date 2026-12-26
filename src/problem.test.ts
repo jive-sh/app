@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ConvexError } from "./convex/functions";
-import { failureOf, isAlreadyHere, isSessionEnded, problemOf, Problem } from "./problem";
+import { Option } from "effect";
+import { failureOf, getProblemLabel, isAlreadyHere, isSessionEnded, Problem } from "./problem";
 
 const named = (name: string, message = "The operation either timed out or was not allowed.") => Object.assign(new Error(message), { name });
 
@@ -13,7 +14,7 @@ describe("a closed passkey prompt shows nothing", () => {
     { name: "Android, taken over", cause: new Error("Interrupted") },
     { name: "Android, as the DOMException a browser would throw", cause: new Error("DomError: NotAllowedError - The user closed it") },
   ])("$name", ({ cause }) => {
-    expect(problemOf(cause)).toBeUndefined();
+    expect(getProblemLabel(cause)).toEqual(Option.none());
   });
 });
 
@@ -67,7 +68,7 @@ const refusals = [
 ];
 
 test.each(refusals)("the server's refusal reads $label", ({ says, label }) => {
-  expect(problemOf(new ConvexError(says))).toBe(label);
+  expect(getProblemLabel(new ConvexError(says))).toEqual(Option.some(label));
 });
 
 test.each([
@@ -77,7 +78,7 @@ test.each([
   const refusal = new ConvexError(reason);
   expect(isSessionEnded(refusal)).toBe(true);
   expect(isSessionEnded(new Error(reason))).toBe(false);
-  expect(problemOf(refusal)).toBeUndefined();
+  expect(getProblemLabel(refusal)).toEqual(Option.none());
 });
 
 test.each([
@@ -88,7 +89,7 @@ test.each([
   { name: "a server error, whatever it says", cause: new Error("[CONVEX Q(linkedDevices:list)] [Request ID: 0a1b] Server Error"), label: "Failed" },
   { name: "something that is no error", cause: "organizations:list", label: "Failed" },
 ])("$name reads $label", ({ cause, label }) => {
-  expect(problemOf(cause)).toBe(label);
+  expect(getProblemLabel(cause)).toEqual(Option.some(label));
 });
 
 test("a passkey already on this device, as a browser and as Android say it", () => {

@@ -78,7 +78,7 @@ export const openSignedInClient = Effect.fn(function* ({ url, token, renew }: {
     }),
     (opened) => Effect.sync(() => {
       end(Effect.void);
-      void opened.close();
+      opened.close();
     }),
   );
   // Closes a client that couldn't renew in time, before it opens another connection.

@@ -1,8 +1,11 @@
+import { Option, pipe } from "effect";
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
 import { useCallback, useEffect, useState } from "react";
+import { useStableOption } from "../stableOption";
 import type { CurrentVisit, Visit } from "./interface";
-import { phoneLinkOfUrl, signInRequestOfNotificationData, signInRequestOfUrl } from "./parse";
+import { getSignInRequestOfNotificationData } from "./parse";
+import { getVisitOfUrl } from "./visitOfUrl";
 
 /**
  * In the app, a visit arrives two ways: Android opens a `https://jive.sh/login?request=<id>` or
@@ -11,25 +14,25 @@ import { phoneLinkOfUrl, signInRequestOfNotificationData, signInRequestOfUrl } f
  * home drops the visit, so the account page shows.
  */
 export function useVisit(): CurrentVisit {
-  const [visit, setVisit] = useState<Visit | undefined>(undefined);
-  const url = Linking.useLinkingURL();
-  const response = Notifications.useLastNotificationResponse();
+  const [maybeVisit, setMaybeVisit] = useState(Option.none<Visit>());
+  const maybeUrl = useStableOption(Option.fromNullOr(Linking.useLinkingURL()));
+  const maybeResponse = useStableOption(Option.fromNullishOr(Notifications.useLastNotificationResponse()));
 
   useEffect(() => {
-    if (url === null) return;
-    const request = signInRequestOfUrl(url);
-    if (request !== undefined) return setVisit({ kind: "approve", ...request, openedFrom: "link" });
-    const link = phoneLinkOfUrl(url);
-    if (link !== undefined) setVisit({ kind: "addPhone", link });
-  }, [url]);
+    const maybeOpened = Option.flatMap(maybeUrl, getVisitOfUrl);
+    if (Option.isSome(maybeOpened)) setMaybeVisit(maybeOpened);
+  }, [maybeUrl]);
 
   useEffect(() => {
-    const requestId = response === null || response === undefined
-      ? undefined
-      : signInRequestOfNotificationData(response.notification.request.content.data);
-    if (requestId !== undefined) setVisit({ kind: "approve", requestId, openedFrom: "notification" });
-  }, [response]);
+    const maybeOpened = pipe(
+      maybeResponse,
+      Option.flatMap((response) => Option.fromUndefinedOr(response.notification.request.content.data)),
+      Option.flatMap(getSignInRequestOfNotificationData),
+      Option.map((requestId): Visit => ({ kind: "approve", requestId, openedFrom: "notification", maybeApprovalLinkSecret: Option.none() })),
+    );
+    if (Option.isSome(maybeOpened)) setMaybeVisit(maybeOpened);
+  }, [maybeResponse]);
 
-  const goHome = useCallback(() => setVisit(undefined), []);
-  return { visit, goHome };
+  const goHome = useCallback(() => setMaybeVisit(Option.none()), []);
+  return { maybeVisit, goHome };
 }

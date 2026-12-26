@@ -1,15 +1,14 @@
-import type { PhoneLink, SignInRequestId } from "./parse";
+import type { Option } from "effect";
+import type { LinkedSignInRequest, PhoneLink } from "./parse";
 
 /**
  * The sign-in request the person came to approve, and how they came: by opening a `/login?request=<id>` link, or
  * by tapping the app's sign-in notification. A notification tap was already the person's yes, so the approval page
  * asks for the passkey at once instead of waiting for a button.
  */
-export interface ApprovalVisit {
+export interface ApprovalVisit extends LinkedSignInRequest {
   readonly kind: "approve";
-  readonly requestId: SignInRequestId;
   readonly openedFrom: "link" | "notification";
-  readonly approvalLinkSecret?: string;
 }
 
 /** The phone scanned the "Add a phone" QR code a signed-in computer shows on jive.sh. */
@@ -25,6 +24,7 @@ export type Visit = ApprovalVisit | AddPhoneVisit;
  * login page, and after approving a program's sign-in request.
  */
 export interface CurrentVisit {
-  readonly visit: Visit | undefined;
+  /** The same object until another link or notification opens the app. */
+  readonly maybeVisit: Option.Option<Visit>;
   goHome(): void;
 }

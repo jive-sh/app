@@ -1,0 +1,422 @@
+import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { Option } from "effect";
+
+import { ABSENT } from "../testDoubles/absent";
+import { arrival, openApp, opened, resetApp, servers, TOKEN } from "../testDoubles/drawnApp";
+import { keystore, passkeyPrompts } from "../testDoubles/phone";
+import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
+
+/** The pages under Account and signing in, drawn whole in each of their states. */
+
+const NOW = Date.UTC(2026, 10, 30, 12, 0);
+const DAY = 24 * 60 * 60_000;
+
+beforeEach(async () => {
+  setSystemTime(NOW);
+  await resetApp();
+  servers.answer("linkedDevices:list", { activeWithinMs: 60_000, devices: DEVICES });
+});
+afterAll(() => {
+  setSystemTime();
+});
+
+const PHONE = { deviceId: "d1", kind: "phone", name: "Pixel 10 Pro", osName: "Pixel 10 Pro", activeNow: true, thisDevice: true, signedIn: true, sessionAdmin: true, lastActiveAt: NOW };
+const LAPTOP = {
+  deviceId: "d2", kind: "computer", name: "Work laptop", osName: "Example laptop", keyName: "plain-copper-lantern", trusted: true, activeNow: false,
+  lastActiveAt: NOW - 2 * DAY, thisDevice: false, signedIn: true, sessionAdmin: false, sessionStartedAt: NOW - 3 * DAY,
+};
+const UNTRUSTED = { deviceId: "d3", kind: "computer", trusted: false, activeNow: false, thisDevice: false, signedIn: false, sessionAdmin: true };
+const NAMELESS = { deviceId: "d4", kind: "unknown", activeNow: false, thisDevice: false, signedIn: false, sessionAdmin: false };
+const DEVICES = [LAPTOP, PHONE, UNTRUSTED, NAMELESS];
+
+
+describe("Sessions", () => {
+  test("lists the devices, and each of their changes", async () => {
+    servers.answer("linkedDevices:history", [
+      { at: NOW - DAY, event: "signIn", outcome: "signedIn", location: { city: "Toronto", region: "Ontario", countryCode: "CA", latitude: 1, longitude: 2 } },
+      { at: NOW - 2 * DAY, event: "request", outcome: "approved", approvedBy: { deviceId: "d1", name: "Pixel 10 Pro" }, programs: [["skill-sync", "jive login"]] },
+      { at: NOW - 3 * DAY, event: "request", outcome: "refused", approvedBy: { deviceId: "d1" }, location: { latitude: 1, longitude: 2 } },
+    ]);
+    const app = await openApp();
+    await walk(app, [
+      ["the devices", nothing],
+      ["its history", () => app.press("History of Work laptop")],
+      ["its history hidden", () => app.press("Hide history of Work laptop")],
+      ["renaming", () => app.press("Rename Work laptop")],
+      ["a new name", () => app.type("Name for Work laptop", "Desk")],
+      ["a name the server refuses", async () => {
+        servers.reply("linkedDevices:rename", refusing("That device is not one of this account's devices."));
+        await app.press("Save");
+      }],
+      ["a name it takes", async () => {
+        servers.reply("linkedDevices:rename", async () => ABSENT);
+        await app.press("Save");
+      }],
+      ["trusting", () => app.press("Trust unknown")],
+      ["trusting given up", () => app.press("Cancel")],
+      ["forgetting", () => app.press("Forget Work laptop")],
+      ["forgetting given up", () => app.press("Cancel")],
+    ]);
+    expect(servers.callsOf("linkedDevices:rename")).toEqual([{ sessionToken: TOKEN, deviceId: "d2", name: "Desk" }, { sessionToken: TOKEN, deviceId: "d2", name: "Desk" }]);
+  });
+
+  test("calls the server for each button", async () => {
+    for (const name of ["trust", "untrust", "forget", "signOut", "turnOffSessionAdmin"]) servers.reply("linkedDevices:" + name, async () => ABSENT);
+    const app = await openApp();
+    await app.press("Trust unknown");
+    await app.type("Name for unknown", "Server");
+    await app.press("Trust");
+    await app.press("Untrust Work laptop");
+    await app.press("Log out Work laptop");
+    await app.press("Forget Work laptop");
+    await app.press("Confirm forget Work laptop");
+    await app.press("Session admin");
+    expect(servers.calls.filter(({ name }) => name.startsWith("linkedDevices:"))).toEqual([
+      { name: "linkedDevices:trust", args: { sessionToken: TOKEN, deviceId: "d3", nickname: "Server" } },
+      { name: "linkedDevices:untrust", args: { sessionToken: TOKEN, deviceId: "d2" } },
+      { name: "linkedDevices:signOut", args: { sessionToken: TOKEN, deviceId: "d2" } },
+      { name: "linkedDevices:forget", args: { sessionToken: TOKEN, deviceId: "d2" } },
+      { name: "linkedDevices:turnOffSessionAdmin", args: { sessionToken: TOKEN, deviceId: "d1" } },
+    ]);
+    await app.close();
+  });
+
+  test("on a device that is no session admin offers neither Log out nor Forget for another", async () => {
+    servers.answer("linkedDevices:list", { activeWithinMs: 60_000, devices: [{ ...PHONE, sessionAdmin: false }, LAPTOP] });
+    const app = await openApp();
+    await walk(app, [["no session admin", nothing]]);
+  });
+
+  test("waits for the list, and says when it can't be read", async () => {
+    servers.fail("linkedDevices:list", new TypeError("Network request failed"));
+    const app = await openApp();
+    await walk(app, [["out of reach", nothing]]);
+  });
+
+  test("logging out that the server doesn't hear of stays signed in and says so", async () => {
+    servers.reply("sessions:signOut", unreachable);
+    const app = await openApp();
+    await walk(app, [
+      ["still signed in", () => app.press("Log out")],
+      ["signed out", async () => {
+        servers.reply("sessions:signOut", async () => ABSENT);
+        await app.press("Log out");
+      }],
+    ]);
+    expect(keystore.size).toBe(0);
+  });
+});
+
+test("an account the server no longer has signs the app out", async () => {
+  const app = await openApp();
+  servers.answer("accounts:me", ABSENT);
+  await app.settle();
+  expect(app.texts()).toContain("Create an account");
+  expect(keystore.size).toBe(0);
+  await app.close();
+});
+
+describe("signing in", () => {
+  test("creates an account, or signs in, and says why neither worked", async () => {
+    servers.reply("auth:registrationOptions", unreachable);
+    servers.reply("auth:signInOptions", async () => ({ options: { challenge: "c1" } }));
+    const app = await openApp({ signedIn: false });
+    await walk(app, [
+      ["ready", nothing],
+      ["out of reach", () => app.press("Create an account")],
+      ["a passkey Jive doesn't know", async () => {
+        servers.reply("auth:signIn", refusing("That passkey is not registered with Jive."));
+        await app.press("Sign in");
+      }],
+      ["signed in", async () => {
+        servers.reply("auth:signIn", async () => ({ sessionToken: "opened", expiresAt: NOW + DAY, username: "amber-river-stone" }));
+        await app.press("Sign in");
+      }],
+    ]);
+  });
+});
+
+describe("Keychain", () => {
+  const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixture Jive - example";
+  const passkeys = [
+    { passkeyId: "p1", name: "iCloud Keychain", addedAt: NOW - 40 * DAY, lastUsedAt: NOW, usedByThisDevice: true },
+    { passkeyId: "p2", addedAt: NOW - 3 * DAY, usedByThisDevice: false },
+  ];
+
+  test("shows the key and the passkeys, and each of their changes", async () => {
+    servers.answer("keychain:list", { sshPublicKey: KEY, passkeys });
+    servers.reply("keychain:renamePasskey", async () => ABSENT);
+    const app = await openApp();
+    await walk(app, [
+      ["the key and the passkeys", () => app.press("Keychain")],
+      ["copied", () => app.press("Copy")],
+      ["renaming", () => app.press("Rename Passkey")],
+      ["a new name", () => app.type("Name for Passkey", "Phone")],
+      ["renamed", () => app.press("Save")],
+      ["asking to remove one, refused", async () => {
+        servers.reply("keychain:removePasskeyChallenge", refusing("Removing a passkey takes another of this account's passkeys."));
+        await app.press("Remove Passkey");
+      }],
+      ["what removing one signs out", async () => {
+        const endsSessions = [{ deviceId: "d1", name: "Pixel 10 Pro", thisDevice: true }, { deviceId: "d2", thisDevice: false }];
+        servers.reply("keychain:removePasskeyChallenge", async () => ({ options: { challenge: "c1" }, endsSessions }));
+        await app.press("Remove Passkey");
+      }],
+      ["a closed prompt", async () => {
+        passkeyPrompts.use = async () => {
+          throw new Error("UserCancelled");
+        };
+        await app.press("Remove Passkey for good");
+      }],
+    ]);
+    expect(opened).toEqual(["copied " + KEY]);
+    expect(servers.callsOf("keychain:renamePasskey")).toEqual([{ sessionToken: TOKEN, passkeyId: "p2", name: "Phone" }]);
+  });
+
+  test("offers no Remove for the only passkey, and says when it can't be read", async () => {
+    servers.answer("keychain:list", { sshPublicKey: KEY, passkeys: passkeys.slice(0, 1) });
+    const app = await openApp();
+    await walk(app, [
+      ["one passkey", () => app.press("Keychain")],
+      ["out of reach", async () => {
+        servers.fail("keychain:list", new TypeError("Network request failed"));
+        await app.settle();
+      }],
+    ]);
+  });
+});
+
+describe("Preferences", () => {
+  test("shows the saved choices, and saves a new one", async () => {
+    servers.answer("accounts:preferences", { appearance: "dark", theme: "slate", tabStyle: "boxed" });
+    servers.reply("accounts:setPreferences", async () => ({}));
+    const app = await openApp();
+    await walk(app, [
+      ["the saved choices", () => app.press("Preferences")],
+      ["one that can't be saved", async () => {
+        servers.reply("accounts:setPreferences", unreachable);
+        await app.press("Light");
+      }],
+    ]);
+    expect(servers.callsOf("accounts:setPreferences")).toEqual([{ sessionToken: TOKEN, appearance: "light" }]);
+  });
+
+  test("starts from the defaults when nothing was chosen", async () => {
+    const app = await openApp();
+    await walk(app, [["the defaults", () => app.press("Preferences")]]);
+  });
+
+  test("moves what an old version kept on the phone to the account, once", async () => {
+    keystore.set("jive.appearance", "dark");
+    keystore.set("jive.theme", "no-such-theme");
+    keystore.set("jive.tabStyle", "boxed");
+    servers.answer("accounts:preferences", { tabStyle: "flat" });
+    servers.reply("accounts:setPreferences", async () => ({}));
+    const app = await openApp();
+    expect(servers.callsOf("accounts:setPreferences")).toEqual([{ sessionToken: TOKEN, appearance: "dark" }]);
+    expect([...keystore.keys()].filter((key) => !key.startsWith("jive.session") && key !== "jive.device.secret")).toEqual([]);
+    await app.close();
+  });
+});
+
+describe("Profile", () => {
+  test("changes the username and the Git identity", async () => {
+    servers.answer("accounts:gitIdentity", { gitUsername: "amber", gitEmail: ABSENT });
+    servers.reply("accounts:setUsername", refusing("That username is taken."));
+    servers.reply("accounts:setGitIdentity", refusing("Enter a valid Git email address."));
+    const app = await openApp();
+    await walk(app, [
+      ["the profile", () => app.press("Profile")],
+      ["changing the username", () => app.press("Change username")],
+      ["a new username", () => app.type("New username", "cedar")],
+      ["a username that is taken", () => app.press("Save")],
+      ["the username kept", () => app.press("Cancel")],
+      ["changing the Git identity", () => app.press("Change")],
+      ["a new email", () => app.type("Git email", "me@example")],
+      ["the Git username cleared", () => app.press("Clear Git username")],
+      ["an email that is refused", () => app.press("Save")],
+      ["the Git identity saved", async () => {
+        servers.reply("accounts:setGitIdentity", async () => ABSENT);
+        await app.press("Save");
+      }],
+    ]);
+    expect(servers.callsOf("accounts:setUsername")).toEqual([{ sessionToken: TOKEN, username: "cedar" }]);
+    const saved = { sessionToken: TOKEN, gitUsername: ABSENT, gitEmail: "me@example" };
+    expect(servers.callsOf("accounts:setGitIdentity")).toEqual([saved, saved]);
+  });
+
+  test("sends only what changed, and nothing when nothing did", async () => {
+    servers.answer("accounts:gitIdentity", { gitUsername: ABSENT, gitEmail: "me@example.com" });
+    servers.reply("accounts:setGitIdentity", async () => ABSENT);
+    const app = await openApp();
+    await app.press("Profile");
+    await app.press("Change");
+    await app.press("Save");
+    expect(servers.callsOf("accounts:setGitIdentity")).toEqual([]);
+    await app.press("Change");
+    await app.type("Git username", "amber");
+    await app.press("Save");
+    expect(servers.callsOf("accounts:setGitIdentity")).toEqual([{ sessionToken: TOKEN, gitUsername: "amber" }]);
+    await app.close();
+  });
+});
+
+describe("a program's request to sign in", () => {
+  const REQUEST = {
+    status: "pending", requestedAt: NOW - 60_000, callers: [{ programs: ["launchd", "jive login"] }], jiveVersion: "0.30.0", ipAddress: "203.0.113.9",
+    location: { city: "Toronto", countryCode: "CA", latitude: 1, longitude: 2 },
+    machine: { name: "Work laptop", osName: "macOS", keyName: "plain-copper-lantern", keyStorage: "enclave", trusted: false },
+  };
+  const LINK = "https://jive.sh/login?request=k57abc";
+  const answerApproval = () => {
+    servers.reply("signInRequests:approveOptions", async () => ({ options: { challenge: "c1" } }));
+    servers.reply("signInRequests:approve", async () => ABSENT);
+  };
+  const openLink = (url: string) => {
+    arrival.maybeUrl = Option.some(url);
+  };
+  const tapNotification = () => {
+    arrival.maybeResponse = Option.some({ notification: { request: { content: { data: { kind: "signInRequest", requestId: "k57abc" } } } } });
+  };
+
+  test("opened from its link waits for the person's tap", async () => {
+    servers.answer("signInRequests:describe", REQUEST);
+    answerApproval();
+    openLink(LINK);
+    const app = await openApp();
+    await walk(app, [
+      ["the request", nothing],
+      ["its machine ticked as trusted", () => app.tick("Trust this machine")],
+    ]);
+    expect(servers.callsOf("signInRequests:approve")).toEqual([]);
+  });
+
+  test("sends the machine's trust, under the name it was given, once it is ticked", async () => {
+    servers.answer("signInRequests:describe", REQUEST);
+    answerApproval();
+    openLink(LINK);
+    const app = await openApp();
+    await app.tick("Trust this machine");
+    await app.press("Approve");
+    expect(servers.callsOf("signInRequests:approve")).toEqual([
+      { sessionToken: TOKEN, requestId: "k57abc", challenge: "c1", response: { id: "used" }, trustedMachineName: "Work laptop" },
+    ]);
+    await app.close();
+  });
+
+  test("approves with this device's passkey, and trusts nothing by itself", async () => {
+    servers.answer("signInRequests:describe", REQUEST);
+    answerApproval();
+    openLink(LINK);
+    const app = await openApp();
+    await app.press("Approve");
+    expect(servers.callsOf("signInRequests:approve")).toEqual([{ sessionToken: TOKEN, requestId: "k57abc", challenge: "c1", response: { id: "used" } }]);
+    expect(app.texts()).toContain("Sessions");
+    await app.close();
+  });
+
+  test("approves by itself only when its notification was tapped, once, and never trusts the machine", async () => {
+    servers.answer("signInRequests:describe", REQUEST);
+    answerApproval();
+    tapNotification();
+    const app = await openApp();
+    expect(servers.callsOf("signInRequests:approve")).toEqual([{ sessionToken: TOKEN, requestId: "k57abc", challenge: "c1", response: { id: "used" } }]);
+    await app.close();
+  });
+
+  test("a tapped notification whose prompt is closed asks no second time", async () => {
+    servers.answer("signInRequests:describe", REQUEST);
+    answerApproval();
+    tapNotification();
+    let prompts = 0;
+    passkeyPrompts.use = async () => {
+      prompts++;
+      throw new Error("UserCancelled");
+    };
+    const app = await openApp();
+    await walk(app, [["the buttons again", nothing]]);
+    expect(prompts).toBe(1);
+    expect(servers.callsOf("signInRequests:approve")).toEqual([]);
+  });
+
+  test("a tapped notification approves nothing on a device that is no session admin", async () => {
+    servers.answer("linkedDevices:list", { activeWithinMs: 60_000, devices: [{ ...PHONE, sessionAdmin: false }] });
+    servers.answer("signInRequests:describe", REQUEST);
+    answerApproval();
+    tapNotification();
+    const app = await openApp();
+    await walk(app, [["session admin required", nothing]]);
+    expect(servers.callsOf("signInRequests:approve")).toEqual([]);
+  });
+
+  test("can be refused", async () => {
+    servers.answer("signInRequests:describe", REQUEST);
+    openLink(LINK);
+    servers.reply("signInRequests:refuse", refusing("Only a session admin can do that."));
+    const app = await openApp();
+    await walk(app, [
+      ["not refused", () => app.press("Refuse")],
+      ["refused", async () => {
+        servers.reply("signInRequests:refuse", async () => ABSENT);
+        await app.press("Refuse");
+      }],
+    ]);
+  });
+
+  test("with its link's secret signs in here and approves it, signed out", async () => {
+    servers.answer("signInRequests:describe", REQUEST);
+    servers.reply("auth:signInOptions", async () => ({ options: { challenge: "c1" } }));
+    servers.reply("auth:signIn", async () => ({ sessionToken: "opened", expiresAt: NOW + DAY, username: "amber-river-stone" }));
+    openLink(LINK + "&approval=fixture-secret");
+    const app = await openApp({ signedIn: false });
+    await walk(app, [["the request, signed out", nothing], ["signed in", () => app.press("Approve")]]);
+    expect(servers.callsOf("auth:signIn")).toEqual([{ challenge: "c1", response: { id: "used" }, signInRequestId: "k57abc", approvalLinkSecret: "fixture-secret" }]);
+  });
+
+  test("without that secret can't be approved signed out", async () => {
+    servers.answer("signInRequests:describe", REQUEST);
+    openLink(LINK);
+    const app = await openApp({ signedIn: false });
+    await walk(app, [["sign in required", nothing]]);
+  });
+
+  test.each([
+    { name: "one that is gone", answer: ABSENT },
+    { name: "one that was approved", answer: { ...REQUEST, status: "approved" } },
+    { name: "one from an old version, which names no machine", answer: { status: "pending", requestedAt: NOW, callers: [], unidentifiedMachine: {} } },
+    { name: "one from a trusted machine", answer: { ...REQUEST, machine: { ...REQUEST.machine, trusted: true } } },
+  ])("$name", async ({ name, answer }) => {
+    servers.answer("signInRequests:describe", answer);
+    openLink(LINK);
+    const app = await openApp();
+    await walk(app, [[name, nothing]]);
+  });
+
+  test("that can't be read says so", async () => {
+    servers.fail("signInRequests:describe", new TypeError("Network request failed"));
+    openLink(LINK);
+    const app = await openApp();
+    await walk(app, [["out of reach", nothing]]);
+  });
+});
+
+describe("adding this phone", () => {
+  const LINK = "https://jive.sh/add-phone?request=k57abc&claim=fixture-claim";
+
+  test("claims the session and makes a passkey", async () => {
+    servers.reply("signInRequests:claim", async () => ({ status: "pending" }));
+    arrival.maybeUrl = Option.some(LINK);
+    const app = await openApp({ signedIn: false });
+    await walk(app, [
+      ["not approved yet", nothing],
+      ["no passkey", async () => {
+        servers.reply("signInRequests:claim", async () => ({ status: "approved", sessionToken: "claimed", expiresAt: NOW + DAY }));
+        servers.reply("auth:addPasskeyOptions", refusing("Adding a passkey takes one this account already has."));
+        await app.press("Try again");
+
+      }],
+      ["done", () => app.press("Done")],
+    ]);
+    expect(servers.callsOf("signInRequests:claim")).toEqual([{ requestId: "k57abc", claimSecret: "fixture-claim" }, { requestId: "k57abc", claimSecret: "fixture-claim" }]);
+  });
+});

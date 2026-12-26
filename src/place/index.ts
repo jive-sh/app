@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { withoutRestart } from "../appUpdate/holds";
 import { useLiveSession } from "../liveQueries";
 import type { Account } from "../session";
-import { withCurrentSession } from "../sessionState";
+import { runForSession } from "../sessionState";
 import type { CurrentPlace, Place } from "./interface";
 import { encodeLastPlace, linkedPlace, restoreLastPlace } from "./lastPlace";
 import { readLastPlace, saveLastPlace } from "./storage";
@@ -19,7 +19,7 @@ export function usePlace({ username, createdAt }: Account): CurrentPlace | undef
     if (token === undefined) return;
     setCurrent({ token, place, restored: false });
     // Android can kill the process without a background event. Save on navigation and let an OTA restart wait.
-    void withoutRestart(() => withCurrentSession({
+    void withoutRestart(() => runForSession({
       token, run: () => saveLastPlace(encodeLastPlace({ account: { username, createdAt }, place })),
     })).catch(() => undefined);
   }, [token, username, createdAt]);
@@ -37,9 +37,9 @@ export function usePlace({ username, createdAt }: Account): CurrentPlace | undef
     const subscription = Linking.addEventListener("url", ({ url }) => openLink(url));
     openLink(Linking.getLinkingURL());
     if (restoring && current?.token !== token) {
-      void withCurrentSession({ token, run: readLastPlace }).catch(() => null).then((saved) => {
+      void runForSession({ token, run: readLastPlace }).catch(() => Option.none()).then((maybeSaved) => {
         if (!restoring) return;
-        const place = restoreLastPlace({ account: { username, createdAt }, saved });
+        const place = restoreLastPlace({ account: { username, createdAt }, saved: Option.getOrNull(maybeSaved) });
         setCurrent({ token, place, restored: true });
       });
     }

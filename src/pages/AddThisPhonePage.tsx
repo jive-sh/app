@@ -1,9 +1,10 @@
+import { Option } from "effect";
 import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
-import { addPasskeyHere, claimPhoneLink, loadAccount, type PhoneLink } from "../session";
-import { problemOf, Problem } from "../problem";
+import { addPasskeyHere, claimPhoneLink, loadSignedInAccount, type PhoneLink } from "../session";
+import { getProblemLabel } from "../problem";
 import { ActionButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle } from "../theme/components";
 import { Page } from "./Screen";
 
@@ -11,14 +12,16 @@ type Step = "claim" | "passkey";
 
 type State =
   | { readonly status: "working"; readonly step: Step }
-  | { readonly status: "stuck"; readonly step: Step; readonly problem?: string | undefined }
-  /** `passkeyRefused` is why this phone got no passkey of its own, as it is shown. */
-  | { readonly status: "done"; readonly username: string; readonly passkeyRefused?: string };
+  | { readonly status: "stuck"; readonly step: Step; readonly maybeProblem: Option.Option<string> }
+  /** `maybePasskeyRefusal` is why this phone got no passkey of its own, as it is shown. */
+  | { readonly status: "done"; readonly username: string; readonly maybePasskeyRefusal: Option.Option<string> };
 
 const LABELS: Readonly<Record<Step, string>> = {
   claim: "Signing in",
   passkey: "Creating passkey",
 };
+
+const showProblem = Option.match({ onNone: () => <></>, onSome: (problem: string) => <ErrorText>{problem}</ErrorText> });
 
 /** A phone link opens a session and then adds a passkey. Session admin is chosen separately in Sessions. */
 export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; readonly onDone: () => void }) {
@@ -26,7 +29,7 @@ export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; r
   useHoldRestart(state.status !== "done");
 
   const runFrom = useCallback(async (first: Step) => {
-    let passkeyRefused: string | undefined;
+    let maybePasskeyRefusal = Option.none<string>();
     const steps: ReadonlyArray<Step> = ["claim", "passkey"];
     for (const step of steps.slice(steps.indexOf(first))) {
       setState({ status: "working", step });
@@ -34,18 +37,19 @@ export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; r
         if (step === "claim") await claimPhoneLink(link);
         if (step === "passkey") {
           const passkey = await addPasskeyHere();
-          if (passkey.kind === "refused") passkeyRefused = passkey.problem;
+          if (passkey.kind === "refused") maybePasskeyRefusal = Option.some(passkey.problem);
         }
       } catch (cause) {
-        setState({ status: "stuck", step, problem: problemOf(cause) });
+        setState({ status: "stuck", step, maybeProblem: getProblemLabel(cause) });
         return;
       }
     }
-    setState({ status: "done", username: (await loadAccount())?.username ?? "unknown", ...(passkeyRefused === undefined ? {} : { passkeyRefused }) });
+    const username = Option.match(await loadSignedInAccount(), { onNone: () => "unknown", onSome: (account) => account.username });
+    setState({ status: "done", username, maybePasskeyRefusal });
   }, [link]);
 
   useEffect(() => {
-    if (Platform.OS !== "web") void runFrom("claim");
+    if (Platform.OS !== "web") runFrom("claim");
   }, [runFrom]);
 
   if (Platform.OS === "web") {
@@ -59,25 +63,25 @@ export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; r
   return (
     <Page><PageContent>
       <Subtitle>Add this phone</Subtitle>
-      {state.status === "working" ? (
+      {state.status === "working" && (
         <Panel>
           <Spinner color="color" />
           <Note>{LABELS[state.step]}</Note>
         </Panel>
-      ) : null}
-      {state.status === "stuck" ? (
+      )}
+      {state.status === "stuck" && (
         <Panel>
-          {state.problem === undefined ? null : <ErrorText>{state.problem}</ErrorText>}
-          <ActionButton emphasis="primary" onPress={() => void runFrom(state.step)}>Try again</ActionButton>
+          {showProblem(state.maybeProblem)}
+          <ActionButton emphasis="primary" onPress={() => { runFrom(state.step); }}>Try again</ActionButton>
         </Panel>
-      ) : null}
-      {state.status === "done" ? (
+      )}
+      {state.status === "done" && (
         <Panel>
           <Heading>{state.username}</Heading>
           <ActionButton emphasis="primary" onPress={onDone}>Done</ActionButton>
-          {state.passkeyRefused !== undefined ? <ErrorText>{state.passkeyRefused}</ErrorText> : null}
+          {showProblem(state.maybePasskeyRefusal)}
         </Panel>
-      ) : null}
+      )}
     </PageContent></Page>
   );
 }

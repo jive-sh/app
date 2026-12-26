@@ -1,19 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
+import { AndroidConfig } from "@expo/config-plugins";
 import plist from "@expo/plist";
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const xcode = require("xcode");
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const plugin = require("../../plugins/withPasskeyProvider");
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const {
-  IOS_EXTENSION_SWIFT_FILES,
-  resolvePasskeyProviderOptions,
-} = require("../../plugins/passkeyProvider/constants");
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const {
+import { buildCredentialProviderXml, mergeAndroidManifest, writeAndroidCredentialProviderXml } from "../../plugins/passkeyProvider/android";
+import { IOS_EXTENSION_SWIFT_FILES, resolvePasskeyProviderOptions } from "../../plugins/passkeyProvider/constants";
+import {
   buildExtensionEntitlements,
   buildExtensionInfoPlist,
   configureXcodeProject,
@@ -21,13 +13,16 @@ const {
   mergeMainAppEntitlements,
   mergeMainAppInfoPlist,
   writeExtensionFilesToIosProject,
-} = require("../../plugins/passkeyProvider/ios");
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const {
-  buildCredentialProviderXml,
-  mergeAndroidManifest,
-  writeAndroidCredentialProviderXml,
-} = require("../../plugins/passkeyProvider/android");
+  type XcodeProject,
+} from "../../plugins/passkeyProvider/ios";
+import plugin from "../../plugins/withPasskeyProvider";
+
+interface XcodeFile extends XcodeProject {
+  parseSync(): void;
+  writeSync(): string;
+}
+/** The `xcode` package has no types. */
+const xcode: { project(path: string): XcodeFile } = require("xcode");
 
 const MINIMAL_PBXPROJ = `// !$*UTF8*$!
 {
@@ -177,20 +172,41 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
 
   test("generates Info.plist with passkey-only AutoFill capabilities and App Group metadata", () => {
     const options = resolvePasskeyProviderOptions(baseConfig);
-    const infoPlist = buildExtensionInfoPlist(options);
+    expect(buildExtensionInfoPlist(options)).toMatchObject({
+      CFBundleDisplayName: "Jive",
+      JiveAppGroupIdentifier: "group.sh.jive.app",
+      JiveAppIdentifierPrefix: "$(AppIdentifierPrefix)",
+      NSExtension: {
+        NSExtensionPointIdentifier: "com.apple.authentication-services-credential-provider-ui",
+        NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).CredentialProviderViewController",
+        NSExtensionAttributes: {
+          ASCredentialProviderExtensionCapabilities: { ProvidesPasskeys: true, ProvidesPasswords: false, ShowsConfigurationUI: true },
+        },
+      },
+    });
+  });
 
-    expect(infoPlist.JiveAppGroupIdentifier).toBe("group.sh.jive.app");
-    expect(infoPlist.JiveAppIdentifierPrefix).toBe("$(AppIdentifierPrefix)");
-    expect(infoPlist.NSExtension.NSExtensionPointIdentifier).toBe(
-      "com.apple.authentication-services-credential-provider-ui",
-    );
-    expect(infoPlist.NSExtension.NSExtensionPrincipalClass).toBe(
-      "$(PRODUCT_MODULE_NAME).CredentialProviderViewController",
-    );
-    expect(infoPlist.NSExtension.NSExtensionAttributes.ASCredentialProviderExtensionCapabilities).toEqual({
-      ProvidesPasskeys: true,
-      ProvidesPasswords: false,
-      ShowsConfigurationUI: true,
+  test("works out every option from the app's own configuration", () => {
+    expect(resolvePasskeyProviderOptions(baseConfig)).toEqual({
+      bundleIdentifier: "sh.jive.app",
+      extensionName: "JiveCredentialProvider",
+      extensionBundleIdentifier: "sh.jive.app.JiveCredentialProvider",
+      appGroup: "group.sh.jive.app",
+      keychainAccessGroup: "$(AppIdentifierPrefix)group.sh.jive.app",
+      displayName: "Jive",
+      iosDeploymentTarget: "17.0",
+      macOsDeploymentTarget: "14.0",
+      marketingVersion: "0.10.0",
+      buildNumber: "42",
+      androidServiceName: "sh.jive.passkeyprovider.JiveCredentialProviderService",
+      androidActivityName: "sh.jive.passkeyprovider.JivePasskeyActivity",
+      androidCredentialProviderXmlName: "jive_credential_provider",
+    });
+    expect(resolvePasskeyProviderOptions({ name: "Other", slug: "other" })).toMatchObject({
+      bundleIdentifier: "sh.jive.app", displayName: "Other", marketingVersion: "1.0.0", buildNumber: "1",
+    });
+    expect(resolvePasskeyProviderOptions(baseConfig, { bundleIdentifier: "com.example", displayName: "Example" })).toMatchObject({
+      extensionBundleIdentifier: "com.example.JiveCredentialProvider", appGroup: "group.com.example", displayName: "Example",
     });
   });
 
@@ -204,30 +220,25 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
     });
 
     const once = mergeMainAppEntitlements({ "aps-environment": "production" }, options);
-    expect(once["aps-environment"]).toBe("production");
-    expect(once["com.apple.developer.authentication-services.autofill-credential-provider"]).toBe(true);
-    expect(once["com.apple.security.application-groups"]).toEqual(["group.sh.jive.app"]);
-    expect(once["keychain-access-groups"]).toEqual([
-      "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)",
-      "$(AppIdentifierPrefix)group.sh.jive.app",
-    ]);
+    expect(once).toEqual({
+      "aps-environment": "production",
+      "com.apple.developer.authentication-services.autofill-credential-provider": true,
+      "com.apple.security.application-groups": ["group.sh.jive.app"],
+      "keychain-access-groups": ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)", "$(AppIdentifierPrefix)group.sh.jive.app"],
+    });
 
     const twice = mergeMainAppEntitlements(once, options);
     expect(twice).toEqual(once);
 
-    const mainPlist = mergeMainAppInfoPlist({ CFBundleName: "Jive" }, options);
-    expect(mainPlist.JiveAppGroupIdentifier).toBe("group.sh.jive.app");
-    expect(mainPlist.JiveAppIdentifierPrefix).toBe("$(AppIdentifierPrefix)");
+    expect<unknown>(mergeMainAppInfoPlist({ CFBundleName: "Jive" }, options)).toEqual({
+      CFBundleName: "Jive", JiveAppGroupIdentifier: "group.sh.jive.app", JiveAppIdentifierPrefix: "$(AppIdentifierPrefix)",
+    });
   });
 
   test("registers the extension in extra.eas.build.experimental.ios.appExtensions idempotently", () => {
     const options = resolvePasskeyProviderOptions(baseConfig);
     const once = mergeEasAppExtensions(baseConfig, options);
-    const twice = mergeEasAppExtensions(once, options);
-
-    const extensions = twice.extra.eas.build.experimental.ios.appExtensions;
-    expect(extensions).toHaveLength(1);
-    expect(extensions[0]).toEqual({
+    const extension = {
       targetName: "JiveCredentialProvider",
       bundleIdentifier: "sh.jive.app.JiveCredentialProvider",
       entitlements: {
@@ -235,7 +246,12 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
         "com.apple.security.application-groups": ["group.sh.jive.app"],
         "keychain-access-groups": ["$(AppIdentifierPrefix)group.sh.jive.app"],
       },
+    };
+    expect<unknown>(once).toEqual({
+      ...baseConfig,
+      extra: { eas: { projectId: "test-project-id", build: { experimental: { ios: { appExtensions: [extension] } } } } },
     });
+    expect(mergeEasAppExtensions(once, options)).toEqual(once);
   });
 
   test("configures the Xcode project target with iOS 17+, macOS 14+, Mac Catalyst, and Swift sources idempotently", () => {
@@ -250,35 +266,24 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
       configureXcodeProject(proj, options);
       configureXcodeProject(proj, options); // second run must stay idempotent
 
-      const nativeTargets = proj.pbxNativeTargetSection();
-      const matchingTargets = Object.entries(nativeTargets).filter(
-        ([key, val]) =>
-          !key.endsWith("_comment")
-          && typeof val === "object"
-          && val !== null
-          && String((val as { name?: string }).name || "").replace(/^"|"$/g, "") === "JiveCredentialProvider",
-      );
-      expect(matchingTargets).toHaveLength(1);
+      const targets = Object.values(proj.pbxNativeTargetSection())
+        .flatMap((target) => typeof target === "string" || target.name !== '"JiveCredentialProvider"' ? [] : [target]);
+      expect(targets).toMatchObject([{ productType: '"com.apple.product-type.app-extension"' }]);
 
-      const target = matchingTargets[0]![1] as {
-        productType: string;
-        buildConfigurationList: string;
-        buildPhases: Array<{ comment: string }>;
+      const configurationsOf = ({ buildConfigurationList }: { readonly buildConfigurationList: string }) =>
+        Object.entries(proj.pbxXCConfigurationList()).filter(([uuid]) => uuid === buildConfigurationList).flatMap(([, list]) => list.buildConfigurations.map(({ value }) => value));
+      const configured = targets.flatMap(configurationsOf);
+      const settings = Object.entries(proj.pbxXCBuildConfigurationSection()).filter(([uuid]) => configured.includes(uuid)).map(([, { buildSettings }]) => buildSettings);
+      const expected = {
+        PRODUCT_BUNDLE_IDENTIFIER: '"sh.jive.app.JiveCredentialProvider"',
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0",
+        MACOSX_DEPLOYMENT_TARGET: "14.0",
+        SUPPORTS_MACCATALYST: "YES",
+        CODE_SIGN_ENTITLEMENTS: '"JiveCredentialProvider/JiveCredentialProvider.entitlements"',
+        INFOPLIST_FILE: '"JiveCredentialProvider/JiveCredentialProvider-Info.plist"',
+        APPLICATION_EXTENSION_API_ONLY: "YES",
       };
-      expect(target.productType).toBe('"com.apple.product-type.app-extension"');
-
-      const configList = proj.pbxXCConfigurationList()[target.buildConfigurationList];
-      const buildConfigs = proj.pbxXCBuildConfigurationSection();
-      for (const ref of configList.buildConfigurations) {
-        const settings = buildConfigs[ref.value].buildSettings;
-        expect(settings.PRODUCT_BUNDLE_IDENTIFIER).toBe('"sh.jive.app.JiveCredentialProvider"');
-        expect(settings.IPHONEOS_DEPLOYMENT_TARGET).toBe("17.0");
-        expect(settings.MACOSX_DEPLOYMENT_TARGET).toBe("14.0");
-        expect(settings.SUPPORTS_MACCATALYST).toBe("YES");
-        expect(settings.CODE_SIGN_ENTITLEMENTS).toBe('"JiveCredentialProvider/JiveCredentialProvider.entitlements"');
-        expect(settings.INFOPLIST_FILE).toBe('"JiveCredentialProvider/JiveCredentialProvider-Info.plist"');
-        expect(settings.APPLICATION_EXTENSION_API_ONLY).toBe("YES");
-      }
+      expect(settings).toMatchObject([expected, expected]);
 
       const serialized = proj.writeSync();
       for (const swiftFile of IOS_EXTENSION_SWIFT_FILES) {
@@ -301,13 +306,9 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
         expect(fs.existsSync(path.join(extDir, swiftFile))).toBe(true);
       }
 
-      const parsedPlist = plist.parse(fs.readFileSync(path.join(extDir, "JiveCredentialProvider-Info.plist"), "utf8")) as Record<string, any>;
-      expect(parsedPlist.NSExtension.NSExtensionAttributes.ASCredentialProviderExtensionCapabilities.ProvidesPasskeys).toBe(true);
-      expect(parsedPlist.NSExtension.NSExtensionAttributes.ASCredentialProviderExtensionCapabilities.ProvidesPasswords).toBe(false);
-
-      const parsedEntitlements = plist.parse(fs.readFileSync(path.join(extDir, "JiveCredentialProvider.entitlements"), "utf8")) as Record<string, any>;
-      expect(parsedEntitlements["com.apple.developer.authentication-services.autofill-credential-provider"]).toBe(true);
-      expect(parsedEntitlements["com.apple.security.application-groups"]).toEqual(["group.sh.jive.app"]);
+      const parse = (file: string): unknown => plist.parse(fs.readFileSync(path.join(extDir, file), "utf8"));
+      expect(parse("JiveCredentialProvider-Info.plist")).toEqual(buildExtensionInfoPlist(options));
+      expect(parse("JiveCredentialProvider.entitlements")).toEqual(buildExtensionEntitlements(options));
     } finally {
       fs.rmSync(scratch, { recursive: true, force: true });
     }
@@ -340,38 +341,56 @@ describe("Expo Config Plugin: withPasskeyProvider (Android)", () => {
 
   test("wires CredentialProviderService and continuation Activity into AndroidManifest.xml idempotently", () => {
     const options = resolvePasskeyProviderOptions(baseConfig);
-    const manifest = {
+    const name = "android:name" as const;
+    const otherService = { $: { [name]: ".OtherService" } };
+    const manifest: AndroidConfig.Manifest.AndroidManifest = {
       manifest: {
         $: { "xmlns:android": "http://schemas.android.com/apk/res/android" },
-        application: [{ $: { "android:name": ".MainApplication" } }],
+        queries: [],
+        application: [{ $: { [name]: ".MainApplication" }, service: [otherService] }],
       },
     };
 
     const once = mergeAndroidManifest(manifest, options);
     const twice = mergeAndroidManifest(once, options);
 
-    expect(twice.manifest.$["xmlns:tools"]).toBe("http://schemas.android.com/tools");
-    const app = twice.manifest.application[0];
-    expect(app.service).toHaveLength(1);
-    expect(app.service[0].$["android:name"]).toBe("sh.jive.passkeyprovider.JiveCredentialProviderService");
-    expect(app.service[0].$["android:permission"]).toBe("android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE");
-    expect(app.service[0].$["tools:targetApi"]).toBe("34");
-    expect(app.service[0]["intent-filter"][0].action[0].$["android:name"]).toBe(
-      "android.service.credentials.CredentialProviderService",
+    // As text, since the generated file keeps the order.
+    expect(JSON.stringify(twice.manifest.$)).toBe(
+      '{"xmlns:android":"http://schemas.android.com/apk/res/android","xmlns:tools":"http://schemas.android.com/tools"}',
     );
-    expect(app.service[0]["meta-data"][0].$).toEqual({
-      "android:name": "android.credentials.provider",
-      "android:resource": "@xml/jive_credential_provider",
+    const targetApi = { "tools:targetApi": "34" };
+    expect<unknown>(AndroidConfig.Manifest.getMainApplicationOrThrow(twice)).toEqual({
+      $: { [name]: ".MainApplication" },
+      service: [otherService, {
+        $: {
+          [name]: "sh.jive.passkeyprovider.JiveCredentialProviderService",
+          "android:enabled": "true",
+          "android:exported": "true",
+          "android:label": "Jive",
+          "android:permission": "android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE",
+          ...targetApi,
+        },
+        "intent-filter": [{ action: [{ $: { [name]: "android.service.credentials.CredentialProviderService" } }] }],
+        "meta-data": [{ $: { [name]: "android.credentials.provider", "android:resource": "@xml/jive_credential_provider" } }],
+      }],
+      activity: [{
+        $: {
+          [name]: "sh.jive.passkeyprovider.JivePasskeyActivity",
+          "android:exported": "false",
+          "android:excludeFromRecents": "true",
+          "android:theme": "@android:style/Theme.DeviceDefault.Dialog.NoActionBar",
+          ...targetApi,
+        },
+      }],
     });
-
-    expect(app.activity).toHaveLength(1);
-    expect(app.activity[0].$["android:name"]).toBe("sh.jive.passkeyprovider.JivePasskeyActivity");
-    expect(app.activity[0].$["android:exported"]).toBe("false");
   });
 
   test("top-level plugin attaches EAS appExtensions and runs once cleanly", () => {
-    const result = plugin(baseConfig);
-    expect(result.extra.eas.build.experimental.ios.appExtensions).toHaveLength(1);
-    expect(result._internal?.pluginHistory?.["jive-passkey-provider"]).toBeDefined();
+    const history = { pluginHistory: { "jive-passkey-provider": { name: "jive-passkey-provider" } } };
+    const extension = { targetName: "JiveCredentialProvider" };
+    const configured = { extra: { eas: { build: { experimental: { ios: { appExtensions: [extension] } } } } }, _internal: history };
+    const once = plugin(baseConfig, {});
+    expect(once).toMatchObject(configured);
+    expect(plugin(once, {})).toMatchObject(configured);
   });
 });

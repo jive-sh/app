@@ -1,3 +1,4 @@
+import type { Option } from "effect";
 import packageJson from "../../package.json";
 
 /**
@@ -9,12 +10,13 @@ import packageJson from "../../package.json";
  */
 export interface RunningVersion {
   readonly release: string;
-  readonly app?: {
+  /** None on the website. */
+  readonly maybeApp: Option.Option<{
     readonly runtime: string;
-    /** The EAS Update channel the APK was built to listen on; undefined when the build names none. */
-    readonly channel: string | undefined;
+    /** The EAS Update channel the APK was built to listen on; none when the build names none. */
+    readonly maybeChannel: Option.Option<string>;
     readonly update: { readonly kind: "update"; readonly updateId: string; readonly publishedAt: Date } | { readonly kind: "built-in" };
-  };
+  }>;
 }
 
 export const RELEASE: string = packageJson.version;

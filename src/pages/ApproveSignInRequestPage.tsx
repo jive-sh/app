@@ -1,11 +1,12 @@
 import { api } from "@jive-sh/server-client";
+import { Option, pipe } from "effect";
 import { hasData, useLiveQuery } from "../liveQueries";
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
-import { approveSignInRequest, refuseSignInRequest, signIn, type SignInRequestApproval } from "../session";
-import { failureOf, problemOf } from "../problem";
-import { trustOfferOf } from "../signInRequest/approval";
+import { approveSignInRequest, refuseSignInRequest, signInApproving } from "../session";
+import { failureOf, getProblemLabel } from "../problem";
+import { getTrustOffer } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";
 import { ActionButton, ErrorText, Heading, Note, PageContent, Panel } from "../theme/components";
 import { Page } from "./Screen";
@@ -14,58 +15,70 @@ import { TrustThisMachine, type TrustChoice } from "./TrustThisMachine";
 
 type State =
   | { readonly status: "starting" }
-  /** `problem` is why the last passkey attempt failed, absent when the person closed the prompt; the buttons stay. */
-  | { readonly status: "ready"; readonly request: SignInRequestShown; readonly problem?: string | undefined }
+  /** `maybeProblem` is why the last passkey attempt failed, none when the person closed the prompt; the buttons stay. */
+  | { readonly status: "ready"; readonly request: SignInRequestShown; readonly maybeProblem: Option.Option<string> }
   | { readonly status: "working"; readonly request: SignInRequestShown }
   | { readonly status: "refused" }
   | { readonly status: "failed"; readonly message: string };
 
 /** A requester's link authorizes a direct sign-in ceremony. A notification uses the current session admin. */
-export function ApproveSignInRequestPage({ visit, sessionToken, onApproved }: {
+export function ApproveSignInRequestPage({ visit, maybeSessionToken, onApproved }: {
   readonly visit: ApprovalVisit;
-  readonly sessionToken: string | undefined;
+  /** The same Option until the token changes. */
+  readonly maybeSessionToken: Option.Option<string>;
   readonly onApproved: (keptSession: boolean) => void;
 }) {
-  const { requestId, openedFrom, approvalLinkSecret } = visit;
-  const signedIn = sessionToken !== undefined;
+  const { requestId, openedFrom, maybeApprovalLinkSecret } = visit;
   const requestRead = useLiveQuery(api.signInRequests.describe, { requestId }, { cache: false });
-  const devices = useLiveQuery(api.linkedDevices.list, sessionToken === undefined ? "skip" : { sessionToken }, { cache: false });
-  const admin = hasData(devices) ? devices.data.devices.some((device) => device.thisDevice && device.sessionAdmin)
-    : devices._tag === "Failed" ? false : undefined;
+  const devices = useLiveQuery(
+    api.linkedDevices.list,
+    Option.match(maybeSessionToken, { onNone: () => "skip" as const, onSome: (sessionToken) => ({ sessionToken }) }),
+    { cache: false },
+  );
+  /** Whether this device is a session admin, none until the server has said. */
+  const maybeIsAdmin = hasData(devices) ? Option.some(devices.data.devices.some((device) => device.thisDevice && device.sessionAdmin))
+    : devices._tag === "Failed" ? Option.some(false) : Option.none();
+  const isAdmin = Option.contains(maybeIsAdmin, true);
   const [state, setState] = useState<State>({ status: "starting" });
   const [trustChoice, setTrustChoice] = useState<TrustChoice>({ trusted: false, machineName: "" });
   useHoldRestart(state.status !== "failed" && state.status !== "refused");
 
-  const request = hasData(requestRead) ? requestRead.data : undefined;
-  const requestError = requestRead._tag === "Failed" ? requestRead.error : undefined;
   useEffect(() => {
     setState((current) => {
       if (current.status === "working" || current.status === "refused") return current;
-      if (requestError !== undefined) return { status: "failed", message: failureOf(requestError) };
-      if (request === undefined) return current;
-      if (request === null) return { status: "failed", message: "Expired" };
+      if (requestRead._tag === "Failed") return { status: "failed", message: failureOf(requestRead.error) };
+      if (!hasData(requestRead)) return current;
+      const maybeRequest = Option.fromNullOr(requestRead.data);
+      if (Option.isNone(maybeRequest)) return { status: "failed", message: "Expired" };
+      const request = maybeRequest.value;
       if (request.status !== "pending") return { status: "failed", message: "✓ Already approved" };
-      return { status: "ready", request, ...(current.status === "ready" ? { problem: current.problem } : {}) };
+      return { status: "ready", request, maybeProblem: current.status === "ready" ? current.maybeProblem : Option.none() };
     });
-  }, [request, requestError]);
+  }, [requestRead]);
 
-  const machineName = request?.machine?.name ?? "";
+  const machineName = pipe(
+    hasData(requestRead) ? Option.fromNullOr(requestRead.data) : Option.none(),
+    Option.flatMap((request) => Option.fromUndefinedOr(request.machine)),
+    Option.match({ onNone: () => "", onSome: ({ name }) => name }),
+  );
   useEffect(() => {
     setTrustChoice((current) => current.trusted ? current : { ...current, machineName });
   }, [machineName]);
 
-  const approve = useCallback(async (request: SignInRequestShown, trustedMachineName?: string) => {
+  const approve = useCallback(async (request: SignInRequestShown, maybeTrustedMachineName: Option.Option<string>) => {
     setState({ status: "working", request });
-    const approval: SignInRequestApproval = { requestId, ...(trustedMachineName === undefined ? {} : { trustedMachineName }) };
+    const approval = { requestId, maybeTrustedMachineName };
     try {
-      if (approvalLinkSecret === undefined) await approveSignInRequest(approval);
-      else await signIn({ ...approval, approvalLinkSecret });
+      await Option.match(maybeApprovalLinkSecret, {
+        onNone: () => approveSignInRequest(approval),
+        onSome: (approvalLinkSecret) => signInApproving({ ...approval, approvalLinkSecret }),
+      });
     } catch (cause) {
-      setState({ status: "ready", request, problem: problemOf(cause) });
+      setState({ status: "ready", request, maybeProblem: getProblemLabel(cause) });
       return;
     }
-    onApproved(approvalLinkSecret === undefined);
-  }, [approvalLinkSecret, onApproved, requestId]);
+    onApproved(Option.isNone(maybeApprovalLinkSecret));
+  }, [maybeApprovalLinkSecret, onApproved, requestId]);
 
   const refuse = async (request: SignInRequestShown) => {
     setState({ status: "working", request });
@@ -73,45 +86,50 @@ export function ApproveSignInRequestPage({ visit, sessionToken, onApproved }: {
       await refuseSignInRequest(requestId);
       setState({ status: "refused" });
     } catch (cause) {
-      setState({ status: "ready", request, problem: problemOf(cause) });
+      setState({ status: "ready", request, maybeProblem: getProblemLabel(cause) });
     }
   };
 
   const [autoStarted, setAutoStarted] = useState(false);
   useEffect(() => {
-    if (openedFrom !== "notification" || !admin || state.status !== "ready" || autoStarted) return;
+    if (openedFrom !== "notification" || !isAdmin || state.status !== "ready" || autoStarted) return;
     setAutoStarted(true);
-    void approve(state.request);
-  }, [admin, openedFrom, state, autoStarted, approve]);
+    // A tap on the notification leaves the machine's trust as it was.
+    approve(state.request, Option.none());
+  }, [isAdmin, openedFrom, state, autoStarted, approve]);
 
-  const shownRequest = state.status === "ready" || state.status === "working" ? state.request : undefined;
-  const trustOffer = shownRequest === undefined ? undefined : trustOfferOf(shownRequest.machine);
-  const canApprove = admin || approvalLinkSecret !== undefined;
-  const trustedMachineName = trustOffer !== undefined && trustChoice.trusted ? trustChoice.machineName : undefined;
+  const maybeShown = state.status === "ready" || state.status === "working" ? Option.some(state.request) : Option.none();
+  const isTrustOffered = pipe(maybeShown, Option.flatMap((request) => getTrustOffer(Option.fromUndefinedOr(request.machine))), Option.isSome);
+  const canApprove = isAdmin || Option.isSome(maybeApprovalLinkSecret);
+  const maybeTrustedMachineName = isTrustOffered && trustChoice.trusted ? Option.some(trustChoice.machineName) : Option.none();
+  const isSignedIn = Option.isSome(maybeSessionToken);
 
   return (
     <Page><PageContent>
       <Heading>Approve Sign-In?</Heading>
 
-      {state.status === "starting" ? <Panel><Spinner color="color" /></Panel> : null}
+      {state.status === "starting" && <Panel><Spinner color="color" /></Panel>}
 
-      {shownRequest !== undefined ? (
-        <Panel>
-          <SignInRequestDetails request={shownRequest} />
-          {canApprove && trustOffer !== undefined ? <TrustThisMachine choice={trustChoice} onChange={setTrustChoice} /> : null}
-          {state.status === "working" ? <Spinner color="color" /> : (
-            <>
-              {canApprove ? <ActionButton emphasis="primary" onPress={() => void approve(shownRequest, trustedMachineName)}>Approve</ActionButton> : null}
-              {admin ? <ActionButton emphasis="secondary" onPress={() => void refuse(shownRequest)}>Refuse</ActionButton> : null}
-              {!canApprove ? signedIn && admin === undefined ? <Spinner color="color" /> : <Note>{signedIn ? "Session admin required" : "Sign in required"}</Note> : null}
-            </>
-          )}
-        </Panel>
-      ) : null}
+      {Option.match(maybeShown, {
+        onNone: () => <></>,
+        onSome: (request) => (
+          <Panel>
+            <SignInRequestDetails request={request} />
+            {canApprove && isTrustOffered && <TrustThisMachine choice={trustChoice} onChange={setTrustChoice} />}
+            {state.status === "working" ? <Spinner color="color" /> : (
+              <>
+                {canApprove && <ActionButton emphasis="primary" onPress={() => { approve(request, maybeTrustedMachineName); }}>Approve</ActionButton>}
+                {isAdmin && <ActionButton emphasis="secondary" onPress={() => { refuse(request); }}>Refuse</ActionButton>}
+                {!canApprove && (isSignedIn && Option.isNone(maybeIsAdmin) ? <Spinner color="color" /> : <Note>{isSignedIn ? "Session admin required" : "Sign in required"}</Note>)}
+              </>
+            )}
+          </Panel>
+        ),
+      })}
 
-      {state.status === "ready" && state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
-      {state.status === "refused" ? <Note>✕ Refused</Note> : null}
-      {state.status === "failed" ? <ErrorText>{state.message}</ErrorText> : null}
+      {state.status === "ready" && Option.match(state.maybeProblem, { onNone: () => <></>, onSome: (problem) => <ErrorText>{problem}</ErrorText> })}
+      {state.status === "refused" && <Note>✕ Refused</Note>}
+      {state.status === "failed" && <ErrorText>{state.message}</ErrorText>}
     </PageContent></Page>
   );
 }

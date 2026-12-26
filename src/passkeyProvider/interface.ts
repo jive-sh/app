@@ -1,3 +1,5 @@
+import type { Option } from "effect";
+
 /**
  * Native bridge for the OS Passkey Provider (iOS 17+ / macOS 14+ AutoFill Credential Provider Extension and
  * Android 14+ CredentialProviderService).
@@ -29,8 +31,8 @@ export interface ProviderPasskeyIdentity {
 export interface PasskeyProviderState {
   readonly enabled: boolean;
   readonly supportsIncrementalUpdates: boolean;
-  /** False on native OS versions that do not support third-party passkey providers (e.g. Android < 14). */
-  readonly supported?: boolean;
+  /** False on native OS versions that do not support third-party passkey providers (e.g. Android < 14). None on a build that doesn't say. */
+  readonly maybeSupported: Option.Option<boolean>;
 }
 
 export type PasskeyProviderStatus =

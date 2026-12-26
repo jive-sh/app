@@ -1,3 +1,4 @@
+import { Option, pipe } from "effect";
 import * as SecureStore from "expo-secure-store";
 import * as Passkeys from "react-native-passkeys";
 import type { DeviceCredentials } from "./interface";
@@ -19,20 +20,11 @@ function cancelled(): Error {
  * for the same reason.
  */
 export const deviceCredentials: DeviceCredentials = {
-  readStoredToken: async () => (await SecureStore.getItemAsync(TOKEN_KEY)) ?? undefined,
+  getStoredToken: async () => Option.fromNullOr(await SecureStore.getItemAsync(TOKEN_KEY)),
   storeToken: (token) => SecureStore.setItemAsync(TOKEN_KEY, token),
   forgetToken: () => SecureStore.deleteItemAsync(TOKEN_KEY),
-  storeSessionExpiry: (expiresAt) => expiresAt === undefined
-    ? SecureStore.deleteItemAsync(EXPIRY_KEY)
-    : SecureStore.setItemAsync(EXPIRY_KEY, String(expiresAt)),
-  async createPasskey(optionsJSON) {
-    const response = await Passkeys.create(optionsJSON);
-    if (response === null) throw cancelled();
-    return response;
-  },
-  async usePasskey(optionsJSON) {
-    const response = await Passkeys.get(optionsJSON);
-    if (response === null) throw cancelled();
-    return response;
-  },
+  storeSessionExpiry: (expiresAt) => SecureStore.setItemAsync(EXPIRY_KEY, String(expiresAt)),
+  forgetSessionExpiry: () => SecureStore.deleteItemAsync(EXPIRY_KEY),
+  createPasskey: async (options) => pipe(Option.fromNullOr(await Passkeys.create(options)), Option.getOrThrowWith(cancelled)),
+  usePasskey: async (options) => pipe(Option.fromNullOr(await Passkeys.get(options)), Option.getOrThrowWith(cancelled)),
 };

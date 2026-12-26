@@ -1,12 +1,15 @@
+import { Option, pipe } from "effect";
 import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
+import { isAppActive } from "../foreground";
 import type { Palette } from "../theme/palettes";
+import { createTimer } from "../timer";
 import { holds } from "./holds";
 import type { UpdateStatus } from "./interface";
 import { finishedChecks } from "./finishedChecks";
-import { createUpdater, finishedCheckOf, type NotOffered, type UpdateSource } from "./updater";
+import { createUpdater, getFinishedCheck, type NotOffered, type UpdateSource } from "./updater";
 
 export * from "./interface";
 
@@ -24,7 +27,7 @@ const NOT_OFFERED: Readonly<Record<Updates.UpdateCheckResultNotAvailableReason, 
 };
 
 const source = (palette: () => Palette): UpdateSource => ({
-  runningUpdateId: Updates.updateId ?? undefined,
+  maybeRunningUpdateId: Option.fromNullOr(Updates.updateId),
   async check() {
     const result = await Updates.checkForUpdateAsync();
     // A rollback to the built-in code has no update id to restart into once; the next launch applies it.
@@ -41,8 +44,11 @@ const source = (palette: () => Palette): UpdateSource => ({
     await Updates.reloadAsync({ reloadScreenOptions: { backgroundColor: background, fade: true, spinner: { enabled: true, color } } });
   },
   async readRestarted() {
-    const saved = await SecureStore.getItemAsync(RESTARTED_KEY);
-    return saved === null || saved === "" ? [] : saved.split(",");
+    return pipe(
+      Option.fromNullOr(await SecureStore.getItemAsync(RESTARTED_KEY)),
+      Option.filter((saved) => saved !== ""),
+      Option.match({ onNone: () => [], onSome: (saved) => saved.split(",") }),
+    );
   },
   saveRestarted: (updateIds) => SecureStore.setItemAsync(RESTARTED_KEY, updateIds.join(",")),
 });
@@ -57,31 +63,28 @@ export function useAppUpdate(palette: Palette): UpdateStatus {
   drawn.palette = palette;
 
   useEffect(() => {
-    if (!Updates.isEnabled) return;
+    if (!Updates.isEnabled) return () => {};
     const onStatus = (next: UpdateStatus) => {
       setStatus(next);
-      const finished = finishedCheckOf(next);
-      if (finished !== undefined) finishedChecks.record(finished);
+      const maybeFinished = getFinishedCheck(next);
+      if (Option.isSome(maybeFinished)) finishedChecks.record(maybeFinished.value);
     };
     const updater = createUpdater({ source: source(() => drawn.palette), holds, onStatus });
-    let inBackground: { release(): void } | undefined = holds.take();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const cameToFront = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        inBackground?.release();
-        inBackground = undefined;
-        void updater.run();
-      }, SETTLE_MS);
-    };
-    if (AppState.currentState === "active") cameToFront();
+    let maybeInBackground = Option.some(holds.take());
+    const settling = createTimer();
+    const cameToFront = () => settling.start(() => {
+      if (Option.isSome(maybeInBackground)) maybeInBackground.value.release();
+      maybeInBackground = Option.none();
+      updater.run();
+    }, SETTLE_MS);
+    if (isAppActive()) cameToFront();
     const listening = AppState.addEventListener("change", (state) => {
       if (state === "active") return cameToFront();
-      clearTimeout(timer);
-      inBackground ??= holds.take();
+      settling.stop();
+      if (Option.isNone(maybeInBackground)) maybeInBackground = Option.some(holds.take());
     });
     return () => {
-      clearTimeout(timer);
+      settling.stop();
       listening.remove();
     };
   }, [drawn]);

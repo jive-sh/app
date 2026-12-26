@@ -20,7 +20,7 @@ export class DiagramClient extends ConvexClient {
     query: Query, args: FunctionArgs<Query>, callback: (result: FunctionReturnType<Query>) => unknown, onError: (error: Error) => unknown = () => {},
   ) {
     const following = Effect.runFork(Stream.runForEach(this.server.answers({ query, args }), Answer.$match({
-      Answered: ({ data }) => Effect.sync(() => { callback(data as FunctionReturnType<Query>); }),
+      Answered: ({ data }) => Effect.sync(() => { callback(data); }),
       Failed: ({ error }) => Effect.sync(() => { onError(error); }),
       // The diagram keeps its last readings until the server can be read again.
       Unavailable: () => Effect.void,
@@ -30,8 +30,9 @@ export class DiagramClient extends ConvexClient {
     return Object.assign(stop, super.onUpdate(query, args, callback), { unsubscribe: stop });
   }
 
-  override query<Query extends AnyQuery>(query: Query, args: FunctionArgs<Query>): Promise<Awaited<FunctionReturnType<Query>>> {
-    return Effect.runPromise(readOnce(this.server, { query, args })) as Promise<Awaited<FunctionReturnType<Query>>>;
+  override async query<Query extends AnyQuery>(query: Query, args: FunctionArgs<Query>): Promise<Awaited<FunctionReturnType<Query>>> {
+    const answer: FunctionReturnType<Query> = await Effect.runPromise(readOnce(this.server, { query, args }));
+    return answer;
   }
 
   override async close() {

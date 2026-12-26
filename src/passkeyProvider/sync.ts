@@ -1,3 +1,4 @@
+import { Option, pipe } from "effect";
 import { bytesToBase64Url, utf8ToBytes } from "./bytes";
 import type {
   CachedOrganization,
@@ -15,7 +16,8 @@ export interface OrgServerPasskey {
 
 export interface OrganizationLike {
   readonly name: string;
-  readonly convexServer?: { readonly url?: string | null } | null;
+  /** Where its own Convex server is, none when it has none. */
+  readonly maybeServerUrl: Option.Option<string>;
 }
 
 export function formatPasskeyDisplayName(organization: string): string {
@@ -30,13 +32,19 @@ export function buildRecordIdentifier(organization: string, credentialId: string
   return `${organization}:${credentialId}`;
 }
 
-export function parseRecordIdentifier(recordIdentifier: string): { readonly organization: string; readonly credentialId: string } | undefined {
+export interface PasskeyRecord {
+  readonly organization: string;
+  readonly credentialId: string;
+}
+
+/** What `buildRecordIdentifier` made one of, and none for any other text. */
+export function readRecordIdentifier(recordIdentifier: string): Option.Option<PasskeyRecord> {
   const separator = recordIdentifier.indexOf(":");
-  if (separator <= 0 || separator === recordIdentifier.length - 1) return undefined;
-  return {
+  if (separator <= 0 || separator === recordIdentifier.length - 1) return Option.none();
+  return Option.some({
     organization: recordIdentifier.slice(0, separator),
     credentialId: recordIdentifier.slice(separator + 1),
-  };
+  });
 }
 
 /**
@@ -44,11 +52,10 @@ export function parseRecordIdentifier(recordIdentifier: string): { readonly orga
  */
 export function extractCachedOrganizations(organizations: ReadonlyArray<OrganizationLike>): ReadonlyArray<CachedOrganization> {
   const byName = new Map<string, CachedOrganization>();
-  for (const org of organizations) {
-    const rawUrl = org.convexServer?.url?.trim();
-    if (!rawUrl || !org.name.trim()) continue;
-    const convexUrl = rawUrl.replace(/\/+$/, "");
-    byName.set(org.name, { name: org.name, convexUrl });
+  for (const { name, maybeServerUrl } of organizations) {
+    const maybeUrl = pipe(maybeServerUrl, Option.map((url) => url.trim()), Option.filter((url) => url !== ""));
+    if (Option.isNone(maybeUrl) || name.trim() === "") continue;
+    byName.set(name, { name, convexUrl: maybeUrl.value.replace(/\/+$/, "") });
   }
   return Array.from(byName.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -65,7 +72,7 @@ export function buildPasskeyIdentities(
     const displayName = formatPasskeyDisplayName(entry.organization);
     const userHandle = buildOrganizationUserHandle(entry.organization);
     for (const pk of entry.passkeys) {
-      if (!pk.rpId.trim() || !pk.credentialId.trim()) continue;
+      if (pk.rpId.trim() === "" || pk.credentialId.trim() === "") continue;
       const recordIdentifier = buildRecordIdentifier(entry.organization, pk.credentialId);
       seen.set(recordIdentifier, {
         organization: entry.organization,
@@ -103,12 +110,10 @@ export function diffPasskeyIdentities(
   const unchanged: ProviderPasskeyIdentity[] = [];
 
   for (const item of next) {
-    const prior = prevMap.get(item.recordIdentifier);
-    if (prior === undefined || prior.rpId !== item.rpId || prior.displayName !== item.displayName || prior.userHandle !== item.userHandle) {
-      toSave.push(item);
-    } else {
-      unchanged.push(item);
-    }
+    const maybePrior = Option.fromUndefinedOr(prevMap.get(item.recordIdentifier));
+    const isUnchanged = Option.exists(maybePrior, (prior) =>
+      prior.rpId === item.rpId && prior.displayName === item.displayName && prior.userHandle === item.userHandle);
+    (isUnchanged ? unchanged : toSave).push(item);
   }
   for (const item of previous) {
     if (!nextMap.has(item.recordIdentifier)) {
@@ -168,7 +173,7 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
             return { organization: org.name, passkeys };
           } catch {
             failedOrganizations.push(org.name);
-            return { organization: org.name, passkeys: [] as ReadonlyArray<OrgServerPasskey> };
+            return { organization: org.name, passkeys: [] };
           }
         }),
       );
@@ -208,12 +213,13 @@ export interface PasskeyProviderReporter {
  */
 export function createPasskeyProviderReporter(deps: PasskeyProviderReporterDeps): PasskeyProviderReporter {
   let epoch = 0;
-  let lastReported: { readonly sessionToken: string; readonly enabled: boolean } | undefined;
+  let maybeLastReported = Option.none<{ readonly sessionToken: string; readonly enabled: boolean }>();
   let pending: Promise<void> = Promise.resolve();
+  const ignore = () => {};
 
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
     const next = pending.then(task);
-    pending = next.then(() => undefined, () => undefined);
+    pending = next.then(ignore, ignore);
     return next;
   };
 
@@ -225,11 +231,11 @@ export function createPasskeyProviderReporter(deps: PasskeyProviderReporterDeps)
     return enqueue(async () => {
       try {
         if (callEpoch !== epoch) return false;
-        if (lastReported?.sessionToken === sessionToken && lastReported.enabled === enabled) return false;
+        if (Option.exists(maybeLastReported, (last) => last.sessionToken === sessionToken && last.enabled === enabled)) return false;
         if (!await deps.isCurrentSession(sessionToken)) return false;
         if (callEpoch !== epoch) return false;
         await deps.report({ sessionToken, enabled });
-        if (callEpoch === epoch) lastReported = { sessionToken, enabled };
+        if (callEpoch === epoch) maybeLastReported = Option.some({ sessionToken, enabled });
         return true;
       } catch {
         return false;
@@ -253,7 +259,7 @@ export function createPasskeyProviderReporter(deps: PasskeyProviderReporterDeps)
     reportStatus,
     reset() {
       epoch++;
-      lastReported = undefined;
+      maybeLastReported = Option.none();
     },
   };
 }

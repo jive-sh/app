@@ -1,0 +1,75 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`signed out, the app opens on signing in 1`] = `
+"provider
+  theme {"name":"light_ink"}
+    provider
+      y {"bg":"background","flex":1,"onLayout":"ƒ","pb":48}
+        statusbar {"barStyle":"dark-content"}
+        y {"flex":1,"onTouchStart":"ƒ"}
+          y {"bg":"background","pt":24}
+          view {"onLayout":"ƒ","style":{"flex":1}}
+            scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
+              y {"grow":1,"shrink":0}
+                y {"gap":"2","grow":1,"items":"center","justify":"center","p":"6","shrink":0}
+                  y {"gap":"3","items":"center","maxW":360,"mt":"6","self":"center","w":"100%"}
+                    button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
+                      text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
+                        "Create an account"
+                    button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
+                      text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
+                        "Sign in"
+              text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
+                "0.0.0""
+`;
+
+exports[`signed in, the app opens on Sessions 1`] = `
+"provider
+  theme {"name":"light_ink"}
+    provider
+      y {"bg":"background","flex":1,"onLayout":"ƒ","pb":48}
+        statusbar {"barStyle":"dark-content"}
+        y {"flex":1,"onTouchStart":"ƒ"}
+          y {"bg":"strip-background","pt":24}
+            y
+              x {"aria-label":"Sections","bg":"strip-background","role":"tablist","self":"stretch"}
+                x {"aria-label":"Account","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":11,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
+                  text {"color":"color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+                    "Account"
+                x {"aria-label":"Organizations","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":17,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
+                  text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                    "Organizations"
+                x {"aria-label":"Community","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":13,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
+                  text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                    "Community"
+              x {"aria-label":"Account","bg":"strip-background","role":"tablist","self":"stretch"}
+                x {"aria-label":"Sessions","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":9,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                  text {"color":"color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"strong","text":"center"}
+                    "Sessions"
+                x {"aria-label":"Keychain","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":9,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                  text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                    "Keychain"
+                x {"aria-label":"Preferences","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":12,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                  text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                    "Preferences"
+                x {"aria-label":"Profile","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":8,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                  text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                    "Profile"
+          view {"onLayout":"ƒ","style":{"flex":1}}
+            scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
+              y {"grow":1,"shrink":0}
+                y {"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%"}
+                  y {"aria-label":"This device","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
+                    x {"flexWrap":"wrap","gap":"2","items":"center"}
+                      text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
+                        "Pixel 10 Pro"
+                      x {"borderColor":"border-color","borderWidth":"border-width","px":"1-5","rounded":"radius-small"}
+                        text {"color":"color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+                          "This device"
+                    x {"columnGap":"5","flexWrap":"wrap"}
+                      x {"aria-label":"Log out","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
+                        text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","textDecorationLine":"underline"}
+                          "Log out"
+              text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
+                "0.0.0""
+`;

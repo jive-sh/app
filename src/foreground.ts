@@ -1,9 +1,11 @@
+import { Option } from "effect";
 import { AppState, Platform } from "react-native";
 
+/** Whether the native app is at the front. React Native answers nothing until it knows. */
+export const isAppActive = (): boolean => Option.contains(Option.fromNullishOr(AppState.currentState), "active");
+
 /** Renewal runs on a visible tab or an active native app. */
-export function isVisible(): boolean {
-  return Platform.OS === "web" ? document.visibilityState === "visible" : AppState.currentState === "active";
-}
+export const isVisible = (): boolean => Platform.OS === "web" ? document.visibilityState === "visible" : isAppActive();
 
 /** Focus and visibility can both change as a browser tab returns. Notify once when it is visible and focused. */
 export function onForeground(comeToFront: () => void): () => void {

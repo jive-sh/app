@@ -1,3 +1,4 @@
+import { Option } from "effect";
 import type { Holds } from "./holds";
 
 /** What the app is doing about its own version, for the line at the bottom of every page. */
@@ -38,36 +39,38 @@ const FAILED: Readonly<Record<UpdateStep, string>> = {
   restart: "Restart failed",
 };
 
-export function updateStatusText(status: UpdateStatus): string | undefined {
+/** What the version line says beside the version, none before anything is checked. */
+export function getUpdateText(status: UpdateStatus): Option.Option<string> {
   switch (status.kind) {
-    case "notChecked": return undefined;
-    case "checking": return "Checking";
-    case "downloading": return "Downloading";
-    case "waiting": return "Update ready";
-    case "restarting": return "Restarting";
-    case "upToDate": return "Up to date";
-    case "triedBefore": return "Update failed";
-    case "notTaken": return NOT_TAKEN[status.why];
-    case "failed": return status.noConnection ? "Offline" : FAILED[status.step];
+    case "notChecked": return Option.none();
+    case "checking": return Option.some("Checking");
+    case "downloading": return Option.some("Downloading");
+    case "waiting": return Option.some("Update ready");
+    case "restarting": return Option.some("Restarting");
+    case "upToDate": return Option.some("Up to date");
+    case "triedBefore": return Option.some("Update failed");
+    case "notTaken": return Option.some(NOT_TAKEN[status.why]);
+    case "failed": return Option.some(status.noConnection ? "Offline" : FAILED[status.step]);
   }
 }
 
 /**
- * What a check ended in, for the device's check-in, so the server records what the line said; undefined while it is
+ * What a check ended in, for the device's check-in, so the server records what the line said; none while it is
  * still going (checking, downloading, restarting) or has not started.
  */
-export function finishedCheckOf(status: UpdateStatus): string | undefined {
+export function getFinishedCheck(status: UpdateStatus): Option.Option<string> {
   switch (status.kind) {
-    case "notChecked": case "checking": case "downloading": case "restarting": return undefined;
-    case "notTaken": return status.why;
-    case "failed": return status.noConnection ? "offline" : `${status.step}Failed`;
-    case "waiting": case "upToDate": case "triedBefore": return status.kind;
+    case "notChecked": case "checking": case "downloading": case "restarting": return Option.none();
+    case "notTaken": return Option.some(status.why);
+    case "failed": return Option.some(status.noConnection ? "offline" : `${status.step}Failed`);
+    case "waiting": case "upToDate": case "triedBefore": return Option.some(status.kind);
   }
 }
 
 /** expo-updates, as far as the rules below need it, and where the restarts already made are kept. */
 export interface UpdateSource {
-  readonly runningUpdateId: string | undefined;
+  /** None while the app runs the code its APK was built with. */
+  readonly maybeRunningUpdateId: Option.Option<string>;
   check(): Promise<{ readonly available: false; readonly why: NotOffered } | { readonly available: true; readonly updateId: string }>;
   fetch(): Promise<{ readonly downloaded: boolean }>;
   reload(): Promise<void>;
@@ -98,22 +101,22 @@ export interface Updater {
  */
 export function createUpdater(input: { readonly source: UpdateSource; readonly holds: Holds; readonly onStatus: (status: UpdateStatus) => void }): Updater {
   const { source, holds, onStatus } = input;
-  let running: Promise<void> | undefined;
-  let ready: string | undefined;
+  let maybeRunning = Option.none<Promise<void>>();
+  let maybeReady = Option.none<string>();
   /** The update whose restart this run of the app wrote down, so waiting for a hold after that doesn't forbid it. */
-  let writtenDown: string | undefined;
+  let maybeWrittenDown = Option.none<string>();
   let deciding = false;
   let restarting = false;
 
   const restartWhenFree = async (): Promise<void> => {
-    if (ready === undefined || deciding || restarting) return;
+    if (Option.isNone(maybeReady) || deciding || restarting) return;
     deciding = true;
     try {
-      const updateId = ready;
-      if (writtenDown !== updateId) {
+      const updateId = maybeReady.value;
+      if (!Option.contains(maybeWrittenDown, updateId)) {
         const restarted = await source.readRestarted();
         if (restarted.includes(updateId)) {
-          ready = undefined;
+          maybeReady = Option.none();
           onStatus({ kind: "triedBefore" });
           return;
         }
@@ -122,7 +125,7 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
           return;
         }
         await source.saveRestarted([updateId, ...restarted].slice(0, KEPT));
-        writtenDown = updateId;
+        maybeWrittenDown = Option.some(updateId);
       }
       // Asked again after the writes above, with nothing awaited between this and the restart.
       if (holds.held()) {
@@ -135,8 +138,8 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
     } catch (cause) {
       // Not tried again: the downloaded version is what the next launch runs.
       restarting = false;
-      writtenDown = undefined;
-      ready = undefined;
+      maybeWrittenDown = Option.none();
+      maybeReady = Option.none();
       onStatus({ kind: "failed", step: "restart", noConnection: saysNoConnection(cause) });
     } finally {
       deciding = false;
@@ -149,13 +152,13 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
     try {
       onStatus({ kind: "checking" });
       const found = await source.check();
-      if (!found.available || found.updateId === source.runningUpdateId) {
-        if (ready !== undefined) await restartWhenFree();
+      if (!found.available || Option.contains(source.maybeRunningUpdateId, found.updateId)) {
+        if (Option.isSome(maybeReady)) await restartWhenFree();
         else if (found.available || found.why === "nothingNewer") onStatus({ kind: "upToDate" });
         else onStatus({ kind: "notTaken", why: found.why });
         return;
       }
-      if (found.updateId !== ready) {
+      if (!Option.contains(maybeReady, found.updateId)) {
         step = "download";
         onStatus({ kind: "downloading" });
         const { downloaded } = await source.fetch();
@@ -163,7 +166,7 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
           onStatus({ kind: "failed", step, noConnection: false });
           return;
         }
-        ready = found.updateId;
+        maybeReady = Option.some(found.updateId);
       }
       await restartWhenFree();
     } catch (cause) {
@@ -171,10 +174,12 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
     }
   };
 
-  holds.onFree(() => { void restartWhenFree(); });
+  holds.onFree(() => { restartWhenFree(); });
   return {
     run() {
-      if (running === undefined) running = checkOnce().finally(() => { running = undefined; });
+      if (Option.isSome(maybeRunning)) return maybeRunning.value;
+      const running = checkOnce().finally(() => { maybeRunning = Option.none(); });
+      maybeRunning = Option.some(running);
       return running;
     },
   };

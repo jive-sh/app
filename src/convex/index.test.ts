@@ -1,69 +1,23 @@
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
-import { api, convexUrl } from "@jive-sh/server-client";
-import { Effect, Option, Queue, Stream } from "effect";
-import { ConvexError, makeFunctionReference, type Value } from "./functions";
+import { beforeEach, expect, test } from "bun:test";
+import { api } from "@jive-sh/server-client";
+import { Effect, Queue, Stream } from "effect";
+import { files } from "../testDoubles/phone";
+import { playJiveServer, Reply } from "../testDoubles/jiveServer";
+import { ConvexError, makeFunctionReference } from "./functions";
 import { LiveRead } from "./liveRead";
 import { Answer, type LiveServer } from "./liveServer";
 
 /** The app's own assembly, with the phone's storage and Jive's server played here. */
 
-const keystore = new Map<string, string>();
-await mock.module("expo-secure-store", () => ({
-  getItemAsync: async (key: string) => Option.getOrNull(Option.fromUndefinedOr(keystore.get(key))),
-  setItemAsync: async (key: string, value: string) => { keystore.set(key, value); },
-  deleteItemAsync: async (key: string) => { keystore.delete(key); },
-}));
-await mock.module("react-native-passkeys", () => ({}));
-await mock.module("react-native", () => ({
-  Platform: { OS: "android" }, AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) }, Linking: { openURL: async () => {} },
-}));
-
-/** Files by path, spelled as Android's module spells addresses: a folder's ends in a slash, and "=" is escaped. */
-const files = new Map<string, string>();
-const spell = (path: string) => "file:///" + path.split("/").map(encodeURIComponent).join("/");
-class FakeFile {
-  readonly path: string;
-  constructor(...parts: ReadonlyArray<string | { readonly path: string }>) {
-    this.path = parts.map((part) => typeof part === "string" ? part : part.path).join("/").replace(/\/+/g, "/").replace(/\/$/, "");
-  }
-  get uri() { return spell(this.path); }
-  get exists() { return files.has(this.path); }
-  textSync() { return files.get(this.path); }
-  create() { files.set(this.path, ""); }
-  writeSync(value: string) { files.set(this.path, value); }
-  delete() { files.delete(this.path); }
-}
-class FakeDirectory extends FakeFile {
-  override get uri() { return spell(this.path) + "/"; }
-  override get exists() { return [...files.keys()].some((path) => path.startsWith(this.path + "/")); }
-  override delete() { for (const path of [...files.keys()]) if (path.startsWith(this.path + "/")) files.delete(path); }
-  list() {
-    const children = new Map<string, FakeFile>();
-    for (const path of files.keys()) {
-      if (!path.startsWith(this.path + "/")) continue;
-      const [name = "", ...below] = path.slice(this.path.length + 1).split("/");
-      children.set(name, below.length > 0 ? new FakeDirectory(this, name) : new FakeFile(this, name));
-    }
-    return [...children.values()];
-  }
-}
-await mock.module("expo-file-system", () => ({ File: FakeFile, Directory: FakeDirectory, Paths: { cache: new FakeDirectory("cache") } }));
+const jiveServer = playJiveServer();
 
 const { accessTokenFor, liveData } = await import(".");
 const { endSession, rememberSession } = await import("../sessionState");
 const { isOrganizationRefused } = await import("../problem");
 
 /** What `organizations:accessToken` answers next. */
-let refusal = Option.none<string>();
-const realFetch = globalThis.fetch;
-globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0]) => {
-  if (!String(input).startsWith(convexUrl)) throw new Error("Only Jive's server is played here");
-  return Response.json(Option.match(refusal, {
-    onNone: () => ({ status: "success", value: { token: "signed", expiresAt: Date.now() + 600_000 }, logLines: [] }),
-    onSome: (reason) => ({ status: "error", errorMessage: reason, errorData: reason, logLines: [] }),
-  }));
-}, { preconnect: () => {} });
-afterAll(() => { globalThis.fetch = realFetch; });
+const grantTokens = () => jiveServer.answer("organizations:accessToken", { token: "signed", expiresAt: Date.now() + 600_000 });
+const refuseTokens = (reason: string) => jiveServer.reply("organizations:accessToken", () => Reply.Refuses({ reason }));
 
 const SESSION = "session-token";
 const owner = { username: "alice", createdAt: 1 };
@@ -86,7 +40,7 @@ function play(name: string) {
   };
   return { server, give: async (answer: Answer) => { for (const give of followers) give(answer); await Bun.sleep(10); } };
 }
-const follow = async (played: ReturnType<typeof play>, query: typeof workflows, data: Value) => {
+const follow = async (played: ReturnType<typeof play>, query: typeof workflows, data: unknown) => {
   const read = run(() => liveData.query({ server: played.server, query, args: { sessionToken: SESSION }, cache: true }));
   read.subscribe(() => {});
   await Bun.sleep(5);
@@ -98,7 +52,7 @@ const listing = (...names: ReadonlyArray<string>) => names.map((name) => ({ name
 
 beforeEach(async () => {
   await endSession(SESSION);
-  refusal = Option.none();
+  grantTokens();
   await rememberSession(SESSION, Date.now() + 3_600_000);
   run(() => liveData.openSession({ token: SESSION, owner }));
 });
@@ -120,7 +74,7 @@ test("a list like the saved one still deletes what an earlier launch left behind
   const jive = play("jive");
   await follow(jive, api.organizations.list, listing("kept"));
   // Saved by a launch before this one, which nothing has read since.
-  const [folder = ""] = [...files.keys()].filter((path) => path.includes("organizations=3Alist")).map((path) => path.split("/jive/")[0]);
+  const [folder = ""] = [...files.keys()].filter((path) => path.includes("organizations=3Alist")).map((path) => path.replace(/\/jive\/.*$/, ""));
   files.set(folder + "/organization=3Aleft/workflowView=3Alist/=7B=7D", "{}");
   await jive.give(Answer.Answered({ data: listing("kept") }));
   expect(filesOf("left")).toEqual([]);
@@ -155,10 +109,10 @@ test("a refusal the webview hears of deletes the organization's copies, and bein
   const read = await follow(played, workflows, ["of refusing"]);
   const address = { organization: "refusing", url: "https://happy-animal-123.convex.cloud" };
   expect((await accessTokenFor(address))._tag).toBe("Granted");
-  refusal = Option.some("This organization's server can't be reached with Jive yet.");
+  refuseTokens("This organization's server can't be reached with Jive yet.");
   expect((await accessTokenFor(address))._tag).toBe("Unreachable");
   expect(filesOf("refusing").length).toBe(1);
-  refusal = Option.some("This organization is unavailable to this account.");
+  refuseTokens("This organization is unavailable to this account.");
   expect((await accessTokenFor(address))._tag).toBe("Refused");
   expect(filesOf("refusing")).toEqual([]);
   expect(read.read()).toEqual(LiveRead.Loading());

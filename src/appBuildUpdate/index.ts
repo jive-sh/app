@@ -4,6 +4,8 @@ import * as Updates from "expo-updates";
 import { useEffect, useState } from "react";
 import { AppState, Linking } from "react-native";
 import { finishedChecks } from "../appUpdate/finishedChecks";
+import { isAppActive } from "../foreground";
+import { createTimer } from "../timer";
 import { createBuildUpdater, type BuildSource, type RequiredBuild } from "./buildUpdater";
 import type { BuildUpdate } from "./interface";
 import { INSTALL_LINKS_URL } from "./newerBuild";
@@ -16,13 +18,13 @@ const OPENED_KEY = "jive.buildUpdate.fetched";
 const SETTLE_MS = 1500;
 
 const source: BuildSource = {
-  runningRuntime: Option.fromNullishOr(Updates.runtimeVersion),
+  maybeRunningRuntime: Option.fromNullishOr(Updates.runtimeVersion),
   async readInstallLinks() {
     const response = await fetch(INSTALL_LINKS_URL, { cache: "no-store" });
     if (!response.ok) throw new Error(`${INSTALL_LINKS_URL} answered ${response.status}`);
-    return await response.json() as unknown;
+    return response.json();
   },
-  readOpenedBuildId: () => SecureStore.getItemAsync(OPENED_KEY),
+  getOpenedBuildId: async () => Option.fromNullOr(await SecureStore.getItemAsync(OPENED_KEY)),
   saveOpenedBuildId: (buildId) => SecureStore.setItemAsync(OPENED_KEY, buildId),
   // The browser downloads the APK and opens its download page, where installing it is one tap.
   openInBrowser: (url) => Linking.openURL(url),
@@ -39,23 +41,20 @@ export function useBuildUpdate(): BuildUpdate {
   const [updater] = useState(() => createBuildUpdater({ source, onState: setState }));
 
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const cameToFront = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => { void updater.check(); }, SETTLE_MS);
-    };
-    if (AppState.currentState === "active") cameToFront();
+    const settling = createTimer();
+    const cameToFront = () => settling.start(() => { updater.check(); }, SETTLE_MS);
+    if (isAppActive()) cameToFront();
     const listening = AppState.addEventListener("change", (next) => {
       if (next === "active") cameToFront();
-      else clearTimeout(timer);
+      else settling.stop();
     });
     return () => {
-      clearTimeout(timer);
+      settling.stop();
       listening.remove();
     };
   }, [updater]);
 
   if (state.kind === "none") return { kind: "none" };
-  const { build, downloadProblem } = state;
-  return { kind: "required", runtimeVersion: build.runtimeVersion, downloadProblem, download: () => { void updater.download(build); } };
+  const { build, maybeDownloadProblem } = state;
+  return { kind: "required", runtimeVersion: build.runtimeVersion, maybeDownloadProblem, download: () => { updater.download(build); } };
 }

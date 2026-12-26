@@ -1,98 +1,88 @@
-import type { PasskeyProviderBridge, PasskeyProviderState } from "./interface";
+import { Option, pipe, Predicate, Schema } from "effect";
+import type { PasskeyProviderBridge } from "./interface";
 
-interface NativePasskeyProviderModule {
-  syncSession(sessionToken: string, serverUrl: string): Promise<void>;
-  syncOrganizations(organizationsJson: string): Promise<void>;
-  syncPasskeys(identitiesJson: string): Promise<void>;
-  clearAll(): Promise<void>;
-  getProviderState(): Promise<PasskeyProviderState>;
-  /** Added in native runtime 0.11.0; optional so OTA updates keep running cleanly on 0.10.0 builds. */
-  isProviderEnabled?: () => Promise<boolean>;
-  /** Added in native runtime 0.11.0; optional so OTA updates keep running cleanly on 0.10.0 builds. */
-  openProviderSettings?: () => Promise<boolean>;
-}
+/** What every build that carries the module has. */
+const REQUIRED = ["syncSession", "syncOrganizations", "syncPasskeys", "clearAll", "getProviderState"] as const;
+/** Added in native runtime 0.11.0, so OTA updates keep running cleanly on 0.10.0 builds. */
+type Added = "isProviderEnabled" | "openProviderSettings";
+type NativeFunction = (typeof REQUIRED)[number] | Added;
 
-interface ExpoGlobal {
-  readonly expo?: {
-    readonly modules?: Record<string, unknown>;
-  };
-}
+/** A native object's property, read as plain JavaScript reads it: Expo's own objects don't list theirs. */
+const getProperty = (name: string) => (owner: unknown): Option.Option<unknown> =>
+  Predicate.isObject(owner) ? Option.fromNullishOr<unknown>(Reflect.get(owner, name)) : Option.none();
+const getFunction = (native: object, name: NativeFunction) => Option.filter(getProperty(name)(native), Predicate.isFunction);
+const hasFunction = (native: object, name: NativeFunction): boolean => Option.isSome(getFunction(native, name));
 
 /**
  * Resolves the local `JivePasskeyProvider` Expo module installed by `modules/passkey-provider` via Expo's JSI module
- * registry (`globalThis.expo.modules`). Returns `null` on older native builds that predate the module and in pure
+ * registry (`globalThis.expo.modules`). None on older native builds that predate the module and in pure
  * Node/Bun test environments, so over-the-air updates never crash on older runtimes.
  */
-function getNativeModule(): NativePasskeyProviderModule | null {
-  const candidate = (globalThis as ExpoGlobal).expo?.modules?.JivePasskeyProvider;
-  if (typeof candidate !== "object" || candidate === null) return null;
-  const mod = candidate as Partial<NativePasskeyProviderModule>;
-  if (
-    typeof mod.syncSession !== "function"
-    || typeof mod.syncOrganizations !== "function"
-    || typeof mod.syncPasskeys !== "function"
-    || typeof mod.clearAll !== "function"
-    || typeof mod.getProviderState !== "function"
-  ) {
-    return null;
-  }
-  return mod as NativePasskeyProviderModule;
-}
+const getNativeModule = (): Option.Option<object> => pipe(
+  getProperty("expo")(globalThis),
+  Option.flatMap(getProperty("modules")),
+  Option.flatMap(getProperty("JivePasskeyProvider")),
+  Option.filter(Predicate.isObject),
+  Option.filter((native) => REQUIRED.every((name) => hasFunction(native, name))),
+);
+
+/** The module, on a build whose module has `name`. */
+const getModuleWith = (name: Added) => Option.filter(getNativeModule(), (native) => hasFunction(native, name));
+
+const call = (native: object, name: NativeFunction, args: ReadonlyArray<string>): unknown => pipe(
+  getFunction(native, name),
+  Option.map((run): unknown => Reflect.apply(run, native, args)),
+  Option.getOrThrowWith(() => new Error(`This build's passkey provider has no ${name}`)),
+);
+
+/** Runs `name`, and nothing on a build without the module. */
+const run = async (name: NativeFunction, args: ReadonlyArray<string>): Promise<void> => {
+  const maybeNative = getNativeModule();
+  if (Option.isSome(maybeNative)) await call(maybeNative.value, name, args);
+};
+
+const ProviderState = Schema.Struct({
+  enabled: Schema.Boolean,
+  supportsIncrementalUpdates: Schema.Boolean,
+  maybeSupported: Schema.OptionFromOptionalNullOr(Schema.Boolean),
+}).pipe(Schema.encodeKeys({ maybeSupported: "supported" }));
+const readState = Schema.decodeUnknownSync(ProviderState);
 
 export const passkeyProviderBridge: PasskeyProviderBridge = {
   get isSupported(): boolean {
-    return getNativeModule() !== null;
+    return Option.isSome(getNativeModule());
   },
   get canCheckProviderStatus(): boolean {
-    const mod = getNativeModule();
-    return mod !== null && typeof mod.isProviderEnabled === "function";
+    return Option.isSome(getModuleWith("isProviderEnabled"));
   },
   get canOpenProviderSettings(): boolean {
-    const mod = getNativeModule();
-    return mod !== null && typeof mod.openProviderSettings === "function";
+    return Option.isSome(getModuleWith("openProviderSettings"));
   },
-  async syncSession({ sessionToken, serverUrl }) {
-    const mod = getNativeModule();
-    if (mod === null) return;
-    await mod.syncSession(sessionToken, serverUrl);
-  },
-  async syncOrganizations(organizations) {
-    const mod = getNativeModule();
-    if (mod === null) return;
-    await mod.syncOrganizations(JSON.stringify(organizations));
-  },
-  async syncPasskeys(identities) {
-    const mod = getNativeModule();
-    if (mod === null) return;
-    await mod.syncPasskeys(JSON.stringify(identities));
-  },
-  async clearAll() {
-    const mod = getNativeModule();
-    if (mod === null) return;
-    await mod.clearAll();
-  },
-  async getProviderState() {
-    const mod = getNativeModule();
-    if (mod === null) return { enabled: false, supportsIncrementalUpdates: false, supported: false };
-    return await mod.getProviderState();
+  syncSession: ({ sessionToken, serverUrl }) => run("syncSession", [sessionToken, serverUrl]),
+  syncOrganizations: (organizations) => run("syncOrganizations", [JSON.stringify(organizations)]),
+  syncPasskeys: (identities) => run("syncPasskeys", [JSON.stringify(identities)]),
+  clearAll: () => run("clearAll", []),
+  getProviderState: async () => {
+    const maybeNative = getNativeModule();
+    if (Option.isNone(maybeNative)) return { enabled: false, supportsIncrementalUpdates: false, maybeSupported: Option.some(false) };
+    return readState(await call(maybeNative.value, "getProviderState", []));
   },
   async getProviderStatus() {
-    const mod = getNativeModule();
-    if (mod === null || typeof mod.isProviderEnabled !== "function") return "unavailable";
+    const maybeNative = getModuleWith("isProviderEnabled");
+    if (Option.isNone(maybeNative)) return "unavailable";
     try {
-      if (Boolean(await mod.isProviderEnabled())) return "enabled";
-      const state = await mod.getProviderState();
-      if (state.supported === false) return "unsupported-os";
-      return "disabled";
+      if (await call(maybeNative.value, "isProviderEnabled", [])) return "enabled";
+      const { maybeSupported } = readState(await call(maybeNative.value, "getProviderState", []));
+      return Option.contains(maybeSupported, false) ? "unsupported-os" : "disabled";
     } catch {
       return "unavailable";
     }
   },
   async openProviderSettings() {
-    const mod = getNativeModule();
-    if (mod === null || typeof mod.openProviderSettings !== "function") return false;
+    const maybeNative = getModuleWith("openProviderSettings");
+    if (Option.isNone(maybeNative)) return false;
     try {
-      return Boolean(await mod.openProviderSettings());
+      return Boolean(await call(maybeNative.value, "openProviderSettings", []));
     } catch {
       return false;
     }

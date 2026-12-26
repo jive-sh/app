@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { Duration, Effect, Layer, ManagedRuntime, Option, pipe, Queue, Stream } from "effect";
 import { KeyValueStore, KeyValueStoreError, makeStringOnly } from "effect/persistence/KeyValueStore";
-import { makeFunctionReference, type Value } from "../functions";
+import { makeFunctionReference } from "../functions";
 import { LiveRead } from "../liveRead";
 import { Answer, type LiveServer } from "../liveServer";
+import { storedText } from "./deviceStore/storedText";
 import { LiveDataLive } from "./impl";
 import { AnswerListener, LiveData, SubscriptionLinger } from "./interface";
 import { SavedCopiesLive } from "./savedCopies/impl";
@@ -32,14 +33,14 @@ function fakeServer(name = "organization:one") {
     for (const follower of queues) follower.give(answer);
     await settle();
   };
-  return { server, following: () => queues.size, give, answer: (data: Value) => give(Answer.Answered({ data })) };
+  return { server, following: () => queues.size, give, answer: (data: unknown) => give(Answer.Answered({ data })) };
 }
 
 /** One launch of the app. Launches that share `saved` are the same device. */
 function launch(saved = new Map<string, string>(), { full = false } = {}) {
-  const errors: string[] = [], heard: Array<{ server: string; query: string; data: Value }> = [];
+  const errors: string[] = [], heard: Array<{ server: string; query: string; data: unknown }> = [];
   const device = Layer.succeed(KeyValueStore, makeStringOnly({
-    get: (key) => Effect.sync(() => saved.get(key)),
+    get: (key) => Effect.suspend(() => storedText(Option.fromUndefinedOr(saved.get(key)))),
     set: (key, value) => full ? Effect.fail(new KeyValueStoreError({ method: "set", message: "Full" })) : Effect.sync(() => { saved.set(key, value); }),
     remove: (key) => Effect.sync(() => { saved.delete(key); }),
     clear: Effect.sync(() => { saved.clear(); }),
@@ -54,9 +55,11 @@ function launch(saved = new Map<string, string>(), { full = false } = {}) {
   ));
   const live = runtime.runSync(Effect.gen(function* () { return yield* LiveData; }));
   const run = <A>(generator: () => Effect.fn.Return<A>) => Effect.runSync(Effect.gen(generator));
-  const read = (server: LiveServer, { args = {}, cache = true }: { args?: Record<string, Value>; cache?: boolean } = {}) =>
+  const ask = (server: LiveServer, args: Record<string, unknown>, cache: boolean) =>
     run(() => live.query({ server, query, args: { sessionToken: TOKEN, ...args }, cache }));
-  return { live, run, read, saved, errors, heard, signIn: (owner = alice) => run(() => live.openSession({ token: TOKEN, owner })) };
+  const read = (server: LiveServer, args: Record<string, unknown> = {}) => ask(server, args, true);
+  const readUncached = (server: LiveServer) => ask(server, {}, false);
+  return { live, run, read, readUncached, saved, errors, heard, signIn: (owner = alice) => run(() => live.openSession({ token: TOKEN, owner })) };
 }
 
 test("a query is followed once for every component that reads it, and each answer replaces the last", async () => {
@@ -112,14 +115,14 @@ test("an uncached query keeps nothing and saves nothing", async () => {
   const { server, following, answer } = fakeServer();
   const app = launch();
   app.signIn();
-  const query = app.read(server, { cache: false });
+  const query = app.readUncached(server);
   const stop = query.subscribe(() => {});
   await answer("secret");
   expect(query.read()).toEqual(LiveRead.Live({ data: "secret" }));
   stop();
   await settle();
   expect(following()).toBe(0);
-  expect(app.read(server, { cache: false }).read()).toEqual(LiveRead.Loading());
+  expect(app.readUncached(server).read()).toEqual(LiveRead.Loading());
   expect([...app.saved].join()).not.toContain("secret");
 });
 
@@ -127,16 +130,16 @@ test("the next launch shows the saved answer, and nothing saved holds the sessio
   const { server, answer } = fakeServer();
   const first = launch();
   first.signIn();
-  first.read(server, { args: { workflow: "a" } }).subscribe(() => {});
+  first.read(server, { workflow: "a" }).subscribe(() => {});
   await answer("saved");
   expect([...first.saved].join()).not.toContain(TOKEN);
   expect([...first.saved].join()).not.toContain("sessionToken");
 
   const second = launch(first.saved);
   expect(second.run(() => second.live.resumeSession({ token: "another-token" }))).toEqual(Option.some(alice));
-  expect(second.read(server, { args: { workflow: "a" } }).read()).toEqual(LiveRead.Saved({ data: "saved" }));
-  expect(second.read(server, { args: { workflow: "b" } }).read()).toEqual(LiveRead.Loading());
-  expect(second.read(fakeServer("organization:two").server, { args: { workflow: "a" } }).read()).toEqual(LiveRead.Loading());
+  expect(second.read(server, { workflow: "a" }).read()).toEqual(LiveRead.Saved({ data: "saved" }));
+  expect(second.read(server, { workflow: "b" }).read()).toEqual(LiveRead.Loading());
+  expect(second.read(fakeServer("organization:two").server, { workflow: "a" }).read()).toEqual(LiveRead.Loading());
 });
 
 test("a saved answer is never read for another account, or before one is known", async () => {
@@ -214,14 +217,14 @@ test("a page that couldn't be drawn starts again from the server's answer", asyn
   const { server, answer } = fakeServer();
   const app = launch();
   app.signIn();
-  const shown = app.read(server, { args: { workflow: "shown" } });
+  const shown = app.read(server, { workflow: "shown" });
   shown.subscribe(() => {});
-  const stop = app.read(server, { args: { workflow: "broken" } }).subscribe(() => {});
+  const stop = app.read(server, { workflow: "broken" }).subscribe(() => {});
   await answer("answer");
   stop();
   app.run(() => app.live.forgetUnread());
-  expect(app.read(server, { args: { workflow: "broken" } }).read()).toEqual(LiveRead.Loading());
-  expect(app.read(server, { args: { workflow: "shown" } })).toBe(shown);
+  expect(app.read(server, { workflow: "broken" }).read()).toEqual(LiveRead.Loading());
+  expect(app.read(server, { workflow: "shown" })).toBe(shown);
   expect(shown.read()).toEqual(LiveRead.Live({ data: "answer" }));
   expect([...app.saved.keys()].join()).not.toContain("broken");
 });

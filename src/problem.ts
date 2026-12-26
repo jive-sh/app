@@ -1,9 +1,10 @@
 import { AccessTokenRefused, AccessTokenUnreachable, ConnectionLost } from "./convex/errors";
 import { ConvexError } from "./convex/functions";
+import { Array as Arr, Option, pipe } from "effect";
 
 /**
  * A failure as a person reads it: a label of a few words, never a sentence, a raw error or a name from the server's code
- * (Alex, 2026-12-01: "I don't want ai slop prose anywhere"). A page shows what `problemOf` answers and nothing else.
+ * (Alex, 2026-12-01: "I don't want ai slop prose anywhere"). A page shows what `getProblemLabel` answers and nothing else.
  */
 
 /** Something this app refuses itself; `label` is what is shown. */
@@ -88,19 +89,27 @@ const isCancelled = (cause: Error): boolean =>
 export const isAlreadyHere = (cause: unknown): boolean =>
   cause instanceof Error && (cause.name === "InvalidStateError" || /\bDomError: InvalidStateError\b/.test(cause.message));
 
-/** What to show for a failure, or nothing when the person closed the passkey prompt. */
-export function problemOf(cause: unknown): string | undefined {
-  if (isSessionEnded(cause)) return undefined;
-  if (cause instanceof AccessTokenRefused || cause instanceof AccessTokenUnreachable) return problemOf(cause.cause);
-  if (cause instanceof ConnectionLost) return "Connection lost";
-  if (cause instanceof Problem) return cause.label;
-  if (cause instanceof ConvexError) return REFUSALS.find(({ says }) => says.test(String(cause.data)))?.label ?? FAILED;
-  if (!(cause instanceof Error)) return FAILED;
-  if (isCancelled(cause)) return undefined;
-  if (/\bNoCredentials\b/.test(cause.message)) return "No passkey";
-  if (/failed to fetch|network request failed|load failed|unable to resolve host|network is unreachable/i.test(cause.message)) return "Offline";
-  return FAILED;
+const getRefusalLabel = (reason: string): string => pipe(
+  Arr.findFirst(REFUSALS, ({ says }) => says.test(reason)),
+  Option.match({ onNone: () => FAILED, onSome: ({ label }) => label }),
+);
+
+/** What to show for a failure, and none when the session ended or the person closed the passkey prompt. */
+export function getProblemLabel(cause: unknown): Option.Option<string> {
+  if (isSessionEnded(cause)) return Option.none();
+  if (cause instanceof AccessTokenRefused || cause instanceof AccessTokenUnreachable) return getProblemLabel(cause.cause);
+  if (cause instanceof ConnectionLost) return Option.some("Connection lost");
+  if (cause instanceof Problem) return Option.some(cause.label);
+  if (cause instanceof ConvexError) return Option.some(getRefusalLabel(String(cause.data)));
+  if (!(cause instanceof Error)) return Option.some(FAILED);
+  if (isCancelled(cause)) return Option.none();
+  if (/\bNoCredentials\b/.test(cause.message)) return Option.some("No passkey");
+  if (/failed to fetch|network request failed|load failed|unable to resolve host|network is unreachable/i.test(cause.message)) return Option.some("Offline");
+  return Option.some(FAILED);
 }
 
+/** `getProblemLabel` for the pages that don't take an Option yet. */
+export const problemOf = (cause: unknown) => Option.getOrUndefined(getProblemLabel(cause));
+
 /** What to show for a read that failed, which nobody can cancel. */
-export const failureOf = (cause: unknown): string => problemOf(cause) ?? FAILED;
+export const failureOf = (cause: unknown): string => Option.getOrElse(getProblemLabel(cause), () => FAILED);

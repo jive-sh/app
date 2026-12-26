@@ -1,38 +1,70 @@
 import { describe, expect, test } from "bun:test";
+import { Array as Arr, Option } from "effect";
 import { createHolds, holds as appHolds, withoutRestart } from "./holds";
-import { createUpdater, finishedCheckOf, saysNoConnection, updateStatusText, type NotOffered, type UpdateStatus, type UpdateSource } from "./updater";
+import { createUpdater, getFinishedCheck, getUpdateText, saysNoConnection, type NotOffered, type UpdateStatus, type UpdateSource } from "./updater";
 
-/** A phone whose server offers `offered`, and what a restart does to it. Restarting makes a new updater, as a real one does. */
-function phone(start: { readonly offered: string | undefined; readonly refused?: NotOffered; readonly restarted?: ReadonlyArray<string> }) {
-  const world = {
-    offered: start.offered, refused: start.refused ?? "nothingNewer", running: "old", restarted: [...(start.restarted ?? [])] as ReadonlyArray<string>, downloads: 0, reloads: [] as Array<string>, statuses: [] as Array<UpdateStatus>,
-    checkFails: undefined as string | undefined, fetchFails: undefined as string | undefined, saveFails: false, reloadFails: false, downloads_ok: true, holds: createHolds(), duringSave: () => undefined as void,
-  };
+/** A phone whose server offers an update, and what a restart does to it. Restarting makes a new updater, as a real one does. */
+interface World {
+  /** The update the server offers, none when it refuses for the reason in `refused`. */
+  maybeOffered: Option.Option<string>;
+  refused: NotOffered;
+  restarted: ReadonlyArray<string>;
+  /** What a check or a download fails with. */
+  maybeCheckError: Option.Option<string>;
+  maybeFetchError: Option.Option<string>;
+  saveFails: boolean;
+  reloadFails: boolean;
+  downloadsNothing: boolean;
+  duringSave: () => void;
+}
+const NOTHING_NEWER: World = {
+  maybeOffered: Option.none(), refused: "nothingNewer", restarted: [], maybeCheckError: Option.none(), maybeFetchError: Option.none(),
+  saveFails: false, reloadFails: false, downloadsNothing: false, duringSave: () => {},
+};
+const offering = (updateId: string): World => ({ ...NOTHING_NEWER, maybeOffered: Option.some(updateId) });
+
+const failWith = (maybeError: Option.Option<string>) => {
+  if (Option.isSome(maybeError)) throw new Error(maybeError.value);
+};
+
+function phone(start: World) {
+  const world = { ...start, downloads: 0, reloads: new Array<string>(), statuses: new Array<UpdateStatus>(), holds: createHolds() };
   const source = (): UpdateSource => ({
-    runningUpdateId: world.running,
-    async check() { if (world.checkFails !== undefined) throw new Error(world.checkFails); return world.offered === undefined ? { available: false, why: world.refused } : { available: true, updateId: world.offered }; },
-    async fetch() { if (world.fetchFails !== undefined) throw new Error(world.fetchFails); world.downloads++; return { downloaded: world.downloads_ok }; },
-    async reload() { world.reloads.push(world.offered!); if (world.reloadFails) throw new Error("Could not reload application"); },
+    maybeRunningUpdateId: Option.some("old"),
+    async check() {
+      failWith(world.maybeCheckError);
+      return Option.match(world.maybeOffered, { onNone: () => ({ available: false, why: world.refused }), onSome: (updateId) => ({ available: true, updateId }) });
+    },
+    async fetch() {
+      failWith(world.maybeFetchError);
+      world.downloads++;
+      return { downloaded: !world.downloadsNothing };
+    },
+    async reload() {
+      world.reloads.push(Option.getOrThrow(world.maybeOffered));
+      if (world.reloadFails) throw new Error("Could not reload application");
+    },
     readRestarted: async () => world.restarted,
     async saveRestarted(ids) { if (world.saveFails) throw new Error("the keystore is locked"); world.duringSave(); world.restarted = ids; },
   });
   const boot = () => createUpdater({ source: source(), holds: world.holds, onStatus: (status) => { world.statuses.push(status); } });
-  return { world, boot, kinds: () => world.statuses.map(({ kind }) => kind) };
+  const last = () => Arr.last(world.statuses);
+  return { world, boot, last, kinds: () => world.statuses.map(({ kind }) => kind), line: () => Option.flatMap(last(), getUpdateText) };
 }
 const settle = () => new Promise((done) => setTimeout(done, 5));
 
 describe("the app updates itself", () => {
   test("it checks, downloads and restarts into a newer version in the same launch", async () => {
-    const { world, boot, kinds } = phone({ offered: "new" });
+    const { world, boot, kinds } = phone(offering("new"));
     await boot().run();
     expect(kinds()).toEqual(["checking", "downloading", "restarting"]);
     expect(world.reloads).toEqual(["new"]);
   });
 
   test("with nothing newer it is up to date and never restarts", async () => {
-    const { world, boot, kinds } = phone({ offered: undefined });
+    const { world, boot, kinds } = phone(NOTHING_NEWER);
     await boot().run();
-    world.offered = "old";
+    world.maybeOffered = Option.some("old");
     await boot().run();
     expect(kinds()).toEqual(["checking", "upToDate", "checking", "upToDate"]);
     expect(world.reloads).toEqual([]);
@@ -43,22 +75,22 @@ describe("the app updates itself", () => {
     { refused: "refusedByThisBuild", says: "Update refused" },
     { refused: "rollBack", says: "Rollback ready" },
   ] as const)("it is up to date only when the server has nothing newer, never when $refused", async ({ refused, says }) => {
-    const { world, boot } = phone({ offered: undefined, refused });
+    const { world, boot, line } = phone({ ...NOTHING_NEWER, refused });
     await boot().run();
-    expect({ last: updateStatusText(world.statuses.at(-1)!), reloads: world.reloads }).toEqual({ last: says, reloads: [] });
+    expect({ line: line(), reloads: world.reloads }).toEqual({ line: Option.some(says), reloads: [] });
   });
 
   test("each return to the front checks again, and finds a version published meanwhile", async () => {
-    const { world, boot } = phone({ offered: undefined });
+    const { world, boot } = phone(NOTHING_NEWER);
     const updater = boot();
     await updater.run();
-    world.offered = "new";
+    world.maybeOffered = Option.some("new");
     await updater.run();
     expect(world.reloads).toEqual(["new"]);
   });
 
   test("calls made while one runs join it", async () => {
-    const { world, boot } = phone({ offered: "new" });
+    const { world, boot } = phone(offering("new"));
     const updater = boot();
     await Promise.all([updater.run(), updater.run(), updater.run()]);
     expect({ downloads: world.downloads, reloads: world.reloads }).toEqual({ downloads: 1, reloads: ["new"] });
@@ -67,7 +99,7 @@ describe("the app updates itself", () => {
 
 describe("it never restarts while something holds it", () => {
   test("it waits, says so, and restarts when the last hold is released", async () => {
-    const { world, boot, kinds } = phone({ offered: "new" });
+    const { world, boot, kinds } = phone(offering("new"));
     const request = world.holds.take(), form = world.holds.take();
     await boot().run();
     expect(kinds()).toEqual(["checking", "downloading", "waiting"]);
@@ -80,18 +112,19 @@ describe("it never restarts while something holds it", () => {
   });
 
   test("a hold taken while the restart is being written down still stops it, and its release still lets it happen once", async () => {
-    const { world, boot, kinds } = phone({ offered: "new" });
-    let late: { release(): void } | undefined;
-    world.duringSave = () => { late = world.holds.take(); };
+    const { world, boot, last } = phone(offering("new"));
+    const late: Array<{ release(): void }> = [];
+    world.duringSave = () => { late.push(world.holds.take()); };
     await boot().run();
-    expect({ reloads: world.reloads, last: kinds().at(-1) }).toEqual({ reloads: [], last: "waiting" });
-    late!.release();
+    expect({ reloads: world.reloads, last: last() }).toEqual({ reloads: [], last: Option.some({ kind: "waiting" }) });
+    expect(late.length).toBe(1);
+    for (const hold of late) hold.release();
     await settle();
     expect(world.reloads).toEqual(["new"]);
   });
 
   test("checks made while it waits download nothing again and restart nothing", async () => {
-    const { world, boot } = phone({ offered: "new" });
+    const { world, boot } = phone(offering("new"));
     const hold = world.holds.take();
     const updater = boot();
     for (let i = 0; i < 5; i++) await updater.run();
@@ -102,7 +135,7 @@ describe("it never restarts while something holds it", () => {
   });
 
   test("releasing a hold twice, or one nobody waits for, restarts nothing", async () => {
-    const { world, boot } = phone({ offered: undefined });
+    const { world, boot } = phone(NOTHING_NEWER);
     const first = world.holds.take(), second = world.holds.take();
     await boot().run();
     first.release();
@@ -124,31 +157,31 @@ describe("it never restarts while something holds it", () => {
 
 describe("it never loops", () => {
   test("an update that fails to launch is restarted into once, however many launches and returns follow", async () => {
-    const { world, boot, kinds } = phone({ offered: "broken" });
+    const { world, boot, last } = phone(offering("broken"));
     for (let launch = 0; launch < 10; launch++) {
       const updater = boot();
       await updater.run();
       if (launch > 0) await updater.run();
     }
     expect(world.reloads).toEqual(["broken"]);
-    expect(kinds().at(-1)).toBe("triedBefore");
+    expect(last()).toEqual(Option.some({ kind: "triedBefore" }));
   });
 
   test("the version after a broken one is still taken", async () => {
-    const { world, boot } = phone({ offered: "fixed", restarted: ["broken"] });
+    const { world, boot } = phone({ ...offering("fixed"), restarted: ["broken"] });
     await boot().run();
     expect({ reloads: world.reloads, restarted: world.restarted }).toEqual({ reloads: ["fixed"], restarted: ["fixed", "broken"] });
   });
 
   test("a restart that can't be written down first is not made", async () => {
-    const { world, boot, kinds } = phone({ offered: "new" });
+    const { world, boot, last } = phone(offering("new"));
     world.saveFails = true;
     await boot().run();
-    expect({ reloads: world.reloads, last: kinds().at(-1) }).toEqual({ reloads: [], last: "failed" });
+    expect({ reloads: world.reloads, last: last() }).toEqual({ reloads: [], last: Option.some({ kind: "failed", step: "restart", noConnection: false }) });
   });
 
   test("a restart that fails is not repeated by later checks or releases", async () => {
-    const { world, boot } = phone({ offered: "new" });
+    const { world, boot } = phone(offering("new"));
     world.reloadFails = true;
     const updater = boot();
     await updater.run();
@@ -160,26 +193,26 @@ describe("it never loops", () => {
   });
 
   test("only the latest restarts are kept, the newest first", async () => {
-    const { world, boot } = phone({ offered: "new", restarted: Array.from({ length: 30 }, (_, i) => `u${i}`) });
+    const { world, boot } = phone({ ...offering("new"), restarted: Array.from({ length: 30 }, (_, i) => `u${i}`) });
     await boot().run();
-    expect({ first: world.restarted[0], kept: world.restarted.length }).toEqual({ first: "new", kept: 20 });
+    expect({ first: world.restarted.slice(0, 2), kept: world.restarted.length }).toEqual({ first: ["new", "u0"], kept: 20 });
   });
 });
 
 describe("a failed check or download changes nothing but the line", () => {
   test.each([
-    { name: "offline", set: { checkFails: "Unable to resolve host \"u.expo.dev\"" }, failed: { step: "check", noConnection: true }, line: "Offline" },
-    { name: "a check the server refuses", set: { checkFails: "HTTP response error 503" }, failed: { step: "check", noConnection: false }, line: "Check failed" },
-    { name: "a download that breaks off", set: { fetchFails: "unexpected end of stream" }, failed: { step: "download", noConnection: false }, line: "Download failed" },
-    { name: "a download that loses the network", set: { fetchFails: "Network is unreachable" }, failed: { step: "download", noConnection: true }, line: "Offline" },
-    { name: "a download with nothing in it", set: { downloads_ok: false }, failed: { step: "download", noConnection: false }, line: "Download failed" },
+    { name: "offline", set: { maybeCheckError: Option.some("Unable to resolve host \"u.expo.dev\"") }, failed: { step: "check", noConnection: true }, line: "Offline" },
+    { name: "a check the server refuses", set: { maybeCheckError: Option.some("HTTP response error 503") }, failed: { step: "check", noConnection: false }, line: "Check failed" },
+    { name: "a download that breaks off", set: { maybeFetchError: Option.some("unexpected end of stream") }, failed: { step: "download", noConnection: false }, line: "Download failed" },
+    { name: "a download that loses the network", set: { maybeFetchError: Option.some("Network is unreachable") }, failed: { step: "download", noConnection: true }, line: "Offline" },
+    { name: "a download with nothing in it", set: { downloadsNothing: true }, failed: { step: "download", noConnection: false }, line: "Download failed" },
   ])("$name", async ({ set, failed, line }) => {
-    const { world, boot } = phone({ offered: "new" });
+    const { world, boot, last, line: shown } = phone(offering("new"));
     Object.assign(world, set);
     await boot().run();
-    expect({ last: world.statuses.at(-1), reloads: world.reloads, restarted: world.restarted }).toEqual({ last: { kind: "failed", ...failed } as UpdateStatus, reloads: [], restarted: [] });
-    expect(updateStatusText(world.statuses.at(-1)!)).toBe(line);
-    Object.assign(world, { checkFails: undefined, fetchFails: undefined, downloads_ok: true });
+    expect<unknown>({ last: last(), reloads: world.reloads, restarted: world.restarted }).toEqual({ last: Option.some({ kind: "failed", ...failed }), reloads: [], restarted: [] });
+    expect(shown()).toEqual(Option.some(line));
+    Object.assign(world, { maybeCheckError: Option.none(), maybeFetchError: Option.none(), downloadsNothing: false });
     await boot().run();
     expect(world.reloads).toEqual(["new"]);
   });
@@ -200,20 +233,30 @@ describe("whether a failure says there is no connection", () => {
   });
 });
 
-test("a finished check is named for the check-in, and one still going is not", () => {
-  expect([
-    { kind: "notChecked" }, { kind: "checking" }, { kind: "downloading" }, { kind: "restarting" }, { kind: "waiting" }, { kind: "upToDate" },
-    { kind: "triedBefore" }, { kind: "notTaken", why: "failedHereBefore" }, { kind: "failed", step: "check", noConnection: false }, { kind: "failed", step: "download", noConnection: true },
-  ].map((status) => finishedCheckOf(status as UpdateStatus))).toEqual([
-    undefined, undefined, undefined, undefined, "waiting", "upToDate", "triedBefore", "failedHereBefore", "checkFailed", "offline",
-  ]);
-});
+interface Said {
+  readonly status: UpdateStatus;
+  /** What the version line says, and what the device's check-in names. */
+  readonly maybeLine: Option.Option<string>;
+  readonly maybeOutcome: Option.Option<string>;
+}
+const going = (status: UpdateStatus, line: string): Said => ({ status, maybeLine: Option.some(line), maybeOutcome: Option.none() });
+const ended = (status: UpdateStatus, line: string, outcome: string): Said => ({ status, maybeLine: Option.some(line), maybeOutcome: Option.some(outcome) });
 
-test("the line says each state in words", () => {
-  expect([
-    { kind: "notChecked" }, { kind: "checking" }, { kind: "downloading" }, { kind: "waiting" }, { kind: "restarting" }, { kind: "upToDate" }, { kind: "triedBefore" },
-    { kind: "notTaken", why: "failedHereBefore" }, { kind: "notTaken", why: "refusedByThisBuild" }, { kind: "notTaken", why: "rollBack" }, { kind: "failed", step: "restart", noConnection: false },
-  ].map((status) => updateStatusText(status as UpdateStatus))).toEqual([
-    undefined, "Checking", "Downloading", "Update ready", "Restarting", "Up to date", "Update failed", "Update failed", "Update refused", "Rollback ready", "Restart failed",
-  ]);
+test.each<Said>([
+  { status: { kind: "notChecked" }, maybeLine: Option.none(), maybeOutcome: Option.none() },
+  going({ kind: "checking" }, "Checking"),
+  going({ kind: "downloading" }, "Downloading"),
+  going({ kind: "restarting" }, "Restarting"),
+  ended({ kind: "waiting" }, "Update ready", "waiting"),
+  ended({ kind: "upToDate" }, "Up to date", "upToDate"),
+  ended({ kind: "triedBefore" }, "Update failed", "triedBefore"),
+  ended({ kind: "notTaken", why: "failedHereBefore" }, "Update failed", "failedHereBefore"),
+  ended({ kind: "notTaken", why: "refusedByThisBuild" }, "Update refused", "refusedByThisBuild"),
+  ended({ kind: "notTaken", why: "rollBack" }, "Rollback ready", "rollBack"),
+  ended({ kind: "failed", step: "check", noConnection: false }, "Check failed", "checkFailed"),
+  ended({ kind: "failed", step: "restart", noConnection: false }, "Restart failed", "restartFailed"),
+  ended({ kind: "failed", step: "download", noConnection: true }, "Offline", "offline"),
+])("the line says $status in words, and a finished check is named for the check-in", ({ status, maybeLine, maybeOutcome }) => {
+  expect(getUpdateText(status)).toEqual(maybeLine);
+  expect(getFinishedCheck(status)).toEqual(maybeOutcome);
 });

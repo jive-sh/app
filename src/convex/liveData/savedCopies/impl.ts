@@ -1,7 +1,7 @@
-import { convexToJson, jsonToConvex, type JSONValue } from "convex/values";
+
 import { Effect, Layer, Option, pipe, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence/KeyValueStore";
-import type { Value } from "../../functions";
+import { valueJson } from "../../valueJson";
 import resultShapes from "../resultShapes.json";
 import { SavedCopies, type CopyName, type ISavedCopies, type Owner } from "./interface";
 
@@ -9,7 +9,7 @@ const OWNER_KEY = "owner";
 
 const SavedOwner = Schema.fromJsonString(Schema.Struct({ username: Schema.String, createdAt: Schema.Number }));
 /** `shape` is the query's result type when the copy was saved (`resultShapes.json`). */
-const SavedCopy = Schema.fromJsonString(Schema.Struct({ shape: Schema.String, value: Schema.Json }));
+const SavedCopy = Schema.fromJsonString(Schema.Struct({ shape: Schema.String, value: Schema.Unknown }));
 
 /** None for a query this version doesn't know, whose copies are neither saved nor read. */
 const shapes = new Map<string, string>(Object.entries(resultShapes));
@@ -25,7 +25,7 @@ const serverKey = (owner: Owner, server: string) => `${ownerKey(owner)}${segment
 /** The session token is an argument of many queries and never part of a key. */
 function keyOf(owner: Owner, { server, query, args }: CopyName): string {
   const { sessionToken: _, ...named } = args;
-  return `${serverKey(owner, server)}${segment(query)}/${segment(JSON.stringify(convexToJson(named)))}`;
+  return `${serverKey(owner, server)}${segment(query)}/${segment(JSON.stringify(valueJson.write(named)))}`;
 }
 
 const ignoringFailure = <A, E>(effect: Effect.Effect<A, E>) => Effect.asVoid(Effect.option(effect));
@@ -55,16 +55,16 @@ class SavedCopiesImpl implements ISavedCopies {
     const maybeCopy = pipe(
       yield* this.decoded(keyOf(this.maybeOwner.value, name), SavedCopy),
       Option.filter(({ shape }) => Option.contains(maybeShape, shape)),
-      Option.map(({ value }): Value => jsonToConvex(value as JSONValue)),
+      Option.map(({ value }) => valueJson.read(value)),
     );
     if (Option.isNone(maybeCopy)) yield* this.remove(name);
     return maybeCopy;
   }
 
-  *save(name: CopyName, value: Value) {
+  *save(name: CopyName, value: unknown) {
     const maybeShape = getResultShape(name.query);
     if (Option.isNone(this.maybeOwner) || Option.isNone(maybeShape)) return;
-    const saved = JSON.stringify({ shape: maybeShape.value, value: convexToJson(value) });
+    const saved = JSON.stringify({ shape: maybeShape.value, value: valueJson.write(value) });
     // An older copy must not outlive a newer one that didn't fit.
     yield* pipe(
       this.store.set(keyOf(this.maybeOwner.value, name), saved),
@@ -80,7 +80,8 @@ class SavedCopiesImpl implements ISavedCopies {
     if (Option.isNone(this.maybeOwner)) return [];
     const folder = ownerKey(this.maybeOwner.value);
     const keys = yield* pipe(Effect.option(this.store.keys), Effect.map(Option.getOrElse(() => [])));
-    return [...new Set(keys.filter((key) => key.startsWith(folder)).map((key) => partOf(key.slice(folder.length).split("/")[0])))];
+    // A key's first part under its account names the server.
+    return [...new Set(keys.filter((key) => key.startsWith(folder)).map((key) => partOf(key.slice(folder.length).replace(/\/.*$/s, ""))))];
   }
 
   *removeServer(server: string) {

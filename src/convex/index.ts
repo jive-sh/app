@@ -3,13 +3,13 @@ import { Effect, Layer, ManagedRuntime, Option, pipe, Schema } from "effect";
 import { isOrganizationRefused, isSessionEnded, Problem } from "../problem";
 import { serverWithoutRenewal } from "../server";
 import type { Organization } from "../session";
-import { endSession, onSessionChanged, readSessionToken } from "../sessionState";
+import { endSession, getSessionToken, onSessionChanged } from "../sessionState";
 import { toAccessTokenAnswer, type AccessToken, type AccessTokenAnswer, type RequestAccessToken } from "./accessToken";
 import { DiagramClient } from "./diagramClient";
 import { AccessTokenRefused, AccessTokenUnreachable, NoSession } from "./errors";
 import { JIVE } from "./coreServer";
 import { readOnce } from "./liveServer";
-import { ConvexError, getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType, type Value } from "./functions";
+import { ConvexError, getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "./functions";
 import { deviceStore } from "./liveData/deviceStore";
 import { LiveDataLive } from "./liveData/impl";
 import { AnswerListener, LiveData } from "./liveData/interface";
@@ -33,7 +33,7 @@ function* loseServer(name: string): Effect.fn.Return<void> {
 const ListedOrganizations = Schema.Array(Schema.Struct({ name: Schema.String }));
 
 /** Loses every organization that Jive's server no longer lists for this account. */
-function* keepOnlyListed(answer: Value): Effect.fn.Return<void> {
+function* keepOnlyListed(answer: unknown): Effect.fn.Return<void> {
   const maybeListed = Schema.decodeUnknownOption(ListedOrganizations)(answer);
   if (Option.isNone(maybeListed)) return;
   const listed = new Set(maybeListed.value.map(({ name }) => organizationServerName(name)));
@@ -47,7 +47,7 @@ const AnswerListenerLive: Layer.Layer<AnswerListener> = Layer.succeed(AnswerList
   },
   /** An ended session closes the app, whichever query heard of it. */
   *failed({ error, args: { sessionToken } }) {
-    if (typeof sessionToken === "string" && isSessionEnded(error)) yield* Effect.sync(() => void endSession(sessionToken));
+    if (typeof sessionToken === "string" && isSessionEnded(error)) yield* Effect.sync(() => { endSession(sessionToken); });
   },
 });
 
@@ -55,7 +55,7 @@ const organizationToken = makeFunctionReference<"action", { sessionToken: string
 
 /** One request for a token. Asking isn't a use of the session, as a poll isn't, so it doesn't renew it. */
 function* requestToken(address: ServerAddress): ReturnType<RequestAccessToken> {
-  const maybeSessionToken = Option.fromUndefinedOr(yield* Effect.promise(() => readSessionToken()));
+  const maybeSessionToken = yield* Effect.promise(getSessionToken);
   if (Option.isNone(maybeSessionToken)) return yield* Effect.fail(new NoSession());
   const sessionToken = maybeSessionToken.value;
   const ask = (run: () => Promise<AccessToken>, isRefusal: (cause: unknown) => boolean) => Effect.tryPromise({
@@ -97,9 +97,9 @@ onSessionChanged(() => Effect.runSync(Effect.gen(function* () {
 
 type OrganizationAddress = Pick<Organization, "name" | "convexServer">;
 
-const getAddress = ({ name, convexServer }: OrganizationAddress): Option.Option<ServerAddress> => pipe(
-  Option.fromNullishOr(convexServer),
-  Option.map(({ url }) => ServerAddress.Organization({ organization: name, url })),
+const getAddress = (organization: OrganizationAddress): Option.Option<ServerAddress> => pipe(
+  Option.fromNullishOr(organization.convexServer),
+  Option.map(({ url }) => ServerAddress.Organization({ organization: organization.name, url })),
 );
 
 const signedInServerAt = (address: ServerAddress): SignedInServer => Effect.runSync(Effect.gen(() => signedInServers.get(address)));

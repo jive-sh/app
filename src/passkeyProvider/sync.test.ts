@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Option } from "effect";
 import { base64UrlToBytes } from "./bytes";
 import type {
   CachedOrganization,
@@ -15,12 +16,12 @@ import {
   diffPasskeyIdentities,
   extractCachedOrganizations,
   formatPasskeyDisplayName,
-  parseRecordIdentifier,
+  readRecordIdentifier,
   type OrgServerPasskey,
 } from "./sync";
 
 function makeMemoryBridge(supported = true) {
-  let session: { sessionToken: string; serverUrl: string } | undefined;
+  let maybeSession = Option.none<{ readonly sessionToken: string; readonly serverUrl: string }>();
   let organizations: ReadonlyArray<CachedOrganization> = [];
   let passkeys: ReadonlyArray<ProviderPasskeyIdentity> = [];
   let clearCount = 0;
@@ -29,17 +30,17 @@ function makeMemoryBridge(supported = true) {
     isSupported: supported,
     canCheckProviderStatus: supported,
     canOpenProviderSettings: supported,
-    async syncSession(input) { session = input; },
+    async syncSession(input) { maybeSession = Option.some(input); },
     async syncOrganizations(orgs) { organizations = orgs; },
     async syncPasskeys(ids) { passkeys = ids; },
     async clearAll() {
       clearCount++;
-      session = undefined;
+      maybeSession = Option.none();
       organizations = [];
       passkeys = [];
     },
     async getProviderState() {
-      return { enabled: supported, supportsIncrementalUpdates: true, supported };
+      return { enabled: supported, supportsIncrementalUpdates: true, maybeSupported: Option.some(supported) };
     },
     async getProviderStatus() {
       return supported ? "enabled" : "unavailable";
@@ -51,17 +52,18 @@ function makeMemoryBridge(supported = true) {
 
   return {
     bridge,
-    snapshot: () => ({ session, organizations, passkeys, clearCount }),
+    snapshot: () => ({ maybeSession, organizations, passkeys, clearCount }),
   };
 }
 
 describe("organization and identity formatting", () => {
   test("extractCachedOrganizations filters orgs without Convex URLs, trims trailing slashes, and sorts", () => {
     const result = extractCachedOrganizations([
-      { name: "zeta", convexServer: { url: "https://zeta.convex.cloud///" } },
-      { name: "no-server", convexServer: null },
-      { name: "blank-url", convexServer: { url: "   " } },
-      { name: "alpha", convexServer: { url: "https://alpha.convex.cloud/" } },
+      { name: "zeta", maybeServerUrl: Option.some("https://zeta.convex.cloud///") },
+      { name: "no-server", maybeServerUrl: Option.none() },
+      { name: "blank-url", maybeServerUrl: Option.some("   ") },
+      { name: "  ", maybeServerUrl: Option.some("https://nameless.convex.cloud") },
+      { name: "alpha", maybeServerUrl: Option.some(" https://alpha.convex.cloud/ ") },
     ]);
     expect(result).toEqual([
       { name: "alpha", convexUrl: "https://alpha.convex.cloud" },
@@ -76,10 +78,8 @@ describe("organization and identity formatting", () => {
 
     const recordId = buildRecordIdentifier("jive-sh", "cred-abc");
     expect(recordId).toBe("jive-sh:cred-abc");
-    expect(parseRecordIdentifier(recordId)).toEqual({ organization: "jive-sh", credentialId: "cred-abc" });
-    expect(parseRecordIdentifier("missing-separator")).toBeUndefined();
-    expect(parseRecordIdentifier(":leading")).toBeUndefined();
-    expect(parseRecordIdentifier("trailing:")).toBeUndefined();
+    expect(readRecordIdentifier(recordId)).toEqual(Option.some({ organization: "jive-sh", credentialId: "cred-abc" }));
+    for (const other of ["missing-separator", ":leading", "trailing:"]) expect(readRecordIdentifier(other)).toEqual(Option.none());
 
     const identities = buildPasskeyIdentities([
       {
@@ -171,9 +171,9 @@ describe("createPasskeyProviderSync", () => {
     const outcome = await sync.syncAll({
       sessionToken: "sess-1",
       organizations: [
-        { name: "jive-sh", convexServer: { url: "https://jive-sh.convex.cloud" } },
-        { name: "broken", convexServer: { url: "https://broken.convex.cloud" } },
-        { name: "no-convex", convexServer: null },
+        { name: "jive-sh", maybeServerUrl: Option.some("https://jive-sh.convex.cloud") },
+        { name: "broken", maybeServerUrl: Option.some("https://broken.convex.cloud") },
+        { name: "no-convex", maybeServerUrl: Option.none() },
       ],
     });
 
@@ -183,22 +183,21 @@ describe("createPasskeyProviderSync", () => {
       failedOrganizations: ["broken"],
       aborted: false,
     });
-    expect(mem.snapshot().session).toEqual({ sessionToken: "sess-1", serverUrl: "https://server.jive.sh" });
+    expect(mem.snapshot().maybeSession).toEqual(Option.some({ sessionToken: "sess-1", serverUrl: "https://server.jive.sh" }));
     expect(mem.snapshot().organizations.map((o) => o.name)).toEqual(["broken", "jive-sh"]);
-    expect(mem.snapshot().passkeys).toHaveLength(1);
-    expect(mem.snapshot().passkeys[0]?.displayName).toBe("Jive (jive-sh)");
+    expect(mem.snapshot().passkeys.map(({ displayName }) => displayName)).toEqual(["Jive (jive-sh)"]);
   });
 
   test("aborts without writing passkeys if session ends mid-flight", async () => {
     const mem = makeMemoryBridge(true);
-    let activeSession: string | undefined = "sess-1";
+    let maybeActiveSession = Option.some("sess-1");
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
       serverUrl: "https://server.jive.sh",
-      isCurrentSession: async (token) => token === activeSession,
+      isCurrentSession: async (token) => Option.contains(maybeActiveSession, token),
       async listOrgPasskeys() {
         // Simulate sign-out occurring while org server queries are in flight.
-        activeSession = undefined;
+        maybeActiveSession = Option.none();
         await mem.bridge.clearAll();
         return [{ credentialId: "late-cred", publicKeySpki: "spki", rpId: "github.com" }];
       },
@@ -206,11 +205,11 @@ describe("createPasskeyProviderSync", () => {
 
     const outcome = await sync.syncAll({
       sessionToken: "sess-1",
-      organizations: [{ name: "jive-sh", convexServer: { url: "https://jive-sh.convex.cloud" } }],
+      organizations: [{ name: "jive-sh", maybeServerUrl: Option.some("https://jive-sh.convex.cloud") }],
     });
 
     expect(outcome.aborted).toBe(true);
-    expect(mem.snapshot().session).toBeUndefined();
+    expect(mem.snapshot().maybeSession).toEqual(Option.none());
     expect(mem.snapshot().passkeys).toEqual([]);
   });
 
@@ -229,7 +228,7 @@ describe("createPasskeyProviderSync", () => {
 
     const outcome = await sync.syncAll({
       sessionToken: "sess-1",
-      organizations: [{ name: "jive-sh", convexServer: { url: "https://jive-sh.convex.cloud" } }],
+      organizations: [{ name: "jive-sh", maybeServerUrl: Option.some("https://jive-sh.convex.cloud") }],
     });
     expect(outcome).toEqual({
       syncedOrganizations: 0,
@@ -244,7 +243,7 @@ describe("createPasskeyProviderSync", () => {
 describe("createPasskeyProviderReporter", () => {
   test("reports enabled/disabled status, deduplicates identical consecutive reports, and re-reports on flips or reset", async () => {
     let status: PasskeyProviderStatus = "disabled";
-    let currentSession: string | undefined = "sess-1";
+    let currentSession = "sess-1";
     const calls: Array<{ sessionToken: string; enabled: boolean }> = [];
 
     const reporter = createPasskeyProviderReporter({
@@ -296,7 +295,7 @@ describe("createPasskeyProviderReporter", () => {
     const calls: Array<{ sessionToken: string; enabled: boolean }> = [];
     let canCheck = true;
     let status: PasskeyProviderStatus = "unsupported-os";
-    let currentSession: string | undefined = "sess-1";
+    const currentSession = "sess-1";
 
     const reporter = createPasskeyProviderReporter({
       bridge: {
@@ -326,6 +325,26 @@ describe("createPasskeyProviderReporter", () => {
     expect(await reporter.checkAndReport("sess-1")).toBe(false);
     expect(await reporter.reportStatus("sess-1", "enabled")).toBe(false);
 
+    expect(calls).toEqual([]);
+  });
+
+  test("reports nothing for a session that ended while the system was asked", async () => {
+    const calls: Array<{ sessionToken: string; enabled: boolean }> = [];
+    let currentSession = "sess-1";
+    const reporter = createPasskeyProviderReporter({
+      bridge: {
+        canCheckProviderStatus: true,
+        async getProviderStatus() {
+          currentSession = "sess-2";
+          return "enabled";
+        },
+      },
+      isCurrentSession: async (token) => token === currentSession,
+      async report(input) {
+        calls.push(input);
+      },
+    });
+    expect(await reporter.checkAndReport("sess-1")).toBe(false);
     expect(calls).toEqual([]);
   });
 
@@ -359,10 +378,7 @@ describe("createPasskeyProviderReporter", () => {
 
   test("deduplicates concurrent identical reports and serializes flipping updates in order", async () => {
     const calls: Array<{ sessionToken: string; enabled: boolean }> = [];
-    let releaseFirst!: () => void;
-    const firstBlocked = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
+    const firstReport = Promise.withResolvers<void>();
 
     const reporter = createPasskeyProviderReporter({
       bridge: {
@@ -373,7 +389,7 @@ describe("createPasskeyProviderReporter", () => {
       },
       isCurrentSession: async () => true,
       async report(input) {
-        if (calls.length === 0) await firstBlocked;
+        if (calls.length === 0) await firstReport.promise;
         calls.push(input);
       },
     });
@@ -381,7 +397,7 @@ describe("createPasskeyProviderReporter", () => {
     const first = reporter.reportStatus("sess-1", "disabled");
     const duplicate = reporter.reportStatus("sess-1", "disabled");
     const flip = reporter.reportStatus("sess-1", "enabled");
-    releaseFirst();
+    firstReport.resolve();
 
     expect(await Promise.all([first, duplicate, flip])).toEqual([true, false, true]);
     expect(calls).toEqual([

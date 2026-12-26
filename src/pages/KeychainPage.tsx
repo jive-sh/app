@@ -1,4 +1,5 @@
 import { api } from "@jive-sh/server-client";
+import { Option } from "effect";
 import { useState } from "react";
 import { useLiveQuery, useLiveSession } from "../liveQueries";
 import { useHoldRestart } from "../appUpdate";
@@ -87,7 +88,7 @@ export function KeychainPage() {
             <Dim>{passkeyText({ passkey, now: Date.now() })}</Dim>
             {removing?.passkeyId === passkey.passkeyId ? (
               <>
-                {removing.endsSessions.length === 0 ? null : <Dim>Signs out: {removing.endsSessions.map((device) => device.name ?? "unknown").join(", ")}</Dim>}
+                {removing.endsSessions.length === 0 ? null : <Dim>Signs out: {removing.endsSessions.map(({ maybeName }) => Option.getOrElse(maybeName, () => "unknown")).join(", ")}</Dim>}
                 <RowActions>
                   <RowAction label={`Remove ${name} for good`} onPress={() => void change(rest, () => removePasskey(removing))}>Remove</RowAction>
                   <RowAction onPress={() => setState(rest)}>Cancel</RowAction>

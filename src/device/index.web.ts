@@ -1,4 +1,5 @@
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import { Option } from "effect";
 import type { DeviceCredentials } from "./interface";
 
 const TOKEN_KEY = "jive.session.token";
@@ -9,12 +10,12 @@ const EXPIRY_KEY = "jive.session.expiresAt";
  * not ride along in a cookie, and it should not outlive the tab.
  */
 export const deviceCredentials: DeviceCredentials = {
-  async readStoredToken() {
+  async getStoredToken() {
     try {
-      return sessionStorage.getItem(TOKEN_KEY) ?? undefined;
+      return Option.fromNullOr(sessionStorage.getItem(TOKEN_KEY));
     } catch {
-      // Private browsing and blocked storage throw rather than returning null.
-      return undefined;
+      // Private browsing and blocked storage throw. Nothing was ever kept there, so nobody is signed in.
+      return Option.none();
     }
   },
   async storeToken(token) {
@@ -33,10 +34,16 @@ export const deviceCredentials: DeviceCredentials = {
   },
   async storeSessionExpiry(expiresAt) {
     try {
-      if (expiresAt === undefined) sessionStorage.removeItem(EXPIRY_KEY);
-      else sessionStorage.setItem(EXPIRY_KEY, String(expiresAt));
+      sessionStorage.setItem(EXPIRY_KEY, String(expiresAt));
     } catch {
       // An unavailable session store is already treated as signed out.
+    }
+  },
+  async forgetSessionExpiry() {
+    try {
+      sessionStorage.removeItem(EXPIRY_KEY);
+    } catch {
+      // Nothing stored.
     }
   },
   createPasskey: (optionsJSON) => startRegistration({ optionsJSON }),

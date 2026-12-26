@@ -1,6 +1,7 @@
 import { createHash, generateKeyPairSync, sign, verify } from "node:crypto";
 import { describe, expect, test } from "bun:test";
-import { base64ToBytes, base64UrlToBytes, bytesToBase64, bytesToBase64Url, equalBytes, utf8ToBytes } from "./bytes";
+import { Option, Schema } from "effect";
+import { base64ToBytes, base64UrlToBytes, byteAt, bytesToBase64, bytesToBase64Url, equalBytes, utf8ToBytes } from "./bytes";
 import {
   buildAssertionAuthenticatorData,
   buildAssertionSignedBytes,
@@ -20,6 +21,18 @@ import {
 } from "./webauthn";
 
 const sha256 = (bytes: Uint8Array): Uint8Array => new Uint8Array(createHash("sha256").update(bytes).digest());
+/** The bytes from `start` on, as many as are expected there. */
+const at = (bytes: Uint8Array, start: number, length = 1): ReadonlyArray<number> => Array.from(bytes.subarray(start, start + length));
+
+const Response = Schema.fromJsonString(Schema.Struct({
+  id: Schema.String,
+  type: Schema.String,
+  response: Schema.Record(Schema.String, Schema.Unknown),
+}));
+const readResponse = (json: string) => {
+  const { id, type, response } = Schema.decodeUnknownSync(Response)(json);
+  return { id, type, response, bytesOf: (name: string) => base64UrlToBytes(String(response[name])) };
+};
 
 describe("base64 and base64url codecs", () => {
   test("round-trips empty and arbitrary byte lengths without padding in base64url", () => {
@@ -38,7 +51,7 @@ describe("base64 and base64url codecs", () => {
 
   test("rejects malformed base64 lengths and characters", () => {
     expect(() => base64UrlToBytes("a")).toThrow();
-    expect(() => base64UrlToBytes("ab$d")).toThrow();
+    expect(() => base64UrlToBytes("ab$d")).toThrow("Invalid base64 character at index 2");
   });
 });
 
@@ -53,18 +66,11 @@ describe("raw ECDSA r||s <-> ASN.1 DER conversion", () => {
     raw[63] = 0x02;
 
     const der = rawEcdsaToDer(raw);
-    expect(der[0]).toBe(0x30);
+    expect(at(der, 0, 2)).toEqual([0x30, der.length - 2]);
     // r TLV: 0x02, 0x21 (33), 0x00, 0x80, ..., 0x01
-    expect(der[2]).toBe(0x02);
-    expect(der[3]).toBe(33);
-    expect(der[4]).toBe(0x00);
-    expect(der[5]).toBe(0x80);
+    expect(at(der, 2, 4)).toEqual([0x02, 33, 0x00, 0x80]);
     // s TLV starts at 2 + 2 + 33 = 37: 0x02, 0x02, 0x01, 0x02
-    expect(der[37]).toBe(0x02);
-    expect(der[38]).toBe(2);
-    expect(der[39]).toBe(0x01);
-    expect(der[40]).toBe(0x02);
-    expect(der[1]).toBe(der.length - 2);
+    expect(at(der, 37, 4)).toEqual([0x02, 2, 0x01, 0x02]);
     expect(equalBytes(derEcdsaToRaw(der), raw)).toBe(true);
   });
 
@@ -101,7 +107,7 @@ describe("WebAuthn attestation, COSE_Key, and assertion payloads", () => {
 
     const cose = coseP256FromSpki(spki);
     // 0xa5 (5-item map), 1:2 (EC2), 3:-7 (ES256), -1:1 (P-256), -2:x(32), -3:y(32)
-    expect(cose[0]).toBe(0xa5);
+    expect(at(cose, 0)).toEqual([0xa5]);
     expect(cose.length).toBe(77);
 
     const credentialId = new Uint8Array(32).fill(0xab);
@@ -110,18 +116,19 @@ describe("WebAuthn attestation, COSE_Key, and assertion payloads", () => {
       credentialId,
       publicKeySpki: spki,
       sha256,
+      backupFlags: false,
     });
     expect(equalBytes(authData.subarray(0, 32), sha256(utf8ToBytes("github.com")))).toBe(true);
-    expect(authData[32]).toBe(FLAG_UP_UV_AT);
+    expect(at(authData, 32)).toEqual([FLAG_UP_UV_AT]);
     expect(Array.from(authData.subarray(33, 37))).toEqual([0, 0, 0, 0]); // counter
     expect(Array.from(authData.subarray(37, 53))).toEqual(new Array(16).fill(0)); // zero AAGUID
-    expect((authData[53]! << 8) | authData[54]!).toBe(32);
+    expect((byteAt(authData, 53) << 8) | byteAt(authData, 54)).toBe(32);
     expect(equalBytes(authData.subarray(55, 87), credentialId)).toBe(true);
     expect(equalBytes(authData.subarray(87), cose)).toBe(true);
 
     const attestation = buildAttestationObject(authData);
     // Begins with CBOR map(3), text("fmt"), text("none"), text("attStmt"), map(0), text("authData"), bstr(...)
-    expect(attestation[0]).toBe(0xa3);
+    expect(at(attestation, 0)).toEqual([0xa3]);
     const asLatin1 = Buffer.from(attestation).toString("latin1");
     expect(asLatin1).toContain("fmt");
     expect(asLatin1).toContain("none");
@@ -137,24 +144,24 @@ describe("WebAuthn attestation, COSE_Key, and assertion payloads", () => {
   });
 
   test("builds assertion authenticatorData, signedBytes, and Android WebAuthn JSON responses", () => {
-    const authData = buildAssertionAuthenticatorData({ rpId: "example.com", sha256 });
+    const authData = buildAssertionAuthenticatorData({ rpId: "example.com", sha256, backupFlags: false });
     expect(authData.length).toBe(37);
-    expect(authData[32]).toBe(FLAG_UP_UV);
+    expect(equalBytes(authData.subarray(0, 32), sha256(utf8ToBytes("example.com")))).toBe(true);
+    expect(at(authData, 32)).toEqual([FLAG_UP_UV]);
 
     const syncedAuthData = buildAssertionAuthenticatorData({ rpId: "example.com", sha256, backupFlags: true });
-    expect(syncedAuthData[32]).toBe(FLAG_UP_UV | FLAG_BE_BS);
+    expect(at(syncedAuthData, 32)).toEqual([FLAG_UP_UV | FLAG_BE_BS]);
 
-    const clientDataJSON = buildClientDataJSON({
-      kind: "get",
-      challengeBase64Url: "dGVzdC1jaGFsbGVuZ2U",
-      origin: "https://example.com",
-    });
-    expect(JSON.parse(new TextDecoder().decode(clientDataJSON))).toEqual({
-      type: "webauthn.get",
-      challenge: "dGVzdC1jaGFsbGVuZ2U",
-      origin: "https://example.com",
-      crossOrigin: false,
-    });
+    const page = {
+      kind: "get" as const, challengeBase64Url: "dGVzdC1jaGFsbGVuZ2U", origin: "https://example.com",
+      crossOrigin: false, maybeAndroidPackageName: Option.none<string>(),
+    };
+    const clientDataJSON = buildClientDataJSON(page);
+    // The site checks the signature over these exact bytes, so their order and their names never change.
+    const signed = `{"type":"webauthn.get","challenge":"dGVzdC1jaGFsbGVuZ2U","origin":"https://example.com","crossOrigin":`;
+    expect(new TextDecoder().decode(clientDataJSON)).toBe(`${signed}false}`);
+    expect(new TextDecoder().decode(buildClientDataJSON({ ...page, crossOrigin: true, maybeAndroidPackageName: Option.some("com.example.app") })))
+      .toBe(`${signed}true,"androidPackageName":"com.example.app"}`);
 
     const clientDataHash = sha256(clientDataJSON);
     const signedBytes = buildAssertionSignedBytes({ authenticatorData: authData, clientDataHash });
@@ -164,17 +171,16 @@ describe("WebAuthn attestation, COSE_Key, and assertion payloads", () => {
 
     const sigDer = rawEcdsaToDer(new Uint8Array(64).fill(0x11));
     const userHandle = utf8ToBytes("jive:acme");
-    const getJson = JSON.parse(buildGetPublicKeyCredentialResponseJson({
+    const signedIn = readResponse(buildGetPublicKeyCredentialResponseJson({
       credentialIdBase64Url: "cred-123",
       clientDataJSON,
       authenticatorData: authData,
       signatureDer: sigDer,
       userHandle,
     }));
-    expect(getJson.id).toBe("cred-123");
-    expect(getJson.type).toBe("public-key");
-    expect(equalBytes(base64UrlToBytes(getJson.response.signature), sigDer)).toBe(true);
-    expect(equalBytes(base64UrlToBytes(getJson.response.userHandle), userHandle)).toBe(true);
+    expect(signedIn).toMatchObject({ id: "cred-123", type: "public-key" });
+    expect(equalBytes(signedIn.bytesOf("signature"), sigDer)).toBe(true);
+    expect(equalBytes(signedIn.bytesOf("userHandle"), userHandle)).toBe(true);
 
     const { publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
     const spki = new Uint8Array(publicKey.export({ type: "spki", format: "der" }));
@@ -183,23 +189,18 @@ describe("WebAuthn attestation, COSE_Key, and assertion payloads", () => {
       credentialId: utf8ToBytes("cred-123"),
       publicKeySpki: spki,
       sha256,
+      backupFlags: false,
     });
     const attestationObject = buildAttestationObject(regAuthData);
-    const createJson = JSON.parse(buildCreatePublicKeyCredentialResponseJson({
+    const created = readResponse(buildCreatePublicKeyCredentialResponseJson({
       credentialIdBase64Url: "cred-123",
-      clientDataJSON: buildClientDataJSON({
-        kind: "create",
-        challengeBase64Url: "dGVzdC1jaGFsbGVuZ2U",
-        origin: "https://example.com",
-      }),
+      clientDataJSON: buildClientDataJSON({ ...page, kind: "create" }),
       authenticatorData: regAuthData,
       attestationObject,
       publicKeySpki: spki,
     }));
-    expect(createJson.id).toBe("cred-123");
-    expect(createJson.response.publicKeyAlgorithm).toBe(-7);
-    expect(createJson.response.transports).toEqual(["internal", "hybrid"]);
-    expect(equalBytes(base64UrlToBytes(createJson.response.attestationObject), attestationObject)).toBe(true);
+    expect(created).toMatchObject({ id: "cred-123", response: { publicKeyAlgorithm: -7, transports: ["internal", "hybrid"] } });
+    expect(equalBytes(created.bytesOf("attestationObject"), attestationObject)).toBe(true);
   });
 
   test("encodes and decodes Convex $bytes wrappers", () => {

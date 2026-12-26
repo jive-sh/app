@@ -30,7 +30,7 @@ function usePerStep<Args extends { step: string }, Answer>(organization: Org, in
 }): StepReads<Answer> {
   const { steps, query, argsOf } = input;
   const reads = useOrganizationQueries(organization, {
-    calls: (steps ?? []).map((step) => ({ query, args: argsOf(step) })), unavailable: WORKFLOWS_UNAVAILABLE,
+    calls: (steps ?? []).map((step) => ({ query, args: argsOf(step), cache: true })), unavailable: WORKFLOWS_UNAVAILABLE,
   });
   const stepsKey = steps?.join(" ");
   return useMemo((): StepReads<Answer> => {

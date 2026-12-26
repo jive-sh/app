@@ -1,5 +1,5 @@
 import { Context, Duration, type Effect, type Option } from "effect";
-import type { Value } from "../functions";
+
 import type { LiveRead } from "../liveRead";
 import type { LiveCall, LiveServer } from "../liveServer";
 import type { CopyName, Owner } from "./savedCopies/interface";
@@ -12,7 +12,7 @@ export interface LiveRequest extends LiveCall {
 
 /** One query and its arguments, shared by every component that reads it. React reads and subscribes synchronously. */
 export interface LiveQuery {
-  read(): LiveRead<Value>;
+  read(): LiveRead<unknown>;
   /** Keeps the query live and calls `changed` with each new answer, until stopped. */
   subscribe(changed: () => void): () => void;
 }
@@ -27,7 +27,7 @@ export interface ILiveData {
   openSession(session: { readonly token: string; readonly owner: Owner }): Effect.fn.Return<void>;
   /** Opens the copies an earlier launch saved, before any server has answered, and names their account. */
   resumeSession(session: { readonly token: string }): Effect.fn.Return<Option.Option<Owner>>;
-  getSavedAnswer(name: CopyName): Effect.fn.Return<Option.Option<Value>>;
+  getSavedAnswer(name: CopyName): Effect.fn.Return<Option.Option<unknown>>;
   /** Deletes every copy, in memory and on the device, and ends every subscription. */
   forget(): Effect.fn.Return<void>;
   /** Every server with a copy here, in memory or saved, those of earlier launches included. */
@@ -44,7 +44,7 @@ export class LiveData extends Context.Service<LiveData, ILiveData>()("LiveData")
 
 /** Hears what servers answer as they answer it, never a saved copy, for what an answer means beyond its own query. */
 export interface IAnswerListener {
-  answered(answer: { readonly server: string; readonly query: string; readonly data: Value }): Effect.fn.Return<void>;
+  answered(answer: { readonly server: string; readonly query: string; readonly data: unknown }): Effect.fn.Return<void>;
   failed(failure: { readonly error: Error; readonly args: LiveCall["args"] }): Effect.fn.Return<void>;
 }
 export class AnswerListener extends Context.Service<AnswerListener, IAnswerListener>()("AnswerListener") {}

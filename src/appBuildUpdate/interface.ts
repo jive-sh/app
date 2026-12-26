@@ -10,7 +10,7 @@ export type BuildUpdate =
     readonly kind: "required";
     readonly runtimeVersion: string;
     /** Opening the new build's download failed, said in plain words; none until a try fails. */
-    readonly downloadProblem: Option.Option<string>;
+    readonly maybeDownloadProblem: Option.Option<string>;
     /** Hands the new build's APK to the browser, which downloads it and opens its download page. */
     readonly download: () => void;
   };

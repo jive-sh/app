@@ -16,14 +16,50 @@ const IOS_EXTENSION_SWIFT_FILES = [
   "CredentialProviderViewController.swift",
 ];
 
+/**
+ * What the plugin works out for one app.
+ *
+ * @typedef {object} PasskeyProviderOptions
+ * @property {string} bundleIdentifier
+ * @property {string} extensionName
+ * @property {string} extensionBundleIdentifier
+ * @property {string} appGroup
+ * @property {string} keychainAccessGroup
+ * @property {string} displayName
+ * @property {string} iosDeploymentTarget
+ * @property {string} macOsDeploymentTarget
+ * @property {string} marketingVersion
+ * @property {string} buildNumber
+ * @property {string} androidServiceName
+ * @property {string} androidActivityName
+ * @property {string} androidCredentialProviderXmlName
+ */
+
+/**
+ * What `app.json` may set beside the plugin's name in place of what the app's own configuration gives.
+ *
+ * @typedef {{ [Name in Exclude<keyof PasskeyProviderOptions, "keychainAccessGroup" | "marketingVersion" | "buildNumber">]?: string }} PasskeyProviderProps
+ */
+
+/**
+ * @param {import("@expo/config-types").ExpoConfig} config
+ * @param {PasskeyProviderProps} props
+ * @returns {PasskeyProviderOptions}
+ */
 function resolvePasskeyProviderOptions(config, props = {}) {
-  const bundleIdentifier = props.bundleIdentifier || config?.ios?.bundleIdentifier || DEFAULT_IOS_BUNDLE_IDENTIFIER;
-  const extensionName = props.extensionName || DEFAULT_EXTENSION_NAME;
-  const extensionBundleIdentifier = props.extensionBundleIdentifier || `${bundleIdentifier}.${extensionName}`;
-  const appGroup = props.appGroup || `group.${bundleIdentifier}`;
-  const displayName = props.displayName || config?.name || "Jive";
-  const marketingVersion = config?.version || "1.0.0";
-  const buildNumber = String(config?.ios?.buildNumber || "1");
+  const { name = "Jive", version: marketingVersion = "1.0.0", ios = {} } = config;
+  const { bundleIdentifier: appIdentifier = DEFAULT_IOS_BUNDLE_IDENTIFIER, buildNumber = "1" } = ios;
+  const { bundleIdentifier = appIdentifier, extensionName = DEFAULT_EXTENSION_NAME } = props;
+  const {
+    extensionBundleIdentifier = `${bundleIdentifier}.${extensionName}`,
+    appGroup = `group.${bundleIdentifier}`,
+    displayName = name,
+    iosDeploymentTarget = DEFAULT_IOS_DEPLOYMENT_TARGET,
+    macOsDeploymentTarget = DEFAULT_MACOS_DEPLOYMENT_TARGET,
+    androidServiceName = ANDROID_SERVICE_NAME,
+    androidActivityName = ANDROID_ACTIVITY_NAME,
+    androidCredentialProviderXmlName = ANDROID_CREDENTIAL_PROVIDER_XML_NAME,
+  } = props;
 
   return {
     bundleIdentifier,
@@ -32,13 +68,13 @@ function resolvePasskeyProviderOptions(config, props = {}) {
     appGroup,
     keychainAccessGroup: `$(AppIdentifierPrefix)${appGroup}`,
     displayName,
-    iosDeploymentTarget: props.iosDeploymentTarget || DEFAULT_IOS_DEPLOYMENT_TARGET,
-    macOsDeploymentTarget: props.macOsDeploymentTarget || DEFAULT_MACOS_DEPLOYMENT_TARGET,
+    iosDeploymentTarget,
+    macOsDeploymentTarget,
     marketingVersion,
-    buildNumber,
-    androidServiceName: props.androidServiceName || ANDROID_SERVICE_NAME,
-    androidActivityName: props.androidActivityName || ANDROID_ACTIVITY_NAME,
-    androidCredentialProviderXmlName: props.androidCredentialProviderXmlName || ANDROID_CREDENTIAL_PROVIDER_XML_NAME,
+    buildNumber: String(buildNumber),
+    androidServiceName,
+    androidActivityName,
+    androidCredentialProviderXmlName,
   };
 }
 

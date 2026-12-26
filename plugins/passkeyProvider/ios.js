@@ -8,20 +8,60 @@ const {
   withInfoPlist,
   withXcodeProject,
 } = require("@expo/config-plugins");
-const plistModule = require("@expo/plist");
-const plist = plistModule.default || plistModule;
+const { default: plist } = require("@expo/plist");
 const { IOS_EXTENSION_SWIFT_FILES } = require("./constants");
 
-function uniquePush(list, value) {
-  const arr = Array.isArray(list) ? [...list] : [];
-  if (!arr.includes(value)) arr.push(value);
-  return arr;
-}
+/** @typedef {import("./constants").PasskeyProviderOptions} PasskeyProviderOptions */
+/** @typedef {import("@expo/config-types").ExpoConfig} ExpoConfig */
+/** @typedef {{ [key: string]: string | number | boolean | ReadonlyArray<string> }} PlistValues */
+
+/** @typedef {{ name: string, buildConfigurationList: string }} NativeTarget */
+/** @typedef {{ uuid: string, pbxNativeTarget: NativeTarget }} Target */
+/** @typedef {{ targetName: string, bundleIdentifier: string, entitlements: PlistValues }} AppExtension */
+/** @typedef {{ eas?: { projectId?: string, build?: { experimental?: { ios?: { appExtensions?: ReadonlyArray<AppExtension> } } } } }} Extra */
+
+/**
+ * The part of an Xcode project (the `xcode` package, which has no types) that adds a target. Each section also holds a
+ * comment for every entry, as a string under `<uuid>_comment`.
+ *
+ * @typedef {object} XcodeProject
+ * @property {() => Record<string, NativeTarget | string>} pbxNativeTargetSection
+ * @property {() => Record<string, { buildConfigurations: ReadonlyArray<{ value: string }> }>} pbxXCConfigurationList
+ * @property {() => Record<string, { buildSettings: Record<string, string> }>} pbxXCBuildConfigurationSection
+ * @property {(files: ReadonlyArray<string>, name: string, path: string) => { uuid: string }} addPbxGroup
+ * @property {(uuid: string, group: string) => void} addToPbxGroup
+ * @property {() => { firstProject: { mainGroup: string } }} getFirstProject
+ * @property {(name: string, type: string, folder: string, bundleIdentifier: string) => Target} addTarget
+ * @property {(files: ReadonlyArray<string>, type: string, name: string, target: string) => void} addBuildPhase
+ */
+
+/**
+ * The list with `value` in it, once.
+ *
+ * @param {ReadonlyArray<string>} list
+ * @param {string} value
+ */
+const withValue = (list, value) => (list.includes(value) ? [...list] : [...list, value]);
+
+/**
+ * The list under `key`, or `fallback` when there is none.
+ *
+ * @param {PlistValues} values
+ * @param {string} key
+ * @param {ReadonlyArray<string>} fallback
+ * @returns {ReadonlyArray<string>}
+ */
+const listAt = (values, key, fallback) => {
+  const value = key in values ? values[key] : fallback;
+  return Array.isArray(value) ? value : fallback;
+};
 
 /**
  * Builds the AutoFill Credential Provider Extension Info.plist dictionary.
  * Declares passkey-only capabilities (`ProvidesPasskeys = YES`, `ProvidesPasswords = NO`,
  * `ShowsConfigurationUI = YES`) and passes App Group + Team ID prefix into the bundle.
+ *
+ * @param {PasskeyProviderOptions} options
  */
 function buildExtensionInfoPlist(options) {
   return {
@@ -50,6 +90,7 @@ function buildExtensionInfoPlist(options) {
   };
 }
 
+/** @param {PasskeyProviderOptions} options */
 function buildExtensionEntitlements(options) {
   return {
     "com.apple.developer.authentication-services.autofill-credential-provider": true,
@@ -58,24 +99,27 @@ function buildExtensionEntitlements(options) {
   };
 }
 
+/**
+ * @param {PlistValues} existing
+ * @param {PasskeyProviderOptions} options
+ */
 function mergeMainAppEntitlements(existing, options) {
-  const next = { ...(existing || {}) };
+  const next = { ...existing };
   next["com.apple.developer.authentication-services.autofill-credential-provider"] = true;
-  next["com.apple.security.application-groups"] = uniquePush(
-    next["com.apple.security.application-groups"],
-    options.appGroup,
-  );
+  next["com.apple.security.application-groups"] = withValue(listAt(existing, "com.apple.security.application-groups", []), options.appGroup);
   // Keep the app's own bundle-identifier keychain group first so expo-secure-store keeps its default group.
-  const existingKeychainGroups = Array.isArray(next["keychain-access-groups"])
-    ? [...next["keychain-access-groups"]]
-    : ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"];
-  next["keychain-access-groups"] = uniquePush(existingKeychainGroups, options.keychainAccessGroup);
+  const keychainGroups = listAt(existing, "keychain-access-groups", ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"]);
+  next["keychain-access-groups"] = withValue(keychainGroups, options.keychainAccessGroup);
   return next;
 }
 
+/**
+ * @param {PlistValues} existing
+ * @param {PasskeyProviderOptions} options
+ */
 function mergeMainAppInfoPlist(existing, options) {
   return {
-    ...(existing || {}),
+    ...existing,
     JiveAppGroupIdentifier: options.appGroup,
     JiveAppIdentifierPrefix: "$(AppIdentifierPrefix)",
   };
@@ -84,27 +128,30 @@ function mergeMainAppInfoPlist(existing, options) {
 /**
  * Registers the extension target and its entitlements under `extra.eas.build.experimental.ios.appExtensions`
  * so EAS Build automatically provisions a matching Bundle ID and Provisioning Profile with the App Group.
+ *
+ * @template {{ extra?: Extra }} Config
+ * @param {Config} config
+ * @param {PasskeyProviderOptions} options
  */
 function mergeEasAppExtensions(config, options) {
-  const extra = { ...(config.extra || {}) };
-  const eas = { ...(extra.eas || {}) };
-  const build = { ...(eas.build || {}) };
-  const experimental = { ...(build.experimental || {}) };
-  const ios = { ...(experimental.ios || {}) };
-  const existingExtensions = Array.isArray(ios.appExtensions) ? [...ios.appExtensions] : [];
+  /** @type {Extra} */
+  const extra = { ...config.extra };
+  const { eas = {} } = extra;
+  const { build = {} } = eas;
+  const { experimental = {} } = build;
+  const { ios = {} } = experimental;
+  const { appExtensions = [] } = ios;
 
-  const extensionSpec = {
+  const extension = {
     targetName: options.extensionName,
     bundleIdentifier: options.extensionBundleIdentifier,
     entitlements: buildExtensionEntitlements(options),
   };
-
-  const existingIndex = existingExtensions.findIndex((ext) => ext?.targetName === options.extensionName);
-  if (existingIndex >= 0) {
-    existingExtensions[existingIndex] = extensionSpec;
-  } else {
-    existingExtensions.push(extensionSpec);
-  }
+  /** @param {AppExtension} other */
+  const isThisOne = (other) => other.targetName === options.extensionName;
+  const existingExtensions = appExtensions.some(isThisOne)
+    ? appExtensions.map((other) => (isThisOne(other) ? extension : other))
+    : [...appExtensions, extension];
 
   return {
     ...config,
@@ -127,31 +174,35 @@ function mergeEasAppExtensions(config, options) {
   };
 }
 
-function findExistingNativeTarget(xcodeProject, targetName) {
-  const nativeTargets = xcodeProject.pbxNativeTargetSection() || {};
-  for (const [uuid, target] of Object.entries(nativeTargets)) {
-    if (uuid.endsWith("_comment") || !target || typeof target !== "object") continue;
-    const rawName = String(target.name || "").replace(/^"|"$/g, "");
-    if (rawName === targetName) {
-      return { uuid, pbxNativeTarget: target };
-    }
-  }
-  return null;
+/**
+ * The project's targets of that name: the one this plugin added before, or none.
+ *
+ * @param {XcodeProject} xcodeProject
+ * @param {string} targetName
+ * @returns {Array<Target>}
+ */
+function findNativeTargets(xcodeProject, targetName) {
+  return Object.entries(xcodeProject.pbxNativeTargetSection()).flatMap(([uuid, target]) => {
+    if (typeof target === "string") return [];
+    return target.name.replace(/^"|"$/g, "") === targetName ? [{ uuid, pbxNativeTarget: target }] : [];
+  });
 }
 
+/**
+ * @param {XcodeProject} xcodeProject
+ * @param {Target} target
+ * @param {PasskeyProviderOptions} options
+ */
 function configureExtensionBuildSettings(xcodeProject, target, options) {
-  const configLists = xcodeProject.pbxXCConfigurationList() || {};
-  const buildConfigs = xcodeProject.pbxXCBuildConfigurationSection() || {};
-  const listEntry = configLists[target.pbxNativeTarget.buildConfigurationList];
-  if (!listEntry || !Array.isArray(listEntry.buildConfigurations)) return;
+  const buildConfigs = xcodeProject.pbxXCBuildConfigurationSection();
+  const listId = target.pbxNativeTarget.buildConfigurationList;
+  const { buildConfigurations } = xcodeProject.pbxXCConfigurationList()[listId];
 
   const infoPlistPath = `"${options.extensionName}/${options.extensionName}-Info.plist"`;
   const entitlementsPath = `"${options.extensionName}/${options.extensionName}.entitlements"`;
 
-  for (const ref of listEntry.buildConfigurations) {
-    const cfg = buildConfigs[ref.value];
-    if (!cfg || !cfg.buildSettings) continue;
-    Object.assign(cfg.buildSettings, {
+  for (const reference of buildConfigurations) {
+    Object.assign(buildConfigs[reference.value].buildSettings, {
       APPLICATION_EXTENSION_API_ONLY: "YES",
       CODE_SIGN_ENTITLEMENTS: entitlementsPath,
       CURRENT_PROJECT_VERSION: `"${options.buildNumber}"`,
@@ -173,11 +224,15 @@ function configureExtensionBuildSettings(xcodeProject, target, options) {
 /**
  * Adds the `JiveCredentialProvider` AutoFill Credential Provider Extension target, source files,
  * frameworks, and iOS 17+ / macOS 14+ / Mac Catalyst build settings to the generated Xcode project.
+ *
+ * @template {XcodeProject} Project
+ * @param {Project} xcodeProject
+ * @param {PasskeyProviderOptions} options
  */
 function configureXcodeProject(xcodeProject, options, sourceFiles = IOS_EXTENSION_SWIFT_FILES) {
-  const existing = findExistingNativeTarget(xcodeProject, options.extensionName);
-  if (existing) {
-    configureExtensionBuildSettings(xcodeProject, existing, options);
+  const existing = findNativeTargets(xcodeProject, options.extensionName);
+  if (existing.length > 0) {
+    for (const target of existing) configureExtensionBuildSettings(xcodeProject, target, options);
     return xcodeProject;
   }
 
@@ -210,6 +265,10 @@ function configureXcodeProject(xcodeProject, options, sourceFiles = IOS_EXTENSIO
   return xcodeProject;
 }
 
+/**
+ * @param {string} iosProjectRoot
+ * @param {PasskeyProviderOptions} options
+ */
 function writeExtensionFilesToIosProject(iosProjectRoot, options, sourceDir = path.join(__dirname, "ios")) {
   const targetDir = path.join(iosProjectRoot, options.extensionName);
   fs.mkdirSync(targetDir, { recursive: true });
@@ -225,6 +284,10 @@ function writeExtensionFilesToIosProject(iosProjectRoot, options, sourceDir = pa
   fs.writeFileSync(path.join(targetDir, `${options.extensionName}.entitlements`), `${entitlementsContent}\n`, "utf8");
 }
 
+/**
+ * @param {ExpoConfig} config
+ * @param {PasskeyProviderOptions} options
+ */
 function withIosPasskeyProvider(config, options) {
   config = mergeEasAppExtensions(config, options);
 

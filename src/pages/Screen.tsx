@@ -1,8 +1,9 @@
+import { Option } from "effect";
 import Constants from "expo-constants";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { AccessibilityInfo, Keyboard, Platform, requireNativeComponent, StatusBar, UIManager, View, type ScrollView as NativeScrollView, type ViewProps } from "react-native";
 import { useBuildUpdate } from "../appBuildUpdate";
-import { updateStatusText, useAppUpdate } from "../appUpdate";
+import { getUpdateText, useAppUpdate } from "../appUpdate";
 import { topInset } from "../insets/topInset";
 import { KeyboardTopContext, RevealContext } from "../keyboard/context";
 import { coveredBy } from "../keyboard/reveal";
@@ -62,7 +63,7 @@ export function Screen({ children, sessionProblem }: { readonly children: ReactN
   const { scheme, palette } = useAppearance();
   const buildUpdate = useBuildUpdate();
   const appUpdate = useAppUpdate(palette);
-  const updateText = updateStatusText(appUpdate);
+  const updateText = Option.getOrUndefined(getUpdateText(appUpdate));
   const version = runningVersionText(runningVersion);
   const keyboardTop = useKeyboardTop();
   const [appBottom, setAppBottom] = useState(0);

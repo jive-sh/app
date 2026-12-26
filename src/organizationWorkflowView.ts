@@ -138,7 +138,7 @@ export const useProposal = (organization: Org, input: { readonly workflow: strin
 
 /** The proposals of several workflows under one ref, in their order, such as the ones a proposal's sub-workflow steps run. */
 export const useProposals = (organization: Org, { workflows, ref }: { readonly workflows: ReadonlyArray<string>; readonly ref: string }) =>
-  useOrganizationQueries(organization, { calls: workflows.map((workflow) => ({ query: proposal, args: { workflow, ref } })), unavailable: WORKFLOWS_UNAVAILABLE });
+  useOrganizationQueries(organization, { calls: workflows.map((workflow) => ({ query: proposal, args: { workflow, ref }, cache: true })), unavailable: WORKFLOWS_UNAVAILABLE });
 
 /** The graph a workflow runs now, as registered on the organization's server. */
 export const useRegisteredGraph = (organization: Org, workflow: string | undefined) =>

@@ -1,4 +1,4 @@
-import type { Value } from "../../functions";
+
 import { Context, type Effect, type Option } from "effect";
 
 /** Whose copies these are. A copy is only ever read back for the account it was saved for. */
@@ -11,7 +11,7 @@ export interface Owner {
 export interface CopyName {
   readonly server: string;
   readonly query: string;
-  readonly args: Readonly<Record<string, Value>>;
+  readonly args: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -24,8 +24,8 @@ export interface ISavedCopies {
   /** Reads and saves for this account from now on, and deletes every other account's copies. */
   open(owner: Owner): Effect.fn.Return<void>;
   /** The saved copy, unless its shape is no longer the one the running version reads. */
-  get(name: CopyName): Effect.fn.Return<Option.Option<Value>>;
-  save(name: CopyName, value: Value): Effect.fn.Return<void>;
+  get(name: CopyName): Effect.fn.Return<Option.Option<unknown>>;
+  save(name: CopyName, value: unknown): Effect.fn.Return<void>;
   remove(name: CopyName): Effect.fn.Return<void>;
   /** The servers this account has saved copies of. */
   getSavedServers(): Effect.fn.Return<ReadonlyArray<string>>;

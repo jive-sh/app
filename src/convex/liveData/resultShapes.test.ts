@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { Option, pipe } from "effect";
+import { Formatter, Option, pipe } from "effect";
 import ts from "typescript";
 import resultShapes from "./resultShapes.json";
 
@@ -16,8 +16,13 @@ const SHAPES = new URL("./resultShapes.json", import.meta.url).pathname;
 function openProgram() {
   const { config } = ts.readConfigFile(ROOT + "tsconfig.json", ts.sys.readFile);
   const { fileNames, options } = ts.parseJsonConfigFileContent(config, ts.sys, ROOT);
-  return ts.createProgram({ rootNames: fileNames.filter((file) => !file.includes("/e2e/")), options });
+  // A field that may be missing is described as one that may be undefined, whatever the app itself is checked with, so the
+  // app's own settings never delete anyone's saved copies.
+  return ts.createProgram({ rootNames: fileNames.filter((file) => !file.includes("/e2e/")), options: { ...options, exactOptionalPropertyTypes: false } });
 }
+
+/** A tuple's or an array's type refers to the types of its items. */
+const isReference = (checker: ts.TypeChecker, type: ts.Type): type is ts.TypeReference => checker.isTupleType(type) || checker.isArrayType(type);
 
 /** A type written out in full, without the names it goes by, so only a change of shape changes it. */
 function describe(checker: ts.TypeChecker, type: ts.Type, open: ReadonlyArray<ts.Type> = []): string {
@@ -28,8 +33,10 @@ function describe(checker: ts.TypeChecker, type: ts.Type, open: ReadonlyArray<ts
   // By its parts: a document id is a string and a tag, and a string's own methods come from whichever libraries are loaded.
   if (type.isIntersection()) return type.types.map((part) => describe(checker, part, inside)).sort().join(" & ");
   if ((type.flags & ts.TypeFlags.Object) === 0) return checker.typeToString(type);
-  if (checker.isTupleType(type)) return `[${checker.getTypeArguments(type as ts.TypeReference).map((item) => describe(checker, item, inside)).join(", ")}]`;
-  if (checker.isArrayType(type)) return `Array<${describe(checker, checker.getTypeArguments(type as ts.TypeReference)[0]!, inside)}>`;
+  if (isReference(checker, type)) {
+    const items = checker.getTypeArguments(type).map((item) => describe(checker, item, inside)).join(", ");
+    return checker.isTupleType(type) ? `[${items}]` : `Array<${items}>`;
+  }
   const fields = checker.getPropertiesOfType(type).map((property) => {
     const optional = (property.flags & ts.SymbolFlags.Optional) !== 0 ? "?" : "";
     return `${property.name}${optional}: ${describe(checker, checker.getTypeOfSymbol(property), inside)}`;
@@ -54,7 +61,7 @@ function readShapes(): Record<string, string> {
       add(`${node.expression.name.text}:${node.name.text}`, checker.getTypeAtLocation(node));
     }
     // `makeFunctionReference<"query", …>("workflowView:list")`
-    if (ts.isCallExpression(node) && node.expression.getText() === "makeFunctionReference" && (node.typeArguments ?? []).length > 0) {
+    if (ts.isCallExpression(node) && node.expression.getText() === "makeFunctionReference" && Option.isSome(Option.fromUndefinedOr(node.typeArguments))) {
       pipe(
         Option.fromUndefinedOr(node.arguments[0]),
         Option.map((name) => checker.getTypeAtLocation(name)),
@@ -69,7 +76,10 @@ function readShapes(): Record<string, string> {
 
 test("every query's saved copy is tied to the shape this version reads", async () => {
   const shapes = readShapes();
-  if (process.env["UPDATE_SHAPES"] === "1") return void await Bun.write(SHAPES, JSON.stringify(shapes, Object.keys(shapes), 2) + "\n");
+  if (Option.contains(Option.fromUndefinedOr(process.env["UPDATE_SHAPES"]), "1")) {
+    await Bun.write(SHAPES, Formatter.formatJson(shapes, { space: 2 }) + "\n");
+    return;
+  }
   expect(Object.keys(shapes)).toContain("workflowView:workflow");
   expect<Record<string, string>>(resultShapes).toEqual(shapes);
 }, 120_000);

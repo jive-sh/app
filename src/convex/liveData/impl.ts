@@ -1,10 +1,11 @@
-import { convexToJson } from "convex/values";
+
 import { Duration, Effect, Equal, Layer, Option, Stream } from "effect";
 import { keepAlive, make, setIdleTTL } from "effect/reactivity/Atom";
 import { AtomRegistry, layer as atomRegistryLive } from "effect/reactivity/AtomRegistry";
-import { getFunctionName, type Value } from "../functions";
+import { getFunctionName } from "../functions";
 import { hasData, LiveRead } from "../liveRead";
 import { Answer, type LiveServer } from "../liveServer";
+import { valueJson } from "../valueJson";
 import { LiveData, AnswerListener, SubscriptionLinger, type ILiveData, type IAnswerListener, type LiveQuery, type LiveRequest } from "./interface";
 import { SavedCopies, type CopyName, type ISavedCopies, type Owner } from "./savedCopies/interface";
 
@@ -29,9 +30,9 @@ class LiveDataImpl implements ILiveData {
 
   *query(request: LiveRequest) {
     const { server, query, args, cache } = request;
-    const entries = this.servers.get(server) ?? new Map<string, Entry>();
+    const entries = Option.getOrElse(Option.fromUndefinedOr(this.servers.get(server)), () => new Map<string, Entry>());
     this.servers.set(server, entries);
-    const key = JSON.stringify([cache, getFunctionName(query), convexToJson(args)]);
+    const key = JSON.stringify([cache, getFunctionName(query), valueJson.write(args)]);
     const maybeExisting = Option.fromUndefinedOr(entries.get(key));
     if (Option.isSome(maybeExisting)) return maybeExisting.value;
     const entry = yield* this.newEntry(request, () => { entries.delete(key); });
@@ -97,9 +98,9 @@ class LiveDataImpl implements ILiveData {
   private *newEntry({ server, query, args, cache }: LiveRequest, dropped: () => void): Effect.fn.Return<Entry> {
     const { copies, listener, registry } = this;
     const name: CopyName = { server: server.name, query: getFunctionName(query), args };
-    const last = make<LiveRead<Value>>(LiveRead.Loading());
+    const last = make<LiveRead<unknown>>(LiveRead.Loading());
     const copy = cache ? keepAlive(last) : last;
-    const maybeSaved = cache ? yield* copies.get(name) : Option.none<Value>();
+    const maybeSaved = cache ? yield* copies.get(name) : Option.none<unknown>();
     if (Option.isSome(maybeSaved)) registry.set(copy, LiveRead.Saved({ data: maybeSaved.value }));
 
     const noLongerLive = () => {

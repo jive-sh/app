@@ -1,6 +1,7 @@
 import { Effect, Layer, Option } from "effect";
 import { KeyValueStore, KeyValueStoreError, makeStringOnly } from "effect/persistence/KeyValueStore";
 import { Directory, File, Paths } from "expo-file-system";
+import { storedText } from "./storedText";
 
 /**
  * The app's store: one file per key in a folder of its own in Jive's private cache, which no other app can read,
@@ -18,11 +19,10 @@ const filesIn = (folder: Directory): ReadonlyArray<File> =>
 const removeFolder = (folder: Directory) => { if (folder.exists) folder.delete(); };
 
 export const deviceStore = Layer.succeed(KeyValueStore, makeStringOnly({
-  get: (key) => attempt("get", () => {
+  get: (key) => Effect.flatMap(attempt("get", () => {
     const file = new File(getFolder(), key);
-    // Effect's KeyValueStore wants a missing value this way.
-    return Option.getOrUndefined(file.exists ? Option.some(file.textSync()) : Option.none());
-  }),
+    return file.exists ? Option.some(file.textSync()) : Option.none();
+  }), storedText),
   set: (key, value) => attempt("set", () => {
     const file = new File(getFolder(), key);
     file.create({ intermediates: true, overwrite: true });

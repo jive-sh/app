@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { Effect, Fiber, Stream } from "effect";
+import { Array as Arr, Effect, Fiber, Function, Match, Option, pipe, Schema, Stream } from "effect";
+import { ABSENT } from "../../testDoubles/absent";
 import { AccessTokenRefused, AccessTokenUnreachable, ConnectionLost, NoSession } from "../errors";
 import { makeFunctionReference } from "../functions";
 import { readOnce, type Answer } from "../liveServer";
@@ -30,7 +31,24 @@ const tokenLasting = (seconds: number, number: number) => {
   const claims = Buffer.from(JSON.stringify({ iat, exp: iat + seconds, number })).toString("base64url");
   return { token: `eyJhbGciOiJub25lIn0.${claims}.`, expiresAt: (iat + seconds) * 1000 };
 };
-const isExpired = (token: string) => JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()).exp * 1000 <= Date.now();
+const Claims = pipe(Schema.StringFromBase64Url, Schema.decodeTo(Schema.fromJsonString(Schema.Struct({ exp: Schema.Number }))));
+const isExpired = (token: string) => {
+  const [, claims = ""] = token.split(".");
+  return Schema.decodeUnknownSync(Claims)(claims).exp * 1000 <= Date.now();
+};
+
+/** What Convex's client sends, as far as this server answers it. */
+const Packet = Schema.fromJsonString(Schema.Union([
+  Schema.Struct({ type: Schema.Literal("Authenticate"), baseVersion: Schema.Number, maybeValue: Schema.OptionFromOptionalNullOr(Schema.String) })
+    .pipe(Schema.encodeKeys({ maybeValue: "value" })),
+  Schema.Struct({
+    type: Schema.Literal("ModifyQuerySet"),
+    newVersion: Schema.Number,
+    modifications: Schema.Array(Schema.Struct({ type: Schema.String, queryId: Schema.Number })),
+  }),
+  Schema.Struct({ type: Schema.Literals(["Mutation", "Action"]), requestId: Schema.Number }),
+  Schema.Struct({ type: Schema.Literals(["Connect", "Event"]) }),
+]));
 
 interface Session {
   counter: number;
@@ -40,20 +58,22 @@ interface Session {
 const timestamp = (value: number) => Buffer.from(new BigUint64Array([BigInt(value)]).buffer).toString("base64");
 
 function startServer() {
-  const state = { connections: 0, messages: [] as string[], untrusted: [] as string[], holdsCalls: false, rejectsTokens: false };
+  const state = { connections: 0, messages: new Array<string>(), untrusted: new Array<string>(), holdsCalls: false, rejectsTokens: false };
   const sockets = new Set<Bun.ServerWebSocket<Session>>();
   const server = Bun.serve<Session>({
     port: 0,
     hostname: "127.0.0.1",
-    fetch(request, self) {
+    fetch: (request, self) => {
       state.connections++;
-      return self.upgrade(request, { data: { counter: 0, token: "", version: { querySet: 0, identity: 0, ts: timestamp(0) } } }) ? undefined : new Response("", { status: 404 });
+      const isSocket = self.upgrade(request, { data: { counter: 0, token: "", version: { querySet: 0, identity: 0, ts: timestamp(0) } } });
+      // Bun takes a function that returns nothing for a request that is a socket now.
+      return isSocket ? Function.constVoid() : new Response("", { status: 404 });
     },
     websocket: {
       open: (socket) => { sockets.add(socket); },
       close: (socket) => { sockets.delete(socket); },
       message(socket, raw) {
-        const packet = JSON.parse(String(raw));
+        const packet = Schema.decodeUnknownSync(Packet)(String(raw));
         const session = socket.data;
         const send = (value: object) => { socket.send(JSON.stringify(value)); };
         const transition = (change: object, modifications: ReadonlyArray<object>) => {
@@ -61,37 +81,43 @@ function startServer() {
           session.version = { ...startVersion, ...change, ts: timestamp(++session.counter) };
           send({ type: "Transition", startVersion, endVersion: session.version, modifications });
         };
-        if (packet.type === "Authenticate") session.token = packet.value ?? "";
+        if (packet.type === "Authenticate") session.token = Option.getOrElse(packet.maybeValue, () => "");
         state.messages.push(packet.type);
         if (packet.type !== "Connect" && (session.token === "" || isExpired(session.token))) state.untrusted.push(packet.type);
-        if (packet.type === "Authenticate") {
-          if (state.rejectsTokens) return send({ type: "AuthError", error: "No auth provider", baseVersion: packet.baseVersion, authUpdateAttempted: true });
-          return transition({ identity: packet.baseVersion + 1 }, []);
-        }
-        if (packet.type === "ModifyQuerySet") {
-          return transition({ querySet: packet.newVersion }, packet.modifications.map(({ type, queryId }: { type: string; queryId: number }) => type === "Remove"
-            ? { type: "QueryRemoved", queryId } : { type: "QueryUpdated", queryId, value: "answer", journal: null, logLines: [] }));
-        }
-        if (state.holdsCalls) return;
-        if (packet.type === "Mutation") {
-          send({ type: "MutationResponse", requestId: packet.requestId, success: true, result: "written", ts: timestamp(session.counter + 1), logLines: [] });
-          return transition({}, []);
-        }
-        if (packet.type === "Action") return send({ type: "ActionResponse", requestId: packet.requestId, success: true, result: "done", logLines: [] });
+        pipe(
+          Match.value(packet),
+          Match.discriminators("type")({
+            Authenticate: ({ baseVersion }) => {
+              if (state.rejectsTokens) send({ type: "AuthError", error: "No auth provider", baseVersion, authUpdateAttempted: true });
+              else transition({ identity: baseVersion + 1 }, []);
+            },
+            ModifyQuerySet: ({ newVersion, modifications }) => transition({ querySet: newVersion }, modifications.map(({ type, queryId }) => type === "Remove"
+              ? { type: "QueryRemoved", queryId } : { type: "QueryUpdated", queryId, value: "answer", journal: ABSENT, logLines: [] })),
+            Mutation: ({ requestId }) => {
+              if (state.holdsCalls) return;
+              send({ type: "MutationResponse", requestId, success: true, result: "written", ts: timestamp(session.counter + 1), logLines: [] });
+              transition({}, []);
+            },
+            Action: ({ requestId }) => {
+              if (!state.holdsCalls) send({ type: "ActionResponse", requestId, success: true, result: "done", logLines: [] });
+            },
+          }),
+          Match.orElse(() => {}),
+        );
       },
     },
   });
-  opened.push(() => { void server.stop(true); });
+  opened.push(() => { server.stop(true); });
   /** Turns down the token it holds, as a server does whose clock is ahead. Convex then pauses until it has another. */
   const turnDownToken = () => {
     for (const socket of sockets) socket.send(JSON.stringify({ type: "AuthError", error: "Token expired", baseVersion: socket.data.version.identity - 1, authUpdateAttempted: false }));
   };
-  return { state, url: `http://127.0.0.1:${server.port}`, turnDownToken, drop: () => { for (const socket of [...sockets]) socket.terminate(); } };
+  return { state, url: server.url.origin, turnDownToken, drop: () => { for (const socket of [...sockets]) socket.terminate(); } };
 }
 
 type Core = "grants" | "unreachable" | "refuses" | "signedOut" | "breaks";
 function signIn(url: string, seconds = 600) {
-  const core = { says: "grants" as Core, asked: 0, refusals: 0 };
+  const core: { says: Core; asked: number; refusals: number } = { says: "grants", asked: 0, refusals: 0 };
   const server = Effect.runSync(makeSignedInServer({
     name: "organization:fixture",
     url,
@@ -117,6 +143,7 @@ function signIn(url: string, seconds = 600) {
     readOnce: () => Effect.runPromise(readOnce(server, { query: read, args: {} })),
     act: () => Effect.runPromise(Effect.gen(() => server.action(act, {}))),
     answers: () => heard.filter(({ _tag }) => _tag === "Answered").length,
+    hasFailed: () => Option.exists(Arr.last(heard), ({ _tag }) => _tag === "Failed"),
   };
 }
 
@@ -220,7 +247,7 @@ test("a refusal closes the connection and says nothing to the server", async () 
   app.core.says = "refuses";
   suspend(11 * 60_000);
   await expect(app.mutate()).rejects.toBeInstanceOf(AccessTokenRefused);
-  await until(() => app.heard.at(-1)?._tag === "Failed");
+  await until(() => app.hasFailed());
   expect(app.core.refusals).toBeGreaterThan(0);
   expect(state.messages.length).toBe(sent);
   expect(state.untrusted).toEqual([]);
@@ -248,7 +275,7 @@ test("a call the server never answered before the token ran out fails instead of
   const next = app.act();
   await expect(calling).rejects.toBeInstanceOf(ConnectionLost);
   state.holdsCalls = false;
-  void next.catch(() => {});
+  next.catch(() => {});
 });
 
 /** The two ways Convex asks for another token: before the one it holds runs out, and when a server turns it down. */
@@ -275,7 +302,7 @@ test.each(["refuses", "signedOut"] as const)("a first token that core %s opens n
   const app = signIn(url);
   app.core.says = denial;
   app.follow();
-  await until(() => app.heard.at(-1)?._tag === "Failed");
+  await until(() => app.hasFailed());
   await expect(app.act()).rejects.toBeInstanceOf(denial === "refuses" ? AccessTokenRefused : NoSession);
   expect(state.connections).toBe(0);
   app.core.says = "grants";
@@ -308,7 +335,7 @@ for (const { when, ask } of renewals) {
     await until(() => app.answers() === 1);
     app.core.says = denial;
     await ask(server);
-    await until(() => app.heard.at(-1)?._tag === "Failed");
+    await until(() => app.hasFailed());
     const sent = server.state.messages.length;
     await Bun.sleep(300);
     expect(server.state.messages.length).toBe(sent);

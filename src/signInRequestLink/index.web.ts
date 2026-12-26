@@ -1,7 +1,11 @@
-import { useCallback, useState } from "react";
+import { Option } from "effect";
+import { useCallback, useMemo, useState } from "react";
 import { pathOfPlace, placeOfUrl } from "../place/parse";
 import type { CurrentVisit } from "./interface";
-import { phoneLinkOfUrl, signInRequestOfUrl } from "./parse";
+import { getVisitOfUrl } from "./visitOfUrl";
+
+/** None where there is no page, as when Expo draws the website's first HTML. */
+const getPageUrl = (): Option.Option<string> => ("window" in globalThis ? Option.some(window.location.href) : Option.none());
 
 /**
  * On the website the visit is the page's own URL. Going home replaces it in place (no reload, so the session
@@ -9,14 +13,11 @@ import { phoneLinkOfUrl, signInRequestOfUrl } from "./parse";
  * to a used one and an address that is a page of its own stays.
  */
 export function useVisit(): CurrentVisit {
-  const [href, setHref] = useState(() => typeof window === "undefined" ? undefined : window.location.href);
+  const [maybeHref, setMaybeHref] = useState(getPageUrl);
   const goHome = useCallback(() => {
-    window.history.replaceState(null, "", pathOfPlace(placeOfUrl(window.location.href)));
-    setHref(window.location.href);
+    window.history.replaceState({}, "", pathOfPlace(placeOfUrl(window.location.href)));
+    setMaybeHref(getPageUrl);
   }, []);
-  if (href === undefined) return { visit: undefined, goHome };
-  const request = signInRequestOfUrl(href);
-  if (request !== undefined) return { visit: { kind: "approve", ...request, openedFrom: "link" }, goHome };
-  const link = phoneLinkOfUrl(href);
-  return { visit: link === undefined ? undefined : { kind: "addPhone", link }, goHome };
+  const maybeVisit = useMemo(() => Option.flatMap(maybeHref, getVisitOfUrl), [maybeHref]);
+  return { maybeVisit, goHome };
 }

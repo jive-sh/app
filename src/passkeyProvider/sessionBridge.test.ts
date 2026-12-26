@@ -1,62 +1,53 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { convexUrl } from "@jive-sh/server-client";
+import { Option } from "effect";
+import { resetPhone } from "../testDoubles/phone";
 
-const keystore = new Map<string, string>();
-await mock.module("expo-secure-store", () => ({
-  getItemAsync: async (key: string) => keystore.get(key) ?? null,
-  setItemAsync: async (key: string, value: string) => { keystore.set(key, value); },
-  deleteItemAsync: async (key: string) => { keystore.delete(key); },
-}));
-await mock.module("react-native-passkeys", () => ({}));
 
 const { forgetCachesIfSignedOut, endSession, rememberSession } = await import("../sessionState");
 const { passkeyProviderBridge } = await import("./index");
 const { passkeyProviderBridge: webPasskeyProviderBridge } = await import("./index.web");
 
-const expoGlobal = globalThis as { expo?: { modules?: Record<string, unknown> } };
-const previousExpo = expoGlobal.expo;
+/** Expo's registry of native modules, as the installed build fills it. */
+const install = (modules: Readonly<Record<string, object>>) => Object.assign(globalThis, { expo: { modules } });
+const uninstall = () => Reflect.deleteProperty(globalThis, "expo");
 
 afterEach(() => {
-  keystore.clear();
-  if (previousExpo === undefined) delete expoGlobal.expo;
-  else expoGlobal.expo = previousExpo;
+  resetPhone();
+  uninstall();
 });
 
 test("session lifecycle mirrors sessionToken to JivePasskeyProvider and clears shared storage on sign-out", async () => {
   const syncedSessions: Array<{ token: string; serverUrl: string }> = [];
   let clearCalls = 0;
 
-  expoGlobal.expo = {
-    modules: {
-      JivePasskeyProvider: {
-        async syncSession(token: string, serverUrl: string) {
-          syncedSessions.push({ token, serverUrl });
-        },
-        async syncOrganizations() {},
-        async syncPasskeys() {},
-        async clearAll() {
-          clearCalls++;
-        },
-        async getProviderState() {
-          return { enabled: true, supportsIncrementalUpdates: true };
-        },
+  install({
+    JivePasskeyProvider: {
+      async syncSession(token: string, serverUrl: string) {
+        syncedSessions.push({ token, serverUrl });
+      },
+      async syncOrganizations() {},
+      async syncPasskeys() {},
+      async clearAll() {
+        clearCalls++;
+      },
+      async getProviderState() {
+        return { enabled: true, supportsIncrementalUpdates: true };
       },
     },
-  };
+  });
 
   expect(passkeyProviderBridge.isSupported).toBe(true);
 
   await rememberSession("tok-a", Date.now() + 60_000);
-  expect(syncedSessions).toHaveLength(1);
-  expect(syncedSessions[0]?.token).toBe("tok-a");
-  expect(syncedSessions[0]?.serverUrl).toMatch(/^https?:\/\//);
+  expect(syncedSessions).toEqual([{ token: "tok-a", serverUrl: convexUrl }]);
   // First rememberSession clears stale caches from previous/empty session before storing.
   const clearsAfterFirst = clearCalls;
 
   // Replacing session with a new token clears old shared state then syncs the new token.
   await rememberSession("tok-b", Date.now() + 60_000);
   expect(clearCalls).toBe(clearsAfterFirst + 1);
-  expect(syncedSessions).toHaveLength(2);
-  expect(syncedSessions[1]?.token).toBe("tok-b");
+  expect(syncedSessions.map(({ token }) => token)).toEqual(["tok-a", "tok-b"]);
 
   // Late endSession for old token must NOT clear the active session.
   await endSession("tok-a");
@@ -73,7 +64,7 @@ test("session lifecycle mirrors sessionToken to JivePasskeyProvider and clears s
 
 test("provider status & settings bridge handles 0.11.0 native, 0.10.0 OTA fallback, missing module, and web cleanly", async () => {
   // Absent module (0.9.0 or earlier) degrades safely without throwing.
-  delete expoGlobal.expo;
+  uninstall();
   expect(passkeyProviderBridge.isSupported).toBe(false);
   expect(passkeyProviderBridge.canCheckProviderStatus).toBe(false);
   expect(passkeyProviderBridge.canOpenProviderSettings).toBe(false);
@@ -81,19 +72,16 @@ test("provider status & settings bridge handles 0.11.0 native, 0.10.0 OTA fallba
   expect(await passkeyProviderBridge.openProviderSettings()).toBe(false);
 
   // 0.10.0 native module: has sync + stub getProviderState, lacks isProviderEnabled / openProviderSettings.
-  expoGlobal.expo = {
-    modules: {
-      JivePasskeyProvider: {
-        async syncSession() {},
-        async syncOrganizations() {},
-        async syncPasskeys() {},
-        async clearAll() {},
-        async getProviderState() {
-          return { enabled: true, supportsIncrementalUpdates: true };
-        },
+  const syncs = { async syncSession() {}, async syncOrganizations() {}, async syncPasskeys() {}, async clearAll() {} };
+  install({
+    JivePasskeyProvider: {
+      ...syncs,
+      async getProviderState() {
+        return { enabled: true, supportsIncrementalUpdates: true };
       },
     },
-  };
+  });
+  expect(await passkeyProviderBridge.getProviderState()).toEqual({ enabled: true, supportsIncrementalUpdates: true, maybeSupported: Option.none() });
   expect(passkeyProviderBridge.isSupported).toBe(true);
   expect(passkeyProviderBridge.canCheckProviderStatus).toBe(false);
   expect(passkeyProviderBridge.canOpenProviderSettings).toBe(false);
@@ -104,26 +92,21 @@ test("provider status & settings bridge handles 0.11.0 native, 0.10.0 OTA fallba
   let enabled = false;
   let supported = true;
   let openedCount = 0;
-  expoGlobal.expo = {
-    modules: {
-      JivePasskeyProvider: {
-        async syncSession() {},
-        async syncOrganizations() {},
-        async syncPasskeys() {},
-        async clearAll() {},
-        async getProviderState() {
-          return { enabled, supportsIncrementalUpdates: supported, supported };
-        },
-        async isProviderEnabled() {
-          return enabled;
-        },
-        async openProviderSettings() {
-          openedCount++;
-          return true;
-        },
+  install({
+    JivePasskeyProvider: {
+      ...syncs,
+      async getProviderState() {
+        return { enabled, supportsIncrementalUpdates: supported, supported };
+      },
+      async isProviderEnabled() {
+        return enabled;
+      },
+      async openProviderSettings() {
+        openedCount++;
+        return true;
       },
     },
-  };
+  });
   expect(passkeyProviderBridge.canCheckProviderStatus).toBe(true);
   expect(passkeyProviderBridge.canOpenProviderSettings).toBe(true);
   expect(await passkeyProviderBridge.getProviderStatus()).toBe("disabled");
@@ -138,25 +121,20 @@ test("provider status & settings bridge handles 0.11.0 native, 0.10.0 OTA fallba
   expect(await passkeyProviderBridge.getProviderStatus()).toBe("unsupported-os");
 
   // Throwing native methods degrade gracefully instead of crashing the UI.
-  expoGlobal.expo = {
-    modules: {
-      JivePasskeyProvider: {
-        async syncSession() {},
-        async syncOrganizations() {},
-        async syncPasskeys() {},
-        async clearAll() {},
-        async getProviderState() {
-          throw new Error("boom");
-        },
-        async isProviderEnabled() {
-          throw new Error("boom");
-        },
-        async openProviderSettings() {
-          throw new Error("boom");
-        },
+  install({
+    JivePasskeyProvider: {
+      ...syncs,
+      async getProviderState() {
+        throw new Error("boom");
+      },
+      async isProviderEnabled() {
+        throw new Error("boom");
+      },
+      async openProviderSettings() {
+        throw new Error("boom");
       },
     },
-  };
+  });
   expect(await passkeyProviderBridge.getProviderStatus()).toBe("unavailable");
   expect(await passkeyProviderBridge.openProviderSettings()).toBe(false);
 

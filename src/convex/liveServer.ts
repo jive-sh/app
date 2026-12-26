@@ -1,17 +1,17 @@
 import type { ConvexReactClient } from "convex/react";
 import { Data, Effect, Option, pipe, Queue, Result, Stream } from "effect";
 import { ConnectionLost } from "./errors";
-import type { AnyQuery, Value } from "./functions";
+import type { AnyQuery } from "./functions";
 
 /** One query and its arguments. */
 export interface LiveCall {
   readonly query: AnyQuery;
-  readonly args: Readonly<Record<string, Value>>;
+  readonly args: Readonly<Record<string, unknown>>;
 }
 
 /** What a followed query hears: an answer, or why there is none. */
 export type Answer = Data.TaggedEnum<{
-  Answered: { readonly data: Value };
+  Answered: { readonly data: unknown };
   /** The server answered with an error, or refused the account. */
   Failed: { readonly error: Error };
   /** The server can't be used now. The connection keeps trying. */
@@ -50,7 +50,7 @@ export const clientAnswers = (client: ConvexReactClient, { query, args }: LiveCa
     Effect.sync(() => {
       const watch = client.watchQuery(query, args);
       const give = () => pipe(
-        Result.try((): Option.Option<Value> => Option.fromUndefinedOr(watch.localQueryResult())),
+        Result.try((): Option.Option<unknown> => Option.fromUndefinedOr<unknown>(watch.localQueryResult())),
         Result.match({
           onFailure: (cause): Option.Option<Answer> => Option.some(Answer.Failed({ error: toError(cause) })),
           onSuccess: (maybeData): Option.Option<Answer> => Option.map(maybeData, (data) => Answer.Answered({ data })),

@@ -1,16 +1,17 @@
 import { api } from "@jive-sh/server-client";
 import { ConvexError, getFunctionName, type FunctionReturnType } from "./convex/functions";
-import { Effect, Option, pipe, Schema } from "effect";
+import { Data, Effect, Option, pipe, Result, Schema } from "effect";
 import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
+import { readCreationOptions, readRequestOptions, type CreationOptions, type RequestOptions } from "./device/passkeyOptions";
 import { checkIns } from "./deviceCheckIn/checkIns";
 import { liveData } from "./convex";
 import { JIVE } from "./convex/coreServer";
 import { passkeyProviderReporter } from "./passkeyProvider/reporter";
 import { phoneApproval } from "./phoneApproval";
 import { failureOf, isAlreadyHere, Problem } from "./problem";
-import { server, serverWithoutRenewal, sessionRenewal, validateSessionAccount } from "./server";
-import { endSession, forgetCachesIfSignedOut, readSessionToken, rememberSession, sessionIsCurrent, withCurrentSession } from "./sessionState";
+import { getSessionAccount, server, serverWithoutRenewal, sessionRenewal } from "./server";
+import { endSession, forgetCachesIfSignedOut, getSessionToken, rememberSession, runForSession, sessionIsCurrent } from "./sessionState";
 
 /**
  * The page's side of signing in, against @jive-sh/server (`server.ts`). Where the session token is kept and how a passkey is asked for differ by
@@ -31,29 +32,28 @@ export interface Session {
   readonly account: Account;
 }
 
-import { approvalArgumentsOf, type DirectSignInRequestApproval, type SignInRequestApproval } from "./signInRequest/approval";
-import type { PhoneLink, SignInRequestId } from "./signInRequestLink/parse";
+import { approvalArgumentsOf, trustArgumentsOf, type DirectSignInRequestApproval, type SignInRequestApproval } from "./signInRequest/approval";
+import { SignInRequestId, type PhoneLink } from "./signInRequestLink/parse";
 
 export type { PhoneLink, SignInRequestApproval, SignInRequestId };
 
-export const storedToken = readSessionToken;
-
 /** The stored session token, for a call that needs one; refuses when none is stored. */
-export async function signedInToken(): Promise<string> {
-  const token = await storedToken();
-  if (token === undefined) throw new Problem("Sign in");
-  return token;
-}
+export const signedInToken = async (): Promise<string> => Option.getOrThrowWith(await getSessionToken(), () => new Problem("Sign in"));
+
+/** Asks for one of the account's passkeys. No update restarts the app while the prompt is open. */
+const askForPasskey = (options: RequestOptions) => withoutRestart(() => deviceCredentials.usePasskey(options));
+/** Asks for a new passkey on this device, with the same hold. */
+const createPasskey = (options: CreationOptions) => withoutRestart(() => deviceCredentials.createPasskey(options));
 
 /**
  * Signs this device out on the server, which ends every session it holds and its remote approval, then forgets the session
  * here: in that order, so a sign-out the server never heard of can be tried again.
  */
 export async function signOut(): Promise<void> {
-  const token = await storedToken();
-  if (token === undefined) return;
-  await serverWithoutRenewal.mutation(api.sessions.signOut, { sessionToken: token });
-  await endSession(token);
+  const maybeToken = await getSessionToken();
+  if (Option.isNone(maybeToken)) return;
+  await serverWithoutRenewal.mutation(api.sessions.signOut, { sessionToken: maybeToken.value });
+  await endSession(maybeToken.value);
 }
 
 /** Signs another device out: every session it holds ends, and it gets no more requests. */
@@ -69,12 +69,13 @@ export async function forgetDevice(deviceId: string): Promise<void> {
 export async function turnOnSessionAdmin(): Promise<void> {
   await checkIns.settled();
   const sessionToken = await signedInToken();
-  const { options } = await server.action(api.linkedDevices.sessionAdminChallenge, { sessionToken });
-  const response = await withoutRestart(() => deviceCredentials.usePasskey(options));
-  const expoPushToken = await phoneApproval.requestPushToken().catch(() => undefined);
+  const options = readRequestOptions((await server.action(api.linkedDevices.sessionAdminChallenge, { sessionToken })).options);
+  const response = await askForPasskey(options);
+  // Session admin works without notifications, so a phone that can't get a push token goes without one.
+  const maybePushToken = await phoneApproval.askForPushToken().catch(() => Option.none<string>());
   if (!await sessionIsCurrent(sessionToken)) throw new Problem("Sign in");
   await server.action(api.linkedDevices.turnOnSessionAdmin, {
-    sessionToken, challenge: options.challenge, response, ...(expoPushToken === undefined ? {} : { expoPushToken }),
+    sessionToken, challenge: options.challenge, response, ...Option.match(maybePushToken, { onNone: () => ({}), onSome: (expoPushToken) => ({ expoPushToken }) }),
   });
 }
 
@@ -92,20 +93,25 @@ export async function setUsername(username: string): Promise<string> {
   return (await server.mutation(api.accounts.setUsername, { sessionToken: await signedInToken(), username })).username;
 }
 
+interface OpenedSession {
+  readonly sessionToken: string;
+  readonly expiresAt: number;
+}
+
 /** Keeps a session just opened here, and tells the server which device it is on. */
-async function keepSession({ sessionToken, expiresAt }: { sessionToken: string; expiresAt: number }): Promise<void> {
+async function keepSession({ sessionToken, expiresAt }: OpenedSession): Promise<void> {
   await rememberSession(sessionToken, expiresAt);
   sessionRenewal.opened(sessionToken);
-  void checkIns.signedIn();
-  void passkeyProviderReporter.checkAndReport(sessionToken);
+  checkIns.signedIn();
+  passkeyProviderReporter.checkAndReport(sessionToken);
 }
 
 /** The stored session with the account an earlier launch saved for it, to show before the server has answered. */
 export async function savedSession(): Promise<Option.Option<Session>> {
-  const maybeToken = Option.fromUndefinedOr(await storedToken());
+  const maybeToken = await getSessionToken();
   if (Option.isNone(maybeToken)) return Option.none();
   const token = maybeToken.value;
-  const maybeSaved = await withCurrentSession({
+  const maybeSaved = await runForSession({
     token,
     run: () => Effect.runPromise(Effect.gen(function* () {
       yield* liveData.resumeSession({ token });
@@ -113,66 +119,75 @@ export async function savedSession(): Promise<Option.Option<Session>> {
     })),
   });
   return pipe(
-    Option.flatten(Option.fromUndefinedOr(maybeSaved)),
+    Option.flatten(maybeSaved),
     Option.flatMap(Schema.decodeUnknownOption(Account)),
     Option.map((account) => ({ token, account })),
   );
 }
 
 /** The signed-in account and its token, if the server still accepts the session. */
-export async function loadSession(renewOnForeground = false): Promise<Session | undefined> {
+export async function loadLiveSession(renewOnForeground = false): Promise<Option.Option<Session>> {
   for (;;) {
-    const token = await storedToken();
-    if (token === undefined) {
+    const maybeToken = await getSessionToken();
+    if (Option.isNone(maybeToken)) {
       await forgetCachesIfSignedOut();
-      return undefined;
+      return Option.none();
     }
+    const token = maybeToken.value;
     if (renewOnForeground) {
       await sessionRenewal.renew(token, "foreground");
       if (!await sessionIsCurrent(token)) continue;
     }
-    const account = await validateSessionAccount(token);
-    if (account === null) {
+    const maybeAccount = await getSessionAccount(token);
+    if (Option.isNone(maybeAccount)) {
       await endSession(token);
       continue;
     }
-    const maybeOpened = Option.fromUndefinedOr(await withCurrentSession({
+    const account = maybeAccount.value;
+    const maybeOpened = await runForSession({
       token,
       run: async () => {
         await Effect.runPromise(Effect.gen(() => liveData.openSession({ token, owner: account })));
         return { token, account };
       },
-    }));
-    if (Option.isSome(maybeOpened)) return maybeOpened.value;
+    });
+    if (Option.isSome(maybeOpened)) return maybeOpened;
   }
 }
 
-export const loadAccount = async (): Promise<Account | undefined> => (await loadSession())?.account;
+export const loadSignedInAccount = async (): Promise<Option.Option<Account>> => Option.map(await loadLiveSession(), ({ account }) => account);
 
 /** Creates an account: a passkey and nothing else. Its handle is derived on the server. */
 export async function createAccount(): Promise<void> {
-  const { options } = await server.action(api.auth.registrationOptions, {});
-  const response = await withoutRestart(() => deviceCredentials.createPasskey(options));
+  const options = readCreationOptions((await server.action(api.auth.registrationOptions, {})).options);
+  const response = await createPasskey(options);
   const opened = await server.action(api.auth.register, { challenge: options.challenge, response });
   await keepSession(opened);
 }
 
-/** Signs in with whatever passkey the authenticator offers for jive.sh; no username is asked for. */
-export async function signIn(approval?: DirectSignInRequestApproval): Promise<void> {
-  const { options } = await server.action(api.auth.signInOptions, {});
-  const response = await withoutRestart(() => deviceCredentials.usePasskey(options));
-  const opened = await server.action(api.auth.signIn, { challenge: options.challenge, response, ...approvalArgumentsOf(approval) });
-  await keepSession(opened);
+/** Asks for whatever passkey the authenticator offers for jive.sh, and keeps the session that `signInWith` opens with it. */
+async function openSession(signInWith: (answer: { readonly challenge: string; readonly response: unknown }) => Promise<OpenedSession>): Promise<void> {
+  const options = readRequestOptions((await server.action(api.auth.signInOptions, {})).options);
+  const response = await askForPasskey(options);
+  await keepSession(await signInWith({ challenge: options.challenge, response }));
 }
 
+/** Signs in with whatever passkey the authenticator offers for jive.sh; no username is asked for. */
+export const signIn = (): Promise<void> => openSession((answer) => server.action(api.auth.signIn, answer));
+
+/** Signs in, and approves the request whose own link was opened here. */
+export const signInApproving = (approval: DirectSignInRequestApproval): Promise<void> =>
+  openSession((answer) => server.action(api.auth.signIn, { ...answer, ...approvalArgumentsOf(approval) }));
+
 /** Approves from the current admin device with its passkey and leaves its session in place. */
-export async function approveSignInRequest({ requestId, trustedMachineName }: SignInRequestApproval): Promise<void> {
+export async function approveSignInRequest(approval: SignInRequestApproval): Promise<void> {
+  const { requestId } = approval;
   const sessionToken = await signedInToken();
-  const { options } = await serverWithoutRenewal.action(api.signInRequests.approveOptions, { sessionToken, requestId });
-  const response = await withoutRestart(() => deviceCredentials.usePasskey(options));
+  const options = readRequestOptions((await serverWithoutRenewal.action(api.signInRequests.approveOptions, { sessionToken, requestId })).options);
+  const response = await askForPasskey(options);
   if (!await sessionIsCurrent(sessionToken)) throw new Problem("Sign in");
   await serverWithoutRenewal.action(api.signInRequests.approve, {
-    sessionToken, requestId, challenge: options.challenge, response, ...(trustedMachineName === undefined ? {} : { trustedMachineName }),
+    sessionToken, requestId, challenge: options.challenge, response, ...trustArgumentsOf(approval),
   });
 }
 
@@ -183,10 +198,10 @@ export async function approveSignInRequest({ requestId, trustedMachineName }: Si
  */
 export async function openPhoneLink(): Promise<PhoneLink & { readonly expiresAt: number }> {
   const sessionToken = await signedInToken();
-  const { options } = await server.action(api.keychain.phoneLinkChallenge, { sessionToken });
-  const response = await withoutRestart(() => deviceCredentials.usePasskey(options));
+  const options = readRequestOptions((await server.action(api.keychain.phoneLinkChallenge, { sessionToken })).options);
+  const response = await askForPasskey(options);
   const link = await server.action(api.keychain.openPhoneLink, { sessionToken, challenge: options.challenge, response });
-  return { requestId: link.requestId as SignInRequestId, claimSecret: link.claimSecret, expiresAt: link.expiresAt };
+  return { requestId: SignInRequestId.make(link.requestId), claimSecret: link.claimSecret, expiresAt: link.expiresAt };
 }
 
 /** On the phone: claims the session the computer approved and keeps it here. */
@@ -201,25 +216,38 @@ export async function claimPhoneLink(link: PhoneLink): Promise<void> {
 /** What became of creating a passkey here: `refused` says why, as it is shown. */
 export type PasskeyAdded = { readonly kind: "added" } | { readonly kind: "refused"; readonly problem: string };
 
+type NewPasskey = Data.TaggedEnum<{
+  Created: { readonly response: unknown };
+  /** The account's passkey is on this device already (synced), so the options excluded it. */
+  AlreadyHere: {};
+}>;
+const NewPasskey = Data.taggedEnum<NewPasskey>();
+
+const createPasskeyUnlessHere = async (options: CreationOptions): Promise<NewPasskey> => {
+  try {
+    return NewPasskey.Created({ response: await createPasskey(options) });
+  } catch (cause) {
+    if (isAlreadyHere(cause)) return NewPasskey.AlreadyHere();
+    throw cause;
+  }
+};
+
 /** On the phone, signed in: creates a passkey here for the account, so this phone can approve sign-ins. */
 export async function addPasskeyHere(): Promise<PasskeyAdded> {
   const sessionToken = await signedInToken();
-  let options;
-  try {
-    ({ options } = await server.action(api.auth.addPasskeyOptions, { sessionToken }));
-  } catch (cause) {
-    if (cause instanceof ConvexError) return { kind: "refused", problem: failureOf(cause) };
-    throw cause;
+  const asked = await server.action(api.auth.addPasskeyOptions, { sessionToken }).then(
+    (answer) => Result.succeed(readCreationOptions(answer.options)),
+    (cause: unknown) => {
+      if (cause instanceof ConvexError) return Result.fail(failureOf(cause));
+      throw cause;
+    },
+  );
+  if (Result.isFailure(asked)) return { kind: "refused", problem: asked.failure };
+  const options = asked.success;
+  const passkey = await createPasskeyUnlessHere(options);
+  if (passkey._tag === "Created") {
+    await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response: passkey.response });
   }
-  let response: unknown;
-  try {
-    response = await withoutRestart(() => deviceCredentials.createPasskey(options));
-  } catch (cause) {
-    // The account's passkey is already on this phone (synced), so the options excluded it: nothing to add.
-    if (isAlreadyHere(cause)) return { kind: "added" };
-    throw cause;
-  }
-  await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response });
   return { kind: "added" };
 }
 
@@ -250,35 +278,34 @@ export async function renamePasskey(input: { readonly passkeyId: string; readonl
 /** What removing a passkey takes: the devices it signs out, and the challenge another of the account's passkeys answers. */
 export interface PasskeyRemoval {
   readonly passkeyId: string;
-  readonly options: { readonly challenge: string };
-  readonly endsSessions: ReadonlyArray<{ readonly deviceId: string; readonly name?: string; readonly thisDevice: boolean }>;
+  readonly options: RequestOptions;
+  readonly endsSessions: ReadonlyArray<{ readonly deviceId: string; readonly maybeName: Option.Option<string>; readonly thisDevice: boolean }>;
 }
 
 export async function askToRemovePasskey(passkeyId: string): Promise<PasskeyRemoval> {
-  const { options, endsSessions } = await server.action(api.keychain.removePasskeyChallenge, { sessionToken: await signedInToken(), passkeyId });
-  return { passkeyId, options, endsSessions };
+  const asked = await server.action(api.keychain.removePasskeyChallenge, { sessionToken: await signedInToken(), passkeyId });
+  const endsSessions = asked.endsSessions.map((device) => ({
+    deviceId: device.deviceId, maybeName: Option.fromUndefinedOr(device.name), thisDevice: device.thisDevice,
+  }));
+  return { passkeyId, options: readRequestOptions(asked.options), endsSessions };
 }
 
 /** Removes the passkey once another of the account's passkeys says yes. */
 export async function removePasskey(removal: PasskeyRemoval): Promise<void> {
-  const response = await withoutRestart(() => deviceCredentials.usePasskey(removal.options));
+  const response = await askForPasskey(removal.options);
   await server.action(api.keychain.removePasskey, { sessionToken: await signedInToken(), passkeyId: removal.passkeyId, challenge: removal.options.challenge, response });
 }
 
 /** Adds a passkey to the account: one it already has says yes, then this device makes the new one. */
 export async function addPasskey(): Promise<void> {
   const sessionToken = await signedInToken();
-  const asked = await server.action(api.keychain.addPasskeyChallenge, { sessionToken });
-  const yes = await withoutRestart(() => deviceCredentials.usePasskey(asked.options));
-  const { options } = await server.action(api.keychain.authorizeAddPasskey, { sessionToken, challenge: asked.options.challenge, response: yes });
-  let response: unknown;
-  try {
-    response = await withoutRestart(() => deviceCredentials.createPasskey(options));
-  } catch (cause) {
-    if (isAlreadyHere(cause)) throw new Problem("Already on this device");
-    throw cause;
-  }
-  await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response });
+  const asked = readRequestOptions((await server.action(api.keychain.addPasskeyChallenge, { sessionToken })).options);
+  const yes = await askForPasskey(asked);
+  const authorized = await server.action(api.keychain.authorizeAddPasskey, { sessionToken, challenge: asked.challenge, response: yes });
+  const options = readCreationOptions(authorized.options);
+  const passkey = await createPasskeyUnlessHere(options);
+  if (passkey._tag === "AlreadyHere") throw new Problem("Already on this device");
+  await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response: passkey.response });
 }
 
 export type Organization = FunctionReturnType<typeof api.organizations.list>[number];

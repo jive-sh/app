@@ -9,4 +9,3 @@ import type { ConvexReactClient } from "convex/react";
 export type AnyQuery = Parameters<ConvexReactClient["watchQuery"]>[0];
 export type { FunctionArgs, FunctionReference, FunctionReturnType, PaginationResult } from "convex/server";
 export { ConvexError } from "convex/values";
-export type { Value } from "convex/values";

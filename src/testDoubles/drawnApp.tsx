@@ -1,0 +1,339 @@
+import { mock } from "bun:test";
+import { api } from "@jive-sh/server-client";
+import { Effect, Option, Predicate, Queue, Stream } from "effect";
+import { act, createElement, useLayoutEffect, useRef, type ReactElement } from "react";
+import type { Root } from "react-dom/client";
+import { getFunctionName } from "../convex/functions";
+import { Answer, type LiveCall, type LiveServer } from "../convex/liveServer";
+import { ABSENT, orAbsent } from "./absent";
+import packageJson from "../../package.json";
+import { createContainer, FakeElement, isElement, type FakeNode } from "./fakeDom";
+import { keystore, resetPhone } from "./phone";
+
+/**
+ * The whole Android app, drawn without a phone: its own code from the root down, over the phone's native modules
+ * (`phone.ts`), with Tamagui's components drawn as plain boxes that keep the props they are given, and every Convex server
+ * played here. A test presses what a person would and reads what is shown.
+ */
+
+type Props = Readonly<Record<string, unknown>>;
+
+/** A component drawn as an element named after it, which keeps the props it was last drawn with. */
+const box = (name: string) => {
+  const Box = ({ children, ref, ...props }: Props) => {
+    const drawn = useRef<unknown>(ABSENT);
+    useLayoutEffect(() => {
+      if (drawn.current instanceof FakeElement) drawn.current.props = props;
+      if (Predicate.isFunction(ref)) Reflect.apply(ref, {}, [orAbsent(Option.none())]);
+    });
+    const keep = (element: unknown) => {
+      drawn.current = element;
+    };
+    return createElement("app-" + name, { ref: keep, children });
+  };
+  return Box;
+};
+type BoxComponent = (props: Props) => ReactElement;
+const styled = (Base: BoxComponent, defaults: Props) => (props: Props) => createElement(Base, { ...defaults, ...props });
+const provider = ({ children }: Props) => createElement("app-provider", { children });
+
+const Checkbox = Object.assign(box("checkbox"), { Indicator: box("indicator") });
+await mock.module("../theme/tamagui", () => ({
+  CoreText: box("text"),
+  FontLanguage: provider,
+  TamaguiProvider: provider,
+  Theme: box("theme"),
+  createTamagui: (config: unknown) => config,
+  styled,
+  Image: box("image"),
+  ScrollView: box("scroll"),
+  Spinner: box("spinner"),
+  XStack: box("x"),
+  YStack: box("y"),
+  Button: box("button"),
+  Checkbox,
+  Input: box("input"),
+  Label: box("label"),
+}));
+await mock.module("@tamagui/config/v6", () => ({
+  defaultConfig: { themes: { light: {}, dark: {} }, fonts: { body: { family: "System", weight: {} } }, settings: {} },
+}));
+
+const nothingToRemove = { remove() {} };
+export const opened: Array<string> = [];
+await mock.module("react-native", () => ({
+  AccessibilityInfo: { addEventListener: () => nothingToRemove, isScreenReaderEnabled: async () => false },
+  AppState: { currentState: "active", addEventListener: () => nothingToRemove },
+  Clipboard: { setString: (text: string) => opened.push("copied " + text) },
+  Keyboard: { addListener: () => nothingToRemove },
+  Linking: {
+    openURL: async (url: string) => {
+      opened.push(url);
+    },
+  },
+  Platform: { OS: "android" },
+  StatusBar: Object.assign(box("statusbar"), { currentHeight: 24 }),
+  TextInput: { State: { currentlyFocusedInput: () => ABSENT } },
+  UIManager: { hasViewManagerConfig: () => false },
+  View: box("view"),
+  requireNativeComponent: () => box("native"),
+  useColorScheme: () => "light",
+  useWindowDimensions: () => ({ width: 412, height: 915, scale: 2, fontScale: 1 }),
+}));
+
+/** The link Android opened the app with, and the notification the person tapped. */
+export const arrival = { maybeUrl: Option.none<string>(), maybeResponse: Option.none<object>() };
+await mock.module("expo-linking", () => ({
+  addEventListener: () => nothingToRemove,
+  clearInitialURL() {},
+  getLinkingURL: () => ABSENT,
+  useLinkingURL: () => orAbsent(arrival.maybeUrl),
+}));
+await mock.module("expo-notifications", () => ({
+  AndroidImportance: { MAX: 7 },
+  setNotificationHandler() {},
+  setNotificationChannelAsync: async () => {},
+  requestPermissionsAsync: async () => ({ granted: false }),
+  getPermissionsAsync: async () => ({ granted: false }),
+  useLastNotificationResponse: () => orAbsent(arrival.maybeResponse),
+}));
+await mock.module("../workflowDiagram/WorkflowDiagramDom", () => ({ default: box("diagram") }));
+
+/** Every Convex server, by the function's name, whichever server is asked. */
+export class PlayedServers {
+  readonly calls: Array<{ readonly name: string; readonly args: Readonly<Record<string, unknown>> }> = [];
+  /** What queries were asked for, in the order they were first followed. */
+  readonly asked: Array<{ readonly name: string; readonly args: Readonly<Record<string, unknown>> }> = [];
+  private readonly answers = new Map<string, (args: Readonly<Record<string, unknown>>) => Answer>();
+  private readonly replies = new Map<string, () => Promise<unknown>>();
+  private readonly followers = new Set<{ readonly name: string; readonly args: Readonly<Record<string, unknown>>; readonly give: (answer: Answer) => void }>();
+
+  /** What a query answers, now and to whoever follows it. */
+  answer(name: string, data: unknown): void {
+    this.give(name, () => Answer.Answered({ data }));
+  }
+  /** What a query answers to what it is asked with. An error it gives is how the query failed. */
+  answerWith(name: string, answer: (args: Readonly<Record<string, unknown>>) => unknown): void {
+    this.give(name, (args) => {
+      const data = answer(args);
+      return data instanceof Error ? Answer.Failed({ error: data }) : Answer.Answered({ data });
+    });
+  }
+  fail(name: string, error: Error): void {
+    this.give(name, () => Answer.Failed({ error }));
+  }
+  private give(name: string, answer: (args: Readonly<Record<string, unknown>>) => Answer): void {
+    this.answers.set(name, answer);
+    for (const follower of this.followers) if (follower.name === name) follower.give(answer(follower.args));
+  }
+  /** What a mutation or an action comes to. */
+  reply(name: string, answer: () => Promise<unknown>): void {
+    this.replies.set(name, answer);
+  }
+  /** What `name` was called with, call by call. */
+  callsOf(name: string): ReadonlyArray<Readonly<Record<string, unknown>>> {
+    return this.calls.filter((call) => call.name === name).map(({ args }) => args);
+  }
+  reset(): void {
+    this.calls.length = 0;
+    this.asked.length = 0;
+    this.answers.clear();
+    this.replies.clear();
+  }
+
+  readonly call = async (reference: Parameters<typeof getFunctionName>[0], args: Readonly<Record<string, unknown>>): Promise<unknown> => {
+    const name = getFunctionName(reference);
+    this.calls.push({ name, args });
+    return await Option.getOrThrowWith(Option.fromUndefinedOr(this.replies.get(name)), () => new Error("Nothing plays " + name))();
+  };
+  readonly read = async (reference: Parameters<typeof getFunctionName>[0], args: Readonly<Record<string, unknown>>): Promise<unknown> => {
+    const name = getFunctionName(reference);
+    const maybeAnswer = Option.map(Option.fromUndefinedOr(this.answers.get(name)), (answer) => answer(args));
+    if (Option.isSome(maybeAnswer) && maybeAnswer.value._tag === "Answered") return maybeAnswer.value.data;
+    throw new Error("Nothing plays " + name);
+  };
+  follow(name: string): LiveServer {
+    return {
+      name,
+      answers: ({ query, args }: LiveCall) =>
+        Stream.callback((queue) =>
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              const follower = {
+                name: getFunctionName(query),
+                args,
+                give: (answer: Answer) => {
+                  Queue.offerUnsafe(queue, answer);
+                },
+              };
+              this.followers.add(follower);
+              this.asked.push({ name: follower.name, args });
+              const maybeAnswer = Option.fromUndefinedOr(this.answers.get(follower.name));
+              if (Option.isSome(maybeAnswer)) follower.give(maybeAnswer.value(args));
+              return follower;
+            }),
+            (follower) =>
+              Effect.sync(() => {
+                this.followers.delete(follower);
+              }),
+          ),
+        ),
+    };
+  }
+}
+export const servers = new PlayedServers();
+
+await mock.module("../convex/coreServer", () => ({
+  JIVE: "jive",
+  coreServer: servers.follow("jive"),
+  coreCalls: { query: servers.read, mutation: servers.call, action: servers.call },
+  mutateShowing: ({ mutation, args }: { readonly mutation: Parameters<typeof getFunctionName>[0]; readonly args: Readonly<Record<string, unknown>> }) =>
+    servers.call(mutation, args),
+}));
+await mock.module("../convex/signedInServers/signedInServer", () => ({
+  makeSignedInServer: ({ name }: { readonly name: string }) =>
+    Effect.succeed({
+      ...servers.follow(name),
+      *mutation(reference: Parameters<typeof getFunctionName>[0], args: Readonly<Record<string, unknown>>) {
+        return yield* Effect.promise(() => servers.call(reference, args));
+      },
+      *action(reference: Parameters<typeof getFunctionName>[0], args: Readonly<Record<string, unknown>>) {
+        return yield* Effect.promise(() => servers.call(reference, args));
+      },
+      *reconnect() {},
+      *close() {},
+    }),
+}));
+
+/** The addresses the app fetched. Each answers that all is well, and nothing leaves this process. */
+export const fetched: Array<string> = [];
+Object.assign(globalThis, {
+  fetch: async (address: unknown) => {
+    fetched.push(String(address));
+    return new Response("{}");
+  },
+});
+
+// React's client looks for a window as it draws, and never for its document here.
+const window = { addEventListener() {}, removeEventListener() {}, location: { href: "https://jive.sh/", origin: "https://jive.sh" } };
+const { createRoot } = await import("react-dom/client");
+Object.assign(globalThis, { window, IS_REACT_ACT_ENVIRONMENT: true });
+const { default: App } = await import("../App");
+const { endSession, onSessionEnded: _, ...sessionState } = await import("../sessionState");
+
+export const ACCOUNT = { username: "amber-river-stone", createdAt: 7, passkeys: [{ credentialId: "one", createdAt: 7 }] };
+export const TOKEN = "first";
+const SESSION_MS = 60 * 60_000;
+
+/** What a component was given, as text: functions by their being there, in the order of their names. */
+const describeProps = (props: Props): string => {
+  const shown = Object.entries(props)
+    .filter(([, value]) => Option.isSome(Option.fromUndefinedOr(value)))
+    .map(([name, value]): readonly [string, unknown] => [name, Predicate.isFunction(value) ? "ƒ" : value])
+    .sort(([left], [right]) => (left < right ? -1 : 1));
+  return shown.length === 0 ? "" : " " + JSON.stringify(Object.fromEntries(shown));
+};
+const describeNode = (node: FakeNode, depth: number): ReadonlyArray<string> => {
+  const indent = "  ".repeat(depth);
+  // The version changes with every release.
+  if (!(node instanceof FakeElement)) return [indent + JSON.stringify(node.nodeValue).replace(packageJson.version, "0.0.0")];
+  return [indent + node.nodeName.replace("app-", "") + describeProps(node.props), ...node.childNodes.flatMap((child) => describeNode(child, depth + 1))];
+};
+const elementsIn = (element: FakeElement): ReadonlyArray<FakeElement> => [
+  element,
+  ...element.childNodes.flatMap((child) => (child instanceof FakeElement ? elementsIn(child) : [])),
+];
+
+export interface DrawnApp {
+  /** Every element with its props, and every text, as drawn now. */
+  tree(): string;
+  /** The same for what scrolls between the header and the tabs, which is the page itself. */
+  page(): string;
+  /** Every text that is drawn now, in order. */
+  texts(): ReadonlyArray<string>;
+  /** The names of what can be pressed now. */
+  pressable(): ReadonlyArray<string>;
+  press(name: string): Promise<void>;
+  /** Presses the last thing with this name, where the page has more than one. */
+  pressLast(name: string): Promise<void>;
+  type(field: string, text: string): Promise<void>;
+  /** Ticks a checkbox. */
+  tick(name: string): Promise<void>;
+  /** Waits for what the app is doing, such as an answer on its way. */
+  settle(): Promise<void>;
+  close(): Promise<void>;
+}
+
+const nameOf = (element: FakeElement): string => {
+  const label = element.props["aria-label"];
+  return typeof label === "string" ? label : element.textContent;
+};
+
+/** Opens the app as a phone does that is signed in, or signed out with `signedIn: false`. */
+export async function openApp({ signedIn }: { readonly signedIn: boolean } = { signedIn: true }): Promise<DrawnApp> {
+  if (signedIn) await sessionState.rememberSession(TOKEN, Date.now() + SESSION_MS);
+  const container = createContainer();
+  if (!isElement(container)) throw new Error("React has nowhere to draw");
+  const root: Root = createRoot(container);
+  const settle = async () => {
+    for (let turn = 0; turn < 6; turn++) {
+      await act(async () => {
+        await Bun.sleep(4);
+      });
+    }
+  };
+  /** The handlers of everything with this name, first to last. */
+  const handlersOf = (name: string, handler: string) => {
+    const handlers = elementsIn(container)
+      .filter((element) => nameOf(element) === name)
+      .flatMap((element) => Option.toArray(Option.liftPredicate(Predicate.isFunction)(element.props[handler])));
+    if (handlers.length === 0) throw new Error(`Nothing named ${name} takes ${handler}. There is: ${pressable().join(", ")}`);
+    return handlers.map((run) => (...args: ReadonlyArray<unknown>): unknown => Reflect.apply(run, {}, args));
+  };
+  const actOn = async (handlers: ReadonlyArray<(...args: ReadonlyArray<unknown>) => unknown>, ...args: ReadonlyArray<unknown>) => {
+    await act(async () => {
+      for (const run of handlers) run(...args);
+    });
+    await settle();
+  };
+  const pressable = () => elementsIn(container).filter(({ props }) => Predicate.isFunction(props["onPress"])).map(nameOf);
+  await act(async () => {
+    root.render(createElement(App));
+  });
+  await settle();
+  return {
+    tree: () => container.childNodes.flatMap((child) => describeNode(child, 0)).join("\n"),
+    page: () => {
+      const [page = container] = elementsIn(container).filter(({ nodeName }) => nodeName === "app-scroll");
+      return describeNode(page, 0).join("\n");
+    },
+    texts: () => elementsIn(container).flatMap((element) => element.childNodes.filter((child) => !(child instanceof FakeElement)).map(({ nodeValue }) => nodeValue)),
+    pressable,
+    press: (name) => actOn(handlersOf(name, "onPress").slice(0, 1)),
+    pressLast: (name) => actOn(handlersOf(name, "onPress").slice(-1)),
+    type: (field, text) => actOn(handlersOf(field, "onChangeText").slice(0, 1), text),
+    tick: (name) => actOn(handlersOf(name, "onCheckedChange").slice(0, 1), true),
+    settle,
+    async close() {
+      await act(async () => {
+        root.unmount();
+      });
+    },
+  };
+}
+
+/** Before each test: signed out, no server says anything but who is signed in, and nothing opened the app. */
+export async function resetApp(): Promise<void> {
+  await endSession(TOKEN);
+  resetPhone();
+  keystore.clear();
+  servers.reset();
+  opened.length = 0;
+  fetched.length = 0;
+  arrival.maybeUrl = Option.none();
+  arrival.maybeResponse = Option.none();
+  const sessionExpiresAt = Date.now() + SESSION_MS;
+  servers.answer(getFunctionName(api.accounts.me), { ...ACCOUNT, sessionExpiresAt });
+  servers.answer(getFunctionName(api.accounts.preferences), {});
+  servers.reply(getFunctionName(api.sessions.renew), async () => ({ username: ACCOUNT.username, sessionExpiresAt }));
+}

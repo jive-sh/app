@@ -1,10 +1,17 @@
-import { Option } from "effect";
-import { newerBuildOf, type NewerBuild } from "./newerBuild";
+import { Data, Option } from "effect";
+import { getNewerBuild, type NewerBuild } from "./newerBuild";
 
 /** What the update page shows: no newer build, or the build to download and why opening it last failed. */
 export type RequiredBuild =
   | { readonly kind: "none" }
-  | { readonly kind: "required"; readonly build: NewerBuild; readonly downloadProblem: Option.Option<string> };
+  | { readonly kind: "required"; readonly build: NewerBuild; readonly maybeDownloadProblem: Option.Option<string> };
+
+/** What reading install links came to. One that can't be read says nothing about which build is newest. */
+type Reading = Data.TaggedEnum<{
+  Read: { readonly maybeNewer: Option.Option<NewerBuild> };
+  Unreachable: {};
+}>;
+const Reading = Data.taggedEnum<Reading>();
 
 /** Said on the update page when the browser can't be handed the download. */
 export const DOWNLOAD_PROBLEM = "The download didn't open. Try again, or download the app from jive.sh in your browser.";
@@ -12,11 +19,11 @@ export const DOWNLOAD_PROBLEM = "The download didn't open. Try again, or downloa
 /** The phone, as far as the rules below need it. */
 export interface BuildSource {
   /** The installed APK's runtime version; none where updates are off (a development build). */
-  readonly runningRuntime: Option.Option<string>;
+  readonly maybeRunningRuntime: Option.Option<string>;
   /** `/install-links.json`'s parsed body; fails when it can't be read. */
   readInstallLinks(): Promise<unknown>;
-  /** The build this phone last opened by itself, kept across launches. */
-  readOpenedBuildId(): Promise<string | null>;
+  /** The build this phone last opened by itself, kept across launches. None before the first. */
+  getOpenedBuildId(): Promise<Option.Option<string>>;
   saveOpenedBuildId(buildId: string): Promise<void>;
   /** Hands a link to the browser; fails when nothing on the phone opens it. */
   openInBrowser(url: string): Promise<void>;
@@ -42,17 +49,17 @@ export function createBuildUpdater(input: { readonly source: BuildSource; readon
   const download = async (build: NewerBuild): Promise<void> => {
     try {
       await source.openInBrowser(build.artifactUrl);
-      onState({ kind: "required", build, downloadProblem: Option.none() });
+      onState({ kind: "required", build, maybeDownloadProblem: Option.none() });
     } catch {
-      onState({ kind: "required", build, downloadProblem: Option.some(DOWNLOAD_PROBLEM) });
+      onState({ kind: "required", build, maybeDownloadProblem: Option.some(DOWNLOAD_PROBLEM) });
     }
   };
 
-  const readNewerBuild = async (running: string): Promise<Option.Option<NewerBuild> | undefined> => {
+  const readNewerBuild = async (running: string): Promise<Reading> => {
     try {
-      return newerBuildOf({ installLinks: await source.readInstallLinks(), runningRuntime: running });
+      return Reading.Read({ maybeNewer: getNewerBuild({ installLinks: await source.readInstallLinks(), runningRuntime: running }) });
     } catch {
-      return undefined;
+      return Reading.Unreachable();
     }
   };
 
@@ -62,7 +69,7 @@ export function createBuildUpdater(input: { readonly source: BuildSource; readon
    */
   const openedBefore = async (build: NewerBuild): Promise<boolean> => {
     try {
-      if (await source.readOpenedBuildId() === build.buildId) return true;
+      if (Option.contains(await source.getOpenedBuildId(), build.buildId)) return true;
       await source.saveOpenedBuildId(build.buildId);
       return false;
     } catch {
@@ -73,13 +80,13 @@ export function createBuildUpdater(input: { readonly source: BuildSource; readon
   return {
     download,
     async check() {
-      if (Option.isNone(source.runningRuntime)) return;
-      const found = await readNewerBuild(source.runningRuntime.value);
-      // Unreachable: what was last seen stays on the screen.
-      if (found === undefined) return;
-      if (Option.isNone(found)) return onState({ kind: "none" });
-      const build = found.value;
-      onState({ kind: "required", build, downloadProblem: Option.none() });
+      if (Option.isNone(source.maybeRunningRuntime)) return;
+      const reading = await readNewerBuild(source.maybeRunningRuntime.value);
+      // What was last seen stays on the screen.
+      if (reading._tag === "Unreachable") return;
+      if (Option.isNone(reading.maybeNewer)) return onState({ kind: "none" });
+      const build = reading.maybeNewer.value;
+      onState({ kind: "required", build, maybeDownloadProblem: Option.none() });
       if (await openedBefore(build)) return;
       source.recordOpened();
       await download(build);

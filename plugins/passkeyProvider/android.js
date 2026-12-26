@@ -4,6 +4,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { AndroidConfig, withAndroidManifest, withDangerousMod } = require("@expo/config-plugins");
 
+/** @typedef {import("./constants").PasskeyProviderOptions} PasskeyProviderOptions */
+/** @typedef {import("@expo/config-types").ExpoConfig} ExpoConfig */
+
+const TOOLS_NAMESPACE = "http://schemas.android.com/tools";
+
 /**
  * Generates the Android 14+ `<credential-provider>` XML metadata declaring support for
  * `androidx.credentials.TYPE_PUBLIC_KEY_CREDENTIAL` (passkeys).
@@ -21,22 +26,34 @@ function buildCredentialProviderXml() {
 }
 
 /**
+ * The entries with `entry` in place of the one of its name, or at their end when there is none. A manifest without any
+ * entry of its kind has no list of them.
+ *
+ * @template {{ $: { "android:name": string } }} Entry
+ * @param {ReadonlyArray<Entry>} entries
+ * @param {Entry} entry
+ * @returns {Array<Entry>}
+ */
+function withEntry(entries = [], entry) {
+  /** @param {Entry} other */
+  const isNamed = (other) => other.$["android:name"] === entry.$["android:name"];
+  return entries.some(isNamed) ? entries.map((other) => (isNamed(other) ? entry : other)) : [...entries, entry];
+}
+
+/**
  * Idempotently wires `JiveCredentialProviderService` and `JivePasskeyActivity` into `AndroidManifest.xml`
  * with `BIND_CREDENTIAL_PROVIDER_SERVICE`, `android.service.credentials.CredentialProviderService` intent filter,
  * and `android.credentials.provider` XML metadata.
+ *
+ * @param {import("@expo/config-plugins").AndroidManifest} androidManifest
+ * @param {PasskeyProviderOptions} options
  */
 function mergeAndroidManifest(androidManifest, options) {
-  const manifest = androidManifest.manifest || {};
-  manifest.$ = {
-    ...(manifest.$ || {}),
-    "xmlns:tools": manifest.$?.["xmlns:tools"] || "http://schemas.android.com/tools",
-  };
-  androidManifest.manifest = manifest;
+  const { manifest } = androidManifest;
+  manifest.$ = "xmlns:tools" in manifest.$ ? { ...manifest.$ } : { ...manifest.$, "xmlns:tools": TOOLS_NAMESPACE };
 
   const mainApplication = AndroidConfig.Manifest.getMainApplicationOrThrow(androidManifest);
-
-  const services = Array.isArray(mainApplication.service) ? [...mainApplication.service] : [];
-  const serviceEntry = {
+  mainApplication.service = withEntry(mainApplication.service, {
     $: {
       "android:name": options.androidServiceName,
       "android:enabled": "true",
@@ -64,20 +81,8 @@ function mergeAndroidManifest(androidManifest, options) {
         },
       },
     ],
-  };
-
-  const existingServiceIdx = services.findIndex(
-    (entry) => entry?.$?.["android:name"] === options.androidServiceName,
-  );
-  if (existingServiceIdx >= 0) {
-    services[existingServiceIdx] = serviceEntry;
-  } else {
-    services.push(serviceEntry);
-  }
-  mainApplication.service = services;
-
-  const activities = Array.isArray(mainApplication.activity) ? [...mainApplication.activity] : [];
-  const activityEntry = {
+  });
+  mainApplication.activity = withEntry(mainApplication.activity, {
     $: {
       "android:name": options.androidActivityName,
       "android:exported": "false",
@@ -85,21 +90,14 @@ function mergeAndroidManifest(androidManifest, options) {
       "android:theme": "@android:style/Theme.DeviceDefault.Dialog.NoActionBar",
       "tools:targetApi": "34",
     },
-  };
-
-  const existingActivityIdx = activities.findIndex(
-    (entry) => entry?.$?.["android:name"] === options.androidActivityName,
-  );
-  if (existingActivityIdx >= 0) {
-    activities[existingActivityIdx] = activityEntry;
-  } else {
-    activities.push(activityEntry);
-  }
-  mainApplication.activity = activities;
-
+  });
   return androidManifest;
 }
 
+/**
+ * @param {string} androidProjectRoot
+ * @param {PasskeyProviderOptions} options
+ */
 function writeAndroidCredentialProviderXml(androidProjectRoot, options) {
   const xmlDir = path.join(androidProjectRoot, "app", "src", "main", "res", "xml");
   fs.mkdirSync(xmlDir, { recursive: true });
@@ -108,6 +106,10 @@ function writeAndroidCredentialProviderXml(androidProjectRoot, options) {
   return filePath;
 }
 
+/**
+ * @param {ExpoConfig} config
+ * @param {PasskeyProviderOptions} options
+ */
 function withAndroidPasskeyProvider(config, options) {
   config = withAndroidManifest(config, (modConfig) => {
     modConfig.modResults = mergeAndroidManifest(modConfig.modResults, options);

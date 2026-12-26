@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Option } from "effect";
-import { isNewerRuntime, newerBuildOf } from "./newerBuild";
+import { getNewerBuild, isNewerRuntime } from "./newerBuild";
 
 const links = (android: object) => ({ android });
 const build = { buildId: "b", runtimeVersion: "0.7.0", artifactUrl: "https://expo.dev/artifacts/eas/b.apk" };
@@ -19,12 +19,12 @@ test.each([
 });
 
 test("names the build when it runs a newer runtime and names its APK", () => {
-  expect(newerBuildOf({ installLinks: links(build), runningRuntime: "0.5.0" })).toEqual(Option.some(build));
+  expect(getNewerBuild({ installLinks: links(build), runningRuntime: "0.5.0" })).toEqual(Option.some(build));
 });
 
 test("names nothing for the same runtime, a file from before the fields existed, or no Android build", () => {
-  expect(Option.isNone(newerBuildOf({ installLinks: links(build), runningRuntime: "0.7.0" }))).toBe(true);
-  expect(Option.isNone(newerBuildOf({ installLinks: links({ buildId: "b", url: "u" }), runningRuntime: "0.5.0" }))).toBe(true);
-  expect(Option.isNone(newerBuildOf({ installLinks: {}, runningRuntime: "0.5.0" }))).toBe(true);
-  expect(Option.isNone(newerBuildOf({ installLinks: "<html>", runningRuntime: "0.5.0" }))).toBe(true);
+  expect(Option.isNone(getNewerBuild({ installLinks: links(build), runningRuntime: "0.7.0" }))).toBe(true);
+  expect(Option.isNone(getNewerBuild({ installLinks: links({ buildId: "b", url: "u" }), runningRuntime: "0.5.0" }))).toBe(true);
+  expect(Option.isNone(getNewerBuild({ installLinks: {}, runningRuntime: "0.5.0" }))).toBe(true);
+  expect(Option.isNone(getNewerBuild({ installLinks: "<html>", runningRuntime: "0.5.0" }))).toBe(true);
 });

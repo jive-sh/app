@@ -1,4 +1,5 @@
-import { base64ToBytes, bytesToBase64, bytesToBase64Url, concatBytes, utf8ToBytes } from "./bytes";
+import { Option, pipe, Schema } from "effect";
+import { base64ToBytes, byteAt, bytesToBase64, bytesToBase64Url, concatBytes, utf8ToBytes } from "./bytes";
 
 /**
  * Pure WebAuthn wire-format builders and ECDSA DER/COSE/CBOR codecs shared across the TypeScript layer and mirrored
@@ -50,7 +51,7 @@ function cborNegative(value: number): Uint8Array {
  * COSE_Key EC2 map `{ 1: 2, 3: -7, -1: 1, -2: x, -3: y }`.
  */
 export function coseP256FromSpki(spki: Uint8Array): Uint8Array {
-  if (spki.length !== 91 || spki[spki.length - 65] !== 0x04) {
+  if (spki.length !== 91 || byteAt(spki, spki.length - 65) !== 0x04) {
     throw new Error("Expected a 91-byte uncompressed P-256 SPKI public key");
   }
   const point = spki.subarray(spki.length - 65);
@@ -69,11 +70,11 @@ export function coseP256FromSpki(spki: Uint8Array): Uint8Array {
 /** Encodes a positive big-endian integer component as a strict ASN.1 DER INTEGER TLV (`0x02 <len> <bytes>`). */
 function encodeDerInteger(component: Uint8Array): Uint8Array {
   let start = 0;
-  while (start < component.length - 1 && component[start] === 0x00) {
+  while (start < component.length - 1 && byteAt(component, start) === 0x00) {
     start++;
   }
   const trimmed = component.subarray(start);
-  const needsLeadingZero = (trimmed[0]! & 0x80) !== 0;
+  const needsLeadingZero = (byteAt(trimmed, 0) & 0x80) !== 0;
   const bodyLength = trimmed.length + (needsLeadingZero ? 1 : 0);
   const out = new Uint8Array(2 + bodyLength);
   out[0] = 0x02;
@@ -105,23 +106,23 @@ export function rawEcdsaToDer(raw: Uint8Array): Uint8Array {
 
 /** Decodes an ASN.1 DER ECDSA P-256 signature back into its 64-byte raw `r || s` representation. */
 export function derEcdsaToRaw(der: Uint8Array): Uint8Array {
-  if (der.length < 8 || der[0] !== 0x30) {
+  if (der.length < 8 || byteAt(der, 0) !== 0x30) {
     throw new Error("Invalid DER ECDSA signature: missing SEQUENCE tag");
   }
-  const seqLen = der[1]!;
+  const seqLen = byteAt(der, 1);
   if (seqLen + 2 !== der.length) {
     throw new Error("Invalid DER ECDSA signature: length mismatch");
   }
   const readInt = (offset: number): { readonly bytes: Uint8Array; readonly next: number } => {
-    if (offset + 2 > der.length || der[offset] !== 0x02) {
+    if (offset + 2 > der.length || byteAt(der, offset) !== 0x02) {
       throw new Error("Invalid DER ECDSA signature: missing INTEGER tag");
     }
-    const len = der[offset + 1]!;
+    const len = byteAt(der, offset + 1);
     if (len === 0 || offset + 2 + len > der.length) {
       throw new Error("Invalid DER ECDSA signature: invalid INTEGER length");
     }
     let slice = der.subarray(offset + 2, offset + 2 + len);
-    if (slice.length > 1 && slice[0] === 0x00) {
+    if (slice.length > 1 && byteAt(slice, 0) === 0x00) {
       slice = slice.subarray(1);
     }
     if (slice.length > 32) {
@@ -151,7 +152,8 @@ export function buildAttestationObject(authenticatorData: Uint8Array): Uint8Arra
 export function buildAssertionAuthenticatorData(input: {
   readonly rpId: string;
   readonly sha256: Sha256Digest;
-  readonly backupFlags?: boolean;
+  /** Whether the passkey is synced between devices. */
+  readonly backupFlags: boolean;
 }): Uint8Array {
   const rpIdHash = input.sha256(utf8ToBytes(input.rpId));
   const flags = FLAG_UP_UV | (input.backupFlags ? FLAG_BE_BS : 0);
@@ -163,7 +165,8 @@ export function buildRegistrationAuthenticatorData(input: {
   readonly credentialId: Uint8Array;
   readonly publicKeySpki: Uint8Array;
   readonly sha256: Sha256Digest;
-  readonly backupFlags?: boolean;
+  /** Whether the passkey is synced between devices. */
+  readonly backupFlags: boolean;
 }): Uint8Array {
   if (input.credentialId.length === 0 || input.credentialId.length > 1023) {
     throw new Error(`Invalid credentialId length: ${input.credentialId.length}`);
@@ -185,19 +188,18 @@ export function buildClientDataJSON(input: {
   readonly kind: "create" | "get";
   readonly challengeBase64Url: string;
   readonly origin: string;
-  readonly crossOrigin?: boolean;
-  readonly androidPackageName?: string;
+  /** Whether the page that asks is inside a frame of another site. */
+  readonly crossOrigin: boolean;
+  /** The app that asks, for an app rather than a page. */
+  readonly maybeAndroidPackageName: Option.Option<string>;
 }): Uint8Array {
-  const payload: Record<string, unknown> = {
+  return utf8ToBytes(JSON.stringify({
     type: input.kind === "create" ? "webauthn.create" : "webauthn.get",
     challenge: input.challengeBase64Url,
     origin: input.origin,
-    crossOrigin: input.crossOrigin ?? false,
-  };
-  if (input.androidPackageName !== undefined) {
-    payload.androidPackageName = input.androidPackageName;
-  }
-  return utf8ToBytes(JSON.stringify(payload));
+    crossOrigin: input.crossOrigin,
+    ...Option.match(input.maybeAndroidPackageName, { onNone: () => ({}), onSome: (androidPackageName) => ({ androidPackageName }) }),
+  }));
 }
 
 export function buildAssertionSignedBytes(input: {
@@ -269,10 +271,11 @@ export function convexEncodeBytes(bytes: Uint8Array): { readonly $bytes: string 
   return { $bytes: bytesToBase64(bytes) };
 }
 
+const ConvexBytes = Schema.Struct({ $bytes: Schema.String });
+
 /** Decodes a Convex HTTP API (`convex_encoded_json`) `$bytes` wrapper back to `Uint8Array`. */
-export function convexDecodeBytes(value: unknown): Uint8Array {
-  if (typeof value !== "object" || value === null || !("$bytes" in value) || typeof value.$bytes !== "string") {
-    throw new Error("Expected Convex $bytes object");
-  }
-  return base64ToBytes(value.$bytes);
-}
+export const convexDecodeBytes = (value: unknown): Uint8Array => pipe(
+  Schema.decodeUnknownOption(ConvexBytes)(value),
+  Option.map(({ $bytes }) => base64ToBytes($bytes)),
+  Option.getOrThrowWith(() => new Error("Expected Convex $bytes object")),
+);
