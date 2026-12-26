@@ -51,6 +51,11 @@ interface ConnectorEntry {
 }
 
 const connectorPackagePrefix = "jive-connector-";
+/**
+ * Published connectors the tab never offers to an organization that hasn't installed them. `jive-connector-skill-sync`
+ * serves skill-sync, a temporary tool that Jive replaces, so it is not something Jive users connect to.
+ */
+const unofferedConnectorPackages = new Set(["jive-connector-skill-sync"]);
 const packageEntryId = (name: string) => `package:${name}`;
 
 const getError = <T,>(read: LiveRead<T>): Option.Option<Error> => (read._tag === "Failed" ? Option.some(read.error) : Option.none());
@@ -106,9 +111,9 @@ export function OrganizationConnectors({ organization, maybeConnectorSelection, 
 }
 
 /**
- * Every installed connector, and every published one-per-account-type connector the organization hasn't installed.
- * A package named for a provider kind and a system (`jive-connector-git-host-github`) is the layout before
- * jive-abstract-connector 0.10.0, which one connector per account type replaces, so the tab doesn't offer it.
+ * Every installed connector, and every published one-per-account-type connector the organization hasn't installed,
+ * except the unoffered ones. A package named for a provider kind and a system (`jive-connector-git-host-github`) is the
+ * layout before jive-abstract-connector 0.10.0, which one connector per account type replaces, so the tab doesn't offer it.
  */
 function connectorEntries(input: {
   readonly groups: ConnectorGroups;
@@ -123,7 +128,7 @@ function connectorEntries(input: {
     maybeConnector: Option.some(connector),
   }));
   const published = input.packages.flatMap(({ name }) => {
-    if (!name.startsWith(connectorPackagePrefix)) return [];
+    if (!name.startsWith(connectorPackagePrefix) || unofferedConnectorPackages.has(name)) return [];
     const system = name.slice(connectorPackagePrefix.length);
     const perKind = input.kinds.some((kind) => system.startsWith(kind + "-"));
     return system === "" || perKind || mounted.some((connector) => connector.system === system)

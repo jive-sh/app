@@ -145,6 +145,22 @@ describe("the connectors", () => {
     await walk(app, [[name, nothing]]);
   });
 
+  test("don't offer the skill-sync connector unless the organization installed it", async () => {
+    const SKILL_SYNC = { ...JIRA, mount: "skill-sync", system: "skill-sync", name: "Skill Sync" };
+    listed([JIRA]);
+    servers.answer(
+      "packageIndex:list",
+      ["jive-connector-gitea", "jive-connector-skill-sync"].map((name) => packageNamed(name, "connector")),
+    );
+    const app = await openConnectors();
+    expect(app.pressable()).toContain("Open gitea, Not installed");
+    expect(app.pressable().filter((name) => name.includes("skill-sync"))).toEqual([]);
+    listed([JIRA, SKILL_SYNC]);
+    await app.settle();
+    expect(app.pressable()).toContain("Open Skill Sync, Not connected");
+    await app.close();
+  });
+
   test("keep a page open whose package was installed meanwhile", async () => {
     listed([JIRA]);
     servers.answer("packageIndex:list", [packageNamed("jive-connector-github", "connector")]);
