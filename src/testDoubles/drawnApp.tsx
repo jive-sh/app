@@ -105,7 +105,28 @@ await mock.module("expo-notifications", () => ({
   getPermissionsAsync: async () => ({ granted: false }),
   useLastNotificationResponse: () => orAbsent(arrival.maybeResponse),
 }));
-await mock.module("../workflowDiagram/WorkflowDiagramDom", () => ({ default: box("diagram") }));
+const DiagramBox = box("diagram");
+/** What the app called in the diagrams' webviews. */
+export const diagramCalls: Array<string> = [];
+const webview = {
+  dismiss: () => { diagramCalls.push("dismiss"); },
+  pan: (dx: number, dy: number) => { diagramCalls.push(`pan ${dx} ${dy}`); },
+};
+/**
+ * The diagram, without what says that there is nothing: no other graphs, no diagram beside it, and no server to ask a
+ * token for. As Expo does, it gives its functions only to a ref object that is still empty.
+ */
+const Diagram = ({ ref, compare, isPanShared, onPan, getAccessToken, ...props }: Props) => {
+  if (Predicate.hasProperty(ref, "current") && Option.isNone(Option.fromNullishOr(ref.current))) Reflect.set(ref, "current", webview);
+  const comparison = Predicate.isObject(compare) ? Object.entries(compare).filter(([name, value]) => name !== "otherGraphs" || JSON.stringify(value) !== "{}") : [];
+  return createElement(DiagramBox, {
+    ...props,
+    ...(comparison.length === 0 ? {} : { compare: Object.fromEntries(comparison) }),
+    ...(isPanShared === false ? {} : { onPan }),
+    ...("server" in props ? { getAccessToken } : {}),
+  });
+};
+await mock.module("../workflowDiagram/WorkflowDiagramDom", () => ({ default: Diagram }));
 
 /** Every Convex server, by the function's name, whichever server is asked. */
 export class PlayedServers {
@@ -352,6 +373,7 @@ export async function resetApp(): Promise<void> {
   servers.reset();
   Object.assign(screen, PHONE_SCREEN);
   opened.length = 0;
+  diagramCalls.length = 0;
   fetched.length = 0;
   arrival.maybeUrl = Option.none();
   arrival.maybeResponse = Option.none();

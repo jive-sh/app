@@ -51,7 +51,7 @@ export type AccessTokenAnswer = Data.TaggedEnum<{
   Refused: {};
   Unreachable: {};
 }>;
-const AccessTokenAnswer = Data.taggedEnum<AccessTokenAnswer>();
+export const AccessTokenAnswer = Data.taggedEnum<AccessTokenAnswer>();
 
 export const toAccessTokenAnswer = (request: Effect.Effect<AccessToken, TokenDenied | AccessTokenUnreachable>): Effect.Effect<AccessTokenAnswer> => Effect.match(request, {
   onSuccess: (accessToken) => AccessTokenAnswer.Granted({ accessToken }),

@@ -32,7 +32,7 @@ import { drawSome, RowProblem } from "../theme/drawSome";
 import { Dropdown, type DropdownOption } from "../theme/Dropdown";
 import { DenseRow, Dim, Row, RowName, Segmented } from "../theme/rows";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
-import { WorkflowDiagram, type TappedElement } from "../workflowDiagram";
+import { WorkflowDiagram, type DiagramPanel, type TappedElement, type WorkflowComparison, type WorkflowGraphs } from "../workflowDiagram";
 import { OVER_DIAGRAM, useEndFullscreen, useEndFullscreenWithPage, useFullscreenDiagram } from "../workflowDiagram/fullscreen";
 import { FullscreenPending } from "../workflowDiagram/FullscreenPending";
 import { AddConnector, CommitLink } from "./AddConnector";
@@ -199,12 +199,6 @@ function OrganizationWorkflowControls({ organization, canManage }: { readonly or
 type Showing = "current" | "proposed" | "both";
 type Side = "current" | "proposed";
 
-/** What is drawn over a fullscreen diagram: an element's comments, and what closes them. */
-interface DiagramPanel {
-  readonly content: Content;
-  readonly close: () => void;
-}
-
 /** The graph a read found, none while it is loading, failed, or the version isn't kept. */
 const getGraph = (read: LiveRead<Option.Option<DrawnWorkflow>>): Option.Option<WorkflowGraph> => pipe(dataOf(read), Option.flatten, Option.map(({ graph }) => graph));
 
@@ -335,7 +329,7 @@ function OpenWorkflow({ organization, name, maybeWorkflow, maybeGroups, focus, o
           const startFullscreen = isFullscreen && versionOfSide(side) === focus.version;
           const drawGraph = ({ graph }: DrawnWorkflow) => <SideDiagram organization={organization} workflow={name} live={installed} side={side} dark={scheme === "dark"} graph={graph}
             address={address} startFullscreen={startFullscreen} path={<></>} maybePanel={maybePanel}
-            maybeCompare={Option.map(maybeCompare, (graphs) => ({ ...graphs, side }))}
+            maybeCompare={Option.map(maybeCompare, (graphs) => ({ ...graphs, side, otherGraphs: {} }))}
             maybePanGroup={showing === "both" ? Option.some(panGroup) : Option.none()} innerGraphs={innerGraphs}
             version={versionOfSide(side)} onElement={open(side)}
             onOpenSubWorkflow={(step) => onFocus(atSubSteps(focusOf(side), [step]))} />;
@@ -384,9 +378,9 @@ function SideDiagram({ organization, workflow, live, side, version, dark, addres
   readonly path: Content;
   readonly maybePanel: Option.Option<DiagramPanel>;
   readonly graph: WorkflowGraph;
-  readonly maybeCompare: Option.Option<{ readonly current: WorkflowGraph; readonly proposed: WorkflowGraph; readonly side: Side }>;
+  readonly maybeCompare: Option.Option<WorkflowComparison>;
   readonly maybePanGroup: Option.Option<DiagramPanGroup>;
-  readonly innerGraphs: Readonly<Record<string, WorkflowGraph>>;
+  readonly innerGraphs: WorkflowGraphs;
   readonly onElement: (element: TappedElement) => void;
   readonly onOpenSubWorkflow: (step: string) => void;
 }) {
@@ -403,11 +397,11 @@ function SideDiagram({ organization, workflow, live, side, version, dark, addres
           onPress={() => onOpenSubWorkflow(id)}>{`Open ${workflowWords(id)}`}</SmallButton>)}
       </XStack>
     </YStack>}
-    <WorkflowDiagram workflow={workflow} source={source} panGroup={Option.getOrUndefined(maybePanGroup)}
-      {...(source.kind === "live" ? { organization } : {})}
-      {...Option.match(maybeCompare, { onNone: () => ({}), onSome: (compare) => ({ compare }) })} commentCounts={counts} onElement={onElement}
-      startFullscreen={startFullscreen} path={path} panel={Option.getOrUndefined(maybePanel)}
-      onOpenSubWorkflow={onOpenSubWorkflow} dark={dark} address={address} />
+    <WorkflowDiagram workflow={workflow} source={source} maybePanGroup={maybePanGroup}
+      maybeOrganization={source.kind === "live" ? Option.some(organization) : Option.none()}
+      maybeCompare={maybeCompare} commentCounts={counts} onElement={onElement}
+      startFullscreen={startFullscreen} path={path} maybePanel={maybePanel}
+      maybeOnOpenSubWorkflow={Option.some(onOpenSubWorkflow)} dark={dark} address={address} />
     <WorkflowRetention graph={graph} />
   </>;
 }
@@ -547,7 +541,7 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
 }
 
 /** The graphs of the workflows a proposal's sub-workflow steps run, under the same ref, so the diagram opens them too. */
-function useProposedSubWorkflows(organization: Organization, maybeGraph: Option.Option<WorkflowGraph>, maybeRef: Option.Option<string>): Readonly<Record<string, WorkflowGraph>> {
+function useProposedSubWorkflows(organization: Organization, maybeGraph: Option.Option<WorkflowGraph>, maybeRef: Option.Option<string>): WorkflowGraphs {
   const maybeProposal = Option.all({ graph: maybeGraph, ref: maybeRef });
   const ref = Option.getOrElse(maybeRef, () => "");
   const names = useSameList(Option.match(maybeProposal, { onNone: () => [], onSome: ({ graph }) => [...new Set(graph.steps.flatMap((step) => Option.toArray(getChild(step))))] }));

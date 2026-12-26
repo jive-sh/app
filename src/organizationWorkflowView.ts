@@ -1,9 +1,10 @@
 import type { SpendingLimit, WorkflowGraph } from "@jive-sh/workflow-platform";
-import { Option, pipe, Predicate, Schema } from "effect";
+import { Option, pipe, Schema } from "effect";
 import { makeFunctionReference, type OrNothing } from "./convex/functions";
 import { organizationCalls } from "./convex";
 import { useDecodedRead, useMappedRead, useMappedReads, useOrganizationQueries, useOrganizationQuery } from "./liveQueries";
 import type { Organization } from "./session";
+import { Graph } from "./workflowDiagram/graph";
 
 /**
  * An organization's workflows as a member sees them, read from the organization's own server with the token Jive's
@@ -94,8 +95,6 @@ export interface ProposalSummary {
   readonly updatedAt: number;
 }
 
-/** A graph is the workflow platform's own, handed to its renderer as it came. */
-const Graph = Schema.declare((value: unknown): value is WorkflowGraph => Predicate.hasProperty(value, "steps") && Array.isArray(value.steps));
 /** A workflow's graph, as registered or as proposed. */
 const Drawn = Schema.Struct({ graph: Graph });
 export type DrawnWorkflow = typeof Drawn.Type;

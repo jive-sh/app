@@ -6,7 +6,7 @@ import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import type { CDPSession, Locator } from "playwright";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { checkOutcomes, checkEntry, checkLinkedPanes, clickInDiagram, dragUp, panTo, viewportOf } from "./support/activityCanvas";
+import { checkOutcomes, checkEntry, checkLinkedPanes, checkTapKeepsPanes, clickInDiagram, dragUp, panTo, viewportOf } from "./support/activityCanvas";
 import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
 import type { StepRunStats } from "../src/workflowRuns";
 import { memberModels, withAgentModels } from "./support/workflowModels";
@@ -965,6 +965,13 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await shot("side-by-side");
         await expectDescription(workflow, descriptions.today);
         expect(await page.getByText(descriptions.proposed, { exact: true }).count()).toBe(0);
+        const inCurrent = (step: string) => activity.first().locator(`[data-step=${step}] .copy`);
+        const besideOf = (step: string) => page.getByRole("dialog", { name: "Comments on Step: " + step, exact: true });
+        // The first tap opens the comments beside the diagrams, which makes these narrower. The second changes only what is in them.
+        await clickInDiagram(inCurrent("judge"));
+        await besideOf("Judge").waitFor();
+        await checkTapKeepsPanes({ activity, target: inCurrent("classify"), answered: besideOf("Classify") });
+        await closeComments(besideOf("Classify"));
         await page.getByRole("radio", { name: "Proposed", exact: true }).click();
         await page.waitForTimeout(1000);
       }

@@ -1,6 +1,6 @@
 import { api } from "@jive-sh/server-client";
 import { Option, pipe } from "effect";
-import { hasData, LiveSession, useLiveQuery } from "./liveQueries";
+import { dataOf, LiveSession, useLiveQuery, whenSignedIn } from "./liveQueries";
 import { Platform } from "react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAccountPreferences } from "./accountPreferences";
@@ -21,7 +21,7 @@ import { endSession, onSessionEnded } from "./sessionState";
 import { useVisit } from "./signInRequestLink";
 import { useStableOption } from "./stableOption";
 import { ThemeProvider } from "./theme";
-import { ActionButton, ErrorText, PageContent } from "./theme/components";
+import { ErrorText, PageButton, PageContent } from "./theme/components";
 import { Spinner, YStack } from "./theme/tamagui";
 
 type State =
@@ -114,9 +114,9 @@ export default function App() {
 
   const maybeOpened = state.status === "signedIn" ? Option.some(state.session) : Option.none();
   const maybeToken = useStableOption(Option.map(maybeOpened, ({ token }) => token));
-  const account = useLiveQuery(api.accounts.me, Option.match(maybeToken, { onNone: () => "skip" as const, onSome: (sessionToken) => ({ sessionToken }) }));
+  const account = useLiveQuery(api.accounts.me, whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken })));
   /** The server's answer, none before there is one. The answer itself is none when the server has no such session. */
-  const maybeAnswer = hasData(account) ? Option.some(Option.fromNullOr(account.data)) : Option.none();
+  const maybeAnswer = Option.map(dataOf(account), Option.fromNullOr);
   const isRefused = Option.exists(maybeAnswer, Option.isNone);
   useEffect(() => {
     if (isRefused && Option.isSome(maybeToken)) endSession(maybeToken.value);
@@ -142,7 +142,7 @@ export default function App() {
   const preferences = useAccountPreferences(maybeSession);
   // A session the server no longer has is ended, so nothing is synchronized for it.
   usePasskeyProviderSync(useStableOption(Option.map(maybeSession, (session) => session.token)));
-  const review = usePublicReview();
+  const maybeReview = usePublicReview();
   const home = Option.match(maybeSession, {
     onNone: () => <Page><SignInPage onSignedIn={signedIn} /></Page>,
     onSome: (session) => <HomePage account={session.account} onLogOut={() => { leave(session); }} />,
@@ -153,7 +153,7 @@ export default function App() {
       ? <ApproveSignInRequestPage key={visit.requestId} visit={visit} maybeSessionToken={maybeToken} onApproved={approved} />
       : <AddThisPhonePage key={visit.link.requestId} link={visit.link} onDone={signedIn} />,
   });
-  const page = review !== null ? <Page>{review}</Page> : visited;
+  const page = Option.match(maybeReview, { onNone: () => visited, onSome: (review) => <Page>{review}</Page> });
 
   return (
     <ThemeProvider preferences={preferences}>
@@ -161,7 +161,7 @@ export default function App() {
         {state.status === "starting" || state.status === "signingOut" || !preferences.ready ? <Waiting />
           : state.status === "failed" ? <Page><PageContent>
             <ErrorText>{state.message}</ErrorText>
-            <ActionButton emphasis="primary" onPress={() => { refresh(); }}>Retry</ActionButton>
+            <PageButton emphasis="primary" onPress={() => { refresh(); }}>Retry</PageButton>
           </PageContent></Page>
             : <YStack flex={1} {...(Platform.OS === "web" ? {} : { onTouchStart: activity })}><LiveSession.Provider value={maybeToken}>{page}</LiveSession.Provider></YStack>}
       </Screen>

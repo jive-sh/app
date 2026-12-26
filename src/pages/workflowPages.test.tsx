@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Option } from "effect";
 import { ABSENT } from "../testDoubles/absent";
-import { arrival, openApp, opened, resetApp, screen, servers } from "../testDoubles/drawnApp";
+import { arrival, diagramCalls, openApp, opened, resetApp, screen, servers } from "../testDoubles/drawnApp";
 import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
 
 /** An organization's Workflows tab, drawn whole in each of its states. The diagram is a box that keeps what it is given. */
@@ -249,6 +249,17 @@ describe("one workflow", () => {
       ["another", () => app.press("Later")],
       ["back to today's", () => app.press("Current")],
     ]);
+  });
+
+  test("pans beside the version it is compared with", async () => {
+    Object.assign(screen, { width: 1280, height: 800 });
+    servers.answer("proposals:list", [proposal("pull/2", "Shorter replies")]);
+    const app = await openWorkflows();
+    await app.press("Open commentAnswering, 11 tasks");
+    await app.press("Side by side");
+    await app.tell("diagram", "onPan", { dx: 3, dy: -4 });
+    expect(diagramCalls).toEqual(["pan 3 -4"]);
+    await app.close();
   });
 
   test("is drawn side by side on a wide screen", async () => {

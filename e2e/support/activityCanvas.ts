@@ -483,6 +483,27 @@ export async function checkLinkedPanes(activity: Locator) {
   expect(await viewportOf(second)).toEqual(other);
 }
 
+/**
+ * Side by side, a tap changes what the page draws around the two diagrams. Both stay the elements they were, at the same
+ * pan and zoom. `answered` is what the tap shows.
+ */
+export async function checkTapKeepsPanes({ activity, target, answered }: { readonly activity: Locator; readonly target: Locator; readonly answered: Locator }) {
+  const canvases = [activity.first(), activity.nth(1)].map((pane) => pane.locator(".canvas"));
+  const flows = canvases.map((canvas) => canvas.locator(".flow:not(.measuring)"));
+  const views = () => Promise.all(canvases.map((canvas) => viewportOf(canvas)));
+  await activity.first().getByRole("button", { name: "Zoom in" }).click();
+  await panTo(target);
+  await Promise.all(flows.map((flow) => flow.evaluate((element) => { Object.assign(element, { drawnBefore: true }); })));
+  const before = await views();
+  await target.click();
+  await answered.waitFor();
+  // Two frames after the page has answered, a diagram that is mounted again has replaced its elements.
+  await target.page().evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
+  await Promise.all(flows.map((flow) => flow.waitFor()));
+  expect(await Promise.all(flows.map((flow) => flow.evaluate((element) => "drawnBefore" in element)))).toEqual([true, true]);
+  expect(await views()).toEqual(before);
+}
+
 export async function pinchOut({ canvas, devtools }: { canvas: Locator; devtools: CDPSession }) {
   await canvas.evaluate(element => element.scrollIntoView({ block: "center" }));
   const { x, y } = await centerOf(canvas);

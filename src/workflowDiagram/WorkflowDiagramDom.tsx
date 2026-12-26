@@ -1,13 +1,29 @@
 "use dom";
 
 import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from "expo/dom";
-import { useEffect, useMemo, useRef, useState, type Ref } from "react";
+import { Option, Schema } from "effect";
+import { useEffect, useMemo, useRef, useState, type createRef } from "react";
 import type { ActivityOptions, ActivityView, DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import type { AccessTokenAnswer } from "../convex/accessToken";
 import { openWebviewDiagramClient } from "../convex/webviewDiagram";
+import { useStableOption } from "../stableOption";
 import { usePanRelay, type PanDelta } from "./usePanRelay";
 import { DiagramCanvas } from "./DiagramCanvas";
-import type { TappedElement, WorkflowDiagramProps } from "./interface";
+import type { TappedElement } from "./interface";
+import { WebviewProps } from "./webviewProps";
+
+/** The app's own functions, which the webview calls over Expo's bridge. */
+interface AppCalls {
+  readonly getVisibleRange: Required<ActivityOptions>["getVisibleRange"];
+  readonly onFullscreenChange: Required<ActivityOptions>["onFullscreenChange"];
+  readonly onPan: (delta: PanDelta) => Promise<void>;
+  readonly getAccessToken: () => Promise<AccessTokenAnswer>;
+  readonly onElement: (element: TappedElement) => Promise<void>;
+  readonly onOpenSubWorkflow: (step: string) => Promise<void>;
+}
+
+const readProps = Schema.decodeUnknownSync(WebviewProps);
+const readDelta = Schema.decodeUnknownOption(Schema.Tuple([Schema.Number, Schema.Number]));
 
 /**
  * The app's diagram: a DOM component, which Expo bundles with each update and the app shows in a WebView, so
@@ -15,63 +31,47 @@ import type { TappedElement, WorkflowDiagramProps } from "./interface";
  * calls back into the app. The webview holds no session: its client asks the app for each ten-minute token for the
  * organization's server, so the session token stays in the app's keystore.
  */
-export default function WorkflowDiagramDom(props: {
-  readonly ref: Ref<DOMImperativeFactory>;
-  readonly expandedHeight: number | undefined;
-  readonly startFullscreen?: boolean;
-  readonly getVisibleRange: NonNullable<ActivityOptions["getVisibleRange"]>;
-  readonly onFullscreenChange: NonNullable<ActivityOptions["onFullscreenChange"]>;
-  readonly onPan?: (delta: PanDelta) => Promise<void>;
-  readonly workflow: string;
-  /** The organization's server, for a live source. */
-  readonly server?: { readonly organization: string; readonly url: string };
-  readonly source: WorkflowDiagramProps["source"];
-  readonly compare?: WorkflowDiagramProps["compare"];
-  readonly commentCounts: Readonly<Record<string, number>>;
-  readonly dark: boolean;
-  /** The page's own colours, so the webview reads as part of it. */
-  readonly colors: { readonly background: string; readonly text: string };
-  readonly getAccessToken?: () => Promise<AccessTokenAnswer>;
-  readonly onElement: (element: TappedElement) => Promise<void>;
-  readonly onOpenSubWorkflow?: (step: string) => Promise<void>;
-  readonly dom?: DOMProps;
+export default function WorkflowDiagramDom({ ref, dom: _, getVisibleRange, onFullscreenChange, onPan, getAccessToken, onElement, onOpenSubWorkflow, ...sent }: AppCalls & typeof WebviewProps.Encoded & {
+  readonly ref: ReturnType<typeof createRef<DOMImperativeFactory>>;
+  readonly dom: DOMProps;
 }) {
+  const { workflow, source, maybeCompare, dark, colors, maybeServer, startFullscreen, maybeExpandedHeight, isPanShared } = readProps(sent);
   const [group] = useState<DiagramPanGroup>(() => new Set());
-  const activity = useRef<ActivityView>(null);
-  const panGroup = props.onPan === undefined ? undefined : group;
-  const receive = usePanRelay({ group: panGroup, send: delta => void props.onPan?.(delta) });
-  useDOMImperativeHandle<DOMImperativeFactory>(props.ref, () => ({
+  const view = useRef(Option.none<ActivityView>());
+  const maybePanGroup = useStableOption(isPanShared ? Option.some(group) : Option.none());
+  const receive = usePanRelay({ maybeGroup: maybePanGroup, send: delta => { onPan(delta); } });
+  useDOMImperativeHandle<DOMImperativeFactory>(ref, () => ({
     dismiss() {
-      activity.current?.dismiss();
+      if (Option.isSome(view.current)) view.current.value.dismiss();
     },
-    pan(dx, dy) {
-      if (typeof dx === "number" && typeof dy === "number") receive({ dx, dy });
+    pan(...sentDelta) {
+      const maybeDelta = readDelta(sentDelta);
+      if (Option.isSome(maybeDelta)) receive({ dx: maybeDelta.value[0], dy: maybeDelta.value[1] });
     },
   }), [receive]);
-  const counts = useMemo(() => new Map(Object.entries(props.commentCounts)), [props.commentCounts]);
-  const { organization, url } = props.server ?? {};
-  const getAccessToken = props.getAccessToken;
-  const connection = organization !== undefined && url !== undefined && getAccessToken !== undefined ? {
+  const counts = useMemo(() => new Map(Object.entries(sent.commentCounts)), [sent.commentCounts]);
+  const maybeConnection = Option.map(maybeServer, ({ organization, url }) => ({
     key: `${organization} ${url}`,
     open: () => openWebviewDiagramClient({ organization, url, getAccessToken }),
-  } : undefined;
+  }));
 
   useEffect(() => {
     document.body.style.margin = "0";
-    document.body.style.background = props.colors.background;
-    document.body.style.color = props.colors.text;
-  }, [props.colors.background, props.colors.text]);
+    document.body.style.background = colors.background;
+    document.body.style.color = colors.text;
+  }, [colors.background, colors.text]);
 
   return (
     <div className="jive-workflow-diagram" style={{ display: "flex", flexDirection: "column", width: "100%", gap: 12,
       // The dialog is in the top layer. Keep Expo from measuring the taller, inactive page behind it.
-      ...(props.expandedHeight === undefined ? { padding: "8px 0" } : { height: props.expandedHeight, overflow: "hidden" }),
+      ...Option.match(maybeExpandedHeight, { onNone: () => ({ padding: "8px 0" }), onSome: (height) => ({ height, overflow: "hidden" }) }),
       fontFamily: "sans-serif" }}>
-      <DiagramCanvas panGroup={panGroup} workflow={props.workflow} source={props.source} {...(props.compare === undefined ? {} : { compare: props.compare })}
-        getVisibleRange={props.getVisibleRange} startFullscreen={props.startFullscreen} onFullscreenChange={props.onFullscreenChange} activity={activity}
-        commentCounts={counts} onElement={(tapped) => void props.onElement(tapped)}
-        {...(props.onOpenSubWorkflow === undefined ? {} : { onOpenSubWorkflow: (step: string) => void props.onOpenSubWorkflow?.(step) })}
-        dark={props.dark} connection={connection} />
+      <DiagramCanvas maybePanGroup={maybePanGroup} workflow={workflow} source={source} maybeCompare={maybeCompare}
+        maybeGetVisibleRange={Option.some(getVisibleRange)} startFullscreen={startFullscreen} onFullscreenChange={onFullscreenChange} view={view}
+        path={<></>} maybePanel={Option.none()}
+        commentCounts={counts} onElement={(tapped) => { onElement(tapped); }}
+        maybeOnOpenSubWorkflow={Option.some((step: string) => { onOpenSubWorkflow(step); })}
+        dark={dark} maybeConnection={maybeConnection} />
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { checkEntry, checkOutcomes, checkTrace, checkFreePan, checkFullscreen, checkLinkedPanes, checkEndpoints, checkKeyOverlay, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
+import { checkEntry, checkOutcomes, checkTrace, checkFreePan, checkFullscreen, checkLinkedPanes, checkTapKeepsPanes, checkEndpoints, checkKeyOverlay, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
 import { serveWebsite } from "./support/website";
 
 /** `/review/skill-refinement` with no session and no server: today's and the proposed skill refinement, drawn and compared. */
@@ -257,6 +257,8 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         await page.getByRole("radio", { name: "Side by side", exact: true }).click();
         await checkLinkedPanes(activity);
         await shot("activity-side-by-side");
+        await checkTapKeepsPanes({ activity, target: activity.first().locator("[data-step=judge] .copy"), answered: tapped });
+        await tapped.getByRole("button", { name: "Close", exact: true }).click();
       }
       await clickInDiagram(judge.first());
       expect(privateReads).toEqual([]);
