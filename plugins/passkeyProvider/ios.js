@@ -52,6 +52,7 @@ function buildExtensionInfoPlist(options) {
 
 function buildExtensionEntitlements(options) {
   return {
+    "com.apple.developer.authentication-services.autofill-credential-provider": true,
     "com.apple.security.application-groups": [options.appGroup],
     "keychain-access-groups": [options.keychainAccessGroup],
   };
@@ -59,6 +60,7 @@ function buildExtensionEntitlements(options) {
 
 function mergeMainAppEntitlements(existing, options) {
   const next = { ...(existing || {}) };
+  next["com.apple.developer.authentication-services.autofill-credential-provider"] = true;
   next["com.apple.security.application-groups"] = uniquePush(
     next["com.apple.security.application-groups"],
     options.appGroup,

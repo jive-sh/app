@@ -170,7 +170,7 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
   const baseConfig = {
     name: "Jive",
     slug: "jive-sh",
-    version: "0.9.0",
+    version: "0.10.0",
     ios: { bundleIdentifier: "sh.jive.app", buildNumber: "42" },
     extra: { eas: { projectId: "test-project-id" } },
   };
@@ -194,16 +194,18 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
     });
   });
 
-  test("merges shared App Group and Keychain Access Group entitlements idempotently", () => {
+  test("merges AutoFill, App Group, and Keychain Access Group entitlements idempotently", () => {
     const options = resolvePasskeyProviderOptions(baseConfig);
     const extEntitlements = buildExtensionEntitlements(options);
     expect(extEntitlements).toEqual({
+      "com.apple.developer.authentication-services.autofill-credential-provider": true,
       "com.apple.security.application-groups": ["group.sh.jive.app"],
       "keychain-access-groups": ["$(AppIdentifierPrefix)group.sh.jive.app"],
     });
 
     const once = mergeMainAppEntitlements({ "aps-environment": "production" }, options);
     expect(once["aps-environment"]).toBe("production");
+    expect(once["com.apple.developer.authentication-services.autofill-credential-provider"]).toBe(true);
     expect(once["com.apple.security.application-groups"]).toEqual(["group.sh.jive.app"]);
     expect(once["keychain-access-groups"]).toEqual([
       "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)",
@@ -229,6 +231,7 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
       targetName: "JiveCredentialProvider",
       bundleIdentifier: "sh.jive.app.JiveCredentialProvider",
       entitlements: {
+        "com.apple.developer.authentication-services.autofill-credential-provider": true,
         "com.apple.security.application-groups": ["group.sh.jive.app"],
         "keychain-access-groups": ["$(AppIdentifierPrefix)group.sh.jive.app"],
       },
@@ -303,6 +306,7 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
       expect(parsedPlist.NSExtension.NSExtensionAttributes.ASCredentialProviderExtensionCapabilities.ProvidesPasswords).toBe(false);
 
       const parsedEntitlements = plist.parse(fs.readFileSync(path.join(extDir, "JiveCredentialProvider.entitlements"), "utf8")) as Record<string, any>;
+      expect(parsedEntitlements["com.apple.developer.authentication-services.autofill-credential-provider"]).toBe(true);
       expect(parsedEntitlements["com.apple.security.application-groups"]).toEqual(["group.sh.jive.app"]);
     } finally {
       fs.rmSync(scratch, { recursive: true, force: true });
@@ -314,7 +318,7 @@ describe("Expo Config Plugin: withPasskeyProvider (Android)", () => {
   const baseConfig = {
     name: "Jive",
     slug: "jive-sh",
-    version: "0.9.0",
+    version: "0.10.0",
     android: { package: "sh.jive.app" },
   };
 

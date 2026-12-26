@@ -101,25 +101,30 @@ passkey sheets across mobile browsers, desktop Mac browsers, and apps.
 ### Signing & EAS Provisioning Requirements
 
 Because the OS Passkey Provider adds native code (`modules/passkey-provider`, the iOS/macOS AutoFill extension target,
-and the Android `CredentialProviderService`), shipping it requires a new native runtime build (`expo.version` bump in
-`app.json`). On older runtimes that do not yet carry `JivePasskeyProvider`, the JS bridge detects the missing module
-and degrades to a safe no-op so over-the-air updates do not crash.
+and the Android `CredentialProviderService`), it ships starting in native runtime `0.10.0` (`expo.version` in
+`app.json`). On older runtimes (`0.9.0` and earlier) that do not carry `JivePasskeyProvider`, the JS bridge detects the
+missing module and degrades to a safe no-op so over-the-air updates do not crash.
 
-- **Android (EAS Build):** No extra Play Console or EAS provisioning records beyond the existing `sh.jive.app`
-  keystore; users enable **Jive** under **Settings → Passwords, passkeys & accounts** on Android 14+.
+- **Android (EAS Build):** Built automatically by the `Production` deploy when `expo.version` bumps to `0.10.0` (no
+  extra Play Console or EAS provisioning records beyond the existing `sh.jive.app` keystore). Before publishing
+  `/install-links.json`, `jive-abstract-app-expo` verifies the new `0.10.0` APK upgrades the live `0.9.0` APK in place
+  on an Android 35 emulator. Users enable **Jive** under **Settings → Passwords, passkeys & accounts** on Android 14+.
 - **iOS / macOS (Apple Developer Portal & EAS Build):**
   1. Link an Apple Developer Program membership to the `jive-sh/jive-sh` EAS project and add `"ios"` to
-     `jive["app-expo"].native.platforms` in `package.json` when ready to build iOS.
+     `jive["app-expo"].native.platforms` in `package.json` when ready to build iOS (note that `"distribution": "internal"`
+     produces ad hoc iOS builds for registered UDIDs; TestFlight requires `"distribution": "store"` plus App Store
+     Connect submission, and `jive-abstract-app-expo` does not yet automate macOS Catalyst distribution).
   2. Register App Group **`group.sh.jive.app`** in Apple Developer Portal (**Certificates, Identifiers & Profiles →
      Identifiers → App Groups**).
-  3. Enable the **App Groups** capability (`group.sh.jive.app`) and **AutoFill Credential Provider** capability on
-     both App IDs:
+  3. Enable the **App Groups** capability (`group.sh.jive.app`) and **AutoFill Credential Provider** capability
+     (`com.apple.developer.authentication-services.autofill-credential-provider`) on both App IDs:
      - Main app: **`sh.jive.app`**
      - Extension: **`sh.jive.app.JiveCredentialProvider`**
   4. Ensure EAS Build generates/holds provisioning profiles for both `sh.jive.app` and
-     `sh.jive.app.JiveCredentialProvider` (the plugin already declares the extension and entitlements in
-     `extra.eas.build.experimental.ios.appExtensions` so `eas build --platform ios` provisions both profiles
-     automatically once the Apple team is linked).
+     `sh.jive.app.JiveCredentialProvider` (the plugin declares `com.apple.developer.authentication-services.autofill-credential-provider`,
+     `com.apple.security.application-groups`, and `keychain-access-groups` on the main app and in
+     `extra.eas.build.experimental.ios.appExtensions` so `eas build --platform ios` can sync capabilities and provision
+     both profiles automatically once the Apple team is linked).
   5. For native macOS 14+ / Mac Catalyst distribution, enable **Mac Catalyst** on both App IDs in Apple Developer
      Portal and sign with a Mac / Developer ID or Mac App Store provisioning profile carrying the same App Group.
 
@@ -358,17 +363,20 @@ Build of the `production` profile when no build exists for the app version (`run
 version bump in `app.json` makes a new APK), then publishes the JavaScript as an EAS Update to channel `production`,
 which installed apps pick up. A project's first build generates the Android keystore EAS holds.
 
-The workflow diagram uses Expo’s own DOM WebView on Android. The app version, and so the runtime, is 0.9.0: its APK
-carries that WebView and Jive's icon and splash. 0.9.0 removed the app's own installer (`modules/app-installer`, a local
-Expo module whose install confirmation never opened on a phone), with its permissions to install packages.
+The workflow diagram uses Expo’s own DOM WebView on Android. The app version, and so the runtime, is 0.10.0: its APK
+carries the native OS Passkey Provider (`modules/passkey-provider`, `JiveCredentialProviderService`, and
+`JivePasskeyActivity`), the DOM WebView, and Jive's icon and splash. 0.9.0 removed the app's own installer
+(`modules/app-installer`, a local Expo module whose install confirmation never opened on a phone), with its permissions
+to install packages.
 JavaScript that needs native code an APK lacks would
 crash it, so `package.json` pins every package with native code to the exact version it was built with,
 `src/theme/tamagui.ts` is the only place Tamagui is imported from and never imports its Sheet (which loads
 `react-native-safe-area-context`), and an override keeps `react-native-reanimated` and `react-native-worklets`
 uninstalled. A change of runtime reaches installed phones by itself (`src/appBuildUpdate`): the deploy waits for the new
-build, then names it in `/install-links.json`, and each phone still on the old runtime takes that file's word on its next
-launch: it shows only the page asking to update and hands the new APK to the browser.
-The last update for runtime 0.8.0 is 0.61.6, and for runtime 0.5.0 0.59.0. 0.11.0 to 0.13.0 were published for runtime 0.6.0, whose APK (EAS build
+build, verifies the upgrade on an Android emulator, then names it in `/install-links.json`, and each phone still on the
+old runtime takes that file's word on its next launch: it shows only the page asking to update and hands the new APK to
+the browser.
+The last update for runtime 0.9.0 is 0.72.0, for runtime 0.8.0 is 0.61.6, and for runtime 0.5.0 is 0.59.0. 0.11.0 to 0.13.0 were published for runtime 0.6.0, whose APK (EAS build
 dac8e237) gets no further updates.
 
 Until 0.3.0 this package was also the backend, a Cloudflare Worker with D1 and KV; that code is in git history
