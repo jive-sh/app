@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cloneElement, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
@@ -6,10 +6,14 @@ import type { MarkPasskeyVerifiedResult, PasskeySetup } from "../connectorPasske
 import { hasData, LiveRead } from "../convex/liveRead";
 
 const openedUrls: string[] = [];
-const buttonHandlers = new Map<string, () => void>();
-const platformState = { OS: "web" as "web" | "ios" | "android" };
+let openSettingsCalls = 0;
+const buttonHandlers = new Map<string, { readonly disabled: boolean; readonly onPress: () => void }>();
+const platformState = { OS: "web" as "web" | "ios" | "android" | "macos" };
 const markPasskeyCalls: string[] = [];
 let nextVerifyReply: MarkPasskeyVerifiedResult = { status: "refused", reason: "Not registered yet" };
+
+const expoGlobal = globalThis as { expo?: { modules?: Record<string, unknown> } };
+const previousExpo = expoGlobal.expo;
 
 await mock.module("react-native", () => ({
   Platform: platformState,
@@ -18,6 +22,9 @@ await mock.module("react-native", () => ({
   Linking: {
     openURL: async (url: string) => {
       openedUrls.push(url);
+    },
+    openSettings: async () => {
+      openSettingsCalls++;
     },
   },
 }));
@@ -56,7 +63,9 @@ await mock.module("../theme/components", () => ({
     readonly role?: string;
     readonly onPress?: () => void;
   }) => {
-    if (typeof children === "string" && onPress !== undefined) buttonHandlers.set(children, onPress);
+    if (typeof children === "string" && onPress !== undefined) {
+      buttonHandlers.set(children, { disabled: disabled === true, onPress });
+    }
     return createElement("button", { disabled, "data-role": role }, children);
   },
 }));
@@ -97,12 +106,47 @@ const baseSetup = (overrides: Partial<PasskeySetup> = {}): PasskeySetup => ({
   ...overrides,
 });
 
+function installNativeModule(options: { enabled: boolean; supported?: boolean; onOpenSettings?: () => void; legacy010?: boolean }) {
+  const base = {
+    async syncSession() {},
+    async syncOrganizations() {},
+    async syncPasskeys() {},
+    async clearAll() {},
+    async getProviderState() {
+      return { enabled: options.enabled, supportsIncrementalUpdates: true, supported: options.supported ?? true };
+    },
+  };
+  expoGlobal.expo = {
+    modules: {
+      JivePasskeyProvider: options.legacy010
+        ? base
+        : {
+          ...base,
+          async isProviderEnabled() {
+            return options.enabled;
+          },
+          async openProviderSettings() {
+            options.onOpenSettings?.();
+            return true;
+          },
+        },
+    },
+  };
+}
+
 beforeEach(() => {
   openedUrls.length = 0;
+  openSettingsCalls = 0;
   markPasskeyCalls.length = 0;
   buttonHandlers.clear();
   platformState.OS = "web";
   nextVerifyReply = { status: "refused", reason: "Not registered yet" };
+  delete expoGlobal.expo;
+});
+
+afterEach(() => {
+  if (previousExpo === undefined) delete expoGlobal.expo;
+  else expoGlobal.expo = previousExpo;
 });
 
 describe("ConnectorPasskeySetup rendering", () => {
@@ -116,47 +160,135 @@ describe("ConnectorPasskeySetup rendering", () => {
     }));
     expect(html).toContain("✓ Passkey registered");
     expect(html).toContain("Automated 2FA ready");
+    expect(html).not.toContain("Enable Jive as a passkey provider");
     expect(html).not.toContain("I&#x27;ve added the key");
     expect(html).not.toContain("<a ");
   });
 
-  test("renders inline setup card with validated web deep link, OS settings note, and verify button", async () => {
+  test("gates Step 2 deep link and Step 3 verify on web until Step 1 is confirmed", () => {
     const html = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
       organization: org,
       connectorName: "Example Registry",
       connectionId: "example:conn-1",
       passkeySetup: baseSetup(),
       canConnect: true,
+      initialAndroidInstallUrl: "https://expo.dev/artifacts/jive.apk",
     }));
     expect(html).toContain("Register passkey for automated 2FA");
+    expect(html).toContain("1. Enable Jive as a passkey provider");
+    expect(html).toContain("Required first");
+    expect(html).toContain("Make sure the Jive app is installed and enabled as a passkey provider on your device.");
+    expect(html).toContain("Install the Jive app");
+    expect(html).toContain("href=\"https://expo.dev/artifacts/jive.apk\"");
+    expect(html).toContain("I&#x27;ve enabled it");
+    // Step 2 link is gated behind a disabled button, never an active external 2FA <a> tag.
+    expect(html).not.toContain("https://registry.example.org/settings/bot/tfa");
+    expect(buttonHandlers.get("Open Example Registry 2FA settings")?.disabled).toBe(true);
+    expect(buttonHandlers.get("I've added the key")?.disabled).toBe(true);
+  });
+
+  test("unlocks validated web deep link and verify button once Step 1 is confirmed", async () => {
+    const html = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
+      organization: org,
+      connectorName: "Example Registry",
+      connectionId: "example:conn-1",
+      passkeySetup: baseSetup(),
+      canConnect: true,
+      initialProviderConfirmed: true,
+    }));
+    expect(html).toContain("1. Enable Jive as a passkey provider");
+    expect(html).toContain("✓ Enabled");
+    expect(html).not.toContain("I&#x27;ve enabled it");
     expect(html).toContain("Click Add Security Key and choose Jive (jive-sh)");
-    expect(html).toContain("Passwords/Passkeys settings on your iPhone, Mac, or Android");
     expect(html).toContain("href=\"https://registry.example.org/settings/bot/tfa\"");
     expect(html).toContain("target=\"_blank\"");
     expect(html).toContain("rel=\"noopener noreferrer\"");
     expect(html).toContain("Open Example Registry 2FA settings");
-    expect(html).toContain("I&#x27;ve added the key");
+    expect(buttonHandlers.get("I've added the key")?.disabled).toBe(false);
 
-    buttonHandlers.get("I've added the key")?.();
+    buttonHandlers.get("I've added the key")?.onPress();
     await Promise.resolve();
     expect(markPasskeyCalls).toEqual(["example:conn-1"]);
   });
 
-  test("never renders a link when tfaSetupUrl fails strict https origin validation", () => {
+  test("never renders a link when tfaSetupUrl fails strict https origin validation even after Step 1", () => {
     const html = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
       organization: org,
       connectorName: "Example Registry",
       connectionId: "example:conn-1",
       passkeySetup: baseSetup({ tfaSetupUrl: "https://evil.example.net/steal" }),
       canConnect: true,
+      initialProviderConfirmed: true,
     }));
     expect(html).not.toContain("<a ");
     expect(html).not.toContain("evil.example.net");
+    expect(html).toContain("2. Add a security key");
     expect(html).toContain("I&#x27;ve added the key");
   });
 
-  test("renders native link button using Linking.openURL on native platforms", async () => {
+  test("enforces Step 1 on Android 14+ when OS provider is disabled and opens native passkey settings", async () => {
+    platformState.OS = "android";
+    let nativeSettingsOpened = 0;
+    installNativeModule({
+      enabled: false,
+      onOpenSettings: () => {
+        nativeSettingsOpened++;
+      },
+    });
+
+    const html = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
+      organization: org,
+      connectorName: "Example Registry",
+      connectionId: "example:conn-1",
+      passkeySetup: baseSetup(),
+      canConnect: true,
+      initialProviderStatus: "disabled",
+    }));
+    expect(html).toContain("1. Enable Jive as a passkey provider");
+    expect(html).toContain("Required first");
+    expect(html).toContain("Turn on Jive under Passwords, passkeys &amp; accounts, then return here.");
+    expect(html).toContain("Open Passkey Settings");
+    expect(html).toContain("Check again");
+    // No manual bypass while Android natively reports Jive is disabled.
+    expect(html).not.toContain("I&#x27;ve enabled it");
+    expect(buttonHandlers.get("Open Example Registry 2FA settings")?.disabled).toBe(true);
+    expect(buttonHandlers.get("I've added the key")?.disabled).toBe(true);
+
+    buttonHandlers.get("Open Passkey Settings")?.onPress();
+    await Promise.resolve();
+    expect(nativeSettingsOpened).toBe(1);
+    expect(openSettingsCalls).toBe(0);
+  });
+
+  test("unlocks native deep link and verify button on Android 14+ and iOS 17+ once OS provider is enabled", async () => {
     platformState.OS = "ios";
+    installNativeModule({ enabled: true });
+
+    const html = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
+      organization: org,
+      connectorName: "Example Registry",
+      connectionId: "example:conn-1",
+      passkeySetup: baseSetup(),
+      canConnect: true,
+      initialProviderStatus: "enabled",
+    }));
+    expect(html).toContain("✓ Enabled");
+    expect(html).not.toContain("Open Passkey Settings");
+    expect(html).not.toContain("<a ");
+    expect(html).toContain("data-role=\"link\"");
+    expect(html).toContain("Open Example Registry 2FA settings");
+    expect(buttonHandlers.get("Open Example Registry 2FA settings")?.disabled).toBe(false);
+    expect(buttonHandlers.get("I've added the key")?.disabled).toBe(false);
+
+    buttonHandlers.get("Open Example Registry 2FA settings")?.onPress();
+    await Promise.resolve();
+    expect(openedUrls).toEqual(["https://registry.example.org/settings/bot/tfa"]);
+  });
+
+  test("degrades cleanly on older 0.10.0 native builds without isProviderEnabled / openProviderSettings", async () => {
+    platformState.OS = "android";
+    installNativeModule({ enabled: true, legacy010: true });
+
     const html = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
       organization: org,
       connectorName: "Example Registry",
@@ -164,13 +296,14 @@ describe("ConnectorPasskeySetup rendering", () => {
       passkeySetup: baseSetup(),
       canConnect: true,
     }));
-    expect(html).not.toContain("<a ");
-    expect(html).toContain("data-role=\"link\"");
-    expect(html).toContain("Open Example Registry 2FA settings");
+    expect(html).toContain("Required first");
+    expect(html).toContain("Open Settings");
+    expect(html).toContain("I&#x27;ve enabled it");
+    expect(buttonHandlers.get("Open Example Registry 2FA settings")?.disabled).toBe(true);
 
-    buttonHandlers.get("Open Example Registry 2FA settings")?.();
+    buttonHandlers.get("Open Settings")?.onPress();
     await Promise.resolve();
-    expect(openedUrls).toEqual(["https://registry.example.org/settings/bot/tfa"]);
+    expect(openSettingsCalls).toBe(1);
   });
 
   test("renders read-only status without owner actions when canConnect is false", () => {
@@ -183,6 +316,7 @@ describe("ConnectorPasskeySetup rendering", () => {
     }));
     expect(html).toContain("Not registered");
     expect(html).toContain("Owners only");
+    expect(html).not.toContain("Enable Jive as a passkey provider");
     expect(html).not.toContain("I&#x27;ve added the key");
     expect(html).not.toContain("<a ");
   });
@@ -206,10 +340,12 @@ describe("NpmTrustedPublishing read-only status & source hygiene", () => {
     expect(html).not.toContain("Open npm");
   });
 
-  test("ConnectorPasskeySetup has no hardcoded npm strings and AddConnector removes dead Extension only copy", () => {
+  test("ConnectorPasskeySetup and connectorPasskeySetup have no hardcoded npm strings and AddConnector removes dead Extension only copy", () => {
     const passkeyComponent = readFileSync(new URL("./ConnectorPasskeySetup.tsx", import.meta.url), "utf8");
+    const passkeyModel = readFileSync(new URL("../connectorPasskeySetup.ts", import.meta.url), "utf8");
     const addConnector = readFileSync(new URL("./AddConnector.tsx", import.meta.url), "utf8");
     expect(passkeyComponent.toLowerCase()).not.toContain("npm");
+    expect(passkeyModel.toLowerCase()).not.toContain("npm");
     expect(addConnector).not.toContain("Extension only");
   });
 });

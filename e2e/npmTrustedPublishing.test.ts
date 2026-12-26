@@ -97,7 +97,17 @@ test.each([360, 412])("connector passkey setup deep-link and read-only trusted p
       await button("I've added the key").waitFor();
     });
 
-    yield* inBrowser("shows deep link, read-only trusted publishing, refusal reason, and verified state", async () => {
+    yield* inBrowser("gates Step 2 deep link behind Step 1, then verifies read-only trusted publishing, refusal reason, and verified state", async () => {
+      // Step 1 blocks Step 2 and Step 3 until confirmed.
+      expect(await page.getByText("1. Enable Jive as a passkey provider", { exact: true }).count()).toBe(1);
+      expect(await page.getByRole("link", { name: "Open npm 2FA settings", exact: true }).count()).toBe(0);
+      expect(await button("Open npm 2FA settings").isDisabled()).toBe(true);
+      expect(await button("I've added the key").isDisabled()).toBe(true);
+      await capture("step1-blocked");
+
+      await button("I've enabled it").click();
+      await page.getByText("✓ Enabled", { exact: true }).waitFor();
+
       const link = page.getByRole("link", { name: "Open npm 2FA settings", exact: true });
       expect(await link.evaluate((element) => ({
         tag: element.tagName,

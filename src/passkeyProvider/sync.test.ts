@@ -21,6 +21,8 @@ function makeMemoryBridge(supported = true) {
 
   const bridge: PasskeyProviderBridge = {
     isSupported: supported,
+    canCheckProviderStatus: supported,
+    canOpenProviderSettings: supported,
     async syncSession(input) { session = input; },
     async syncOrganizations(orgs) { organizations = orgs; },
     async syncPasskeys(ids) { passkeys = ids; },
@@ -31,7 +33,13 @@ function makeMemoryBridge(supported = true) {
       passkeys = [];
     },
     async getProviderState() {
-      return { enabled: supported, supportsIncrementalUpdates: true };
+      return { enabled: supported, supportsIncrementalUpdates: true, supported };
+    },
+    async getProviderStatus() {
+      return supported ? "enabled" : "unavailable";
+    },
+    async openProviderSettings() {
+      return supported;
     },
   };
 
