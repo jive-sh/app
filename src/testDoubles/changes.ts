@@ -23,10 +23,11 @@ export function changesBetween(before: string, after: string): string {
   const [old, now] = [before.split("\n"), after.split("\n")];
   const shared = sharedFrom(old, now);
   const sharedAt = (left: number, right: number) => at(Option.getOrElse(Arr.get(shared, left), () => []), right);
+  const lineAt = (lines: ReadonlyArray<string>, index: number) => Option.getOrElse(Arr.get(lines, index), () => "");
   const changes: Array<string> = [];
   let [left, right, isInRun] = [0, 0, false];
   while (left < old.length || right < now.length) {
-    if (left < old.length && right < now.length && old[left] === now[right]) {
+    if (left < old.length && right < now.length && lineAt(old, left) === lineAt(now, right)) {
       left++;
       right++;
       isInRun = false;
@@ -34,8 +35,8 @@ export function changesBetween(before: string, after: string): string {
     }
     if (!isInRun) changes.push(`@ ${right + 1}`);
     isInRun = true;
-    if (left < old.length && (right === now.length || sharedAt(left + 1, right) >= sharedAt(left, right + 1))) changes.push(`-${old[left++]}`);
-    else changes.push(`+${now[right++]}`);
+    if (left < old.length && (right === now.length || sharedAt(left + 1, right) >= sharedAt(left, right + 1))) changes.push(`-${lineAt(old, left++)}`);
+    else changes.push(`+${lineAt(now, right++)}`);
   }
   return changes.join("\n");
 }

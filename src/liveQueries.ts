@@ -1,14 +1,14 @@
-import { Array as Arr, Effect, Option } from "effect";
-import { createContext, useCallback, useContext, useRef, useSyncExternalStore } from "react";
+import { Array as Arr, Effect, Option, type Result } from "effect";
+import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from "react";
 import { getOrganizationServer, liveData } from "./convex";
 import { coreServer } from "./convex/coreServer";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "./convex/functions";
-import { LiveRead } from "./convex/liveRead";
+import { decodeRead, LiveRead, mapRead } from "./convex/liveRead";
 import type { LiveServer } from "./convex/liveServer";
 import { Problem } from "./problem";
 import type { Organization } from "./session";
 
-export { allOf, dataOf, hasData, LiveRead, mapRead } from "./convex/liveRead";
+export { allOf, dataOf, decodeRead, hasData, LiveRead, mapRead } from "./convex/liveRead";
 
 /**
  * How a component reads a live query, as with Convex's own hook: the query and its arguments, answered with a
@@ -40,7 +40,7 @@ const sameItems = <T>(left: ReadonlyArray<T>, right: ReadonlyArray<T>) =>
   left.length === right.length && Arr.zip(left, right).every(([one, other]) => one === other);
 
 /** The same list until one of its items changes. */
-function useSameList<T>(list: ReadonlyArray<T>): ReadonlyArray<T> {
+export function useSameList<T>(list: ReadonlyArray<T>): ReadonlyArray<T> {
   const last = useRef(list);
   if (!sameItems(last.current, list)) last.current = list;
   return last.current;
@@ -89,6 +89,18 @@ export function useLiveQuery<Query extends FunctionReference<"query">>(
 ): LiveRead<FunctionReturnType<Query>> {
   return firstOf(useLiveQueries(args === "skip" ? [] : [{ query, args, cache }]));
 }
+
+/** The same reads of what `change` makes of their data, once for each answer. What it throws is thrown while the page is drawn. */
+export const useMappedReads = <T, U>(reads: ReadonlyArray<LiveRead<T>>, change: (data: T) => U): ReadonlyArray<LiveRead<U>> =>
+  useMemo(() => reads.map((read) => mapRead(read, change)), [reads, change]);
+
+/** The same for one read. */
+export const useMappedRead = <T, U>(read: LiveRead<T>, change: (data: T) => U): LiveRead<U> =>
+  useMemo(() => mapRead(read, change), [read, change]);
+
+/** The read with its data decoded, once for each answer. */
+export const useDecodedRead = <T, U>(read: LiveRead<T>, decode: (data: T) => Result.Result<U, Error>): LiveRead<U> =>
+  useMemo(() => decodeRead(read, decode), [read, decode]);
 
 type OrganizationAddress = Pick<Organization, "name" | "convexServer">;
 

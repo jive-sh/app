@@ -55,6 +55,7 @@ const COMMENTS = [{
     conversation: "one",
     comments: [
       { id: "c1", author: { kind: "person", account: "a" }, text: "Why?", createdAt: NOW - DAY, reactions: [{ emoji: "👀", by: { kind: "agent", agent: "clanker" } }] },
+      { id: "c0", author: { kind: "agent", agent: "clanker", workflow: "commentAnswering", run: "r" }, text: "🤖: Because.", createdAt: NOW - DAY, reactions: [] },
       { id: "c2", author: { kind: "agent", agent: "clanker" }, text: "🤖: **Plan** Do it", createdAt: NOW, editedAt: NOW, reactions: [{ emoji: "👍", by: { kind: "person", account: "a" } }] },
     ],
   }],
@@ -140,8 +141,10 @@ describe("the workflows", () => {
     await walk(app, [
       ["typing one", () => app.press("Set spending limit")],
       ["no number", async () => {
-        await app.type("Limit", "1,000");
-        await app.press("Save limit");
+        for (const refused of ["", "1e3", "1,000"]) {
+          await app.type("Limit", refused);
+          await app.press("Save limit");
+        }
       }],
       ["not saved", async () => {
         await app.type("Limit", " 12.5 ");
@@ -202,6 +205,10 @@ describe("one workflow", () => {
         await app.settle();
       }],
       ["one set", () => app.press("Set run limit")],
+      ["a package from elsewhere", async () => {
+        servers.answer("workflowView:list", [{ ...INSTALLED, registered: { ...FIGURES, package: { ...FIGURES.package, repository: "https://github.com/jive-sh/.." } } }]);
+        await app.settle();
+      }],
       ["an older server's figures", async () => {
         const { runLimit: _, package: __, ...older } = FIGURES;
         servers.answer("workflowView:list", [{ ...INSTALLED, registered: older }]);
@@ -219,6 +226,17 @@ describe("one workflow", () => {
       { workflow: "commentAnswering", limit: 4 }, { workflow: "commentAnswering", limit: ABSENT }, { workflow: "commentAnswering", limit: 1 },
     ]);
     expect(opened).toEqual(["https://github.com/jive-sh/jive-agentic-workflow-comment-answering"]);
+  });
+
+  test("whose graph can't be read says so, and opens after Retry", async () => {
+    servers.answer("workflowView:workflow", { graph: { name: "commentAnswering" }, version: "1.2.0" });
+    const app = await openAt("&workflow=commentAnswering");
+    expect(app.tree()).toContain("Workflows couldn’t open.");
+    servers.answer("workflowView:workflow", { graph: RUNNING, version: "1.2.0" });
+    await app.press("Retry");
+    expect(app.tree()).not.toContain("Workflows couldn’t open.");
+    expect(app.tree()).toContain("diagram {");
+    await app.close();
   });
 
   test("shows its proposals, one compared with today's", async () => {

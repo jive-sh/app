@@ -17,22 +17,23 @@ export interface OrganizationTabProps {
   readonly maybeWorkflowFocus: Option.Option<WorkflowFocus>;
   readonly onWorkflowFocusChange: (maybeFocus: Option.Option<WorkflowFocus>) => void;
 }
-/** The same for the pages that don't take Options yet. */
+/** The same for the page that doesn't take Options yet. */
 export interface OrganizationPageProps extends Pick<OrganizationTabProps, "organization" | "onLeft" | "onConnectorSelectionChange"> {
   readonly connectorSelection?: ConnectorSelection;
-  readonly workflowFocus?: WorkflowFocus;
-  readonly onWorkflowFocusChange: (focus: WorkflowFocus | undefined) => void;
 }
-const withoutOptions = (Page: ComponentType<OrganizationPageProps>) =>
-  ({ maybeConnectorSelection, maybeWorkflowFocus, onWorkflowFocusChange, ...props }: OrganizationTabProps) => (
-    <Page {...props} connectorSelection={Option.getOrUndefined(maybeConnectorSelection)} workflowFocus={Option.getOrUndefined(maybeWorkflowFocus)}
-      onWorkflowFocusChange={(focus) => onWorkflowFocusChange(Option.fromUndefinedOr(focus))} />
-  );
+const Connectors = ({ organization, onLeft, maybeConnectorSelection, onConnectorSelectionChange }: OrganizationTabProps) => (
+  <OrganizationConnectors organization={organization} onLeft={onLeft} connectorSelection={Option.getOrUndefined(maybeConnectorSelection)}
+    onConnectorSelectionChange={onConnectorSelectionChange} />
+);
+const Workflows = ({ organization, maybeWorkflowFocus, onWorkflowFocusChange }: OrganizationTabProps) => (
+  <OrganizationWorkflows organization={organization} maybeFocus={maybeWorkflowFocus} onFocusChange={onWorkflowFocusChange}
+    layout={(selector, content) => <>{selector}{content}</>} />
+);
 
 /** What each tab under an organization is called and shows. A tab is added here and to `ORGANIZATION_TABS`, once the server has its call. */
 export const ORGANIZATION_TAB_PAGES: Readonly<Record<OrganizationTab, { readonly label: string; readonly Page: ComponentType<OrganizationTabProps> }>> = {
-  connectors: { label: "Connectors", Page: withoutOptions(OrganizationConnectors) },
-  workflows: { label: "Workflows", Page: withoutOptions(OrganizationWorkflows) },
+  connectors: { label: "Connectors", Page: Connectors },
+  workflows: { label: "Workflows", Page: Workflows },
   billing: { label: "Billing", Page: OrganizationBilling },
   users: { label: "Users", Page: OrganizationUsers },
 };

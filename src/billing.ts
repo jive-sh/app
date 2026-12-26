@@ -1,8 +1,8 @@
-import { Option, type Schema } from "effect";
+import { Option } from "effect";
 import { Linking, Platform } from "react-native";
 import type { BillingCard } from "./billingTexts";
 import { billingServerAt, callsTo } from "./convex";
-import { makeFunctionReference } from "./convex/functions";
+import { makeFunctionReference, type OrNothing } from "./convex/functions";
 import { dataOf, useServerQuery } from "./liveQueries";
 
 /**
@@ -16,8 +16,8 @@ import { dataOf, useServerQuery } from "./liveQueries";
  * - `billing:manageCard({ returnUrl })`: the provider's page to change the saved card.
  */
 
-/** The server answers null for an account that saved no card. */
-const card = makeFunctionReference<"query", Record<string, never>, Schema.NullOr<typeof BillingCard>["Encoded"]>("billing:card");
+/** The server answers with nothing for an account that saved no card. */
+const card = makeFunctionReference<"query", Record<string, never>, OrNothing<BillingCard>>("billing:card");
 const setupCard = makeFunctionReference<"action", { returnUrl: string }, { url: string }>("billing:setupCard");
 const manageCard = makeFunctionReference<"action", { returnUrl: string }, { url: string }>("billing:manageCard");
 

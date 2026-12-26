@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
-import { mostStopped, queuedAgentSteps, runOutputs, type StepRunStats, whereRunsStopped } from "./workflowRuns";
-import { fileWritesText, medianText, mostStoppedText, runOutputText, runOutputsText, stepStopsText, stopReasonsText } from "./pages/workflowRunTexts";
+import { Option } from "effect";
+import { getMostStopped, queuedAgentSteps, runOutputs, type StepRunStats, whereRunsStopped } from "./workflowRuns";
+import { fileWritesText, getStopReasonsText, medianText, mostStoppedText, runOutputText, runOutputsText, stepStopsText } from "./pages/workflowRunTexts";
 
-const stats = (input: Partial<StepRunStats>): StepRunStats => ({ calls: 0, running: 0, failed: 0, endStates: [], filesWritten: 0, tasks: 0, perTask: { wallSeconds: { median: 0 } }, ...input });
+const NONE: StepRunStats = { calls: 0, running: 0, failed: 0, endStates: [], filesWritten: 0, tasks: 0, perTask: { wallSeconds: { median: 0 } } };
+/** One step's figures, with the ones that aren't given at nothing. */
+const stats = (input: object): StepRunStats => ({ ...NONE, ...input });
 
 test("agent queues sum incoming line counts, including a consumed end state", () => {
   expect(queuedAgentSteps({
@@ -52,25 +55,31 @@ test("each step's runs split into running, went on and stopped, which add up, wi
     { step: "review", runs: 0, running: 0, wentOn: 0, stopped: 0 },
   ]);
   for (const step of stops) expect(step.running + step.wentOn + step.stopped).toBe(step.runs);
-  const judge = stops[1]!;
-  expect(stepStopsText(judge)).toBe("13 runs: 2 running · 7 went on · 4 stopped");
-  expect(stopReasonsText(judge)).toBe("Stopped: ■ loses 2 · ✗ failed 1 · ■ no end state 1");
-  expect(stopReasonsText(stops[0]!)).toBeUndefined();
-  expect(medianText(judge.medianSeconds!)).toBe("Median 4 min a task");
-  expect(medianText(stops[0]!.medianSeconds!)).toBe("Median 2 min 10 s a task");
-  expect(stops[3]!.medianSeconds).toBeUndefined();
-  expect(stepStopsText(stops[3]!)).toBe("0 runs");
-  expect(mostStoppedText({ most: mostStopped(stops), anyRuns: true })).toBe("Most stopped at judge: 4 of 13 runs");
+  expect(stops.map(stepStopsText)).toEqual([
+    "12 runs: 0 running · 12 went on · 0 stopped", "13 runs: 2 running · 7 went on · 4 stopped", "7 runs: 0 running · 7 went on · 0 stopped", "0 runs",
+  ]);
+  expect(stops.map(getStopReasonsText)).toEqual([Option.none(), Option.some("Stopped: ■ loses 2 · ✗ failed 1 · ■ no end state 1"), Option.none(), Option.none()]);
+  expect(stops.map(({ maybeMedianSeconds }) => Option.map(maybeMedianSeconds, medianText))).toEqual([
+    Option.some("Median 2 min 10 s a task"), Option.some("Median 4 min a task"), Option.some("Median 35 s a task"), Option.none(),
+  ]);
+  expect(mostStoppedText({ maybeMost: getMostStopped(stops), anyRuns: true })).toBe("Most stopped at judge: 4 of 13 runs");
+});
+
+test("of steps where as many runs stopped, the first is named", () => {
+  const lost = { calls: 2, endStates: [{ endState: "lost", runs: 2 }] };
+  const stops = whereRunsStopped({ steps: ["a", "b", "c"], lines: [], stats: [{ step: "a", answer: stats({}) }, { step: "b", answer: stats(lost) }, { step: "c", answer: stats(lost) }] });
+  expect(Option.map(getMostStopped(stops), ({ step }) => step)).toEqual(Option.some("b"));
 });
 
 test("an end state with no line out of its step stops there", () => {
-  const [only] = whereRunsStopped({ steps: ["solo"], lines: [], stats: [{ step: "solo", answer: stats({ calls: 2, endStates: [{ endState: "odd", runs: 2 }] }) }] });
-  expect(only).toMatchObject({ wentOn: 0, stopped: 2 });
+  const stops = whereRunsStopped({ steps: ["solo"], lines: [], stats: [{ step: "solo", answer: stats({ calls: 2, endStates: [{ endState: "odd", runs: 2 }] }) }] });
+  expect(stops).toMatchObject([{ wentOn: 0, stopped: 2 }]);
 });
 
 test("the first line says when no run stopped, and when no run is kept", () => {
-  expect(mostStoppedText({ most: undefined, anyRuns: true })).toBe("No run stopped");
-  expect(mostStoppedText({ most: undefined, anyRuns: false })).toBe("No runs kept yet");
+  expect(mostStoppedText({ maybeMost: getMostStopped([]), anyRuns: true })).toBe("No run stopped");
+  expect(mostStoppedText({ maybeMost: getMostStopped([]), anyRuns: false })).toBe("No runs kept yet");
+  expect(getMostStopped(whereRunsStopped({ steps: ["a"], lines: [], stats: [{ step: "a", answer: stats({}) }] }))).toEqual(Option.none());
 });
 
 test("recorded outcomes and file writes total the step rows, including writes without an end state", () => {

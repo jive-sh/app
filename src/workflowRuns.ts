@@ -1,34 +1,42 @@
 import type { WorkflowGraph } from "@jive-sh/workflow-platform";
+import { Array as Arr, Option, pipe, Schema } from "effect";
 
 /** Entries on lines entering agent steps, including a line that consumes an end state. */
 export function queuedAgentSteps(graph: Pick<WorkflowGraph, "steps" | "lines">, counts: ReadonlyArray<{ readonly line: string; readonly tasks: number }>) {
   const byLine = new Map(counts.map(({ line, tasks }) => [line, tasks]));
-  const steps = new Map(graph.steps.filter(({ kind }) => kind === "agent").map(({ id }) => [id, 0]));
-  for (const { id, to } of graph.lines) {
-    if (!("step" in to)) continue;
-    const current = steps.get(to.step);
-    if (current !== undefined) steps.set(to.step, current + (byLine.get(id) ?? 0));
-  }
-  return [...steps].flatMap(([step, queued]) => queued === 0 ? [] : [{ step, queued }]);
+  const queuedOn = (line: string) => Option.getOrElse(Option.fromUndefinedOr(byLine.get(line)), () => 0);
+  return graph.steps.filter(({ kind }) => kind === "agent").flatMap(({ id: step }) => {
+    const lines = graph.lines.filter(({ to }) => "step" in to && to.step === step);
+    const queued = lines.reduce((sum, { id }) => sum + queuedOn(id), 0);
+    return queued === 0 ? [] : [{ step, queued }];
+  });
 }
 
-/** One run of one step on one task, as `workflowView:stepRuns` gives it, with the step it ran. */
-export interface RecentRun {
+/** One run of a step on one task, as `workflowView:stepRuns` gives it. */
+export const StepRun = pipe(
+  Schema.Struct({
+    task: Schema.String,
+    call: Schema.Number,
+    status: Schema.String,
+    startedAt: Schema.Number,
+    maybeEndedAt: Schema.OptionFromOptionalKey(Schema.Number),
+    maybeEndState: Schema.OptionFromOptionalKey(Schema.String),
+    maybeError: Schema.OptionFromOptionalKey(Schema.String),
+  }),
+  Schema.encodeKeys({ maybeEndedAt: "endedAt", maybeEndState: "endState", maybeError: "error" }),
+);
+type StepRun = typeof StepRun.Type;
+
+/** The same with the step it ran. */
+export interface RecentRun extends StepRun {
   readonly step: string;
-  readonly task: string;
-  readonly call: number;
-  readonly status: string;
-  readonly startedAt: number;
-  readonly endedAt?: number;
-  readonly endState?: string;
-  readonly error?: string;
 }
 
 /** How many runs the page lists for each workflow. */
 export const RECENT_RUNS = 3;
 
 /** The newest `count` runs of all of a workflow's steps, newest started first. */
-export const newestRuns = (input: { readonly byStep: ReadonlyArray<{ readonly step: string; readonly runs: ReadonlyArray<Omit<RecentRun, "step">> }>; readonly count: number }): ReadonlyArray<RecentRun> =>
+export const newestRuns = (input: { readonly byStep: ReadonlyArray<{ readonly step: string; readonly runs: ReadonlyArray<StepRun> }>; readonly count: number }): ReadonlyArray<RecentRun> =>
   input.byStep
     .flatMap(({ step, runs }) => runs.map((run) => ({ ...run, step })))
     .sort((a, b) => b.startedAt - a.startedAt)
@@ -90,8 +98,8 @@ export interface StepStops {
   /** Runs that ended the workflow's work there: an end state whose line ends the workflow, or a failure. */
   readonly stopped: number;
   readonly reasons: ReadonlyArray<{ readonly reason: StopReason; readonly runs: number }>;
-  /** The median wall time a task spent at this step, over the tasks whose runs there have all finished; absent with none. */
-  readonly medianSeconds?: number;
+  /** The median wall time a task spent at this step, over the tasks whose runs there have all finished; none without such a task. */
+  readonly maybeMedianSeconds: Option.Option<number>;
 }
 
 /**
@@ -107,9 +115,7 @@ export function whereRunsStopped(input: {
   const queues = new Set(input.lines.flatMap(({ from }) => ("end" in from ? [from.end] : [])));
   const goesOn = (step: string, endState: string) => input.lines.some(({ from, to }) =>
     "step" in from && from.step === step && from.endState === endState && ("step" in to || queues.has(to.end)));
-  return input.steps.flatMap((step) => {
-    const stats = input.stats.find((candidate) => candidate.step === step)?.answer;
-    if (stats === undefined) return [];
+  return input.steps.flatMap((step) => Option.toArray(Option.map(Arr.findFirst(input.stats, (candidate) => candidate.step === step), ({ answer: stats }) => {
     const ended = stats.endStates.reduce((sum, { runs }) => sum + runs, 0);
     const wentOn = stats.endStates.filter(({ endState }) => goesOn(step, endState)).reduce((sum, { runs }) => sum + runs, 0);
     const withoutEndState = Math.max(0, stats.calls - stats.running - stats.failed - ended);
@@ -119,13 +125,15 @@ export function whereRunsStopped(input: {
       ...(withoutEndState > 0 ? [{ reason: { kind: "noEndState" as const }, runs: withoutEndState }] : []),
     ];
     const stopped = reasons.reduce((sum, { runs }) => sum + runs, 0);
-    return [{
+    return {
       step, runs: stats.running + wentOn + stopped, running: stats.running, wentOn, stopped, reasons,
-      ...(stats.tasks > 0 && stats.calls > stats.running ? { medianSeconds: stats.perTask.wallSeconds.median } : {}),
-    }];
-  });
+      maybeMedianSeconds: stats.tasks > 0 && stats.calls > stats.running ? Option.some(stats.perTask.wallSeconds.median) : Option.none(),
+    };
+  })));
 }
 
 /** The step where the most runs stopped, or none when no run stopped. */
-export const mostStopped = (steps: ReadonlyArray<StepStops>): StepStops | undefined =>
-  steps.reduce<StepStops | undefined>((most, step) => (step.stopped > 0 && (most === undefined || step.stopped > most.stopped) ? step : most), undefined);
+export const getMostStopped = (steps: ReadonlyArray<StepStops>): Option.Option<StepStops> => {
+  const most = Math.max(1, ...steps.map(({ stopped }) => stopped));
+  return Arr.findFirst(steps, ({ stopped }) => stopped === most);
+};

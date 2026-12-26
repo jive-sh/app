@@ -1,13 +1,12 @@
 import type { api } from "@jive-sh/server-client";
-import { Option, Schema } from "effect";
+import { Option } from "effect";
 import type { FunctionReturnType } from "./convex/functions";
 
 /** The signed-in account's billing as `billing:mine` answers it. */
 export type MyBilling = FunctionReturnType<typeof api.billing.mine>;
 
 /** A saved card as the billing organization's server answers it (`billing:card`). */
-export const BillingCard = Schema.Struct({ brand: Schema.String, last4: Schema.String, expMonth: Schema.Number, expYear: Schema.Number });
-export type BillingCard = typeof BillingCard.Type;
+export type BillingCard = { readonly brand: string; readonly last4: string; readonly expMonth: number; readonly expYear: number };
 
 /**
  * What New organization's Billing field shows for a managed organization: the account's billing once billing details are

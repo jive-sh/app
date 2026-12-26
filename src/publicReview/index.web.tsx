@@ -4,7 +4,7 @@ import { useState, type ReactElement } from "react";
 import { useWindowDimensions } from "react-native";
 import { PUBLIC_REVIEWS, type PublicReview } from "../reviews";
 import { useAppearance } from "../theme";
-import { pathOfPlace } from "../place/parse";
+import { currentWorkflow, pathOfPlace } from "../place/parse";
 import { ActionButton, Value } from "../theme/components";
 import { elementWords } from "../pages/CommentSheet";
 import { Dim, PageColumn, Row, RowName, Segmented } from "../theme/rows";
@@ -84,7 +84,10 @@ function CommentBar({ review, tapped, onClose }: {
 }) {
   const address = pathOfPlace({
     page: "organization", name: review.comments.organization, tab: "workflows",
-    workflow: { workflow: review.workflow, version: tapped.side === "today" ? review.comments.today : review.comments.proposed, element: tapped.key, subSteps: tapped.subSteps },
+    maybeWorkflow: Option.some({
+      ...currentWorkflow(review.workflow), version: tapped.side === "today" ? review.comments.today : review.comments.proposed,
+      subSteps: tapped.subSteps ?? [], maybeElement: Option.some(tapped.key),
+    }),
   });
   return (
     <XStack role="region" aria-label="Tapped element" style={{ ...OVER_DIAGRAM, left: 0, right: 0, bottom: 0 }}

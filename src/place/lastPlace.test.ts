@@ -1,17 +1,19 @@
 import { expect, test } from "bun:test";
 import { Option } from "effect";
 import { encodeLastPlace, getLinkedPlace, restoreLastPlace } from "./lastPlace";
-import type { Place } from "./parse";
+import { currentWorkflow, type Place } from "./parse";
 
 const account = { username: "amber-river-stone", createdAt: 17 };
 const workflow: Place = {
   page: "organization", name: "jive-sh", tab: "workflows",
-  workflow: { workflow: "commentAnswering", version: "pull/12", subSteps: ["outer", "inner"], element: "step:judge", comment: "c" },
+  maybeWorkflow: Option.some({
+    workflow: "commentAnswering", version: "pull/12", subSteps: ["outer", "inner"], maybeElement: Option.some("step:judge"), maybeComment: Option.some("c"),
+  }),
 };
 
 test.each<{ name: string; place: Place }>([
   { name: "a comment in a nested workflow proposal", place: workflow },
-  { name: "the organization's Billing tab", place: { page: "organization", name: "a & b", tab: "billing" } },
+  { name: "the organization's Billing tab", place: { page: "organization", name: "a & b", tab: "billing", maybeWorkflow: Option.none() } },
   { name: "Community feedback", place: { page: "communityFeedback", section: "connectors" } },
   { name: "Preferences", place: { page: "preferences" } },
   { name: "Sessions after navigating back", place: { page: "linkedDevices" } },
@@ -47,7 +49,7 @@ test("missing, corrupt, obsolete and one-time destinations fall back to Sessions
 test("explicit native links identify their page without claiming a visit or an external URL", () => {
   expect(getLinkedPlace("https://jive.sh/")).toEqual(Option.some({ page: "linkedDevices" }));
   expect(getLinkedPlace("https://jive.sh/organizations?name=jive-sh&tab=workflows&workflow=commentAnswering")).toEqual(Option.some({
-    page: "organization", name: "jive-sh", tab: "workflows", workflow: { workflow: "commentAnswering", version: "current" },
+    page: "organization", name: "jive-sh", tab: "workflows", maybeWorkflow: Option.some(currentWorkflow("commentAnswering")),
   }));
   for (const url of ["https://jive.sh/login?request=id", "https://jive.sh/add-phone?request=id&claim=secret", "https://jive.sh.example/profile"]) {
     expect(getLinkedPlace(url)).toEqual(Option.none());

@@ -1,9 +1,11 @@
+import { Option } from "effect";
 import { useRef, useState } from "react";
 import type { LiveRead } from "../liveQueries";
 import { setOrganizationWorkflowPause } from "../organizationWorkflowView";
 import { failureOf } from "../problem";
 import type { Organization } from "../session";
-import { ActionButton, ErrorText, Value } from "../theme/components";
+import { SmallButton, Value } from "../theme/components";
+import { RowProblem } from "../theme/drawSome";
 import { Dim, Row, RowName } from "../theme/rows";
 import { XStack } from "../theme/tamagui";
 
@@ -16,23 +18,23 @@ export function OrganizationWorkflowPause({ organization, canManage, read }: {
 }) {
   const inFlight = useRef(false);
   const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string>();
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
   const change = async (paused: boolean) => {
     if (!canManage || inFlight.current) return;
     inFlight.current = true;
     setSaving(true);
-    setProblem(undefined);
+    setProblem(Option.none());
     try {
       await setOrganizationWorkflowPause(organization, paused);
     } catch (cause) {
-      setProblem(failureOf(cause));
+      setProblem(Option.some(failureOf(cause)));
     } finally {
       inFlight.current = false;
       setSaving(false);
     }
   };
 
-  if (read._tag === "Loading") return null;
+  if (read._tag === "Loading") return <></>;
   if (read._tag === "Failed") return <Row role="group" aria-label={heading}>
     <RowName>{heading}</RowName>
     <Dim>Workflow admission unavailable</Dim>
@@ -44,11 +46,11 @@ export function OrganizationWorkflowPause({ organization, canManage, read }: {
     <Dim>{paused
       ? "Queued work stays in place. Running steps can finish."
       : "Stopping holds new steps and skips timer turns. Running steps can finish."}</Dim>
-    {canManage ? <XStack>
-      <ActionButton emphasis={paused ? "primary" : "secondary"} size="small" disabled={saving} onPress={() => void change(!paused)}>
+    {canManage && <XStack>
+      <SmallButton emphasis={paused ? "primary" : "secondary"} disabled={saving} onPress={() => { change(!paused); }}>
         {saving ? "Saving…" : paused ? "Resume" : "Stop everything"}
-      </ActionButton>
-    </XStack> : null}
-    {problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>}
+      </SmallButton>
+    </XStack>}
+    <RowProblem maybeProblem={maybeProblem} />
   </Row>;
 }

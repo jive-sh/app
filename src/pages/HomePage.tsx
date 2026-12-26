@@ -1,6 +1,6 @@
 import { Option } from "effect";
 import { useEffect, useRef, useState } from "react";
-import { CURRENT_VERSION, isAccountPlace, isCommunityPlace, usePlace, type AccountPlace, type CommunityPlace, type CurrentPlace, type OrganizationsPlace, type OrganizationTab, type Place } from "../place";
+import { currentWorkflow, isAccountPlace, isCommunityPlace, usePlace, type AccountPlace, type CommunityPlace, type CurrentPlace, type OrganizationsPlace, type OrganizationTab, type Place } from "../place";
 import { type Account } from "../session";
 import { plainTab, TabStrip } from "../theme/TabStrip";
 import { KeychainPage } from "./KeychainPage";
@@ -41,18 +41,14 @@ function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & Curren
     else if (isCommunityPlace(place)) lastPlace.current.community = place;
     else lastPlace.current.organizations = place;
     if (place.page === "organization" && place.tab === "workflows") {
-      const maybeWorkflow = Option.fromUndefinedOr(place.workflow);
-      if (Option.isNone(maybeWorkflow)) workflowSelections.current.delete(place.name);
-      else workflowSelections.current.set(place.name, maybeWorkflow.value.workflow);
+      if (Option.isNone(place.maybeWorkflow)) workflowSelections.current.delete(place.name);
+      else workflowSelections.current.set(place.name, place.maybeWorkflow.value.workflow);
     }
   }, [place]);
 
   const openOrganization = (name: string, tab: OrganizationTab) => {
     const maybeWorkflow = tab === "workflows" ? Option.fromUndefinedOr(workflowSelections.current.get(name)) : Option.none();
-    go({
-      page: "organization", name, tab,
-      ...Option.match(maybeWorkflow, { onNone: () => ({}), onSome: (workflow) => ({ workflow: { workflow, version: CURRENT_VERSION } }) }),
-    });
+    go({ page: "organization", name, tab, maybeWorkflow: Option.map(maybeWorkflow, currentWorkflow) });
   };
   const rememberConnector = (name: string, selection: ConnectorSelection) =>
     setConnectorSelections((previous) => new Map(previous).set(name, selection));

@@ -46,7 +46,7 @@ export function useOrganizations({ go }: { readonly go: (place: Place) => void }
   useEffect(() => {
     if (Option.isNone(maybeCreated) || !isListed) return;
     setCreated(Option.none());
-    go({ page: "organization", name: maybeCreated.value, tab: FIRST_ORGANIZATION_TAB });
+    go({ page: "organization", name: maybeCreated.value, tab: FIRST_ORGANIZATION_TAB, maybeWorkflow: Option.none() });
   }, [maybeCreated, go, isListed]);
 
   const state: State = hasData(query) ? { status: "shown", organizations: query.data }
@@ -62,7 +62,7 @@ export function useOrganizations({ go }: { readonly go: (place: Place) => void }
 const chosenOf = (place: OrganizationsPlace, state: State): OrganizationsPlace =>
   place.page !== "organizations" || state.status !== "shown" ? place : Option.match(Arr.head(state.organizations), {
     onNone: () => ({ page: "newOrganization" }),
-    onSome: ({ name }) => ({ page: "organization", name, tab: FIRST_ORGANIZATION_TAB }),
+    onSome: ({ name }) => ({ page: "organization", name, tab: FIRST_ORGANIZATION_TAB, maybeWorkflow: Option.none() }),
   });
 
 /**
@@ -130,16 +130,16 @@ export function OrganizationsPage({ place: opened, go, openOrganization, organiz
   const header = <YStack>{sections}<OrganizationsStrip place={opened} go={go} openOrganization={openOrganization} organizations={organizations} /></YStack>;
   if (place.page === "organization" && place.tab === "workflows" && state.status === "shown") {
     const maybeOrganization = Arr.findFirst(state.organizations, ({ name }) => name === place.name);
-    const maybeOpen = Option.map(Option.fromUndefinedOr(place.workflow), ({ workflow }) => workflow);
+
     if (Option.isSome(maybeOrganization)) {
       const organization = maybeOrganization.value;
       return (
         <WorkflowErrorBoundary key={place.name} {...WORKFLOWS_PROBLEM}
           layout={(retry) => <PageUnder maybeHeader={Option.some(header)} keepDiagramInPlace={false}><PageColumn wide>{retry}</PageColumn></PageUnder>}>
-          <OrganizationWorkflows organization={organization} workflowFocus={place.workflow}
-            onWorkflowFocusChange={(workflow) => go({ ...place, workflow })}
+          <OrganizationWorkflows organization={organization} maybeFocus={place.maybeWorkflow}
+            onFocusChange={(maybeWorkflow) => go({ ...place, maybeWorkflow })}
             layout={(selector, content, showingDiagram) => <PageUnder keepDiagramInPlace={showingDiagram && !selecting}
-              key={Option.match(maybeOpen, { onNone: () => "all", onSome: (workflow) => "workflow:" + workflow })}
+              key={Option.match(place.maybeWorkflow, { onNone: () => "all", onSome: ({ workflow }) => "workflow:" + workflow })}
               maybeHeader={Option.some(<YStack>{header}{selecting ? <></> : selector}</YStack>)}>
               <PageColumn dimmed={selecting} wide>
                 <YStack role="group" aria-label={`Organization ${place.name}`}><RequiredResourcesAsk organization={organization} />{content}</YStack>
@@ -156,9 +156,7 @@ export function OrganizationsPage({ place: opened, go, openOrganization, organiz
       {state.status === "shown" && place.page === "organization" && <OrganizationDetails place={place}
         organizations={state.organizations} onLeft={onLeft} maybeConnectorSelection={Option.fromUndefinedOr(connectorSelections.get(place.name))}
         onConnectorSelectionChange={(selection) => onConnectorSelectionChange(place.name, selection)}
-        onWorkflowFocusChange={(maybeWorkflow) => go({
-          page: "organization", name: place.name, tab: place.tab, ...Option.match(maybeWorkflow, { onNone: () => ({}), onSome: (workflow) => ({ workflow }) }),
-        })} />}
+        onWorkflowFocusChange={(maybeWorkflow) => go({ page: "organization", name: place.name, tab: place.tab, maybeWorkflow })} />}
       {place.page === "newOrganization" && <NewOrganizationForm onCreated={onCreated} />}
     </PageColumn>
   </PageUnder>;
@@ -181,7 +179,7 @@ function OrganizationDetails({ place, organizations, onLeft, maybeConnectorSelec
         <RequiredResourcesAsk organization={organization} />
         <Page key={`${tab} ${name}`} organization={organization} onLeft={onLeft}
           maybeConnectorSelection={maybeConnectorSelection} onConnectorSelectionChange={onConnectorSelectionChange}
-          maybeWorkflowFocus={Option.fromUndefinedOr(place.workflow)} onWorkflowFocusChange={onWorkflowFocusChange} />
+          maybeWorkflowFocus={place.maybeWorkflow} onWorkflowFocusChange={onWorkflowFocusChange} />
       </YStack>
     ),
   }));

@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { pathOfPlace, placeOfUrl, type Place } from "./parse";
+import { Option } from "effect";
+import { currentWorkflow, pathOfPlace, placeOfUrl, type OrganizationTab, type Place, type WorkflowFocus } from "./parse";
+
+const inTab = (name: string, tab: OrganizationTab): Place => ({ page: "organization", name, tab, maybeWorkflow: Option.none() });
+const atWorkflow = (focus: WorkflowFocus): Place => ({ page: "organization", name: "jive-sh", tab: "workflows", maybeWorkflow: Option.some(focus) });
+const element = (key: string) => ({ maybeElement: Option.some(key) });
 
 describe("the place an address names", () => {
   test.each<{ readonly name: string; readonly place: Place; readonly path: string }>([
@@ -9,25 +14,29 @@ describe("the place an address names", () => {
     { name: "Profile", place: { page: "profile" }, path: "/profile" },
     { name: "Organizations", place: { page: "organizations" }, path: "/organizations" },
     { name: "Community Workflows", place: { page: "communityWorkflows" }, path: "/community" },
-    { name: "one organization", place: { page: "organization", name: "open-empires", tab: "connectors" }, path: "/organizations?name=open-empires" },
-    { name: "its billing", place: { page: "organization", name: "open-empires", tab: "billing" }, path: "/organizations?name=open-empires&tab=billing" },
-    { name: "an organization named new", place: { page: "organization", name: "new", tab: "connectors" }, path: "/organizations?name=new" },
-    { name: "a name with spaces and symbols", place: { page: "organization", name: "a b&c=d/é", tab: "billing" }, path: "/organizations?name=a%20b%26c%3Dd%2F%C3%A9&tab=billing" },
-    { name: "a workflow, current", place: { page: "organization", name: "jive-sh", tab: "workflows", workflow: { workflow: "skillRefinement", version: "current" } }, path: "/organizations?name=jive-sh&tab=workflows&workflow=skillRefinement" },
+    { name: "one organization", place: inTab("open-empires", "connectors"), path: "/organizations?name=open-empires" },
+    { name: "its billing", place: inTab("open-empires", "billing"), path: "/organizations?name=open-empires&tab=billing" },
+    { name: "an organization named new", place: inTab("new", "connectors"), path: "/organizations?name=new" },
+    { name: "a name with spaces and symbols", place: inTab("a b&c=d/é", "billing"), path: "/organizations?name=a%20b%26c%3Dd%2F%C3%A9&tab=billing" },
+    { name: "a workflow, current", place: atWorkflow(currentWorkflow("skillRefinement")), path: "/organizations?name=jive-sh&tab=workflows&workflow=skillRefinement" },
     {
       name: "one comment on a proposal",
-      place: { page: "organization", name: "jive-sh", tab: "workflows", workflow: { workflow: "skillRefinement", version: "mock/skill-refinement-proposed", element: "step:judge", comment: "k57abc" } },
+      place: atWorkflow({ ...currentWorkflow("skillRefinement"), version: "mock/skill-refinement-proposed", ...element("step:judge"), maybeComment: Option.some("k57abc") }),
       path: "/organizations?name=jive-sh&tab=workflows&workflow=skillRefinement&version=mock%2Fskill-refinement-proposed&element=step%3Ajudge&comment=k57abc",
     },
-    { name: "an end state with spaces", place: { page: "organization", name: "jive-sh", tab: "workflows", workflow: { workflow: "w", version: "pull/12", element: "end:no candidate wins" } }, path: "/organizations?name=jive-sh&tab=workflows&workflow=w&version=pull%2F12&element=end%3Ano%20candidate%20wins" },
+    {
+      name: "an end state with spaces",
+      place: atWorkflow({ ...currentWorkflow("w"), version: "pull/12", ...element("end:no candidate wins") }),
+      path: "/organizations?name=jive-sh&tab=workflows&workflow=w&version=pull%2F12&element=end%3Ano%20candidate%20wins",
+    },
     {
       name: "a comment on a nested sub-workflow in a proposal",
-      place: { page: "organization", name: "jive-sh", tab: "workflows", workflow: { workflow: "skillRefinement", version: "pull/12", subSteps: ["a/b", "review + verify"], element: "step:judge", comment: "c" } },
+      place: atWorkflow({ workflow: "skillRefinement", version: "pull/12", subSteps: ["a/b", "review + verify"], ...element("step:judge"), maybeComment: Option.some("c") }),
       path: "/organizations?name=jive-sh&tab=workflows&workflow=skillRefinement&version=pull%2F12&subworkflow=a%2Fb&subworkflow=review%20%2B%20verify&element=step%3Ajudge&comment=c",
     },
     {
       name: "a current sub-workflow",
-      place: { page: "organization", name: "jive-sh", tab: "workflows", workflow: { workflow: "parent", version: "current", subSteps: ["worker"] } },
+      place: atWorkflow({ ...currentWorkflow("parent"), subSteps: ["worker"] }),
       path: "/organizations?name=jive-sh&tab=workflows&workflow=parent&subworkflow=worker",
     },
     { name: "the new-organization form", place: { page: "newOrganization" }, path: "/organizations/new" },
@@ -39,13 +48,16 @@ describe("the place an address names", () => {
   test.each<{ readonly href: string; readonly place: Place }>([
     { href: "https://jive.sh", place: { page: "linkedDevices" } },
     { href: "https://jive.sh/login?request=abc", place: { page: "linkedDevices" } },
+    { href: "no address", place: { page: "linkedDevices" } },
     { href: "https://jive.sh/organizations?name=", place: { page: "organizations" } },
-    { href: "https://jive.sh/organizations?other=1&name=jive-sh#top", place: { page: "organization", name: "jive-sh", tab: "connectors" } },
-    { href: "https://jive.sh/organizations?tab=billing&name=jive-sh", place: { page: "organization", name: "jive-sh", tab: "billing" } },
-    { href: "https://jive.sh/organizations?name=jive-sh&tab=resources", place: { page: "organization", name: "jive-sh", tab: "connectors" } },
-    { href: "https://jive.sh/organizations?name=jive-sh&tab=else", place: { page: "organization", name: "jive-sh", tab: "connectors" } },
-    { href: "https://jive.sh/organizations?name=jive-sh&tab=billing&workflow=w", place: { page: "organization", name: "jive-sh", tab: "billing" } },
-    { href: "https://jive.sh/organizations?name=jive-sh&tab=workflows&workflow=w&comment=c", place: { page: "organization", name: "jive-sh", tab: "workflows", workflow: { workflow: "w", version: "current" } } },
+    { href: "https://jive.sh/organizations?other=1&name=jive-sh#top", place: inTab("jive-sh", "connectors") },
+    { href: "https://jive.sh/organizations?tab=billing&name=jive-sh", place: inTab("jive-sh", "billing") },
+    { href: "https://jive.sh/organizations?name=jive-sh&tab=resources", place: inTab("jive-sh", "connectors") },
+    { href: "https://jive.sh/organizations?name=jive-sh&tab=else", place: inTab("jive-sh", "connectors") },
+    { href: "https://jive.sh/organizations?name=jive-sh&tab=billing&workflow=w", place: inTab("jive-sh", "billing") },
+    { href: "https://jive.sh/organizations?name=jive-sh&tab=workflows&workflow=&version=pull%2F12", place: inTab("jive-sh", "workflows") },
+    { href: "https://jive.sh/organizations?name=jive-sh&tab=workflows&workflow=w&comment=c", place: atWorkflow(currentWorkflow("w")) },
+    { href: "https://jive.sh/organizations?name=jive-sh&tab=workflows&workflow=w&version=&element=&comment=c", place: atWorkflow(currentWorkflow("w")) },
     { href: "https://jive.sh/organizations?tab=billing", place: { page: "organizations" } },
   ])("$href opens $place.page", ({ href, place }) => {
     expect(placeOfUrl(href)).toEqual(place);
