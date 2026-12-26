@@ -171,6 +171,3 @@ export function ConnectorSignIn({ organization, mount, name, declaration, reques
   </>;
 }
 
-/** `ConnectorSignIn` for the page that has no fields of its own and doesn't follow the progress. */
-export const ConnectorConnection = ({ fields: _, ...props }: Omit<ConnectorSignInProps, "fields" | "onProgress"> & { readonly fields: unknown }) =>
-  <ConnectorSignIn {...props} fields={<></>} onProgress={() => {}} />;

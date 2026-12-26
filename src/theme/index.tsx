@@ -33,7 +33,7 @@ export function ThemeProvider({ children, preferences }: {
   readonly children: Content;
   readonly preferences: { readonly values: Preferences; readonly choose: (change: PreferenceChange) => void; readonly maybeProblem: Option.Option<string> };
 }) {
-  const systemScheme: Scheme = Option.contains(Option.fromNullishOr(useSystemScheme()), "dark") ? "dark" : "light";
+  const systemScheme: Scheme = Option.contains(useSystemScheme(), "dark") ? "dark" : "light";
   const { appearance: choice, theme: look, tabStyle } = preferences.values;
   const { choose, maybeProblem } = preferences;
   const scheme = choice === "system" ? systemScheme : choice;

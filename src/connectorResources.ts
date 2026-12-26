@@ -48,8 +48,7 @@ export function getRequestedResources({ offers, checked }: CheckedOffers): Optio
   const requested = offers.filter((offer) => checked.has(resourceKey(offer)));
   return requested.length === 0 ? Option.none() : Option.some(requested.map(({ provider, resourceType }) => ({ provider, resourceType })));
 }
-/** `getRequestedResources` for the page that doesn't take an Option yet. */
-export const requestedResources = (input: CheckedOffers) => Option.getOrUndefined(getRequestedResources(input));
+
 
 interface ReplacedResources {
   readonly enabled: ReadonlyArray<EnabledResource>;
@@ -67,8 +66,7 @@ export function getDroppedResourcesText({ enabled, requested }: ReplacedResource
     return `${names} stop working, because they aren’t checked.`;
   });
 }
-/** `getDroppedResourcesText` for the page that doesn't take an Option yet. */
-export const droppedResourcesText = (input: ReplacedResources) => Option.getOrUndefined(getDroppedResourcesText(input));
+
 
 /**
  * Whether an organization's page asks its viewer to choose a resource every organization requires

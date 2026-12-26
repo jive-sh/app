@@ -52,12 +52,12 @@ export function useCanInstall({ organization, maybeGroups, enabled }: {
     maybeGroups,
     Option.flatMap(({ categories }) => Arr.findFirst(categories, ({ kind }) => kind === "git-host")),
     Option.match({ onNone: () => [], onSome: ({ connectors }) => connectors }),
-  ).map((connector) => ({ ...connector, reached: Option.getOrElse(Option.fromUndefinedOr(connector.repositories), () => []) }));
+  ).map((connector) => ({ ...connector, reached: Option.getOrElse(connector.maybeRepositories, () => []) }));
   const pins = JSON.stringify(gitHosts.map(({ mount, connections, reached }) => [mount, connections.map(({ connectionId }) => connectionId), reached]));
   const [maybeResult, setResult] = useState(Option.none<{ readonly pins: string; readonly answer: InstallAvailability }>());
   const unavailable = pipe(
     maybeGroups,
-    Option.flatMap((groups) => Option.fromUndefinedOr(groups.installBlocked)),
+    Option.flatMap(({ maybeInstallBlocked }) => maybeInstallBlocked),
     Option.getOrElse(() => Option.match(Arr.head(gitHosts.flatMap(({ reached }) => reached)), {
       onNone: () => "The organization’s deployment repository is unavailable.",
       onSome: (repository) => `Needs a git-host account that can write to ${repository.name}`,
@@ -76,9 +76,7 @@ export function useCanInstall({ organization, maybeGroups, enabled }: {
     onSome: ({ answer }) => answer,
   }));
 }
-/** `useCanInstall` for the page that always knows its groups. */
-export const useInstallAvailability = (organization: Organization, groups: ConnectorGroups, enabled: boolean): InstallAvailability =>
-  useCanInstall({ organization, maybeGroups: Option.some(groups), enabled });
+
 
 const add = makeFunctionReference<"action", { package: string }, AddAnswer>("dependencies:add");
 const additions = makeFunctionReference<"query", Record<string, never>, { readonly status: "read"; readonly additions: ReadonlyArray<DependencyAddition> } | { readonly status: "refused"; readonly reason: string }>("dependencies:additions");

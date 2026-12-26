@@ -1,5 +1,9 @@
-import { makeFunctionReference } from "./convex/functions";
+import type { api } from "@jive-sh/server-client";
+import { Array as Arr, Data, Option, pipe, Predicate, Schema } from "effect";
+import { makeFunctionReference, type FunctionReturnType } from "./convex/functions";
+import { hasData, type LiveRead } from "./convex/liveRead";
 import type { PasskeyProviderStatus } from "./passkeyProvider/interface";
+import { isSessionEnded } from "./problem";
 
 /**
  * Generic passkey-backed 2FA setup for a connector connection (`connectors:groups` -> `setup`, completed via
@@ -9,50 +13,60 @@ import type { PasskeyProviderStatus } from "./passkeyProvider/interface";
  */
 
 /** How a person's "I've added the key" reaches the server. */
-export type SetupCompletion = { readonly _tag: "CompleteStep"; readonly step: string } | { readonly _tag: "MarkVerified" };
+export type SetupCompletion = Data.TaggedEnum<{
+  CompleteStep: { readonly step: string };
+  MarkVerified: {};
+}>;
+export const SetupCompletion = Data.taggedEnum<SetupCompletion>();
 
-export type PasskeySetup = {
+export interface PasskeySetup {
   readonly completion: SetupCompletion;
   readonly rpId: string;
-  readonly tfaSetupUrl: string | null;
+  /** Where the outside system takes the key, as the server sent it. `getPasskeySetupUrl` says whether it may be opened. */
+  readonly maybeSetupUrl: Option.Option<string>;
   readonly instructions: string;
   readonly signerConfigured: boolean;
   readonly verified: boolean;
-  readonly verifiedAt: number | null;
-};
+}
 
 export type PasskeyPlatform = "web" | "android" | "ios" | "macos" | "other";
 
-export type ReadyPasskeyProviderDevice = {
-  readonly name?: string;
-  readonly osName?: string;
-  readonly thisDevice?: boolean;
-};
+/** One of the account's devices whose passkey provider is on, as Jive's server names it. */
+export type ReadyPasskeyProviderDevice = Pick<FunctionReturnType<typeof api.sessions.passkeyProviders>[number], "name" | "osName">;
 
 export type WebPasskeyProvidersState =
   | { readonly status: "loading" }
   | { readonly status: "live"; readonly devices: ReadonlyArray<ReadyPasskeyProviderDevice> }
   | { readonly status: "unavailable" };
 
+/**
+ * What the website knows of the account's devices. A session that ended says nothing about them, so it never reads as a
+ * server that can't tell, which the person's own word would get past.
+ */
+export function webProvidersOf(read: LiveRead<ReadonlyArray<ReadyPasskeyProviderDevice>>): WebPasskeyProvidersState {
+  if (hasData(read)) return { status: "live", devices: read.data };
+  return read._tag === "Failed" && !isSessionEnded(read.error) ? { status: "unavailable" } : { status: "loading" };
+}
+
 export type PasskeyProviderGate =
-  | { readonly kind: "checking"; readonly scope?: "device" | "account" }
+  | { readonly kind: "checking"; readonly scope: "device" | "account" }
   | { readonly kind: "enabled" }
-  | { readonly kind: "web-ready"; readonly deviceName: string | undefined }
+  | { readonly kind: "web-ready"; readonly maybeDeviceName: Option.Option<string> }
   | { readonly kind: "web-blocked" }
   | { readonly kind: "disabled"; readonly platform: Exclude<PasskeyPlatform, "web">; readonly canOpenSettings: boolean }
   | { readonly kind: "unsupported-os"; readonly confirmed: boolean }
   | { readonly kind: "manual"; readonly platform: "web" | "native"; readonly confirmed: boolean; readonly canOpenSettings: boolean };
 
-export type PasskeyProviderStepView = {
+export interface PasskeyProviderStepView {
   readonly title: "Enable Jive as a passkey provider";
   readonly ready: boolean;
   readonly checking: boolean;
   readonly statusLabel: "✓ Enabled" | "Checking…" | "Required first";
-  readonly detail: string | undefined;
-  readonly settingsButtonLabel: "Open Passkey Settings" | "Open Settings" | undefined;
+  readonly maybeDetail: Option.Option<string>;
+  readonly maybeSettingsLabel: Option.Option<"Open Passkey Settings" | "Open Settings">;
   readonly showRecheck: boolean;
-  readonly confirmButtonLabel: "I've enabled it" | undefined;
-};
+  readonly maybeConfirmLabel: Option.Option<"I've enabled it">;
+}
 
 export type MarkPasskeyVerifiedResult =
   | {
@@ -83,100 +97,83 @@ export const completeSetupStepRef = makeFunctionReference<
 
 const VALID_RP_ID = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 
+/** The last control character before the space, and the one after the tilde. */
+const LAST_CONTROL = 31;
+const DELETE = 127;
+const isControl = (character: string): boolean => character.charCodeAt(0) <= LAST_CONTROL || character.charCodeAt(0) === DELETE;
+
+/** An `https:` address written cleanly, with no user in it. None for any other text. */
+const getCleanUrl = (text: string): Option.Option<URL> => pipe(
+  text,
+  Option.liftPredicate((address) => address !== "" && address.trim() === address && !Array.from(address).some(isControl)),
+  Option.flatMap(Option.liftThrowable((address) => new URL(address))),
+  Option.filter((url) => url.protocol === "https:" && url.username === "" && url.password === ""),
+);
+
 /**
- * Validates a connector's 2FA setup deep link: must be an `https:` URL with no embedded credentials or
- * non-default port whose origin matches `https://${rpId}` exactly.
+ * A connector's 2FA setup deep link: an `https:` URL with no embedded credentials or non-default port whose origin
+ * matches `https://${rpId}` exactly. None for any other, which is never opened.
  */
-export function passkeySetupUrl(input: { readonly rpId: string; readonly tfaSetupUrl: string | null }): string | undefined {
-  const { rpId, tfaSetupUrl } = input;
-  if (tfaSetupUrl === null || tfaSetupUrl === "" || tfaSetupUrl.trim() !== tfaSetupUrl) return undefined;
-  if (/[\u0000-\u001f\u007f]/.test(tfaSetupUrl)) return undefined;
-  if (!VALID_RP_ID.test(rpId)) return undefined;
-  let url: URL;
-  try {
-    url = new URL(tfaSetupUrl);
-  } catch {
-    return undefined;
-  }
-  const expectedOrigin = `https://${rpId.toLowerCase()}`;
-  if (url.protocol !== "https:" || url.origin !== expectedOrigin || url.port !== "" || url.username !== "" || url.password !== "") {
-    return undefined;
-  }
-  return url.href;
-}
+export const getPasskeySetupUrl = ({ rpId, maybeSetupUrl }: Pick<PasskeySetup, "rpId" | "maybeSetupUrl">): Option.Option<string> => pipe(
+  maybeSetupUrl,
+  Option.filter(() => VALID_RP_ID.test(rpId)),
+  Option.flatMap(getCleanUrl),
+  Option.filter((url) => url.origin === `https://${rpId.toLowerCase()}` && url.port === ""),
+  Option.map((url) => url.href),
+);
 
-/** Validates an Android app install link read from `/install-links.json` (must be a clean `https:` URL). */
-export function safeAndroidInstallUrl(raw: unknown): string | undefined {
-  if (typeof raw !== "string" || raw === "" || raw.trim() !== raw) return undefined;
-  if (/[\u0000-\u001f\u007f]/.test(raw)) return undefined;
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return undefined;
-    return url.href;
-  } catch {
-    return undefined;
-  }
-}
+/** The Android app's address from `/install-links.json`. None for anything but a clean `https:` URL. */
+export const getAndroidInstallUrl = (raw: unknown): Option.Option<string> => pipe(
+  raw,
+  Option.liftPredicate(Predicate.isString),
+  Option.flatMap(getCleanUrl),
+  Option.map((url) => url.href),
+);
 
-/** Decodes optional `passkeySetup` metadata from `connectors:groups`, staying backward compatible when omitted. */
-export function decodePasskeySetup(raw: unknown): PasskeySetup | undefined {
-  if (raw === undefined || raw === null || typeof raw !== "object") return undefined;
-  const record = raw as Record<string, unknown>;
-  if (
-    typeof record.rpId !== "string"
-    || (record.tfaSetupUrl !== null && typeof record.tfaSetupUrl !== "string")
-    || typeof record.instructions !== "string"
-    || typeof record.signerConfigured !== "boolean"
-    || typeof record.verified !== "boolean"
-    || (record.verifiedAt !== null && typeof record.verifiedAt !== "number")
-  ) {
-    return undefined;
-  }
-  return {
-    completion: { _tag: "MarkVerified" },
-    rpId: record.rpId,
-    tfaSetupUrl: record.tfaSetupUrl,
-    instructions: record.instructions,
-    signerConfigured: record.signerConfigured,
-    verified: record.verified,
-    verifiedAt: record.verifiedAt,
-  };
-}
+/** An older server's one `passkeySetup`. */
+const OlderSetup = pipe(
+  Schema.Struct({
+    rpId: Schema.String, maybeSetupUrl: Schema.OptionFromNullOr(Schema.String), instructions: Schema.String,
+    signerConfigured: Schema.Boolean, verified: Schema.Boolean, maybeVerifiedAt: Schema.OptionFromNullOr(Schema.Number),
+  }),
+  Schema.encodeKeys({ maybeSetupUrl: "tfaSetupUrl", maybeVerifiedAt: "verifiedAt" }),
+);
+/** One of an account's setup steps (`setup`). It is done once it says when. */
+const SetupStep = pipe(
+  Schema.Struct({
+    _tag: Schema.Literal("OrganizationPasskey"), step: Schema.String, rpId: Schema.String, instructions: Schema.String, signerConfigured: Schema.Boolean,
+    maybeUrl: Schema.OptionFromOptionalKey(Schema.Unknown), maybeCompletedAt: Schema.OptionFromOptionalKey(Schema.Unknown),
+  }),
+  Schema.encodeKeys({ maybeUrl: "url", maybeCompletedAt: "completedAt" }),
+);
+const readOlderSetup = Schema.decodeUnknownOption(OlderSetup);
+const readStep = Schema.decodeUnknownOption(SetupStep);
+const readList = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown));
 
-/** One of an account's setup steps (`setup`), or none for a kind of step this app doesn't know. */
-function decodeSetupStep(raw: unknown): ReadonlyArray<PasskeySetup> {
-  if (typeof raw !== "object" || raw === null) return [];
-  const { _tag, step, rpId, instructions, url, signerConfigured, completedAt } = raw as Record<string, unknown>;
-  if (_tag !== "OrganizationPasskey" || typeof step !== "string" || typeof rpId !== "string" || typeof instructions !== "string"
-    || typeof signerConfigured !== "boolean") return [];
-  return [{
-    completion: { _tag: "CompleteStep", step },
-    rpId,
-    tfaSetupUrl: typeof url === "string" ? url : null,
-    instructions,
-    signerConfigured,
-    verified: typeof completedAt === "number",
-    verifiedAt: typeof completedAt === "number" ? completedAt : null,
-  }];
-}
+const toSetup = ({ step, rpId, instructions, signerConfigured, maybeUrl, maybeCompletedAt }: typeof SetupStep.Type): PasskeySetup => ({
+  completion: SetupCompletion.CompleteStep({ step }), rpId, maybeSetupUrl: Option.filter(maybeUrl, Predicate.isString), instructions, signerConfigured,
+  verified: Option.exists(maybeCompletedAt, Predicate.isNumber),
+});
+const toOlderSetup = ({ rpId, maybeSetupUrl, instructions, signerConfigured, verified }: typeof OlderSetup.Type): PasskeySetup =>
+  ({ completion: SetupCompletion.MarkVerified(), rpId, maybeSetupUrl, instructions, signerConfigured, verified });
 
-/** The passkey steps of an account, from the server's `setup`, or from an older server's one `passkeySetup`. */
-export function decodeAccountSetup(account: { readonly setup?: unknown; readonly passkeySetup?: unknown }): ReadonlyArray<PasskeySetup> {
-  if (Array.isArray(account.setup)) return account.setup.flatMap(decodeSetupStep);
-  const passkeySetup = decodePasskeySetup(account.passkeySetup);
-  return passkeySetup === undefined ? [] : [passkeySetup];
-}
+/**
+ * The passkey steps of an account, from the server's `setup`, or from an older server's one `passkeySetup`. A kind of
+ * step this app doesn't know is left out.
+ */
+export const decodeAccountSetup = ({ maybeSetup, maybePasskeySetup }: {
+  readonly maybeSetup: Option.Option<unknown>;
+  readonly maybePasskeySetup: Option.Option<unknown>;
+}): ReadonlyArray<PasskeySetup> => Option.match(Option.flatMap(maybeSetup, readList), {
+  onNone: () => Option.toArray(Option.map(Option.flatMap(maybePasskeySetup, readOlderSetup), toOlderSetup)),
+  onSome: (steps) => Arr.getSomes(steps.map((step) => readStep(step))).map(toSetup),
+});
 
-/** Picks the best human-readable label for a ready passkey-provider device, or `undefined` when unnamed. */
-export function readyPasskeyDeviceLabel(devices: ReadonlyArray<ReadyPasskeyProviderDevice>): string | undefined {
-  for (const device of devices) {
-    const name = device.name?.trim();
-    if (name !== undefined && name !== "") return name;
-    const osName = device.osName?.trim();
-    if (osName !== undefined && osName !== "") return osName;
-  }
-  return undefined;
-}
+const getText = (maybeText: Option.Option<string>) => pipe(maybeText, Option.map((text) => text.trim()), Option.filter((text) => text !== ""));
+
+/** What to call the first ready device that has a name: its own, or else its system's. */
+export const getReadyDeviceName = (devices: ReadonlyArray<ReadyPasskeyProviderDevice>): Option.Option<string> =>
+  Arr.head(Arr.getSomes(devices.flatMap((device) => [getText(Option.fromUndefinedOr(device.name)), getText(Option.fromUndefinedOr(device.osName))])));
 
 /**
  * Resolves how Step 1 ("Enable Jive as a passkey provider") gates Steps 2 & 3 on the current platform:
@@ -193,20 +190,16 @@ export function resolvePasskeyProviderGate(input: {
   readonly canOpenProviderSettings: boolean;
   readonly status: "checking" | PasskeyProviderStatus;
   readonly manuallyConfirmed: boolean;
-  readonly webProviders?: WebPasskeyProvidersState;
+  /** Only the website asks. */
+  readonly webProviders: WebPasskeyProvidersState;
 }): PasskeyProviderGate {
   if (input.platform === "web") {
-    const webProviders = input.webProviders;
-    if (webProviders === undefined || webProviders.status === "loading") {
-      return { kind: "checking", scope: "account" };
+    const { webProviders } = input;
+    switch (webProviders.status) {
+      case "loading": return { kind: "checking", scope: "account" };
+      case "live": return webProviders.devices.length === 0 ? { kind: "web-blocked" } : { kind: "web-ready", maybeDeviceName: getReadyDeviceName(webProviders.devices) };
+      case "unavailable": return { kind: "manual", platform: "web", confirmed: input.manuallyConfirmed, canOpenSettings: false };
     }
-    if (webProviders.status === "live") {
-      if (webProviders.devices.length >= 1) {
-        return { kind: "web-ready", deviceName: readyPasskeyDeviceLabel(webProviders.devices) };
-      }
-      return { kind: "web-blocked" };
-    }
-    return { kind: "manual", platform: "web", confirmed: input.manuallyConfirmed, canOpenSettings: false };
   }
   if (!input.canCheckProviderStatus) {
     return { kind: "manual", platform: "native", confirmed: input.manuallyConfirmed, canOpenSettings: input.canOpenProviderSettings };
@@ -238,115 +231,46 @@ function nativeDisabledDetail(platform: Exclude<PasskeyPlatform, "web">): string
   }
 }
 
+/** A step that offers nothing to press. */
+const PLAIN = {
+  title: "Enable Jive as a passkey provider", maybeSettingsLabel: Option.none(), showRecheck: false, maybeConfirmLabel: Option.none(),
+} as const;
+const CHECKING = { ...PLAIN, ready: false, checking: true, statusLabel: "Checking…" } as const;
+const REQUIRED = { ...PLAIN, ready: false, checking: false, statusLabel: "Required first" } as const;
+const ENABLED = { ...PLAIN, ready: true, checking: false, statusLabel: "✓ Enabled" } as const;
+
 export function passkeyProviderStepView(gate: PasskeyProviderGate): PasskeyProviderStepView {
-  const title = "Enable Jive as a passkey provider" as const;
   switch (gate.kind) {
     case "checking":
-      return {
-        title,
-        ready: false,
-        checking: true,
-        statusLabel: "Checking…",
-        detail: gate.scope === "account"
-          ? "Checking whether Jive is enabled as a passkey provider on your devices…"
-          : "Checking whether Jive is enabled as a passkey provider on this device…",
-        settingsButtonLabel: undefined,
-        showRecheck: false,
-        confirmButtonLabel: undefined,
-      };
+      return { ...CHECKING, maybeDetail: Option.some(`Checking whether Jive is enabled as a passkey provider on ${gate.scope === "account" ? "your devices" : "this device"}…`) };
     case "enabled":
-      return {
-        title,
-        ready: true,
-        checking: false,
-        statusLabel: "✓ Enabled",
-        detail: undefined,
-        settingsButtonLabel: undefined,
-        showRecheck: false,
-        confirmButtonLabel: undefined,
-      };
+      return { ...ENABLED, maybeDetail: Option.none() };
     case "web-ready":
-      return {
-        title,
-        ready: true,
-        checking: false,
-        statusLabel: "✓ Enabled",
-        detail: gate.deviceName === undefined
-          ? "Passkey provider ready on your device"
-          : `Passkey provider ready on ${gate.deviceName}`,
-        settingsButtonLabel: undefined,
-        showRecheck: false,
-        confirmButtonLabel: undefined,
-      };
+      return { ...ENABLED, maybeDetail: Option.some(`Passkey provider ready on ${Option.getOrElse(gate.maybeDeviceName, () => "your device")}`) };
     case "web-blocked":
       return {
-        title,
-        ready: false,
-        checking: false,
-        statusLabel: "Required first",
-        detail: "Install and open the Jive app on a signed-in device, then enable Jive as a passkey provider in its system settings. This step unlocks automatically once enabled.",
-        settingsButtonLabel: undefined,
-        showRecheck: false,
-        confirmButtonLabel: undefined,
+        ...REQUIRED,
+        maybeDetail: Option.some("Install and open the Jive app on a signed-in device, then enable Jive as a passkey provider in its system settings. This step unlocks automatically once enabled."),
       };
     case "disabled":
       return {
-        title,
-        ready: false,
-        checking: false,
-        statusLabel: "Required first",
-        detail: nativeDisabledDetail(gate.platform),
-        settingsButtonLabel: gate.canOpenSettings ? "Open Passkey Settings" : undefined,
-        showRecheck: true,
-        confirmButtonLabel: undefined,
+        ...REQUIRED, maybeDetail: Option.some(nativeDisabledDetail(gate.platform)), showRecheck: true,
+        maybeSettingsLabel: gate.canOpenSettings ? Option.some("Open Passkey Settings") : Option.none(),
       };
     case "unsupported-os":
-      if (gate.confirmed) {
-        return {
-          title,
-          ready: true,
-          checking: false,
-          statusLabel: "✓ Enabled",
-          detail: undefined,
-          settingsButtonLabel: undefined,
-          showRecheck: false,
-          confirmButtonLabel: undefined,
-        };
-      }
+      if (gate.confirmed) return { ...ENABLED, maybeDetail: Option.none() };
       return {
-        title,
-        ready: false,
-        checking: false,
-        statusLabel: "Required first",
-        detail: "This device doesn’t support third-party passkey providers (requires Android 14+, iOS 17+, or macOS 14+). Enable Jive as a passkey provider on another supported device to continue.",
-        settingsButtonLabel: undefined,
-        showRecheck: false,
-        confirmButtonLabel: "I've enabled it",
+        ...REQUIRED, maybeConfirmLabel: Option.some("I've enabled it"),
+        maybeDetail: Option.some("This device doesn’t support third-party passkey providers (requires Android 14+, iOS 17+, or macOS 14+). Enable Jive as a passkey provider on another supported device to continue."),
       };
     case "manual":
-      if (gate.confirmed) {
-        return {
-          title,
-          ready: true,
-          checking: false,
-          statusLabel: "✓ Enabled",
-          detail: undefined,
-          settingsButtonLabel: undefined,
-          showRecheck: false,
-          confirmButtonLabel: undefined,
-        };
-      }
+      if (gate.confirmed) return { ...ENABLED, maybeDetail: Option.none() };
       return {
-        title,
-        ready: false,
-        checking: false,
-        statusLabel: "Required first",
-        detail: gate.platform === "web"
+        ...REQUIRED, maybeConfirmLabel: Option.some("I've enabled it"),
+        maybeDetail: Option.some(gate.platform === "web"
           ? "Make sure the Jive app is installed and enabled as a passkey provider on your device."
-          : "Turn on Jive under your device’s Passwords & Passkeys settings, then confirm below.",
-        settingsButtonLabel: gate.platform === "native" && gate.canOpenSettings ? "Open Settings" : undefined,
-        showRecheck: false,
-        confirmButtonLabel: "I've enabled it",
+          : "Turn on Jive under your device’s Passwords & Passkeys settings, then confirm below."),
+        maybeSettingsLabel: gate.platform === "native" && gate.canOpenSettings ? Option.some("Open Settings") : Option.none(),
       };
   }
 }
@@ -367,66 +291,42 @@ export type PasskeySetupView =
       readonly title: "Register passkey for automated 2FA";
       readonly prerequisite: PasskeyProviderStepView;
       readonly actionsUnlocked: boolean;
-      readonly setupUrl: string | undefined;
+      readonly maybeSetupUrl: Option.Option<string>;
       readonly openLabel: string;
-      readonly instructions: string | undefined;
-      readonly crossDeviceHint: string | undefined;
-      readonly signerWarning: string | undefined;
+      readonly maybeInstructions: Option.Option<string>;
+      readonly maybeCrossDeviceHint: Option.Option<string>;
+      readonly maybeSignerWarning: Option.Option<string>;
       readonly confirmLabel: "I've added the key";
     };
 
-const DEFAULT_PROVIDER_GATE: PasskeyProviderGate = {
-  kind: "web-blocked",
-};
-
 /** Pure view-model for `ConnectorPasskeySetup`, driven strictly by `connectorName`, `passkeySetup`, and `providerGate`. */
-export function passkeySetupView(input: {
+export function passkeySetupView({ connectorName, passkeySetup, canConnect, providerGate }: {
   readonly connectorName: string;
   readonly passkeySetup: PasskeySetup;
   readonly canConnect: boolean;
-  readonly providerGate?: PasskeyProviderGate;
+  readonly providerGate: PasskeyProviderGate;
 }): PasskeySetupView {
-  const { connectorName, passkeySetup, canConnect } = input;
-  if (passkeySetup.verified) {
-    return {
-      mode: "verified",
-      badge: "✓ Passkey registered",
-      detail: "Automated 2FA ready",
-    };
-  }
-  if (!canConnect) {
-    return {
-      mode: "member-pending",
-      status: "Not registered",
-      detail: "Owners only",
-    };
-  }
-  const gate = input.providerGate ?? DEFAULT_PROVIDER_GATE;
-  const prerequisite = passkeyProviderStepView(gate);
+  if (passkeySetup.verified) return { mode: "verified", badge: "✓ Passkey registered", detail: "Automated 2FA ready" };
+  if (!canConnect) return { mode: "member-pending", status: "Not registered", detail: "Owners only" };
+  const prerequisite = passkeyProviderStepView(providerGate);
   const trimmedName = connectorName.trim();
-  const openLabel = trimmedName === "" ? "Open 2FA settings" : `Open ${trimmedName} 2FA settings`;
-  const setupUrl = passkeySetupUrl({ rpId: passkeySetup.rpId, tfaSetupUrl: passkeySetup.tfaSetupUrl });
-  const trimmedInstructions = passkeySetup.instructions.trim();
-  const crossDeviceHint = gate.kind === "web-ready"
-    ? gate.deviceName === undefined
-      ? "Pick Jive on your device, or choose “Use a phone or tablet” and scan the QR code from a computer."
-      : `Pick Jive on ${gate.deviceName}, or choose “Use a phone or tablet” and scan the QR code from a computer.`
-    : undefined;
   return {
     mode: "setup",
     title: "Register passkey for automated 2FA",
     prerequisite,
     actionsUnlocked: prerequisite.ready,
-    setupUrl,
-    openLabel,
-    instructions: trimmedInstructions === "" ? undefined : trimmedInstructions,
-    crossDeviceHint,
-    signerWarning: passkeySetup.signerConfigured ? undefined : "Passkey signer isn’t configured on this organization’s server yet.",
+    maybeSetupUrl: getPasskeySetupUrl(passkeySetup),
+    openLabel: trimmedName === "" ? "Open 2FA settings" : `Open ${trimmedName} 2FA settings`,
+    maybeInstructions: getText(Option.some(passkeySetup.instructions)),
+    maybeCrossDeviceHint: providerGate.kind === "web-ready"
+      ? Option.some(`Pick Jive on ${Option.getOrElse(providerGate.maybeDeviceName, () => "your device")}, or choose “Use a phone or tablet” and scan the QR code from a computer.`)
+      : Option.none(),
+    maybeSignerWarning: passkeySetup.signerConfigured ? Option.none() : Option.some("Passkey signer isn’t configured on this organization’s server yet."),
     confirmLabel: "I've added the key",
   };
 }
 
-export type PasskeyMutationClient = {
+export interface PasskeyMutationClient {
   action(
     action: typeof completeSetupStepRef,
     args: { connectionId: string; step: string },
@@ -435,7 +335,7 @@ export type PasskeyMutationClient = {
     mutation: typeof markPasskeyVerifiedRef,
     args: { connectionId: string },
   ): Promise<MarkPasskeyVerifiedResult>;
-};
+}
 
 /** What either server answers "I've added the key" with. */
 export type PasskeyVerifyReply = MarkPasskeyVerifiedResult | CompleteSetupStepResult;

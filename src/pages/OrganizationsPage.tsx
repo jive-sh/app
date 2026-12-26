@@ -130,7 +130,6 @@ export function OrganizationsPage({ place: opened, go, openOrganization, organiz
   const header = <YStack>{sections}<OrganizationsStrip place={opened} go={go} openOrganization={openOrganization} organizations={organizations} /></YStack>;
   if (place.page === "organization" && place.tab === "workflows" && state.status === "shown") {
     const maybeOrganization = Arr.findFirst(state.organizations, ({ name }) => name === place.name);
-
     if (Option.isSome(maybeOrganization)) {
       const organization = maybeOrganization.value;
       return (

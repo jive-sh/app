@@ -2,7 +2,7 @@ import { Option } from "effect";
 import type { PressableProps } from "react-native";
 import { useReveal } from "../keyboard/context";
 import { Button, CoreText, Input, XStack, YStack, styled, type ButtonProps, type InputProps } from "./tamagui";
-import { BORDER_WIDTH, FAMILY, OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, WEIGHT_STRONG, WEIGHT_TEXT } from "./shape";
+import { FAMILY, OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, WEIGHT_STRONG, WEIGHT_TEXT } from "./shape";
 import type { Content } from "./content";
 
 /**
@@ -122,51 +122,3 @@ function SizedButton({ size, props }: { readonly size: ActionSize; readonly prop
 export const PageButton = (props: PageButtonProps) => <SizedButton size="regular" props={props} />;
 /** A button inside a row or a panel. */
 export const SmallButton = (props: PageButtonProps) => <SizedButton size="small" props={props} />;
-
-/** `PageButton` and `SmallButton` for the pages that don't use them yet. */
-export function ActionButton(props: {
-  readonly emphasis: ActionEmphasis;
-  readonly size?: ActionSize;
-  readonly label?: string;
-  readonly role?: "button" | "link" | "radio" | "tab";
-  /** A radio's state. */
-  readonly checked?: boolean;
-  /** A tab's state. */
-  readonly selected?: boolean;
-  /** A dropdown's trigger: whether its list is open. */
-  readonly expanded?: boolean;
-  /** Takes an equal share of its row's width, as each top tab does. */
-  readonly grow?: boolean;
-  readonly disabled?: boolean;
-  readonly onPress: () => void;
-  readonly children: Content;
-}) {
-  const size = SIZES[props.size ?? "regular"];
-  const primary = props.emphasis === "primary";
-  return (
-    <Button
-      size={false}
-      role={props.role ?? "button"}
-      {...(props.label === undefined ? {} : { "aria-label": props.label })}
-      {...(props.checked === undefined ? {} : { "aria-checked": props.checked })}
-      {...(props.selected === undefined ? {} : { "aria-selected": props.selected })}
-      {...(props.expanded === undefined ? {} : { "aria-expanded": props.expanded })}
-      {...(props.grow === true ? { flex: 1 } : {})}
-      onPress={props.disabled ? undefined : props.onPress}
-      disabled={props.disabled}
-      aria-disabled={props.disabled}
-      opacity={props.disabled ? 0.55 : undefined}
-      bg={primary ? "primary-background" : "transparent"}
-      borderColor={primary ? "primary-background" : "border-color"}
-      borderWidth={BORDER_WIDTH}
-      rounded={RADIUS_CONTROL}
-      flexDirection="column"
-      items="stretch"
-      maxW="100%"
-      px={size.px}
-      py={size.py}
-    >
-      <Text color={primary ? "primary-color" : "color"} fontSize={size.fontSize} fontWeight={primary ? WEIGHT_STRONG : WEIGHT_TEXT} text="center">{props.children}</Text>
-    </Button>
-  );
-}

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Linking } from "react-native";
 import { withoutRestart } from "../appUpdate";
 import { connectorKinds } from "../connectorKinds";
-import { signsInHere, useConnectorIndex, type Connector } from "../organizationConnectorsData";
+import { getSignInHere, useConnectorIndex, type Connector } from "../organizationConnectorsData";
 import { addDependency, useDependencyAdditions, type DependencyCommit, type InstallAvailability } from "../organizationDependenciesData";
 import { failureOf } from "../problem";
 import type { Organization } from "../session";
@@ -34,7 +34,7 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel, o
   const [maybeReceipt, setReceipt] = useState(Option.none<{ readonly label: string; readonly commit: DependencyCommit }>());
   const maybeCommitted = Option.map(maybeReceipt, ({ commit }) => commit);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
-  const { abstracts, packages } = useConnectorIndex(kind);
+  const { abstracts, packages } = useConnectorIndex();
   const kinds = hasData(abstracts) ? connectorKinds(abstracts.data).map((key) => ({ key, label: key })) : [];
   const installed = Option.match(Arr.findFirst(groups, (group) => group.kind === kind), { onNone: () => [], onSome: ({ connectors }) => connectors });
   const prefix = connectorPrefix(kind);
@@ -96,14 +96,17 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel, o
     const selectsResources = connector.offers.length > 0;
     const requested = connector.offers.filter(({ provider }) => provider === kind);
     return <YStack px="4" py="3" gap="3">
-      {(!selectsResources || requested.length > 0) && signsInHere(connector) ? <ConnectorSignIn key={connector.mount}
-        organization={organization} mount={connector.mount} name={connector.system} declaration={connector.connect}
-        requested={requested} startAtOnce={false}
-        fields={fields} cancelLabel={cancelLabel} onProgress={() => {}} onCancel={onCancel} onConnected={(connectionId) => onConnected(kind, connectionId)} /> : <>
-        {fields}
-        <Dim>Sign-in unavailable</Dim>
-        <Actions>{cancel}</Actions>
-      </>}
+      {Option.match(Option.filter(getSignInHere(connector), () => !selectsResources || requested.length > 0), {
+        onSome: (declaration) => <ConnectorSignIn key={connector.mount}
+          organization={organization} mount={connector.mount} name={connector.system} declaration={declaration}
+          requested={requested} startAtOnce={false}
+          fields={fields} cancelLabel={cancelLabel} onProgress={() => {}} onCancel={onCancel} onConnected={(connectionId) => onConnected(kind, connectionId)} />,
+        onNone: () => <>
+          {fields}
+          <Dim>Sign-in unavailable</Dim>
+          <Actions>{cancel}</Actions>
+        </>,
+      })}
     </YStack>;
   }
 

@@ -43,6 +43,3 @@ export function ChoiceField({ name, value, options, maybeSelected, onChoose }: C
   </YStack>;
 }
 
-/** `ChoiceField` for the pages that don't take an Option yet. */
-export const ConnectorField = ({ selected, ...props }: Omit<ChoiceProps, "maybeSelected"> & { readonly selected: string | undefined }) =>
-  <ChoiceField {...props} maybeSelected={Option.fromUndefinedOr(selected)} />;

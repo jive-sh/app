@@ -2,7 +2,7 @@ import { api } from "@jive-sh/server-client";
 import { Array as Arr, Option, pipe } from "effect";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { dataOf, hasData, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
-import { signsInHere, useOrganizationConnectorGroups, type Connector } from "../organizationConnectorsData";
+import { getSignInHere, useOrganizationConnectorGroups, type Connector, type ConnectorAccount } from "../organizationConnectorsData";
 import { reconnectToOrganization } from "../convex";
 import type { Organization } from "../session";
 import { useOrganizationUsers } from "../organizationUsersData";
@@ -18,7 +18,12 @@ import { ConnectorSignIn } from "./ConnectorConnection";
 import { ChoiceField } from "./ConnectorField";
 
 type OrganizationServer = Pick<Organization, "name" | "convexServer">;
-type DeviceConnector = Connector & { readonly connect: ConnectorConnectDeclaration };
+/** A connector the app can sign in to. */
+interface DeviceConnector extends Connector {
+  readonly declaration: ConnectorConnectDeclaration;
+}
+const deviceConnectorOf = (connector: Connector): ReadonlyArray<DeviceConnector> =>
+  Option.toArray(Option.map(getSignInHere(connector), (declaration) => ({ ...connector, declaration })));
 
 type Step =
   | { readonly status: "loading" }
@@ -118,7 +123,7 @@ function ResourceSelection({ organization, onDone, retry }: {
     const connectors = pipe(
       dataOf(groups),
       Option.flatMap(({ categories }) => Arr.findFirst(categories, ({ kind }) => kind === resource.provider)),
-      Option.match({ onNone: () => [], onSome: (category) => category.connectors.filter(signsInHere).filter(({ offers }) => offers.some(isResource)) }),
+      Option.match({ onNone: () => [], onSome: (category) => category.connectors.flatMap(deviceConnectorOf).filter(({ offers }) => offers.some(isResource)) }),
     );
     if (!hasData(groups) || !groups.data.canConnect || connectors.length === 0) return <YStack gap="3">
       <RowName>{resource.label}</RowName>
@@ -137,7 +142,7 @@ function ResourceSelection({ organization, onDone, retry }: {
       Arr.findFirst(accounts, ({ connectionId }) => Option.contains(maybeChosenAccount, connectionId)),
       () => accounts.length === 1 ? Arr.head(accounts) : Option.none(),
     );
-    const nameOf = (account: Connector["connections"][number]) => Option.fromNullOr(account.accountName);
+    const nameOf = ({ maybeAccountName }: ConnectorAccount) => maybeAccountName;
     const proceed = (connector: DeviceConnector) => {
       setProblem(Option.none());
       if (Option.isNone(maybeAccount)) setWorking(Option.some({ status: "connecting", resource, connector }));
@@ -164,8 +169,8 @@ function ResourceSelection({ organization, onDone, retry }: {
   if (step.status === "connecting") {
     const { resource, connector } = step;
     return <YStack gap="3">
-      <ConnectorSignIn organization={organization} mount={connector.mount} name={connector.name} declaration={connector.connect}
-        requested={[{ provider: resource.provider, resourceType: resource.type }]} fields={<></>} cancelLabel="Back" startAtOnce={connector.connect.inputs.length === 0}
+      <ConnectorSignIn organization={organization} mount={connector.mount} name={connector.name} declaration={connector.declaration}
+        requested={[{ provider: resource.provider, resourceType: resource.type }]} fields={<></>} cancelLabel="Back" startAtOnce={connector.declaration.inputs.length === 0}
         onProgress={() => {}}
         onConnected={(connectionId) => { connected(resource, connector.mount, connectionId); }}
         onCancel={() => setWorking(Option.some({ status: "choosingConnector", resource }))} />

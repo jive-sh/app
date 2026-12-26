@@ -566,8 +566,8 @@ function boundLabel({ provider, type, binding }: Bound, maybeGroups: Option.Opti
   return Option.match(maybeFound, {
     onNone: () => `${provider} · ${binding.instance}`,
     onSome: ({ connector, account }) => {
-      const maybeAccountName = pipe(Option.fromNullOr(account.accountName), Option.filter((name) => name !== "" && connector.connections.length > 1));
-      const maybeResource = Arr.findFirst(Option.getOrElse(Option.fromNullOr(account.resources), () => []), (resource) => resource.type === type && resource.id === binding.instance);
+      const maybeAccountName = Option.filter(account.maybeAccountName, (name) => name !== "" && connector.connections.length > 1);
+      const maybeResource = Arr.findFirst(Option.getOrElse(account.maybeResources, () => []), (resource) => resource.type === type && resource.id === binding.instance);
       return [connector.name, ...Option.toArray(maybeAccountName), Option.match(maybeResource, { onNone: () => binding.instance, onSome: ({ name }) => name })].join(" · ");
     },
   });

@@ -18,8 +18,7 @@ export { allOf, dataOf, decodeRead, hasData, LiveRead, mapRead } from "./convex/
 /** The signed-in session's token, none signed out. Its provider gives the same Option until the token changes. */
 export const LiveSession = createContext(Option.none<string>());
 export const useSessionToken = () => useContext(LiveSession);
-/** `useSessionToken` for the pages that don't take an Option yet. */
-export const useLiveSession = () => Option.getOrUndefined(useSessionToken());
+
 
 /** What a query is asked with once someone is signed in. It is skipped before that. */
 export const whenSignedIn = <Args>(maybeToken: Option.Option<string>, argsOf: (sessionToken: string) => Args): Args | "skip" =>
@@ -115,11 +114,10 @@ export function useOrganizationQueries<Query extends FunctionReference<"query">>
 }
 
 /** A live query of the organization's own server. */
-export function useOrganizationQuery<Query extends FunctionReference<"query">>(organization: OrganizationAddress, { query, args, unavailable, cache = true }: {
+export function useOrganizationQuery<Query extends FunctionReference<"query">>(organization: OrganizationAddress, { query, args, unavailable }: {
   readonly query: Query;
   readonly args: FunctionArgs<Query> | "skip";
   readonly unavailable: string;
-  readonly cache?: boolean;
-}): LiveRead<FunctionReturnType<Query>> {
+}, { cache }: LiveQueryOptions = KEPT): LiveRead<FunctionReturnType<Query>> {
   return firstOf(useOrganizationQueries(organization, { calls: args === "skip" ? [] : [{ query, args, cache }], unavailable }));
 }

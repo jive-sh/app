@@ -1,7 +1,7 @@
 import { mock } from "bun:test";
 import { api } from "@jive-sh/server-client";
 import { Effect, Option, Predicate, Queue, Stream } from "effect";
-import { act, createElement, useLayoutEffect, useRef, type ReactElement } from "react";
+import { act, createElement, isValidElement, useLayoutEffect, useRef, type ReactElement } from "react";
 import type { Root } from "react-dom/client";
 import { getFunctionName } from "../convex/functions";
 import { Answer, type LiveCall, type LiveServer } from "../convex/liveServer";
@@ -66,19 +66,35 @@ const PHONE_SCREEN = { width: 412, height: 915 };
 export const screen = { ...PHONE_SCREEN };
 
 const nothingToRemove = { remove() {} };
+/** What the app runs on, read each time a page is drawn. */
+export const platform = { OS: "android" };
 /** The addresses the app opened, and the texts it copied. */
 export const opened: Array<string> = [];
+/** Whether the phone opens anything outside the app. */
+export const links = { canOpen: true };
 const openURL = async (url: string) => {
+  if (!links.canOpen) throw new Error("Nothing opens " + url);
   opened.push(url);
 };
+const appStateListeners = new Set<(state: string) => void>();
+/** The person leaves the app and comes back to it. */
+export const returnToApp = (): Promise<void> => act(async () => {
+  for (const state of ["background", "active"]) for (const listener of appStateListeners) listener(state);
+});
 await mock.module("react-native", () => ({
   AccessibilityInfo: { addEventListener: () => nothingToRemove, isScreenReaderEnabled: async () => false },
-  AppState: { currentState: "active", addEventListener: () => nothingToRemove },
+  AppState: {
+    currentState: "active",
+    addEventListener(_: string, listener: (state: string) => void) {
+      appStateListeners.add(listener);
+      return { remove: () => { appStateListeners.delete(listener); } };
+    },
+  },
   BackHandler: { addEventListener: () => nothingToRemove },
   Clipboard: { setString: (text: string) => opened.push("copied " + text) },
   Keyboard: { addListener: () => nothingToRemove },
-  Linking: { openURL },
-  Platform: { OS: "android" },
+  Linking: { openURL, openSettings: () => openURL("the app's settings") },
+  Platform: platform,
   StatusBar: Object.assign(box("statusbar"), { currentHeight: 24 }),
   TextInput: { State: { currentlyFocusedInput: () => ABSENT } },
   UIManager: { hasViewManagerConfig: () => false },
@@ -238,12 +254,13 @@ await mock.module("../convex/signedInServers/signedInServer", () => ({
     }),
 }));
 
-/** The addresses the app fetched. Each answers that all is well, and nothing leaves this process. */
+/** The addresses the app fetched. Each answers that all is well unless `sites` says otherwise, and nothing leaves this process. */
 export const fetched: Array<string> = [];
+export const sites = new Map<string, () => Response>();
 Object.assign(globalThis, {
   fetch: async (address: unknown) => {
     fetched.push(String(address));
-    return new Response("{}");
+    return Option.getOrElse(Option.fromUndefinedOr(sites.get(String(address))), () => () => new Response("{}"))();
   },
 });
 
@@ -258,11 +275,13 @@ export const ACCOUNT = { username: "amber-river-stone", createdAt: 7, passkeys: 
 export const TOKEN = "first";
 const SESSION_MS = 60 * 60_000;
 
-/** What a component was given, as text: functions by their being there, in the order of their names. */
+/** What a component was given, as text: functions by their being there, and an element by what it was given itself. */
+const describeValue = (value: unknown): unknown => Predicate.isFunction(value) ? "ƒ" : isValidElement(value) ? { [String(value.type)]: value.props } : value;
+/** Every prop, in the order of their names. */
 const describeProps = (props: Props): string => {
   const shown = Object.entries(props)
     .filter(([, value]) => Option.isSome(Option.fromUndefinedOr(value)))
-    .map(([name, value]): readonly [string, unknown] => [name, Predicate.isFunction(value) ? "ƒ" : value])
+    .map(([name, value]): readonly [string, unknown] => [name, describeValue(value)])
     .sort(([left], [right]) => (left < right ? -1 : 1));
   return shown.length === 0 ? "" : " " + JSON.stringify(Object.fromEntries(shown));
 };
@@ -375,6 +394,9 @@ export async function resetApp(): Promise<void> {
   opened.length = 0;
   diagramCalls.length = 0;
   fetched.length = 0;
+  sites.clear();
+  platform.OS = "android";
+  links.canOpen = true;
   arrival.maybeUrl = Option.none();
   arrival.maybeResponse = Option.none();
   const sessionExpiresAt = Date.now() + SESSION_MS;

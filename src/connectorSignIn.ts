@@ -1,15 +1,19 @@
 import { Option, pipe, Schema } from "effect";
 import { Problem } from "./problem";
 
-export type ConnectorInput = {
-  readonly name: string;
-  readonly input: { readonly _tag: "FreeText" } | { readonly _tag: "Choice"; readonly options: ReadonlyArray<string> };
-};
-type Approval = { readonly kind: "device-code" } | { readonly kind: "oauth-pkce" };
-export interface ConnectorConnectDeclaration {
-  readonly inputs: ReadonlyArray<ConnectorInput>;
-  readonly steps: readonly [Approval, { readonly kind: "done" }] | readonly [{ readonly kind: "done" }];
-}
+const ConnectorInput = Schema.Struct({
+  name: Schema.String,
+  input: Schema.Union([Schema.TaggedStruct("FreeText", {}), Schema.TaggedStruct("Choice", { options: Schema.Array(Schema.String) })]),
+});
+export type ConnectorInput = typeof ConnectorInput.Type;
+const Approval = Schema.Union([Schema.Struct({ kind: Schema.Literal("device-code") }), Schema.Struct({ kind: Schema.Literal("oauth-pkce") })]);
+const Done = Schema.Struct({ kind: Schema.Literal("done") });
+/** How a connector is signed in to: what its form asks, and the steps after it. */
+export const ConnectorConnectDeclaration = Schema.Struct({
+  inputs: Schema.Array(ConnectorInput),
+  steps: Schema.Union([Schema.Tuple([Approval, Done]), Schema.Tuple([Done])]),
+});
+export type ConnectorConnectDeclaration = typeof ConnectorConnectDeclaration.Type;
 
 const timing = { expiresAt: Schema.Number, pollAfterMs: Schema.Number };
 /** The person types a code on the outside system's page. Some systems give a link that fills it in. */
@@ -30,8 +34,6 @@ const SignInReply = Schema.Union([
 /** A sign-in that waits for the person to approve it at the outside system. */
 export type WaitingForConnector = typeof Waiting.Type;
 export type ConnectorSignInReply = typeof SignInReply.Type;
-/** The same as the organization's server answers it. */
-export type ConnectorSignInResult = typeof SignInReply.Encoded;
 export const readSignInReply = Schema.decodeUnknownSync(SignInReply);
 
 const isSafe = ({ protocol, hostname, username, password }: URL): boolean => protocol === "https:" && hostname !== "" && username === "" && password === "";

@@ -108,8 +108,6 @@ export function getProblemLabel(cause: unknown): Option.Option<string> {
   return Option.some(FAILED);
 }
 
-/** `getProblemLabel` for the pages that don't take an Option yet. */
-export const problemOf = (cause: unknown) => Option.getOrUndefined(getProblemLabel(cause));
 
 /** What to show for a read that failed, which nobody can cancel. */
 export const failureOf = (cause: unknown): string => Option.getOrElse(getProblemLabel(cause), () => FAILED);
