@@ -184,6 +184,17 @@ function findNativeTargets(xcodeProject, targetName) {
 }
 
 /**
+ * The entry of a section with this id.
+ * @template Entry
+ * @param {Record<string, Entry>} section
+ * @param {string} id
+ */
+function entryOf(section, id) {
+  for (const [key, entry] of Object.entries(section)) if (key === id) return entry;
+  throw new Error(`The Xcode project has no entry ${id}`);
+}
+
+/**
  * @param {XcodeProject} xcodeProject
  * @param {Target} target
  * @param {PasskeyProviderOptions} options
@@ -191,13 +202,13 @@ function findNativeTargets(xcodeProject, targetName) {
 function configureExtensionBuildSettings(xcodeProject, target, options) {
   const buildConfigs = xcodeProject.pbxXCBuildConfigurationSection();
   const listId = target.pbxNativeTarget.buildConfigurationList;
-  const { buildConfigurations } = xcodeProject.pbxXCConfigurationList()[listId];
+  const { buildConfigurations } = entryOf(xcodeProject.pbxXCConfigurationList(), listId);
 
   const infoPlistPath = `"${options.extensionName}/${options.extensionName}-Info.plist"`;
   const entitlementsPath = `"${options.extensionName}/${options.extensionName}.entitlements"`;
 
   for (const reference of buildConfigurations) {
-    Object.assign(buildConfigs[reference.value].buildSettings, {
+    Object.assign(entryOf(buildConfigs, reference.value).buildSettings, {
       APPLICATION_EXTENSION_API_ONLY: "YES",
       CODE_SIGN_ENTITLEMENTS: entitlementsPath,
       CURRENT_PROJECT_VERSION: `"${options.buildNumber}"`,

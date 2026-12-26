@@ -46,8 +46,8 @@ afterEach(() => {
 
 const passkey = (credentialId: string) => ({ credentialId, publicKeySpki: "spki", rpId: "npmjs.com" });
 const offered = () => ({
-  organizations: [...synced.organizations.matchAll(/"name":"([^"]+)"/g)].map(([, name]) => name),
-  passkeys: [...synced.passkeys.matchAll(/"recordIdentifier":"([^"]+)"/g)].map(([, id]) => id),
+  organizations: [...synced.organizations.matchAll(/(?<="name":")[^"]+/g)].map(([name]) => name),
+  passkeys: [...synced.passkeys.matchAll(/(?<="recordIdentifier":")[^"]+/g)].map(([id]) => id),
 });
 
 test("the system hears of owned organizations only, and of a passkey made elsewhere once the app is back at the front", async () => {

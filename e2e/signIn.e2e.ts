@@ -1088,7 +1088,7 @@ test(
     expect(phone.status).toBe("approved");
     if (phone.status !== "approved") return;
     const allowed = yield* Effect.promise(() => server.action(api.auth.addPasskeyOptions, { sessionToken: phone.sessionToken }));
-    expect(allowed.options).toMatchObject({ challenge: expect.any(String) });
+    expect(Schema.is(Schema.Struct({ challenge: Schema.String }))(allowed.options)).toBe(true);
     yield* inBrowser("the page sees the phone has it", () => browser.page.getByText("✓ Phone signed in").waitFor());
 
     const token = yield* sessionToken();

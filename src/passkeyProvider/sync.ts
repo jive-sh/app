@@ -159,14 +159,8 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
     async syncAll(input: { readonly sessionToken: string; readonly organizations: ReadonlyArray<OrganizationLike> }): Promise<PasskeySyncResult> {
       const { sessionToken } = input;
       const failed = new Set<string>();
-      const resultOf = (counts: Partial<PasskeySyncResult>): PasskeySyncResult => ({
-        syncedOrganizations: 0,
-        syncedIdentities: 0,
-        failedOrganizations: [...failed],
-        aborted: false,
-        ...counts,
-      });
-      if (!deps.bridge.isSupported) return resultOf({});
+      const resultSoFar = (): PasskeySyncResult => ({ syncedOrganizations: 0, syncedIdentities: 0, failedOrganizations: [...failed], aborted: false });
+      if (!deps.bridge.isSupported) return resultSoFar();
 
       const thisSync = ++latestSync;
       const mayWrite = async () => (await deps.isCurrentSession(sessionToken)) && thisSync === latestSync;
@@ -193,7 +187,7 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
         }
       };
 
-      if (!(await mayWrite())) return resultOf({ aborted: true });
+      if (!(await mayWrite())) return { ...resultSoFar(), aborted: true };
       await deps.bridge.syncSession({ sessionToken, serverUrl: deps.serverUrl });
 
       const reachable = await Promise.all(
@@ -207,7 +201,7 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
         })),
       );
       const owned = reachable.filter(({ isOwned }) => isOwned).map(({ org }) => org);
-      if (!(await mayWrite())) return resultOf({ aborted: true });
+      if (!(await mayWrite())) return { ...resultSoFar(), aborted: true };
       await deps.bridge.syncOrganizations(owned);
 
       const fetched = await Promise.all(
@@ -220,12 +214,12 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
           }),
         })),
       );
-      if (!(await mayWrite())) return resultOf({ syncedOrganizations: owned.length, aborted: true });
+      if (!(await mayWrite())) return { ...resultSoFar(), syncedOrganizations: owned.length, aborted: true };
 
       const identities = buildPasskeyIdentities(fetched);
       await deps.bridge.syncPasskeys(identities);
       maybeLastSync = Option.some({ sessionToken, byOrganization: new Map(fetched.map(({ organization, passkeys }) => [organization, passkeys])) });
-      return resultOf({ syncedOrganizations: owned.length, syncedIdentities: identities.length });
+      return { ...resultSoFar(), syncedOrganizations: owned.length, syncedIdentities: identities.length };
     },
   };
 }
