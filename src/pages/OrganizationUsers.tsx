@@ -51,13 +51,13 @@ export function OrganizationUsers({ organization: { name }, onLeft }: Organizati
           {problem?.username === user.username ? <ErrorText mt="0" text="left">{problem.label}</ErrorText> : null}
           {!isOwner || (user.role === "owner" && ownerCount === 1) ? null : working === user.username ? <Spinner color="color" self="flex-start" /> : removing === user.username ? (
             <RowActions>
-              <RowAction label={`Remove ${user.username} for good`} onPress={() => void change(user, () => removeUser({ name, username: user.username }), user.you)}>Remove</RowAction>
+              <RowAction aria-label={`Remove ${user.username} for good`} onPress={() => void change(user, () => removeUser({ name, username: user.username }), user.you)}>Remove</RowAction>
               <RowAction onPress={() => setRemoving(undefined)}>Cancel</RowAction>
             </RowActions>
           ) : (
             <RowActions>
-              <RowAction label={`Make ${user.username} ${labelOf(otherOf(user.role))}`} onPress={() => void change(user, () => setUserRole({ name, username: user.username, role: otherOf(user.role) }), false)}>{`Make ${labelOf(otherOf(user.role)).toLowerCase()}`}</RowAction>
-              <RowAction label={`Remove ${user.username}`} onPress={() => setRemoving(user.username)}>Remove</RowAction>
+              <RowAction aria-label={`Make ${user.username} ${labelOf(otherOf(user.role))}`} onPress={() => void change(user, () => setUserRole({ name, username: user.username, role: otherOf(user.role) }), false)}>{`Make ${labelOf(otherOf(user.role)).toLowerCase()}`}</RowAction>
+              <RowAction aria-label={`Remove ${user.username}`} onPress={() => setRemoving(user.username)}>Remove</RowAction>
             </RowActions>
           )}
         </Row>

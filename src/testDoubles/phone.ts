@@ -10,12 +10,18 @@ import { orAbsent } from "./absent";
 
 /** What the platform's keystore holds. */
 export const keystore = new Map<string, string>();
+/** The keys whose reading waits, each until its promise is done. */
+export const slowKeys = new Map<string, Promise<void>>();
 await mock.module("expo-secure-store", () => ({
   getItem: (key: string) => orAbsent(Option.fromUndefinedOr(keystore.get(key))),
   setItem(key: string, value: string) {
     keystore.set(key, value);
   },
-  getItemAsync: async (key: string) => orAbsent(Option.fromUndefinedOr(keystore.get(key))),
+  getItemAsync: async (key: string) => {
+    const maybeWait = Option.fromUndefinedOr(slowKeys.get(key));
+    if (Option.isSome(maybeWait)) await maybeWait.value;
+    return orAbsent(Option.fromUndefinedOr(keystore.get(key)));
+  },
   setItemAsync: async (key: string, value: string) => {
     keystore.set(key, value);
   },

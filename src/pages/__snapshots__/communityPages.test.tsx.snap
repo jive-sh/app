@@ -12,6 +12,10 @@ exports[`Community's workflows are listed, and each opens its package: the workf
         y {"aria-label":"jive-workflow-odd","cursor":"pointer","justify":"center","minH":40,"onPress":"ƒ","role":"link","tabIndex":0}
           text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong","textDecorationLine":"underline"}
             "jive-workflow-odd"
+      y {"aria-label":"jive-workflow-signed","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
+        y {"aria-label":"jive-workflow-signed","cursor":"pointer","justify":"center","minH":40,"onPress":"ƒ","role":"link","tabIndex":0}
+          text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong","textDecorationLine":"underline"}
+            "jive-workflow-signed"
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;
@@ -28,6 +32,10 @@ exports[`Community's workflows are listed, and each opens its package: one opene
         y {"aria-label":"jive-workflow-odd","cursor":"pointer","justify":"center","minH":40,"onPress":"ƒ","role":"link","tabIndex":0}
           text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong","textDecorationLine":"underline"}
             "jive-workflow-odd"
+      y {"aria-label":"jive-workflow-signed","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
+        y {"aria-label":"jive-workflow-signed","cursor":"pointer","justify":"center","minH":40,"onPress":"ƒ","role":"link","tabIndex":0}
+          text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong","textDecorationLine":"underline"}
+            "jive-workflow-signed"
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;
@@ -44,6 +52,34 @@ exports[`Community's workflows are listed, and each opens its package: one whose
         y {"aria-label":"jive-workflow-odd","cursor":"pointer","justify":"center","minH":40,"onPress":"ƒ","role":"link","tabIndex":0}
           text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong","textDecorationLine":"underline"}
             "jive-workflow-odd"
+        text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
+          "Open failed"
+      y {"aria-label":"jive-workflow-signed","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
+        y {"aria-label":"jive-workflow-signed","cursor":"pointer","justify":"center","minH":40,"onPress":"ƒ","role":"link","tabIndex":0}
+          text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong","textDecorationLine":"underline"}
+            "jive-workflow-signed"
+  text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
+    "0.0.0""
+`;
+
+exports[`Community's workflows are listed, and each opens its package: one whose address carries credentials 1`] = `
+"scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
+  y {"grow":1,"shrink":0}
+    y {"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%"}
+      y {"aria-label":"jive-agentic-workflow-review","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
+        y {"aria-label":"jive-agentic-workflow-review","cursor":"pointer","justify":"center","minH":40,"onPress":"ƒ","role":"link","tabIndex":0}
+          text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong","textDecorationLine":"underline"}
+            "jive-agentic-workflow-review"
+      y {"aria-label":"jive-workflow-odd","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
+        y {"aria-label":"jive-workflow-odd","cursor":"pointer","justify":"center","minH":40,"onPress":"ƒ","role":"link","tabIndex":0}
+          text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong","textDecorationLine":"underline"}
+            "jive-workflow-odd"
+        text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
+          "Open failed"
+      y {"aria-label":"jive-workflow-signed","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
+        y {"aria-label":"jive-workflow-signed","cursor":"pointer","justify":"center","minH":40,"onPress":"ƒ","role":"link","tabIndex":0}
+          text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong","textDecorationLine":"underline"}
+            "jive-workflow-signed"
         text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
           "Open failed"
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
@@ -1913,18 +1949,23 @@ exports[`feedback a post about a workflow names its package, chosen from the pub
           x {"aria-label":"None","aria-pressed":true,"borderBottomWidth":1,"borderColor":"line-color","cursor":"pointer","gap":"2","items":"center","minH":46,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
             x {"aria-hidden":true,"bg":"primary-background","h":8,"shrink":0,"w":8}
             x {"columnGap":"2","flexWrap":"wrap","items":"center","shrink":1}
-              text {"fontFamily":"body","fontSize":16,"fontWeight":"strong","shrink":1}
+              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"strong","shrink":1}
                 "None"
           x {"aria-label":"jive-agentic-workflow-review","aria-pressed":false,"borderBottomWidth":1,"borderColor":"line-color","cursor":"pointer","gap":"2","items":"center","minH":46,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
             x {"aria-hidden":true,"bg":"transparent","h":8,"shrink":0,"w":8}
             x {"columnGap":"2","flexWrap":"wrap","items":"center","shrink":1}
-              text {"fontFamily":"body","fontSize":16,"fontWeight":"text","shrink":1}
+              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","shrink":1}
                 "jive-agentic-workflow-review"
           x {"aria-label":"jive-workflow-odd","aria-pressed":false,"borderBottomWidth":1,"borderColor":"line-color","cursor":"pointer","gap":"2","items":"center","minH":46,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
             x {"aria-hidden":true,"bg":"transparent","h":8,"shrink":0,"w":8}
             x {"columnGap":"2","flexWrap":"wrap","items":"center","shrink":1}
-              text {"fontFamily":"body","fontSize":16,"fontWeight":"text","shrink":1}
+              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","shrink":1}
                 "jive-workflow-odd"
+          x {"aria-label":"jive-workflow-signed","aria-pressed":false,"borderBottomWidth":1,"borderColor":"line-color","cursor":"pointer","gap":"2","items":"center","minH":46,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
+            x {"aria-hidden":true,"bg":"transparent","h":8,"shrink":0,"w":8}
+            x {"columnGap":"2","flexWrap":"wrap","items":"center","shrink":1}
+              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","shrink":1}
+                "jive-workflow-signed"
         input {"aria-label":"Post","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":100,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Post","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
         x {"columnGap":"5","flexWrap":"wrap"}
           x {"aria-label":"Cancel","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
@@ -1975,18 +2016,23 @@ exports[`feedback a post about a workflow names its package, chosen from the pub
           x {"aria-label":"None","aria-pressed":false,"borderBottomWidth":1,"borderColor":"line-color","cursor":"pointer","gap":"2","items":"center","minH":46,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
             x {"aria-hidden":true,"bg":"transparent","h":8,"shrink":0,"w":8}
             x {"columnGap":"2","flexWrap":"wrap","items":"center","shrink":1}
-              text {"fontFamily":"body","fontSize":16,"fontWeight":"text","shrink":1}
+              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","shrink":1}
                 "None"
           x {"aria-label":"jive-agentic-workflow-review","aria-pressed":false,"borderBottomWidth":1,"borderColor":"line-color","cursor":"pointer","gap":"2","items":"center","minH":46,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
             x {"aria-hidden":true,"bg":"transparent","h":8,"shrink":0,"w":8}
             x {"columnGap":"2","flexWrap":"wrap","items":"center","shrink":1}
-              text {"fontFamily":"body","fontSize":16,"fontWeight":"text","shrink":1}
+              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","shrink":1}
                 "jive-agentic-workflow-review"
           x {"aria-label":"jive-workflow-odd","aria-pressed":true,"borderBottomWidth":1,"borderColor":"line-color","cursor":"pointer","gap":"2","items":"center","minH":46,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
             x {"aria-hidden":true,"bg":"primary-background","h":8,"shrink":0,"w":8}
             x {"columnGap":"2","flexWrap":"wrap","items":"center","shrink":1}
-              text {"fontFamily":"body","fontSize":16,"fontWeight":"strong","shrink":1}
+              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"strong","shrink":1}
                 "jive-workflow-odd"
+          x {"aria-label":"jive-workflow-signed","aria-pressed":false,"borderBottomWidth":1,"borderColor":"line-color","cursor":"pointer","gap":"2","items":"center","minH":46,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
+            x {"aria-hidden":true,"bg":"transparent","h":8,"shrink":0,"w":8}
+            x {"columnGap":"2","flexWrap":"wrap","items":"center","shrink":1}
+              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","shrink":1}
+                "jive-workflow-signed"
         input {"aria-label":"Post","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":100,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Post","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
         x {"columnGap":"5","flexWrap":"wrap"}
           x {"aria-label":"Cancel","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
@@ -2303,16 +2349,8 @@ exports[`feedback more pages are read one after another, and each keeps the ones
 
 exports[`feedback more pages are read one after another, and each keeps the ones before it: what was asked for 1`] = `
 [
-  {
-    "cursor": null,
-    "id": 0,
-    "numItems": 24,
-  },
-  {
-    "cursor": "two",
-    "id": 0,
-    "numItems": 24,
-  },
+  "{"section":"platform","sessionToken":"first","paginationOpts":{"id":0,"numItems":24,"cursor":null}}",
+  "{"section":"platform","sessionToken":"first","paginationOpts":{"id":0,"numItems":24,"cursor":"two"}}",
 ]
 `;
 
@@ -2386,23 +2424,9 @@ exports[`feedback more pages one that grew too long is read in two halves: both 
 
 exports[`feedback more pages one that grew too long is read in two halves: what was asked for 1`] = `
 [
-  {
-    "cursor": null,
-    "id": 0,
-    "numItems": 24,
-  },
-  {
-    "cursor": null,
-    "endCursor": "half",
-    "id": 0,
-    "numItems": 24,
-  },
-  {
-    "cursor": "half",
-    "endCursor": "end",
-    "id": 0,
-    "numItems": 24,
-  },
+  "{"section":"platform","sessionToken":"first","paginationOpts":{"id":0,"numItems":24,"cursor":null}}",
+  "{"section":"platform","sessionToken":"first","paginationOpts":{"id":0,"numItems":24,"cursor":null,"endCursor":"half"}}",
+  "{"section":"platform","sessionToken":"first","paginationOpts":{"id":0,"numItems":24,"cursor":"half","endCursor":"end"}}",
 ]
 `;
 
@@ -2455,16 +2479,8 @@ exports[`feedback more pages a cursor the server no longer takes starts the read
 
 exports[`feedback more pages a cursor the server no longer takes starts the reading over: what was asked for 1`] = `
 [
-  {
-    "cursor": null,
-    "id": 0,
-    "numItems": 24,
-  },
-  {
-    "cursor": null,
-    "id": 1,
-    "numItems": 24,
-  },
+  "{"section":"platform","sessionToken":"first","paginationOpts":{"id":0,"numItems":24,"cursor":null}}",
+  "{"section":"platform","sessionToken":"first","paginationOpts":{"id":1,"numItems":24,"cursor":null}}",
 ]
 `;
 

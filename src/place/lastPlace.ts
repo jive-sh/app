@@ -12,8 +12,8 @@ const LastPlace = Schema.fromJsonString(Schema.Struct({
 const sessions: Place = { page: "linkedDevices" };
 
 /** Approval and phone links are handled separately by useVisit. */
-export function linkedPlace(url: string | null): Option.Option<Place> {
-  if (url === null || !/^https:\/\/jive\.sh(?:[/?#]|$)/i.test(url)) return Option.none();
+export function getLinkedPlace(url: string): Option.Option<Place> {
+  if (!/^https:\/\/jive\.sh(?:[/?#]|$)/i.test(url)) return Option.none();
   const place = placeOfUrl(url);
   if (place.page === "linkedDevices" && !/^https:\/\/jive\.sh\/?(?:[?#]|$)/i.test(url)) return Option.none();
   return Option.some(place);
@@ -23,8 +23,8 @@ export function encodeLastPlace({ account, place }: { readonly account: Owner; r
   return Schema.encodeSync(LastPlace)({ username: account.username, createdAt: account.createdAt, path: pathOfPlace(place) });
 }
 
-export function restoreLastPlace({ account, saved }: { readonly account: Owner; readonly saved: unknown }): Place {
-  const maybeLast = Schema.decodeUnknownOption(LastPlace)(saved);
+export function restoreLastPlace({ account, maybeSaved }: { readonly account: Owner; readonly maybeSaved: Option.Option<string> }): Place {
+  const maybeLast = Option.flatMap(maybeSaved, Schema.decodeUnknownOption(LastPlace));
   if (Option.isNone(maybeLast)) return sessions;
   const { username, createdAt, path } = maybeLast.value;
   if (username !== account.username || createdAt !== account.createdAt) return sessions;

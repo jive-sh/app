@@ -139,7 +139,7 @@ export default function App() {
       window.removeEventListener("keydown", record, true);
     };
   }, [activity, maybeToken]);
-  const preferences = useAccountPreferences(Option.getOrUndefined(maybeSession));
+  const preferences = useAccountPreferences(maybeSession);
   // A session the server no longer has is ended, so nothing is synchronized for it.
   usePasskeyProviderSync(useStableOption(Option.map(maybeSession, (session) => session.token)));
   const review = usePublicReview();
@@ -157,7 +157,7 @@ export default function App() {
 
   return (
     <ThemeProvider preferences={preferences}>
-      <Screen sessionProblem={state.status === "signedIn" ? Option.getOrUndefined(state.maybeProblem) : undefined}>
+      <Screen maybeSessionProblem={state.status === "signedIn" ? state.maybeProblem : Option.none()}>
         {state.status === "starting" || state.status === "signingOut" || !preferences.ready ? <Waiting />
           : state.status === "failed" ? <Page><PageContent>
             <ErrorText>{state.message}</ErrorText>

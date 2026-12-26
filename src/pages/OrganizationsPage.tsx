@@ -1,4 +1,5 @@
 import { api } from "@jive-sh/server-client";
+import { Option } from "effect";
 import { useEffect, useState, type ReactNode } from "react";
 import { hasData, useLiveQuery, useLiveSession } from "../liveQueries";
 import { FIRST_ORGANIZATION_TAB, ORGANIZATION_TABS, type OrganizationsPlace, type OrganizationTab, type Place, type WorkflowFocus } from "../place";
@@ -7,14 +8,14 @@ import { failureOf } from "../problem";
 import { ErrorText } from "../theme/components";
 import { Dropdown, type DropdownOption } from "../theme/Dropdown";
 import { Dim, PageColumn, Row } from "../theme/rows";
-import { TabStrip } from "../theme/TabStrip";
+import { plainTab, TabStrip } from "../theme/TabStrip";
 import { Spinner, YStack } from "../theme/tamagui";
 import { NewOrganizationForm } from "./NewOrganizationForm";
 import type { ConnectorSelection } from "./OrganizationConnectors";
 import { ORGANIZATION_TAB_PAGES } from "./organizationTabs";
 import { OrganizationWorkflows } from "./OrganizationWorkflows";
 import { RequiredResourcesAsk } from "./RequiredResourcesStep";
-import { Page } from "./Screen";
+import { PageUnder } from "./Screen";
 import { WorkflowErrorBoundary } from "./WorkflowErrorBoundary";
 
 type State =
@@ -85,20 +86,24 @@ function OrganizationsStrip({ place: opened, go, openOrganization, organizations
   const options: DropdownOption[] = organizations.state.organizations.map(({ name }) => ({
     key: "organization:" + name,
     label: name,
+    maybeDetail: Option.none(),
+    accent: false,
     selected: place.page === "organization" && place.name === name,
     onPress: () => {
       organizations.select(false);
       openOrganization(name, place.page === "organization" ? place.tab : FIRST_ORGANIZATION_TAB);
     },
   }));
-  options.push({ key: "new", label: "+ New", onPress: () => { organizations.select(false); go({ page: "newOrganization" }); } });
+  options.push({ key: "new", label: "+ New", maybeDetail: Option.none(), accent: false, selected: false, onPress: () => { organizations.select(false); go({ page: "newOrganization" }); } });
   return (
     <YStack>
-      <Dropdown label="Organization" listLabel="Organizations" shown={label} open={open} onToggle={() => organizations.select(!open)} options={options} />
+      <Dropdown label="Organization" listLabel="Organizations" shown={label} maybeShownDetail={Option.none()} open={open} onToggle={() => organizations.select(!open)} options={options} />
       {place.page === "organization" && !open && listed ? (
         <TabStrip
           label={`Organization ${place.name}`}
-          tabs={ORGANIZATION_TABS.map((tab) => ({ key: tab, label: ORGANIZATION_TAB_PAGES[tab].label, selected: place.tab === tab,
+          first={false}
+          compact={false}
+          tabs={ORGANIZATION_TABS.map((tab) => plainTab({ key: tab, label: ORGANIZATION_TAB_PAGES[tab].label, selected: place.tab === tab,
             onPress: () => { if (place.tab !== tab) openOrganization(place.name, tab); } }))}
         />
       ) : null}
@@ -123,20 +128,20 @@ export function OrganizationsPage({ place: opened, go, openOrganization, organiz
     const organization = state.organizations.find(({ name }) => name === place.name);
     if (organization !== undefined) return (
       <WorkflowErrorBoundary key={place.name}
-        layoutFallback={(retry) => <Page header={header}><PageColumn wide>{retry}</PageColumn></Page>}>
+        layoutFallback={(retry) => <PageUnder maybeHeader={Option.some(header)} keepDiagramInPlace={false}><PageColumn wide>{retry}</PageColumn></PageUnder>}>
         <OrganizationWorkflows organization={organization} workflowFocus={place.workflow}
           onWorkflowFocusChange={(workflow) => go({ ...place, workflow })}
-          layout={(selector, content, showingDiagram) => <Page keepDiagramInPlace={showingDiagram && !selecting}
+          layout={(selector, content, showingDiagram) => <PageUnder keepDiagramInPlace={showingDiagram && !selecting}
             key={place.workflow === undefined ? "all" : "workflow:" + place.workflow.workflow}
-            header={<YStack>{header}{selecting ? null : selector}</YStack>}>
+            maybeHeader={Option.some(<YStack>{header}{selecting ? null : selector}</YStack>)}>
             <PageColumn dimmed={selecting} wide>
               <YStack role="group" aria-label={`Organization ${place.name}`}><RequiredResourcesAsk organization={organization} />{content}</YStack>
             </PageColumn>
-          </Page>} />
+          </PageUnder>} />
       </WorkflowErrorBoundary>
     );
   }
-  return <Page header={header}>
+  return <PageUnder maybeHeader={Option.some(header)} keepDiagramInPlace={false}>
     <PageColumn dimmed={selecting} wide={place.page === "organization" && place.tab === "workflows"}>
       {state.status === "loading" ? <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row> : null}
       {state.status === "failed" ? <Row><ErrorText mt="0">{state.message}</ErrorText></Row> : null}
@@ -146,7 +151,7 @@ export function OrganizationsPage({ place: opened, go, openOrganization, organiz
         onWorkflowFocusChange={(workflow) => go({ page: "organization", name: place.name, tab: place.tab, ...(workflow === undefined ? {} : { workflow }) })} /> : null}
       {place.page === "newOrganization" ? <NewOrganizationForm onCreated={onCreated} /> : null}
     </PageColumn>
-  </Page>;
+  </PageUnder>;
 }
 
 function OrganizationDetails({ place, organizations, onLeft, connectorSelection, onConnectorSelectionChange, onWorkflowFocusChange }: {

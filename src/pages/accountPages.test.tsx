@@ -3,7 +3,7 @@ import { Option } from "effect";
 
 import { ABSENT } from "../testDoubles/absent";
 import { arrival, openApp, opened, resetApp, servers, TOKEN } from "../testDoubles/drawnApp";
-import { keystore, passkeyPrompts } from "../testDoubles/phone";
+import { files, keystore, passkeyPrompts, slowKeys } from "../testDoubles/phone";
 import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
 
 /** The pages under Account and signing in, drawn whole in each of their states. */
@@ -13,6 +13,7 @@ const DAY = 24 * 60 * 60_000;
 
 beforeEach(async () => {
   setSystemTime(NOW);
+  slowKeys.clear();
   await resetApp();
   servers.answer("linkedDevices:list", { activeWithinMs: 60_000, devices: DEVICES });
 });
@@ -104,6 +105,39 @@ describe("Sessions", () => {
       }],
     ]);
     expect(keystore.size).toBe(0);
+  });
+});
+
+describe("the page the app was left on", () => {
+  const isOpen = (tab: string) => `"aria-label":"${tab}","aria-selected":true`;
+  const leaveOnKeychain = async () => {
+    const app = await openApp();
+    await app.press("Keychain");
+    await app.close();
+  };
+
+  test("opens again for the same account", async () => {
+    await leaveOnKeychain();
+    const app = await openApp();
+    expect(app.tree()).toContain(isOpen("Keychain"));
+    await app.close();
+  });
+
+  test("never opens for another account", async () => {
+    await leaveOnKeychain();
+    servers.answer("accounts:me", { username: "cedar-hill-lake", createdAt: 8, passkeys: [], sessionExpiresAt: NOW + DAY });
+    files.clear();
+    const app = await openApp();
+    expect(app.tree()).toContain(isOpen("Sessions"));
+    await app.close();
+  });
+
+  test("gives way to a link", async () => {
+    await leaveOnKeychain();
+    arrival.maybeUrl = Option.some("https://jive.sh/profile");
+    const app = await openApp();
+    expect(app.tree()).toContain(isOpen("Profile"));
+    await app.close();
   });
 });
 
@@ -199,6 +233,31 @@ describe("Preferences", () => {
       }],
     ]);
     expect(servers.callsOf("accounts:setPreferences")).toEqual([{ sessionToken: TOKEN, appearance: "light" }]);
+  });
+
+  test("a choice the server refuses because the session ended signs the app out", async () => {
+    servers.reply("accounts:setPreferences", refusing("The session token opens no live session. Sign in again."));
+    const app = await openApp();
+    await app.press("Preferences");
+    await app.press("Light");
+    expect(app.texts()).toContain("Create an account");
+    expect(keystore.size).toBe(0);
+    await app.close();
+  });
+
+  test("what an old version kept isn't given to an account that signed out while it was read", async () => {
+    keystore.set("jive.appearance", "dark");
+    const reading = Promise.withResolvers<void>();
+    slowKeys.set("jive.theme", reading.promise);
+    servers.reply("accounts:setPreferences", async () => ({}));
+    servers.reply("sessions:signOut", async () => ABSENT);
+    const app = await openApp();
+    await app.press("Log out");
+    reading.resolve();
+    await app.settle();
+    expect(servers.callsOf("accounts:setPreferences")).toEqual([]);
+    expect(Object.fromEntries(keystore)).toEqual({ "jive.appearance": "dark" });
+    await app.close();
   });
 
   test("starts from the defaults when nothing was chosen", async () => {

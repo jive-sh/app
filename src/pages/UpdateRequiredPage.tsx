@@ -1,6 +1,6 @@
-import { Option } from "effect";
 import type { BuildUpdate } from "../appBuildUpdate";
-import { ActionButton, ErrorText, Heading, PageContent, Panel } from "../theme/components";
+import { ErrorText, Heading, PageButton, PageContent, Panel } from "../theme/components";
+import { drawSome } from "../theme/drawSome";
 
 /**
  * Drawn in place of every page while jive.sh names a build this APK can't be updated to over the air: its title, the
@@ -11,8 +11,8 @@ export function UpdateRequiredPage({ update }: { readonly update: Extract<BuildU
     <PageContent>
       <Heading text="center">Please update the app</Heading>
       <Panel>
-        <ActionButton emphasis="primary" onPress={update.download}>Download the update</ActionButton>
-        {Option.isSome(update.maybeDownloadProblem) ? <ErrorText>{update.maybeDownloadProblem.value}</ErrorText> : null}
+        <PageButton emphasis="primary" onPress={update.download}>Download the update</PageButton>
+        {drawSome(update.maybeDownloadProblem, (problem) => <ErrorText>{problem}</ErrorText>)}
       </Panel>
     </PageContent>
   );

@@ -1,102 +1,159 @@
 import { api } from "@jive-sh/server-client";
-import { ConvexError, getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReturnType, type PaginationResult } from "./convex/functions";
+import { Array as Arr, Option, pipe, Predicate, Schema } from "effect";
+import { ConvexError, type FunctionArgs, type FunctionReturnType, type PaginationResult } from "./convex/functions";
 import { useMemo, useState } from "react";
-import { hasData, useLiveQueries } from "./liveQueries";
+import { LiveRead, useLiveQueries } from "./liveQueries";
 
-type FeedbackQuery = typeof api.feedback.listPosts | typeof api.feedback.listComments;
-interface CursorRange {
-  readonly key: string;
-  readonly cursor: string | null;
-  readonly endCursor?: string;
-  readonly split?: { readonly left: CursorRange; readonly right: CursorRange };
-}
-
-/** The first page of a reading. Each restart gets its own `id`, which Convex keeps its own cursors for. */
-const firstPage = (id: number): { readonly id: number; readonly ranges: readonly CursorRange[] } => ({
-  id, ranges: [{ key: "first", cursor: null }],
-});
 const pageSize = 24;
 
-function invalidCursor(error: Error): boolean {
-  return error.message.includes("InvalidCursor") || (error instanceof ConvexError && typeof error.data === "object" && error.data !== null
-    && "isConvexSystemError" in error.data && error.data.isConvexSystemError === true
-    && "paginationError" in error.data && error.data.paginationError === "InvalidCursor");
+/** Where a page starts, none for the first one, and where it ends once that is settled. */
+interface CursorRange {
+  readonly key: string;
+  readonly maybeCursor: Option.Option<string>;
+  readonly maybeEndCursor: Option.Option<string>;
+}
+/** A page of the reading, and the two it is read as once it grew too long. */
+interface PageRange extends CursorRange {
+  readonly maybeSplit: Option.Option<{ readonly left: CursorRange; readonly right: CursorRange }>;
+}
+interface Reading {
+  /** Each restart gets its own, which Convex keeps its own cursors for. */
+  readonly id: number;
+  readonly ranges: ReadonlyArray<PageRange>;
+}
+const whole = (range: CursorRange): PageRange => ({ ...range, maybeSplit: Option.none() });
+const startReading = (id: number): Reading => ({
+  id, ranges: [whole({ key: "first", maybeCursor: Option.none(), maybeEndCursor: Option.none() })],
+});
+
+/** A page as Convex is asked for it: null is the start. Saved copies are named by this text, so its order stays. */
+const PaginationOptions = pipe(
+  Schema.Struct({ id: Schema.Number, numItems: Schema.Number, maybeCursor: Schema.OptionFromNullOr(Schema.String), maybeEndCursor: Schema.OptionFromOptionalKey(Schema.String) }),
+  Schema.encodeKeys({ maybeCursor: "cursor", maybeEndCursor: "endCursor" }),
+);
+
+const isInvalidCursor = (error: Error): boolean => error.message.includes("InvalidCursor")
+  || (error instanceof ConvexError && Predicate.hasProperty(error.data, "isConvexSystemError") && error.data.isConvexSystemError === true
+    && Predicate.hasProperty(error.data, "paginationError") && error.data.paginationError === "InvalidCursor");
+
+/** What the pages read so far come to. */
+interface Joined<Item> {
+  readonly results: ReadonlyArray<Item>;
+  /** Whether a page is still on its way. */
+  readonly loading: boolean;
+  readonly maybeError: Option.Option<Error>;
+  /** Where the page after the last one starts. */
+  readonly maybeNextCursor: Option.Option<string>;
+  /** The ranges to read from now on, when a page grew too long or both its halves arrived. */
+  readonly maybeRanges: Option.Option<ReadonlyArray<PageRange>>;
+}
+
+/** Where to split a page that grew too long. */
+const getSplitCursor = <Item>(page: PaginationResult<Item>): Option.Option<string> => pipe(
+  Option.fromNullishOr(page.splitCursor),
+  Option.filter((cursor) => cursor !== ""),
+  Option.filter(() => page.page.length > pageSize * 2
+    || Option.exists(Option.fromNullishOr(page.pageStatus), (status) => status === "SplitRequired" || status === "SplitRecommended")),
+);
+
+function joinPages<Item>(ranges: ReadonlyArray<PageRange>, readOf: (range: CursorRange) => LiveRead<PaginationResult<Item>>): Joined<Item> {
+  const results: Array<Item> = [];
+  let maybeNextCursor = Option.none<string>();
+  const stop = { results, loading: false, maybeError: Option.none(), maybeNextCursor: Option.none(), maybeRanges: Option.none() } satisfies Joined<Item>;
+  const reading: Joined<Item> = { ...stop, loading: true };
+  for (const range of ranges) {
+    const read = readOf(range);
+    if (read._tag === "Failed") return { ...stop, maybeError: Option.some(read.error) };
+    if (read._tag === "Loading") return reading;
+    const page = read.data;
+    if (Option.isSome(range.maybeSplit)) {
+      const { left, right } = range.maybeSplit.value;
+      const halves = [readOf(left), readOf(right)];
+      const maybeFailed = Arr.findFirst(halves, (half) => half._tag === "Failed");
+      if (Option.isSome(maybeFailed)) return { ...stop, maybeError: Option.some(maybeFailed.value.error) };
+      if (halves.every((half) => half._tag !== "Loading")) {
+        return { ...reading, maybeRanges: Option.some(ranges.flatMap((one) => one.key === range.key ? [whole(left), whole(right)] : [one])) };
+      }
+    } else {
+      const maybeSplitCursor = getSplitCursor(page);
+      if (Option.isSome(maybeSplitCursor)) {
+        const maybeSplit = Option.some({
+          left: { key: range.key + ".left", maybeCursor: range.maybeCursor, maybeEndCursor: maybeSplitCursor },
+          right: { key: range.key + ".right", maybeCursor: maybeSplitCursor, maybeEndCursor: Option.some(page.continueCursor) },
+        });
+        return { ...reading, maybeRanges: Option.some(ranges.map((one) => one.key === range.key ? { ...one, maybeSplit } : one)) };
+      }
+    }
+    if (Option.contains(Option.fromNullishOr(page.pageStatus), "SplitRequired")) return reading;
+    results.push(...page.page);
+    maybeNextCursor = page.isDone ? Option.none() : Option.some(page.continueCursor);
+  }
+  return { ...stop, maybeNextCursor };
+}
+
+/** A list read page by page. */
+export interface FeedbackPages<Item> {
+  readonly results: ReadonlyArray<Item>;
+  readonly loading: boolean;
+  readonly maybeError: Option.Option<Error>;
+  /** Reads the page after the last one, none while there is no such page or it isn't known yet. */
+  readonly maybeLoadMore: Option.Option<() => void>;
 }
 
 /** Subscribe to explicit cursor ranges so a failed page can recover without unmounting the reader. */
-export function useFeedbackPages<Query extends FeedbackQuery>({ query, args }: {
-  readonly query: Query;
-  readonly args: Omit<FunctionArgs<Query>, "paginationOpts"> | "skip";
-}) {
-  type Item = FunctionReturnType<Query>["page"][number];
-  type Reply = PaginationResult<Item> | Error | undefined;
-  const [state, setState] = useState(() => firstPage(0));
-  const queryName = getFunctionName(query);
-  const sessionToken = args === "skip" ? undefined : args.sessionToken;
-  const section = args !== "skip" && "section" in args ? args.section : undefined;
-  const postId = args !== "skip" && "postId" in args ? args.postId : undefined;
-  const watched = useMemo(() => {
-    if (sessionToken === undefined) return [];
-    const ranges = state.ranges.flatMap((range) => range.split === undefined ? [range] : [range, range.split.left, range.split.right]);
-    const filter: Record<string, string> = typeof section === "string" ? { section } : typeof postId === "string" ? { postId } : {};
-    const reference = makeFunctionReference<"query">(queryName);
-    return ranges.map(({ key, cursor, endCursor }) => ({
-      key, query: reference, args: { ...filter, sessionToken, paginationOpts: { id: state.id, numItems: pageSize, cursor, ...(endCursor === undefined ? {} : { endCursor }) } },
+function useReading() {
+  const [reading, setReading] = useState(() => startReading(0));
+  const { id, ranges } = reading;
+  const watched = useMemo(() => ranges
+    .flatMap((range): ReadonlyArray<CursorRange> => [range, ...Option.match(range.maybeSplit, { onNone: () => [], onSome: ({ left, right }) => [left, right] })])
+    .map(({ key, maybeCursor, maybeEndCursor }) => ({
+      key,
+      paginationOpts: Schema.encodeSync(PaginationOptions)({ id, numItems: pageSize, maybeCursor, maybeEndCursor }),
       // A reader always starts at the first page, so only that one is worth keeping.
-      cache: cursor === null && endCursor === undefined,
-    }));
-  }, [queryName, sessionToken, section, postId, state]);
-  const reads = useLiveQueries(watched);
-  const replies: Record<string, Reply> = Object.fromEntries(watched.map(({ key }, index) => {
-    const read = reads[index];
-    return [key, hasData(read) ? read.data : read._tag === "Failed" ? read.error : undefined];
-  }));
+      cache: Option.isNone(maybeCursor) && Option.isNone(maybeEndCursor),
+    })), [id, ranges]);
 
-  const results: Item[] = [];
-  let last: PaginationResult<Item> | undefined, error: Error | undefined, loading = false;
-  let ranges: readonly CursorRange[] | undefined;
-  for (const range of state.ranges) {
-    const reply = replies[range.key];
-    if (reply instanceof Error) { error = reply; break; }
-    if (reply === undefined) { loading = true; break; }
-    if (range.split !== undefined) {
-      const { left, right } = range.split;
-      const leftReply = replies[left.key], rightReply = replies[right.key];
-      const splitError = [leftReply, rightReply].find((result) => result instanceof Error);
-      if (splitError !== undefined) {
-        error = splitError;
-        break;
-      }
-      if (leftReply !== undefined && rightReply !== undefined) {
-        ranges = state.ranges.flatMap((page) => page.key === range.key ? [left, right] : [page]);
-        loading = true;
-        break;
-      }
-    } else if (reply.splitCursor && (reply.pageStatus === "SplitRequired" || reply.pageStatus === "SplitRecommended" || reply.page.length > pageSize * 2)) {
-      const split = {
-        left: { key: range.key + ".left", cursor: range.cursor, endCursor: reply.splitCursor },
-        right: { key: range.key + ".right", cursor: reply.splitCursor, endCursor: reply.continueCursor },
-      };
-      ranges = state.ranges.map((page) => page.key === range.key ? { ...page, split } : page);
-      loading = true;
-      break;
+  const join = <Item>(reads: ReadonlyArray<LiveRead<PaginationResult<Item>>>): FeedbackPages<Item> => {
+    const readOf = ({ key }: CursorRange) =>
+      Option.getOrElse(Option.flatMap(Arr.findFirstIndex(watched, (one) => one.key === key), (index) => Arr.get(reads, index)), () => LiveRead.Loading());
+    const { results, loading, maybeError, maybeNextCursor, maybeRanges } = joinPages(ranges, readOf);
+    if (Option.exists(maybeError, isInvalidCursor)) {
+      setReading(startReading(id + 1));
+      return { results, loading: true, maybeError: Option.none(), maybeLoadMore: Option.none() };
     }
-    if (reply.pageStatus === "SplitRequired") { loading = true; break; }
-    results.push(...reply.page);
-    last = reply;
-  }
-  const restart = error !== undefined && invalidCursor(error);
-  if (restart) {
-    setState(firstPage(state.id + 1));
-    return { results, loading: true, canLoadMore: false, error: undefined, loadMore: () => undefined };
-  }
-  if (ranges !== undefined) setState({ ...state, ranges });
-  const nextCursor = !loading && error === undefined && last?.isDone === false ? last.continueCursor : undefined;
-  const loadMore = () => {
-    if (nextCursor === undefined) return;
-    setState((current) => current !== state ? current : {
-      ...current, ranges: [...current.ranges, { key: "next:" + nextCursor, cursor: nextCursor }],
+    if (Option.isSome(maybeRanges)) setReading({ id, ranges: maybeRanges.value });
+    const maybeLoadMore = Option.map(maybeNextCursor, (cursor) => () => {
+      const next = whole({ key: "next:" + cursor, maybeCursor: Option.some(cursor), maybeEndCursor: Option.none() });
+      setReading((current) => current === reading ? { id, ranges: [...ranges, next] } : current);
     });
+    return { results, loading, maybeError, maybeLoadMore };
   };
-  return { results, loading, error, canLoadMore: nextCursor !== undefined, loadMore };
+  return { watched, join };
+}
+
+export type FeedbackPost = FunctionReturnType<typeof api.feedback.listPosts>["page"][number];
+export type FeedbackComment = FunctionReturnType<typeof api.feedback.listComments>["page"][number];
+
+/** The posts of one category, the newest first. Loading while nobody is signed in. */
+export function useFeedbackPosts({ maybeToken, section }: {
+  readonly maybeToken: Option.Option<string>;
+  readonly section: FunctionArgs<typeof api.feedback.listPosts>["section"];
+}): FeedbackPages<FeedbackPost> {
+  const { watched, join } = useReading();
+  return join(useLiveQueries(Option.match(maybeToken, {
+    onNone: () => [],
+    onSome: (sessionToken) => watched.map(({ paginationOpts, cache }) => ({ query: api.feedback.listPosts, args: { section, sessionToken, paginationOpts }, cache })),
+  })));
+}
+
+/** One post's comments. Loading while nobody is signed in. */
+export function useFeedbackComments({ maybeToken, postId }: {
+  readonly maybeToken: Option.Option<string>;
+  readonly postId: FeedbackPost["postId"];
+}): FeedbackPages<FeedbackComment> {
+  const { watched, join } = useReading();
+  return join(useLiveQueries(Option.match(maybeToken, {
+    onNone: () => [],
+    onSome: (sessionToken) => watched.map(({ paginationOpts, cache }) => ({ query: api.feedback.listComments, args: { postId, sessionToken, paginationOpts }, cache })),
+  })));
 }

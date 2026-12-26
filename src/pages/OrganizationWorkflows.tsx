@@ -1,3 +1,4 @@
+import { Option } from "effect";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, useWindowDimensions } from "react-native";
 import * as Linking from "expo-linking";
@@ -99,15 +100,17 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
     close();
   };
   const options: DropdownOption[] = [{
-    key: "all", label: allLabel, selected: !showAdd && workflowFocus === undefined, onPress: () => select(),
+    key: "all", label: allLabel, maybeDetail: Option.none<string>(), accent: false, selected: !showAdd && workflowFocus === undefined, onPress: () => select(),
   }, ...workflows.map((workflow) => ({
     key: "workflow:" + workflow.name,
     label: workflow.name,
+    maybeDetail: Option.none<string>(),
+    accent: false,
     selected: !showAdd && workflow.name === chosen?.name,
     onPress: () => select(workflow.name),
   }))];
   if (canAdd) options.push({
-    key: "add-workflow", label: addLabel, selected: showAdd,
+    key: "add-workflow", label: addLabel, maybeDetail: Option.none(), accent: false, selected: showAdd,
     onPress: () => { setAdding(true); setOpen(false); },
   });
 
@@ -116,7 +119,7 @@ export function OrganizationWorkflows({ organization, workflowFocus, onWorkflowF
     (hasData(catalog) ? catalog.data.packages.find((item) => item.name === name) : undefined) ??
     { name, npmUrl, version: null, status: "pending" as const, workflows: [] }) : undefined;
   const selector = <Dropdown label="Organization workflow" listLabel="Organization workflows"
-      shown={showAdd ? connector === undefined ? addLabel : "+ Add connector" : workflowFocus?.workflow ?? allLabel}
+      shown={showAdd ? connector === undefined ? addLabel : "+ Add connector" : workflowFocus?.workflow ?? allLabel} maybeShownDetail={Option.none()}
       open={open} onToggle={() => {
         if (connector !== undefined || inFlight.current) return;
         setOpen(!open);
@@ -185,7 +188,7 @@ function OpenWorkflow({ organization, name, workflow, groups, focus, onFocus }: 
 }) {
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
-  const fullscreen = useFullscreenDiagram();
+  const fullscreen = Option.getOrUndefined(useFullscreenDiagram());
   useEndFullscreenWithPage();
   // In the app a fullscreen diagram fills the page, so what is beside it makes room. A browser draws it above the page.
   const filling = Platform.OS === "web" ? undefined : fullscreen;
@@ -400,7 +403,7 @@ function SubWorkflowAtStep({ organization, focus, onFocus, live, parentRead, tra
   readonly drafts: CommentDrafts;
 }) {
   const [step, ...rest] = remaining;
-  const fullscreen = useFullscreenDiagram();
+  const fullscreen = Option.getOrUndefined(useFullscreenDiagram());
   const child = hasData(parentRead) && parentRead.data !== null
     ? parentRead.data.graph.steps.find(({ id }) => id === step)?.workflow?.name
     : undefined;

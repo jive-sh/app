@@ -2,49 +2,61 @@ import { Option } from "effect";
 import * as Linking from "expo-linking";
 import { useCallback, useEffect, useState } from "react";
 import { withoutRestart } from "../appUpdate/holds";
-import { useLiveSession } from "../liveQueries";
+import { useSessionToken } from "../liveQueries";
 import type { Account } from "../session";
 import { runForSession } from "../sessionState";
 import type { CurrentPlace, Place } from "./interface";
-import { encodeLastPlace, linkedPlace, restoreLastPlace } from "./lastPlace";
-import { readLastPlace, saveLastPlace } from "./storage";
+import { encodeLastPlace, getLinkedPlace, restoreLastPlace } from "./lastPlace";
+import { getLastPlace, saveLastPlace } from "./storage";
 
 export * from "./interface";
 export { isAccountPlace, isCommunityPlace } from "./parse";
 
-export function usePlace({ username, createdAt }: Account): CurrentPlace | undefined {
-  const token = useLiveSession();
-  const [current, setCurrent] = useState<{ token: string; place: Place; restored: boolean }>();
-  const go = useCallback((place: Place) => {
-    if (token === undefined) return;
-    setCurrent({ token, place, restored: false });
-    // Android can kill the process without a background event. Save on navigation and let an OTA restart wait.
-    void withoutRestart(() => runForSession({
-      token, run: () => saveLastPlace(encodeLastPlace({ account: { username, createdAt }, place })),
-    })).catch(() => undefined);
-  }, [token, username, createdAt]);
+/** The place a session has open. */
+interface OpenPlace {
+  readonly token: string;
+  readonly place: Place;
+  readonly restored: boolean;
+}
 
+export function usePlace({ username, createdAt }: Account): Option.Option<CurrentPlace> {
+  const maybeToken = useSessionToken();
+  const [maybeOpen, setOpen] = useState(Option.none<OpenPlace>());
+  const go = useCallback((place: Place) => {
+    if (Option.isNone(maybeToken)) return;
+    const token = maybeToken.value;
+    setOpen(Option.some({ token, place, restored: false }));
+    // Android can kill the process without a background event. Save on navigation and let an OTA restart wait.
+    withoutRestart(() => runForSession({
+      token, run: () => saveLastPlace(encodeLastPlace({ account: { username, createdAt }, place })),
+    })).catch(() => {});
+  }, [maybeToken, username, createdAt]);
+
+  const maybeShown = Option.filter(maybeOpen, ({ token }) => Option.contains(maybeToken, token));
+  const isOpen = Option.isSome(maybeShown);
   useEffect(() => {
-    if (token === undefined) return;
+    if (Option.isNone(maybeToken)) return () => {};
+    const token = maybeToken.value;
     let restoring = true;
-    const openLink = (url: string | null) => {
-      const maybePlace = linkedPlace(url);
+    const openLink = (url: string) => {
+      const maybePlace = getLinkedPlace(url);
       if (Option.isNone(maybePlace)) return;
       restoring = false;
       Linking.clearInitialURL();
       go(maybePlace.value);
     };
     const subscription = Linking.addEventListener("url", ({ url }) => openLink(url));
-    openLink(Linking.getLinkingURL());
-    if (restoring && current?.token !== token) {
-      void runForSession({ token, run: readLastPlace }).catch(() => Option.none()).then((maybeSaved) => {
+    const maybeUrl = Option.fromNullishOr(Linking.getLinkingURL());
+    if (Option.isSome(maybeUrl)) openLink(maybeUrl.value);
+    if (restoring && !isOpen) {
+      runForSession({ token, run: getLastPlace }).then(Option.flatten).catch(() => Option.none<string>()).then((maybeSaved) => {
         if (!restoring) return;
-        const place = restoreLastPlace({ account: { username, createdAt }, saved: Option.getOrNull(maybeSaved) });
-        setCurrent({ token, place, restored: true });
+        const place = restoreLastPlace({ account: { username, createdAt }, maybeSaved });
+        setOpen(Option.some({ token, place, restored: true }));
       });
     }
     return () => { restoring = false; subscription.remove(); };
-  }, [token, username, createdAt, current?.token, go]);
+  }, [maybeToken, username, createdAt, isOpen, go]);
 
-  return current !== undefined && current.token === token ? { place: current.place, restored: current.restored, go } : undefined;
+  return Option.map(maybeShown, ({ place, restored }) => ({ place, restored, go }));
 }

@@ -1,20 +1,23 @@
+import { Option } from "effect";
 import { useAppearance } from ".";
 import { Text } from "./components";
 import { tabShare } from "./tabShare";
 import { XStack } from "./tamagui";
 import { RADIUS_SMALL, WEIGHT_STRONG, WEIGHT_TEXT } from "./shape";
 
-export interface StripTab {
+interface PlainTab {
   readonly key: string;
   readonly label: string;
-  readonly detail?: string;
   readonly selected: boolean;
-  /** Set on a tab that drops a list: whether the list is open. */
-  readonly expanded?: boolean;
   readonly onPress: () => void;
 }
-
-
+export interface StripTab extends PlainTab {
+  readonly maybeDetail: Option.Option<string>;
+  /** Whether the list is open that this tab drops, none on a tab without one. */
+  readonly maybeOpen: Option.Option<boolean>;
+}
+/** A tab that is its name and nothing more. */
+export const plainTab = (tab: PlainTab): StripTab => ({ ...tab, maybeDetail: Option.none(), maybeOpen: Option.none() });
 
 /**
  * One level of tabs: a strip across the whole screen that its tabs fill edge to edge, in the style chosen in Preferences.
@@ -26,22 +29,22 @@ export function TabStrip({ label, tabs, first, compact }: {
   readonly label: string;
   readonly tabs: ReadonlyArray<StripTab>;
   /** Whether this is the strip at the top, which the boxed style gives room above its boxes. */
-  readonly first?: boolean;
+  readonly first: boolean;
   /** Gives longer labels room on small screens. */
-  readonly compact?: boolean;
+  readonly compact: boolean;
 }) {
   const { tabStyle } = useAppearance();
   const boxed = tabStyle === "boxed";
   return (
-    <XStack role="tablist" aria-label={label} self="stretch" bg="strip-background" {...(boxed ? { px: 4, pb: 4, pt: first === true ? 4 : 0 } : {})}>
+    <XStack role="tablist" aria-label={label} self="stretch" bg="strip-background" {...(boxed ? { px: 4, pb: 4, pt: first ? 4 : 0 } : {})}>
       {tabs.map((tab) => (
         <XStack
           key={tab.key}
           role="tab"
           tabIndex={0}
-          aria-label={tab.detail === undefined ? tab.label : tab.label + " " + tab.detail}
+          aria-label={Option.match(tab.maybeDetail, { onNone: () => tab.label, onSome: (detail) => tab.label + " " + detail })}
           aria-selected={tab.selected}
-          {...(tab.expanded === undefined ? {} : { "aria-expanded": tab.expanded })}
+          {...Option.match(tab.maybeOpen, { onNone: () => ({}), onSome: (open) => ({ "aria-expanded": open }) })}
           onPress={tab.onPress}
           cursor="pointer"
           flex={tabShare({ label: tab.label, tabs: tabs.length, style: tabStyle })}
@@ -59,9 +62,12 @@ export function TabStrip({ label, tabs, first, compact }: {
             color={boxed ? (tab.selected ? "primary-color" : "color") : (tab.selected ? "color" : "muted-color")}
           >
             {tab.label}
-            {tab.detail === undefined ? null : <Text color={boxed && tab.selected ? "primary-color" : "muted-color"}
-              opacity={boxed && tab.selected ? 0.72 : 1} fontWeight={WEIGHT_TEXT}>{` ${tab.detail}`}</Text>}
-            {tab.expanded === undefined ? null : tab.expanded ? " ▴" : " ▾"}
+            {Option.match(tab.maybeDetail, {
+              onNone: () => <></>,
+              onSome: (detail) => <Text color={boxed && tab.selected ? "primary-color" : "muted-color"}
+                opacity={boxed && tab.selected ? 0.72 : 1} fontWeight={WEIGHT_TEXT}>{` ${detail}`}</Text>,
+            })}
+            {Option.match(tab.maybeOpen, { onNone: () => "", onSome: (open) => open ? " ▴" : " ▾" })}
           </Text>
         </XStack>
       ))}

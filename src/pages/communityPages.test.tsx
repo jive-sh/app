@@ -21,6 +21,7 @@ afterAll(() => {
 const WORKFLOWS = [
   { name: "jive-agentic-workflow-review", npmUrl: "https://www.npmjs.com/package/jive-agentic-workflow-review" },
   { name: "jive-workflow-odd", npmUrl: "http://example.com" },
+  { name: "jive-workflow-signed", npmUrl: "https://someone:secret@example.com" },
 ];
 const POST = {
   postId: "post1", section: "platform", author: { username: "amber-river-stone" }, title: "Faster sign-in", body: "See https://example.com/a?b=1. Thanks!",
@@ -47,6 +48,7 @@ describe("Community's workflows", () => {
       ["the workflows", () => app.press("Community")],
       ["one opened", () => app.press("jive-agentic-workflow-review")],
       ["one whose address can't be opened", () => app.press("jive-workflow-odd")],
+      ["one whose address carries credentials", () => app.press("jive-workflow-signed")],
       ["none", async () => {
         servers.answer("workflows:list", []);
         await app.settle();
@@ -189,7 +191,8 @@ describe("feedback", () => {
 
   describe("more pages", () => {
     const posts = (from: number, count: number) => Array.from({ length: count }, (_, index) => ({ ...THEIRS, postId: `p${from + index}`, title: `Post ${from + index}` }));
-    const cursorsAsked = () => servers.asked.filter(({ name }) => name === "feedback:listPosts").map(({ args }) => args["paginationOpts"]);
+    /** As text, since a saved copy is named by it. */
+    const cursorsAsked = () => servers.asked.filter(({ name }) => name === "feedback:listPosts").map(({ args }) => JSON.stringify(args));
 
     test("are read one after another, and each keeps the ones before it", async () => {
       servers.answerWith("feedback:listPosts", ({ paginationOpts }) =>

@@ -7,8 +7,8 @@ export { Text as CoreText, FontLanguage, TamaguiProvider, Theme, createTamagui, 
 export { Image } from "@tamagui/image";
 export { ScrollView } from "@tamagui/scroll-view";
 export { Spinner } from "@tamagui/spinner";
-export { XStack, YStack } from "@tamagui/stacks";
-export { Button } from "tamagui/button";
+export { XStack, YStack, type XStackProps } from "@tamagui/stacks";
+export { Button, type ButtonProps } from "tamagui/button";
 export { Checkbox } from "tamagui/checkbox";
 export { Input, type InputProps } from "tamagui/input";
 export { Label } from "tamagui/label";

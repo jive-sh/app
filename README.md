@@ -152,9 +152,7 @@ degrades cleanly without crashing over-the-air updates.
 ## The mark
 
 Jive's mark is the letters j and i joined over their tops by one line of a workflow: a decision diamond over the j
-and an end state, a ring around a dot, over the i (Alex chose it as concept E of the
-[Jive logo](https://docs.google.com/document/d/1hjTnqlTLdCUDGOZ39RR8h49vixUfOmVLhHpPnJrQk6w/edit?tab=t.jicsny49m1xj)
-proposal). It is one colour, so nothing rests on colour. `src/siteHeader/jiveMark.ts` draws it, the website's header
+and an end state, a ring around a dot, over the i. It is one colour, so nothing rests on colour. `src/siteHeader/jiveMark.ts` draws it, the website's header
 draws it from there, and the images below were rendered from the same drawing:
 
 | File | Where it shows |
@@ -351,9 +349,8 @@ what the server made of these.
 
 ## Phone approval
 
-Alex (2026-11-01): "once an account is registered someone can enable phone approval such that authn requests from cli
-will come to a signed in phone and if i approve on my phone then the session token will be granted to the
-requestor". The person signs in to the app with their `jive.sh` passkey and turns on Remote approval. When a program
+Once an account has a phone that is signed in, a program's sign-in request can be approved on it, and the program then
+gets its session. The person signs in to the app with their `jive.sh` passkey and turns on Remote approval. When a program
 opens a sign-in request naming the account (`signInRequests:open({ previousSessionToken })`), `@jive-sh/server` pushes
 it through Expo's push service; tapping the notification opens the request and asks for the passkey, which approves
 it through `auth:signIn`, as the website does. The passkey works in the app because jive.sh's
@@ -369,7 +366,7 @@ refuses the passkey, the page shows a short label. To enable Session admin, turn
 confirm with the account's passkey. The link works once in ten minutes. A phone that already holds the account's
 passkey skips passkey creation.
 
-Push on Android needs Firebase Cloud Messaging: the Firebase project `jive-sh` (owned by alex.l.leung@gmail.com)
+Push on Android needs Firebase Cloud Messaging: the Firebase project `jive-sh`
 holds Android app `sh.jive.app`, whose client config is `google-services.json` (not a secret, committed so EAS Build
 receives it), and EAS holds the FCM v1 key of the `expo-push@jive-sh.iam.gserviceaccount.com` service account,
 which Expo's push service sends with. iOS comes later; it needs an Apple Developer membership on the EAS project.

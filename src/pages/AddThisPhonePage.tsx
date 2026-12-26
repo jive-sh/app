@@ -5,7 +5,7 @@ import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
 import { addPasskeyHere, claimPhoneLink, loadSignedInAccount, type PhoneLink } from "../session";
 import { getProblemLabel } from "../problem";
-import { ActionButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle } from "../theme/components";
+import { PageButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle } from "../theme/components";
 import { Page } from "./Screen";
 
 type Step = "claim" | "passkey";
@@ -72,13 +72,13 @@ export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; r
       {state.status === "stuck" && (
         <Panel>
           {showProblem(state.maybeProblem)}
-          <ActionButton emphasis="primary" onPress={() => { runFrom(state.step); }}>Try again</ActionButton>
+          <PageButton emphasis="primary" onPress={() => { runFrom(state.step); }}>Try again</PageButton>
         </Panel>
       )}
       {state.status === "done" && (
         <Panel>
           <Heading>{state.username}</Heading>
-          <ActionButton emphasis="primary" onPress={onDone}>Done</ActionButton>
+          <PageButton emphasis="primary" onPress={onDone}>Done</PageButton>
           {showProblem(state.maybePasskeyRefusal)}
         </Panel>
       )}

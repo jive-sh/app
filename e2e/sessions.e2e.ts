@@ -6,7 +6,7 @@ import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { serveWebsite } from "./support/website";
 
 const now = Date.now();
-const current = { deviceId: "current", name: "Alex’s Pixel", kind: "phone", thisDevice: true, signedIn: true,
+const current = { deviceId: "current", name: "Pocket phone", kind: "phone", thisDevice: true, signedIn: true,
   activeNow: true, sessionAdmin: false, sessionStartedAt: now - 28 * 60_000 };
 const other = { deviceId: "other", name: "Work laptop", kind: "computer", thisDevice: false, signedIn: true,
   activeNow: false, sessionAdmin: true, trusted: true, lastActiveAt: now - 3 * 3_600_000, sessionStartedAt: now - 48 * 3_600_000 };

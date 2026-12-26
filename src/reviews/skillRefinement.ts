@@ -1,6 +1,6 @@
 import type { WorkflowGraph } from "@jive-sh/workflow-platform";
 
-// Skill refinement as /var/alex-scratch/mocks drew it: today's definition (skill-sync 0.14.1), the proposed one and the
+// Skill refinement: today's definition (skill-sync 0.14.1), the proposed one and the
 // proposed Draft sub-workflow, each as @jive-sh/workflow-platform's graph.
 
 export const today: WorkflowGraph = {

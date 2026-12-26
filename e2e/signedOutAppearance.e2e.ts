@@ -1,10 +1,12 @@
-import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
+import { convexSiteUrl, convexUrl, type api } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
-import type { Preferences } from "../src/preferences";
+import type { FunctionReturnType } from "../src/convex/functions";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { serveWebsite } from "./support/website";
+
+type Preferences = FunctionReturnType<typeof api.accounts.preferences>;
 
 const routes = [
   { path: "/", label: "Sign in" },

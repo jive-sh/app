@@ -1,8 +1,10 @@
-import { useContext, useRef, type ComponentRef } from "react";
+import { Option } from "effect";
+import type { ComponentRef } from "react";
 import type { View } from "react-native";
-import { PageViewportContext } from "../pages/Screen";
 import { openDiagramClient } from "../convex";
+import { useElementRef } from "../elementRef";
 import { DiagramCanvas } from "./DiagramCanvas";
+import { useSetFullscreen } from "./fullscreen";
 import type { WorkflowDiagramProps } from "./interface";
 
 export type { TappedElement, WorkflowDiagramProps } from "./interface";
@@ -14,9 +16,9 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
   const connection = url !== undefined && organizationName !== undefined
     ? { key: `${organizationName} ${url}`, open: () => openDiagramClient({ organization: organizationName, url }) }
     : undefined;
-  const setFullscreen = useContext(PageViewportContext)?.setFullscreen;
+  const setFullscreen = useSetFullscreen();
   /** Only tells the page which diagram is fullscreen. The browser fills the window with it. */
-  const frame = useRef<ComponentRef<typeof View>>(null);
+  const frame = useElementRef<ComponentRef<typeof View>>();
   return (
     <div className="jive-workflow-diagram" style={{ display: "flex", flexDirection: "column", gap: 12, padding: "8px 16px" }}>
       <DiagramCanvas workflow={props.workflow} source={props.source} {...(props.compare === undefined ? {} : { compare: props.compare })}
@@ -24,7 +26,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
         {...(props.panGroup === undefined ? {} : { panGroup: props.panGroup })}
         {...(props.onOpenSubWorkflow === undefined ? {} : { onOpenSubWorkflow: props.onOpenSubWorkflow })}
         startFullscreen={props.startFullscreen} path={props.path} panel={props.panel}
-        onFullscreenChange={async (open) => setFullscreen?.(open ? { frame, address: props.address } : undefined)}
+        onFullscreenChange={async (open) => setFullscreen(open ? Option.some({ frame, address: props.address }) : Option.none())}
         dark={props.dark} connection={connection} />
     </div>
   );

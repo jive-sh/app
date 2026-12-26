@@ -4,7 +4,7 @@ import { LOOK_NAMES, LOOKS } from "../theme/palettes";
 import { Text } from "../theme/components";
 import { LookTheme } from "../theme/LookTheme";
 import { XStack, YStack } from "../theme/tamagui";
-import { BORDER_WIDTH, RADIUS_CONTROL, WEIGHT_STRONG, WEIGHT_TEXT } from "../theme/shape";
+import { OUTLINE, RADIUS_CONTROL, WEIGHT_STRONG, WEIGHT_TEXT } from "../theme/shape";
 
 /**
  * The themes, each a live swatch drawn in itself: a strip with a chosen tab, a row and a button, over its name. The chosen
@@ -32,7 +32,7 @@ export function ThemePicker() {
                     <Text style={face} fontSize={12} fontWeight={WEIGHT_STRONG}>Row</Text>
                     <Text style={face} fontSize={11} color="muted-color">○ 2 days</Text>
                   </XStack>
-                  <XStack items="center" justify="center" m="2" py="1" bg="primary-background" borderWidth={BORDER_WIDTH} borderColor="primary-background" rounded={RADIUS_CONTROL}>
+                  <XStack items="center" justify="center" m="2" py="1" bg="primary-background" {...OUTLINE} borderColor="primary-background" rounded={RADIUS_CONTROL}>
                     <Text style={face} fontSize={12} color="primary-color" fontWeight={WEIGHT_STRONG}>Button</Text>
                   </XStack>
                 </YStack>

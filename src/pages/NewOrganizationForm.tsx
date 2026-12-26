@@ -17,7 +17,7 @@ const HOSTINGS: ReadonlyArray<{ readonly option: Hosting; readonly label: string
 ];
 
 /**
- * "+ New": creates an organization (Alex, 2026-11-29: "jive gives that option when i create a new org"). The person
+ * "+ New": creates an organization. The person
  * names it and chooses its Convex server: Managed, a server Jive creates for it, or Self-hosted, their own server's
  * address and admin key. Create calls `organizations:create`; then the person chooses each resource every organization
  * requires (`RequiredResourcesStep`), and once none is left the new organization's page opens. Once billing

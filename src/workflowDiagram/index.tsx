@@ -1,3 +1,4 @@
+import { Option } from "effect";
 import type { DOMImperativeFactory } from "expo/dom";
 import { useMemo, useRef } from "react";
 import { Platform, View, useWindowDimensions } from "react-native";
@@ -22,10 +23,11 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
   const url = props.organization?.convexServer?.url;
   const organization = props.organization?.name;
   const diagram = useRef<DOMImperativeFactory>(null);
-  const { frame, viewport, expandedHeight } = useFullscreenFrame({
+  const { frame, maybeViewport, setFullscreen, maybeExpandedHeight } = useFullscreenFrame({
     address: props.address, start: props.startFullscreen === true,
     onBack: () => props.panel === undefined ? diagram.current?.dismiss?.() : props.panel.close(),
   });
+  const expandedHeight = Option.getOrUndefined(maybeExpandedHeight);
   const expanded = expandedHeight !== undefined;
   const receive = usePanRelay({
     group: props.panGroup,
@@ -33,13 +35,13 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
   });
   // Expo's nested WebView takes every touch that starts inside it. Leave the page a strip for vertical swipes.
   return (
-    <View ref={frame} style={expanded ? { height: expandedHeight } : { paddingHorizontal: 16 }}>
+    <View ref={frame.attach} style={expanded ? { height: expandedHeight } : { paddingHorizontal: 16 }}>
       <WorkflowDiagramDom ref={diagram} workflow={props.workflow} source={props.source}
         expandedHeight={expandedHeight} startFullscreen={props.startFullscreen}
-        onFullscreenChange={async (open) => viewport?.setFullscreen(open ? { frame, address: props.address } : undefined)}
+        onFullscreenChange={async (open) => setFullscreen(open ? Option.some({ frame, address: props.address }) : Option.none())}
         getVisibleRange={async (viewportHeight) => {
-          const page = viewport?.area.current?.getBoundingClientRect();
-          const bounds = frame.current?.getBoundingClientRect();
+          const page = Option.getOrUndefined(Option.flatMap(maybeViewport, ({ area }) => area.getElement()))?.getBoundingClientRect();
+          const bounds = Option.getOrUndefined(frame.getElement())?.getBoundingClientRect();
           if (!page || !bounds || !page.height || !bounds.height) return null;
           const scale = viewportHeight / bounds.height;
           return { top: (page.top - bounds.top) * scale, bottom: (page.bottom - bounds.top) * scale };

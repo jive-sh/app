@@ -34,7 +34,9 @@ const box = (name: string) => {
   return Box;
 };
 type BoxComponent = (props: Props) => ReactElement;
-const styled = (Base: BoxComponent, defaults: Props) => (props: Props) => createElement(Base, { ...defaults, ...props });
+/** As Tamagui does: a prop that is given as undefined leaves the default. */
+const styled = (Base: BoxComponent, defaults: Props) => (props: Props) =>
+  createElement(Base, { ...defaults, ...Object.fromEntries(Object.entries(props).filter(([name, value]) => !(name in defaults) || Option.isSome(Option.fromUndefinedOr(value)))) });
 const provider = ({ children }: Props) => createElement("app-provider", { children });
 
 const Checkbox = Object.assign(box("checkbox"), { Indicator: box("indicator") });
@@ -86,7 +88,7 @@ export const arrival = { maybeUrl: Option.none<string>(), maybeResponse: Option.
 await mock.module("expo-linking", () => ({
   addEventListener: () => nothingToRemove,
   clearInitialURL() {},
-  getLinkingURL: () => ABSENT,
+  getLinkingURL: () => orAbsent(arrival.maybeUrl),
   useLinkingURL: () => orAbsent(arrival.maybeUrl),
 }));
 await mock.module("expo-notifications", () => ({

@@ -36,7 +36,7 @@ describe("the place an address names", () => {
     expect(placeOfUrl(`https://jive.sh${path}`)).toEqual(place);
   });
 
-  test.each([
+  test.each<{ readonly href: string; readonly place: Place }>([
     { href: "https://jive.sh", place: { page: "linkedDevices" } },
     { href: "https://jive.sh/login?request=abc", place: { page: "linkedDevices" } },
     { href: "https://jive.sh/organizations?name=", place: { page: "organizations" } },
@@ -48,6 +48,6 @@ describe("the place an address names", () => {
     { href: "https://jive.sh/organizations?name=jive-sh&tab=workflows&workflow=w&comment=c", place: { page: "organization", name: "jive-sh", tab: "workflows", workflow: { workflow: "w", version: "current" } } },
     { href: "https://jive.sh/organizations?tab=billing", place: { page: "organizations" } },
   ])("$href opens $place.page", ({ href, place }) => {
-    expect(placeOfUrl(href)).toEqual(place as Place);
+    expect(placeOfUrl(href)).toEqual(place);
   });
 });

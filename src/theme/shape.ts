@@ -1,15 +1,14 @@
-import type { Shape } from "./palettes";
-
 /**
- * The theme values that aren't colours. Tamagui resolves any theme value in any style, but its types allow only colours
- * by name, so each is named here once, typed to fit every style it is used in.
+ * The theme values that aren't colours, by the name each has in `palettes.ts`. Tamagui resolves a theme value in any style.
+ * Its types know the radii and the font's own values by name (`tamagui.config.ts`), and no name at all for a border's width.
  */
-const value = (key: keyof Shape) => key as never;
-
-export const RADIUS_CONTROL = value("radius-control");
-export const RADIUS_SMALL = value("radius-small");
+export const RADIUS_CONTROL = "radius-control";
+export const RADIUS_SMALL = "radius-small";
 /** Resolved by the look's own font (`tamagui.config.ts`), which `LookTheme` switches to. */
-export const WEIGHT_TEXT = "text" as never;
-export const WEIGHT_STRONG = "strong" as never;
-export const FAMILY = "body" as never;
-export const BORDER_WIDTH = value("border-width");
+export const WEIGHT_TEXT = "text";
+export const WEIGHT_STRONG = "strong";
+export const FAMILY = "body";
+/** The outline of a control or a tag, as wide as the look draws it. */
+export const OUTLINE: Readonly<Record<string, string>> = { borderWidth: "border-width" };
+/** `OUTLINE`'s width for the pages that don't use it yet. */
+export const BORDER_WIDTH = "border-width" as never;

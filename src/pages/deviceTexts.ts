@@ -1,9 +1,13 @@
-import type { HistoryEntry } from "../session";
-import { placeNameOf } from "./placeName";
+import { Array as Arr, Option, pipe } from "effect";
+import type { Device, HistoryEntry, Passkey } from "../session";
+import { getPlaceName } from "./placeName";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+
+/** What a page shows for a name nobody reported. */
+export const UNKNOWN = "unknown";
 
 const count = (n: number, unit: string): string => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
 
@@ -16,43 +20,53 @@ export function agoText({ at, now }: { readonly at: number; readonly now: number
   return count(Math.floor(passed / DAY), "day");
 }
 
-/** Whether a device is in use, in a shape and in words: `● Online now` or `○ Last seen 2 days ago`; nothing when no one knows. */
-export function activeText({ activeNow, lastActiveAt, now }: { readonly activeNow: boolean; readonly lastActiveAt?: number | undefined; readonly now: number }): string | undefined {
-  if (activeNow) return "● Online now";
-  return lastActiveAt === undefined ? undefined : `○ Last seen ${agoText({ at: lastActiveAt, now })}`;
-}
+/** Whether a device is in use, in a shape and in words: `● Online now` or `○ Last seen 2 days ago`; none when no one knows. */
+export const getActiveText = ({ device, now }: { readonly device: Pick<Device, "activeNow" | "lastActiveAt">; readonly now: number }): Option.Option<string> =>
+  device.activeNow ? Option.some("● Online now")
+    : Option.map(Option.fromUndefinedOr(device.lastActiveAt), (at) => `○ Last seen ${agoText({ at, now })}`);
 
 /** What a device is called: the name it was given or reports, "unknown" while it has reported nothing. */
-export const deviceNameOf = (device: { readonly name?: string }): string => device.name ?? "unknown";
+export const deviceNameOf = (device: Pick<Device, "name">): string => Option.getOrElse(Option.fromUndefinedOr(device.name), () => UNKNOWN);
 
 /** What a device is, under its name: its own name for itself when it was given another, or its kind, and then a computer's key. */
-export function deviceDetail(device: { readonly name?: string; readonly osName?: string; readonly keyName?: string; readonly kind: "phone" | "browser" | "computer" | "unknown" }): string | undefined {
-  const what = device.osName !== undefined && device.osName !== device.name ? device.osName : device.kind === "unknown" ? undefined : device.kind;
-  const parts = [
-    ...(what === undefined ? [] : [what]),
-    ...(device.keyName === undefined ? [] : [`key ${device.keyName}`]),
-  ];
-  return parts.length === 0 ? undefined : parts.join(" · ");
+export function getDeviceDetail(device: Pick<Device, "name" | "osName" | "keyName" | "kind">): Option.Option<string> {
+  const maybeName = Option.fromUndefinedOr(device.name);
+  const maybeWhat = pipe(
+    Option.fromUndefinedOr(device.osName),
+    Option.filter((osName) => !Option.contains(maybeName, osName)),
+    Option.orElse(() => device.kind === "unknown" ? Option.none() : Option.some(device.kind)),
+  );
+  const parts = Arr.getSomes([maybeWhat, Option.map(Option.fromUndefinedOr(device.keyName), (keyName) => `key ${keyName}`)]);
+  return parts.length === 0 ? Option.none() : Option.some(parts.join(" · "));
 }
 
 /** `Nov 28, 3:14 PM`, in the device's time zone. */
 export const momentText = (at: number): string => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).replace(/\u202f/g, " ");
 
-/** One line of a device's history: what happened, marked by a sign and in words, and under it when, what asked and where from. */
-export function historyTexts(entry: HistoryEntry): { readonly what: string; readonly detail: string } {
-  const by = entry.approvedBy === undefined ? "" : ` on ${entry.approvedBy.name ?? "unknown"}`;
-  const what = entry.outcome === "signedIn" ? (entry.event === "phoneLink" ? "✓ Signed in · phone link" : "✓ Signed in")
-    : entry.outcome === "approved" ? `✓ Approved${by}`
-      : entry.outcome === "refused" ? `✕ Refused${by}`
-        : entry.outcome === "expired" ? "– Expired"
-          : "… Waiting";
-  const programs = (entry.programs ?? []).map((chain) => chain.join(" › ")).filter((chain) => chain !== "");
-  const place = entry.location === undefined ? undefined : placeNameOf(entry.location);
-  return {
-    what,
-    detail: [momentText(entry.at), ...programs, ...(place === undefined ? [] : [place])].join(" · "),
-  };
+/** The programs that asked, each from its oldest ancestor to itself. */
+export const programTexts = (chains: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> =>
+  chains.map((chain) => chain.join(" › ")).filter((chain) => chain !== "");
+
+function outcomeText({ event, outcome, ...entry }: HistoryEntry): string {
+  const by = Option.match(Option.fromUndefinedOr(entry.approvedBy), { onNone: () => "", onSome: (device) => ` on ${deviceNameOf(device)}` });
+  switch (outcome) {
+    case "signedIn": return event === "phoneLink" ? "✓ Signed in · phone link" : "✓ Signed in";
+    case "approved": return `✓ Approved${by}`;
+    case "refused": return `✕ Refused${by}`;
+    case "expired": return "– Expired";
+    default: return "… Waiting";
+  }
 }
+
+/** One line of a device's history: what happened, marked by a sign and in words, and under it when, what asked and where from. */
+export const historyTexts = (entry: HistoryEntry): { readonly what: string; readonly detail: string } => ({
+  what: outcomeText(entry),
+  detail: [
+    momentText(entry.at),
+    ...programTexts(Option.getOrElse(Option.fromUndefinedOr(entry.programs), () => [])),
+    ...Option.toArray(Option.flatMap(Option.fromUndefinedOr(entry.location), getPlaceName)),
+  ].join(" · "),
+});
 
 const dayText = (at: number): string => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric" });
 
@@ -63,8 +77,8 @@ function lastDayText({ at, now }: { readonly at: number; readonly now: number })
 }
 
 /** `Added Oct 21 · Used today · This device`; a passkey not used since the server records that says only when it was added. */
-export function passkeyText({ passkey, now }: { readonly passkey: { readonly addedAt: number; readonly lastUsedAt?: number; readonly usedByThisDevice: boolean }; readonly now: number }): string {
-  const added = `Added ${dayText(passkey.addedAt)}`;
-  if (passkey.lastUsedAt === undefined) return added;
-  return `${added} · Used ${lastDayText({ at: passkey.lastUsedAt, now })}${passkey.usedByThisDevice ? " · This device" : ""}`;
-}
+export const passkeyText = ({ passkey, now }: { readonly passkey: Pick<Passkey, "addedAt" | "lastUsedAt" | "usedByThisDevice">; readonly now: number }): string =>
+  `Added ${dayText(passkey.addedAt)}` + Option.match(Option.fromUndefinedOr(passkey.lastUsedAt), {
+    onNone: () => "",
+    onSome: (at) => ` · Used ${lastDayText({ at, now })}${passkey.usedByThisDevice ? " · This device" : ""}`,
+  });

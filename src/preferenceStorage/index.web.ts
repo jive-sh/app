@@ -1,18 +1,22 @@
+import { Option } from "effect";
 import { OLD_CACHE_KEY, LEGACY_KEYS, type PreferenceStorage } from "./interface";
+
+/** The browser's locks between tabs, which it gives only to a secure page. */
+const getLocks = () => "locks" in navigator ? Option.fromNullishOr(navigator.locks) : Option.none();
 
 /** A device's old preferences can be shared by several signed-in tabs. Only one tab may consume them. */
 export const withLegacyMigration = <A>(migrate: () => Promise<A>): Promise<A> =>
-  navigator.locks === undefined ? migrate() : navigator.locks.request("jive.legacyPreferences", migrate);
+  Option.match(getLocks(), { onNone: migrate, onSome: (locks) => locks.request("jive.legacyPreferences", migrate) });
+
+const getItem = (key: string) => Option.fromNullOr(localStorage.getItem(key));
 
 export const preferenceStorage: PreferenceStorage = {
   async forgetOldCache() { try { sessionStorage.removeItem(OLD_CACHE_KEY); } catch { /* Storage can be unavailable. */ } },
-  async readLegacy() {
+  async getLegacy() {
     try {
-      return {
-        appearance: localStorage.getItem(LEGACY_KEYS.appearance), theme: localStorage.getItem(LEGACY_KEYS.theme), tabStyle: localStorage.getItem(LEGACY_KEYS.tabStyle),
-      };
+      return { maybeAppearance: getItem(LEGACY_KEYS.appearance), maybeTheme: getItem(LEGACY_KEYS.theme), maybeTabStyle: getItem(LEGACY_KEYS.tabStyle) };
     } catch {
-      return { appearance: null, theme: null, tabStyle: null };
+      return { maybeAppearance: Option.none(), maybeTheme: Option.none(), maybeTabStyle: Option.none() };
     }
   },
   async forgetLegacy() {

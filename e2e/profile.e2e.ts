@@ -1,11 +1,13 @@
-import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
+import { convexSiteUrl, convexUrl, type api } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
-import type { GitIdentity } from "../src/gitIdentity";
+import type { FunctionReturnType } from "../src/convex/functions";
 import type { TabStyle } from "../src/preferences";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { serveWebsite } from "./support/website";
+
+type GitIdentity = FunctionReturnType<typeof api.accounts.gitIdentity>;
 
 const empty = { gitUsername: null, gitEmail: null };
 const longIdentity = {

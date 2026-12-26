@@ -48,7 +48,7 @@ function Month({ usage: { complete, monthEndsAt, projectedCost, prices, lines } 
         {lines.map((line) => <Line key={line.label} line={line} />)}
       </YStack>
       <Fact name="Prices">
-        <RowAction label="Prices" onPress={() => void Linking.openURL(prices.url)}>{`Convex ${prices.plan} · ${dayText(prices.readOn)}`}</RowAction>
+        <RowAction aria-label="Prices" onPress={() => void Linking.openURL(prices.url)}>{`Convex ${prices.plan} · ${dayText(prices.readOn)}`}</RowAction>
       </Fact>
     </>
   );
@@ -93,7 +93,7 @@ function PayerCard() {
   return (
     <Fact name="Card">
       {label}
-      <RowAction label="Update card" onPress={() => void openCardManagement(server).catch((cause: unknown) => setProblem(failureOf(cause)))}>Update card</RowAction>
+      <RowAction aria-label="Update card" onPress={() => void openCardManagement(server).catch((cause: unknown) => setProblem(failureOf(cause)))}>Update card</RowAction>
       {problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>}
     </Fact>
   );

@@ -21,6 +21,10 @@ export const useSessionToken = () => useContext(LiveSession);
 /** `useSessionToken` for the pages that don't take an Option yet. */
 export const useLiveSession = () => Option.getOrUndefined(useSessionToken());
 
+/** What a query is asked with once someone is signed in. It is skipped before that. */
+export const whenSignedIn = <Args>(maybeToken: Option.Option<string>, argsOf: (sessionToken: string) => Args): Args | "skip" =>
+  Option.match(maybeToken, { onNone: () => "skip" as const, onSome: argsOf });
+
 export interface LiveQueryOptions {
   /** False for a secret, a sign-in request or a one-time link: kept only while shown and never saved. */
   readonly cache: boolean;

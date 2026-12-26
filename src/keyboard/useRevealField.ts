@@ -1,5 +1,8 @@
+import { Option } from "effect";
 import { useCallback, useContext, useEffect, type ComponentRef, type RefObject } from "react";
-import { Platform, TextInput, type ScrollView, type View } from "react-native";
+import { Platform, TextInput, type View } from "react-native";
+import type { ElementRef } from "../elementRef";
+import type { ScrollView } from "../theme/tamagui";
 import { KeyboardTopContext } from "./context";
 import { revealBy } from "./reveal";
 
@@ -10,30 +13,32 @@ const REVEAL_AFTER_MS = 120;
 
 /** Scrolls `scroller`, drawn in `area`, until the field being typed into is above the keyboard. */
 export function useRevealField({ scroller, area, offset, enabled }: {
-  readonly scroller: RefObject<ComponentRef<typeof ScrollView> | null>;
-  readonly area: RefObject<ComponentRef<typeof View> | null>;
+  readonly scroller: ElementRef<ComponentRef<typeof ScrollView>>;
+  readonly area: ElementRef<ComponentRef<typeof View>>;
   /** How far `scroller` is scrolled now. */
   readonly offset: RefObject<number>;
   readonly enabled: boolean;
 }): () => void {
-  const keyboardTop = useContext(KeyboardTopContext);
+  const maybeKeyboardTop = useContext(KeyboardTopContext);
   const reveal = useCallback(() => {
     // Browsers bring the field into view themselves.
     if (!enabled || Platform.OS === "web") return;
-    const field = TextInput.State.currentlyFocusedInput();
-    if (field === null || field === undefined || area.current === null) return;
-    area.current.measureInWindow((_x, top, _width, height) => field.measureInWindow((_fx, fieldTop, _fw, fieldHeight) => {
-      const bottom = keyboardTop === undefined ? top + height : Math.min(top + height, keyboardTop);
+    const maybeField = Option.fromNullishOr(TextInput.State.currentlyFocusedInput());
+    const maybeArea = area.getElement();
+    if (Option.isNone(maybeField) || Option.isNone(maybeArea)) return;
+    maybeArea.value.measureInWindow((_x, top, _width, height) => maybeField.value.measureInWindow((_fx, fieldTop, _fw, fieldHeight) => {
+      const bottom = Option.match(maybeKeyboardTop, { onNone: () => top + height, onSome: (keyboardTop) => Math.min(top + height, keyboardTop) });
       const by = revealBy({ field: { top: fieldTop, bottom: fieldTop + fieldHeight }, visible: { top, bottom }, room: FIELD_ROOM });
-      if (by !== 0) scroller.current?.scrollTo({ y: Math.max(0, offset.current + by), animated: false });
+      const maybeScroller = scroller.getElement();
+      if (by !== 0 && Option.isSome(maybeScroller)) maybeScroller.value.scrollTo({ y: Math.max(0, offset.current + by), animated: false });
     }));
-  }, [area, enabled, keyboardTop, offset, scroller]);
+  }, [area, enabled, maybeKeyboardTop, offset, scroller]);
 
   // Once the page is drawn shorter for a keyboard that just opened.
   useEffect(() => {
-    if (keyboardTop === undefined) return;
+    if (Option.isNone(maybeKeyboardTop)) return () => {};
     const timer = setTimeout(reveal, REVEAL_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [keyboardTop, reveal]);
+  }, [maybeKeyboardTop, reveal]);
   return reveal;
 }

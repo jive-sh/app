@@ -3,8 +3,8 @@ import { ConvexError } from "./convex/functions";
 import { Array as Arr, Option, pipe } from "effect";
 
 /**
- * A failure as a person reads it: a label of a few words, never a sentence, a raw error or a name from the server's code
- * (Alex, 2026-12-01: "I don't want ai slop prose anywhere"). A page shows what `getProblemLabel` answers and nothing else.
+ * A failure as a person reads it: a label of a few words, never a sentence, a raw error or a name from the server's code.
+ * A page shows what `getProblemLabel` answers and nothing else.
  */
 
 /** Something this app refuses itself; `label` is what is shown. */

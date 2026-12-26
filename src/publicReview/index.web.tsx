@@ -1,4 +1,5 @@
 import type { DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
+import { Option } from "effect";
 import { useState, type ReactElement } from "react";
 import { useWindowDimensions } from "react-native";
 import { PUBLIC_REVIEWS, type PublicReview } from "../reviews";
@@ -37,7 +38,7 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
   const [chosen, setChosen] = useState<Showing>("proposed");
   const [panGroup] = useState<DiagramPanGroup>(() => new Set());
   const [tapped, setTapped] = useState<ReviewSelection>();
-  const fullscreen = useFullscreenDiagram();
+  const fullscreen = Option.getOrUndefined(useFullscreenDiagram());
   const showing: Showing = chosen === "both" && !wide ? "proposed" : chosen;
   const current = review.today[review.workflow]!;
   const proposed = review.proposed[review.workflow]!;
