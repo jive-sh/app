@@ -1,5 +1,5 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
-import { activityOfGraph, activityRuntime } from "@jive-sh/workflow-platform";
+import { activityOfGraph, finishedActivityRuntime } from "@jive-sh/workflow-platform";
 import { Effect, Option } from "effect";
 import type { Page } from "playwright";
 import { today } from "../../src/reviews/skillRefinement";
@@ -100,7 +100,7 @@ export const openSignedIn = Effect.fn(function* (path: string) {
       case "workflowView:workflow":
         return { graph: today, version: "v1" };
       case "workflowView:activityRuntime":
-        return activityRuntime(
+        return finishedActivityRuntime(
           {
             asOf: typeof call.args["asOf"] === "number" ? call.args["asOf"] : Date.now(),
             workflow: activityOfGraph(today),
@@ -110,7 +110,7 @@ export const openSignedIn = Effect.fn(function* (path: string) {
             attempts: [],
             completions: [],
           },
-          { metrics: "finished" },
+          { localCounts: "available" },
         );
       case "workflowView:counts":
         return { lines: [], steps: [], ends: [], budgets };

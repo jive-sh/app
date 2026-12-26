@@ -1,5 +1,5 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
-import { activityOfGraph, activityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
+import { activityOfGraph, finishedActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import { expect, test } from "bun:test";
 import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
@@ -66,7 +66,7 @@ const openWorkflow = Effect.fn(function* ({ width, height }: { readonly width: n
       case "workflowView:activityRuntime": {
         const { asOf: asked } = call.args;
         const asOf = typeof asked === "number" ? asked : Date.now();
-        return activityRuntime(
+        return finishedActivityRuntime(
           {
             asOf,
             workflow: activityOfGraph(graph),
@@ -77,7 +77,7 @@ const openWorkflow = Effect.fn(function* ({ width, height }: { readonly width: n
             ...Option.match(Option.fromUndefinedOr(graph.modelGroups), { onNone: () => ({}), onSome: () => ({ modelGroups: memberModels(graph) }) }),
             running: graph === parent ? [{ id: "task", step: "judge", title: "Compare the replies", since: asOf - 3000 }] : [],
           },
-          { metrics: "finished" },
+          { localCounts: "available" },
         );
       }
       case "workflowView:counts":

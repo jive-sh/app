@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Platform, useWindowDimensions } from "react-native";
 import * as Linking from "expo-linking";
 import { api } from "@jive-sh/server-client";
-import { retentionOf, type WorkflowGraph } from "@jive-sh/workflow-platform";
+import { retentionOf, workflowRetentionOf, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import type { DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { workflowWords } from "@jive-sh/workflow-platform/dashboard/words.ts";
 import type { TamaguiElement } from "@tamagui/core";
@@ -728,8 +728,6 @@ function SideDiagram({
 
 const retentionText = ({ days, keepAtLeastRuns }: ReturnType<typeof retentionOf>): string =>
   `${days.toLocaleString("en-US")} ${days === 1 ? "day" : "days"} · at least ${keepAtLeastRuns.toLocaleString("en-US")} ${keepAtLeastRuns === 1 ? "run" : "runs"}`;
-/** No step has this id, so the platform answers it with the workflow's own values. */
-const NO_STEP = "";
 
 type GraphStep = WorkflowGraph["steps"][number];
 /** Whether a step keeps its runs otherwise than the workflow. */
@@ -747,7 +745,7 @@ function WorkflowRetention({ graph }: { readonly graph: WorkflowGraph }) {
     <YStack role="group" aria-label="Retention" px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
       <RowName fontSize={15}>Retention</RowName>
       <Dim>Workflow defaults</Dim>
-      <Value>{retentionText(retentionOf(graph, NO_STEP)) + " per step"}</Value>
+      <Value>{retentionText(workflowRetentionOf(graph)) + " per step"}</Value>
       <Dim>Older runs can be pruned after their task ends.</Dim>
       {graph.events.some(({ kind }) => kind === "timer") && <Dim>Timer tasks use the workflow values at each end state.</Dim>}
       {overrides.length > 0 && (

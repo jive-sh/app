@@ -1,5 +1,5 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
-import { activityOfGraph, activityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
+import { activityOfGraph, finishedActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import type { StepStatsResult } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { expect, test } from "bun:test";
 import { Array as Arr, Effect, Option, Schema } from "effect";
@@ -672,7 +672,7 @@ test.each(views)(
                     const failedRun = { taskId: "failed", runId: "run-2", endedAt: asOf - 2 * 3_600_000 };
                     const arrivals = "event.arrives>step.calibrate";
                     const judgeQueue = "step.ab.written>step.judge";
-                    value = activityRuntime(
+                    value = finishedActivityRuntime(
                       {
                         workflow: activityOfGraph(graph),
                         asOf,
@@ -741,7 +741,7 @@ test.each(views)(
                             ]
                           : [],
                       },
-                      { metrics: "finished" },
+                      { localCounts: "available" },
                     );
                     break;
                   }

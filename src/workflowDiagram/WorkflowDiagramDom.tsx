@@ -3,19 +3,19 @@
 import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from "expo/dom";
 import { Option, Schema } from "effect";
 import { useEffect, useMemo, useRef, useState, type createRef } from "react";
-import type { ActivityOptions, ActivityView, DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
+import type { ActivityView, DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import type { AccessTokenAnswer } from "../convex/accessToken";
 import { openWebviewDiagramClient } from "../convex/webviewDiagram";
 import { useStableOption } from "../stableOption";
 import { usePanRelay, type PanDelta } from "./usePanRelay";
 import { DiagramCanvas } from "./DiagramCanvas";
 import type { TappedElement } from "./interface";
-import { WebviewProps } from "./webviewProps";
+import { VisiblePart, WebviewProps } from "./webviewProps";
 
 /** The app's own functions, which the webview calls over Expo's bridge. */
 interface AppCalls {
-  readonly getVisibleRange: Required<ActivityOptions>["getVisibleRange"];
-  readonly onFullscreenChange: Required<ActivityOptions>["onFullscreenChange"];
+  readonly getVisibleRange: (viewportHeight: number) => Promise<typeof VisiblePart.Encoded>;
+  readonly onFullscreenChange: (isFullscreen: boolean) => Promise<void>;
   readonly onPan: (delta: PanDelta) => Promise<void>;
   readonly getAccessToken: () => Promise<AccessTokenAnswer>;
   readonly onElement: (element: TappedElement) => Promise<void>;
@@ -23,6 +23,7 @@ interface AppCalls {
 }
 
 const readProps = Schema.decodeUnknownSync(WebviewProps);
+const readVisiblePart = Schema.decodeUnknownSync(VisiblePart);
 const readDelta = Schema.decodeUnknownOption(Schema.Tuple([Schema.Number, Schema.Number]));
 
 /**
@@ -99,7 +100,7 @@ export default function WorkflowDiagramDom({
         workflow={workflow}
         source={source}
         maybeCompare={maybeCompare}
-        maybeGetVisibleRange={Option.some(getVisibleRange)}
+        maybeGetVisibleRange={Option.some((viewportHeight: number) => getVisibleRange(viewportHeight).then(readVisiblePart))}
         startFullscreen={startFullscreen}
         onFullscreenChange={onFullscreenChange}
         view={view}

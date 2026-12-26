@@ -1,5 +1,5 @@
-import { activityModelGroups, type WorkflowGraph } from "@jive-sh/workflow-platform";
-import { flow, Option, Schema } from "effect";
+import { activityModelGroups, MODEL_BINDING_DEFAULTS, type ActivityModelBinding, type WorkflowGraph } from "@jive-sh/workflow-platform";
+import { Option, Schema } from "effect";
 
 type Access = NonNullable<WorkflowGraph["steps"][number]["access"]>;
 /** What a step may use already, and these resources too. */
@@ -40,29 +40,35 @@ const unmeasured = (window: string) =>
   )({ window, maybeRemaining: Option.none() });
 
 /** Which of a member's accounts gives a workflow its models, by the resource the workflow names. */
-const accounts = () =>
-  new Map(
-    Object.entries({
-      primaryInference: {
+const accounts = (): ReadonlyMap<string, ActivityModelBinding> =>
+  new Map([
+    [
+      "primaryInference",
+      {
+        ...MODEL_BINDING_DEFAULTS,
         icon: "anthropic",
         connector: "First account",
-        plan: "Claude Max",
+        maybePlan: Option.some("Claude Max"),
         available: false,
-        windows: [{ window: "5h", remainingPercent: 0 }, unmeasured("7d")],
+        maybeWindows: Option.some([{ window: "5h", remainingPercent: 0 }, unmeasured("7d")]),
       },
-      backupInference: {
+    ],
+    [
+      "backupInference",
+      {
+        ...MODEL_BINDING_DEFAULTS,
         icon: "",
         connector: "Second account",
-        plan: "Claude Max",
+        maybePlan: Option.some("Claude Max"),
         available: true,
-        windows: [
+        maybeWindows: Option.some([
           { window: "5h", remainingPercent: 62.5 },
           { window: "7d", remainingPercent: 80, resetsAt: Date.now() + 78 * 60 * 60_000 },
-        ],
+        ]),
       },
-      classifier: { icon: "typesafe", connector: "Review account", available: true, windows: [] },
-    }),
-  );
+    ],
+    ["classifier", { ...MODEL_BINDING_DEFAULTS, icon: "typesafe", connector: "Review account", available: true, maybeWindows: Option.some([]) }],
+  ]);
 
 export const memberModels = (graph: WorkflowGraph) =>
-  activityModelGroups({ graph, resolve: flow(({ resource }) => Option.fromUndefinedOr(accounts().get(resource)), Option.getOrUndefined) });
+  activityModelGroups({ graph, resolve: ({ resource }) => Option.fromUndefinedOr(accounts().get(resource)) });

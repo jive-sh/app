@@ -1,5 +1,6 @@
-import { activityOfGraph, activityRuntime } from "@jive-sh/workflow-platform";
-import { mountActivity, type ActivityView } from "@jive-sh/workflow-platform/dashboard/index.ts";
+import { activityOfGraph, finishedActivityRuntime } from "@jive-sh/workflow-platform";
+import { ACTIVITY_DEFAULTS, ACTIVITY_VIEW_DEFAULTS, mountActivity, type ActivityData, type ActivityView } from "@jive-sh/workflow-platform/dashboard/index.ts";
+import { Option } from "effect";
 import { today } from "../../src/reviews/skillRefinement";
 import "./inPage";
 import { memberModels, withAgentModels } from "./workflowModels";
@@ -27,7 +28,7 @@ const graph = withAgentModels({
 const workflow = activityOfGraph(graph);
 const asOf = Date.now();
 const snapshot = (running: number) =>
-  activityRuntime(
+  finishedActivityRuntime(
     {
       workflow,
       asOf,
@@ -37,16 +38,29 @@ const snapshot = (running: number) =>
       completions: [],
       running: Array.from({ length: running }, (_, index) => ({ id: "task-" + index, step: "judge", title: "Task " + index, since: asOf - 1000 })),
     },
-    { metrics: "finished" },
+    { localCounts: "available" },
   );
 
 const opened: string[] = [];
-const onComment = ({ key }: { readonly key: string }) => {
-  opened.push(key);
+/** What the diagram shows now. An update replaces all of it, the comments too. */
+let shown: ActivityData = {
+  ...ACTIVITY_DEFAULTS,
+  workflow,
+  theme: "dark",
+  maybeRuntime: Option.some(snapshot(1)),
+  maybeOnComment: Option.some(({ key }) => {
+    opened.push(key);
+  }),
 };
-const view: ActivityView = mountActivity({ element: window.inPage.pick(HTMLElement, "main"), workflow, dark: true, runtime: snapshot(1), onComment });
+const view: ActivityView = mountActivity({ ...ACTIVITY_VIEW_DEFAULTS, ...shown, element: window.inPage.pick(HTMLElement, "main") });
 Object.assign(window, {
   opened,
-  showRunning: (count: number) => view.update({ workflow, dark: true, runtime: snapshot(count), onComment }),
-  showComments: (count: number) => view.setCommentCounts(new Map([["step:judge", count]])),
+  showRunning: (count: number) => {
+    shown = { ...shown, maybeRuntime: Option.some(snapshot(count)) };
+    view.update(shown);
+  },
+  showComments: (count: number) => {
+    shown = { ...shown, commentCounts: new Map([["step:judge", count]]) };
+    view.setCommentCounts(shown.commentCounts);
+  },
 });

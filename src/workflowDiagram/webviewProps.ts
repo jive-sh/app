@@ -34,3 +34,6 @@ export const WebviewProps = pipe(
   }),
   Schema.encodeKeys({ maybeCompare: "compare", maybeServer: "server", maybeExpandedHeight: "expandedHeight" }),
 );
+
+/** What the app answers the webview's question which part of its height shows: null when it can't say. */
+export const VisiblePart = Schema.OptionFromNullOr(Schema.Struct({ top: Schema.Number, bottom: Schema.Number }));

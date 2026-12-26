@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Option, Schema } from "effect";
 import { PUBLIC_REVIEWS } from "../reviews";
-import { WebviewProps } from "./webviewProps";
+import { VisiblePart, WebviewProps } from "./webviewProps";
 
 /** What the app hands the diagram's webview, sent as Expo sends it: as JSON. */
 
@@ -41,6 +41,14 @@ test.each([
   const sent = JSON.stringify(Schema.encodeSync(WebviewProps)(props));
   expect(Schema.decodeUnknownSync(WebviewProps)(JSON.parse(sent))).toEqual(props);
 });
+
+test.each([{ maybePart: Option.some({ top: 120, bottom: 640 }) }, { maybePart: Option.none() }])(
+  "the part that shows arrives as $maybePart",
+  ({ maybePart }) => {
+    const Sent = Schema.fromJsonString(VisiblePart);
+    expect(Schema.decodeSync(Sent)(Schema.encodeSync(Sent)(maybePart))).toEqual(maybePart);
+  },
+);
 
 test("what is none isn't sent", () => {
   expect(Object.keys(Schema.encodeSync(WebviewProps)(least)).toSorted()).toEqual([

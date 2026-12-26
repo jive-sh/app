@@ -1,14 +1,17 @@
 import "@jive-sh/workflow-platform/dashboard/dashboard.css";
 import { activityOfGraph, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import {
+  ACTIVITY_DEFAULTS,
+  ACTIVITY_VIEW_DEFAULTS,
   graphDifferences,
+  INSPECTION_DEFAULTS,
   mountActivity,
   mountWorkflowInspection,
   workflowWords,
   type ActivityData,
-  type ActivityOptions,
   type ActivitySelection,
   type ActivityView,
+  type VisibleRange,
   type WorkforceQueries,
 } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { Array as Arr, Option } from "effect";
@@ -46,8 +49,8 @@ interface DiagramCanvasProps extends Omit<WorkflowDiagramProps, "maybeOrganizati
   /** Live measurements and run inspection share the organization's connection. */
   readonly maybeConnection: Option.Option<DiagramConnection>;
   /** Where the page scrolls the diagram, for a webview that can't see it. */
-  readonly maybeGetVisibleRange: Option.Option<Required<ActivityOptions>["getVisibleRange"]>;
-  readonly onFullscreenChange: Required<ActivityOptions>["onFullscreenChange"];
+  readonly maybeGetVisibleRange: Option.Option<VisibleRange>;
+  readonly onFullscreenChange: (isFullscreen: boolean) => Promise<void>;
   /** Holds the renderer's own handle while the diagram is drawn. */
   readonly view: RefObject<Option.Option<ActivityView>>;
 }
@@ -171,20 +174,18 @@ function ActivityDiagram(
     if (Option.isNone(maybeElements)) return () => {};
     const { host: element, ...elements } = maybeElements.value;
     const { graph, maybeCompare, maybeConnection, maybeGetVisibleRange } = latest.current;
-    const compare = Option.match(maybeCompare, {
-      onNone: () => ({}),
-      onSome: (versions) => ({ compare: { differences: graphDifferences(versions), side: versions.side } }),
-    });
+    const maybeDifferences = Option.map(maybeCompare, (versions) => ({ differences: graphDifferences(versions), side: versions.side }));
     const maybeClient = Option.map(
       Option.filter(maybeConnection, () => live),
       ({ open }) => open(),
     );
     const inspection = mountWorkflowInspection({
+      ...INSPECTION_DEFAULTS,
       graph,
       dark,
       elements,
-      ...compare,
-      ...Option.match(maybeClient, { onNone: () => ({}), onSome: (client) => ({ client, queries: QUERIES }) }),
+      maybeCompare: maybeDifferences,
+      maybeLive: Option.map(maybeClient, (client) => ({ client, queries: QUERIES })),
     });
     const onComment = (selection: ActivitySelection) => {
       inspection.select(selection);
@@ -201,20 +202,28 @@ function ActivityDiagram(
       const child = maybeStep.value;
       Option.match(latest.current.maybeOnOpenSubWorkflow, { onNone: () => latest.current.onNavigate(child), onSome: (open) => open(child.step) });
     };
-    const data: ActivityData = { workflow: activityOfGraph(graph), dark, onComment, onSelect, ...compare };
+    const data: ActivityData = {
+      ...ACTIVITY_DEFAULTS,
+      workflow: activityOfGraph(graph),
+      theme: dark ? "dark" : "light",
+      maybeOnComment: Option.some(onComment),
+      maybeOnSelect: Option.some(onSelect),
+      maybeCompare: maybeDifferences,
+    };
     renderedCounts.current = latest.current.commentCounts;
     const mounted = mountActivity({
+      ...ACTIVITY_VIEW_DEFAULTS,
       ...data,
       element,
       fullscreen: latest.current.fullscreen,
-      overlay: latest.current.overlay,
-      ...Option.match(maybePanGroup, { onNone: () => ({}), onSome: (panGroup) => ({ panGroup }) }),
-      ...Option.match(maybeGetVisibleRange, { onNone: () => ({}), onSome: (getVisibleRange) => ({ getVisibleRange }) }),
-      onFullscreenChange: async (open) => {
-        await latest.current.onFullscreenChange(open);
-      },
+      maybeOverlay: Option.some(latest.current.overlay),
+      maybePanGroup,
+      maybeGetVisibleRange,
+      maybeOnFullscreenChange: Option.some((isFullscreen) => latest.current.onFullscreenChange(isFullscreen)),
       commentCounts: renderedCounts.current,
     });
+    /** An update replaces all that the diagram shows, so it gives the readings, none after a failed read, with everything else. */
+    const show = (maybeRuntime: ActivityData["maybeRuntime"]) => mounted.update({ ...data, maybeRuntime, commentCounts: latest.current.commentCounts });
     // The Expo WebView grows with its contents. Limit the canvas independently of that measurement.
     mounted.scroller.style.maxHeight = "min(640px, 75svh)";
     view.current = Option.some(mounted);
@@ -222,8 +231,8 @@ function ActivityDiagram(
       followActivity({
         client,
         workflow: graph.name,
-        onSnapshot: (runtime) => mounted.update({ ...data, runtime, commentCounts: latest.current.commentCounts }),
-        onError: () => mounted.update({ ...data, commentCounts: latest.current.commentCounts }),
+        onSnapshot: (runtime) => show(Option.some(runtime)),
+        onError: () => show(Option.none()),
       }),
     );
     return () => {

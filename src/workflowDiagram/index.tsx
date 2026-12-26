@@ -11,10 +11,12 @@ import { drawSome } from "../theme/drawSome";
 import type { WorkflowDiagramProps } from "./interface";
 import { useFullscreenFrame } from "./useFullscreenFrame";
 import { usePanRelay } from "./usePanRelay";
-import { WebviewProps } from "./webviewProps";
+import { VisiblePart, WebviewProps } from "./webviewProps";
 import WorkflowDiagramDom from "./WorkflowDiagramDom";
 
 export type { DiagramPanel, TappedElement, WorkflowComparison, WorkflowDiagramProps, WorkflowGraphs } from "./interface";
+
+const writeVisiblePart = Schema.encodeSync(VisiblePart);
 
 /**
  * In the app, the website's diagram inside an Expo DOM component (`WorkflowDiagramDom`), sized to what it draws. The
@@ -74,7 +76,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
         ref={diagram}
         {...data}
         onFullscreenChange={async (open) => setFullscreen(open ? Option.some({ frame, address: props.address }) : Option.none())}
-        getVisibleRange={(viewportHeight) => Promise.resolve(viewportHeight).then(getVisibleRange).then(Option.getOrNull)}
+        getVisibleRange={(viewportHeight) => Promise.resolve(viewportHeight).then(getVisibleRange).then(writeVisiblePart)}
         onPan={async (delta) => receive(delta)}
         getAccessToken={() => Option.match(maybeServer, { onNone: async () => AccessTokenAnswer.Unreachable(), onSome: accessTokenFor })}
         onElement={async (tapped) => props.onElement(tapped)}

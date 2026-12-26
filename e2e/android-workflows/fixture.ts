@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { basename, extname, join } from "node:path";
-import { activityOfGraph, activityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
+import { activityOfGraph, finishedActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { today } from "../../src/reviews/skillRefinement";
 import { ABSENT } from "../../src/testDoubles/absent";
@@ -73,7 +73,7 @@ const budgets = { agents: budget, cpu: budget };
 const figures = { lines: [], steps: [], ends: [], budgets };
 /** Opened from the acknowledge step in light mode. */
 const child: WorkflowGraph = { ...today, name: "postAcknowledgement" };
-const childSnapshot = activityRuntime(
+const childSnapshot = finishedActivityRuntime(
   {
     asOf: now,
     workflow: activityOfGraph(child),
@@ -83,7 +83,7 @@ const childSnapshot = activityRuntime(
     attempts: [],
     completions: [],
   },
-  { metrics: "finished" },
+  { localCounts: "available" },
 );
 function snapshot(definition: WorkflowGraph) {
   const workflow = activityOfGraph(definition);
@@ -92,7 +92,7 @@ function snapshot(definition: WorkflowGraph) {
     () => new Error("commentAnswering has no task input for Decide"),
   );
   const ignored = { taskId: "not-for-agent", runId: "first", queuedAt: now - 4000, startedAt: now - 3000, endedAt: now - 1000 };
-  return activityRuntime(
+  return finishedActivityRuntime(
     {
       asOf: now,
       workflow,
@@ -103,7 +103,7 @@ function snapshot(definition: WorkflowGraph) {
       attempts: [{ ...ignored, edge: entry.id, step: "decide" }],
       completions: [{ ...ignored, end: "ignored" }],
     },
-    { metrics: "finished" },
+    { localCounts: "available" },
   );
 }
 /** What the servers answer each function. `configure` adds the answers that differ between the two launches. */
