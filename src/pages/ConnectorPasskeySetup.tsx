@@ -1,3 +1,4 @@
+import { api } from "@jive-sh/server-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
@@ -9,12 +10,15 @@ import {
   type MarkPasskeyVerifiedResult,
   type PasskeyPlatform,
   type PasskeySetup,
+  type WebPasskeyProvidersState,
 } from "../connectorPasskeySetup";
 import { onForeground } from "../foreground";
+import { useLiveQuery, useLiveSession } from "../liveQueries";
 import { markPasskeyVerified } from "../organizationConnectorsData";
 import { passkeyProviderBridge } from "../passkeyProvider";
 import type { PasskeyProviderStatus } from "../passkeyProvider/interface";
-import { failureOf } from "../problem";
+import { passkeyProviderReporter } from "../passkeyProvider/reporter";
+import { failureOf, isSessionEnded } from "../problem";
 import type { Organization } from "../session";
 import { ActionButton, Actions, ErrorText, Text, TrustedLabel, Value } from "../theme/components";
 import { Dim } from "../theme/rows";
@@ -54,6 +58,8 @@ export type ConnectorPasskeySetupProps = {
   readonly initialProviderStatus?: "checking" | PasskeyProviderStatus;
   /** Optional initial manual Step 1 confirmation used in unit tests. */
   readonly initialProviderConfirmed?: boolean;
+  /** Optional reactive web provider readiness override used in unit tests. */
+  readonly initialWebProviders?: WebPasskeyProvidersState;
   /** Optional Android app install URL override used in unit tests. */
   readonly initialAndroidInstallUrl?: string;
 };
@@ -62,7 +68,8 @@ export type ConnectorPasskeySetupProps = {
  * Generic deep-link passkey setup card for any connector connection reporting `passkeySetup`.
  * Shows a subtle verified indicator once registered, or a gated 3-step setup flow:
  * 1. Blocking prerequisite to enable Jive as the OS passkey provider (OS-verified on Android 14+ /
- *    iOS 17+ / macOS 14+ with automatic foreground re-check; explicit confirmation on web/older builds).
+ *    iOS 17+ / macOS 14+ with automatic foreground re-check and session reporting; reactively gated on web via
+ *    `sessions:passkeyProviders` so Steps 2 & 3 unlock automatically as soon as a signed-in device enables Jive).
  * 2. Validated HTTPS deep link + instructions to register the passkey on the provider's 2FA page.
  * 3. "I've added the key" verification button (`connectors:markPasskeyVerified`).
  */
@@ -75,9 +82,11 @@ export function ConnectorPasskeySetup({
   onVerify,
   initialProviderStatus,
   initialProviderConfirmed,
+  initialWebProviders,
   initialAndroidInstallUrl,
 }: ConnectorPasskeySetupProps) {
   const platform = currentPlatform();
+  const sessionToken = useLiveSession();
   const canCheckStatus = platform !== "web" && passkeyProviderBridge.canCheckProviderStatus;
   const canOpenSettings = platform !== "web" && (
     passkeyProviderBridge.canOpenProviderSettings || typeof Linking.openSettings === "function"
@@ -99,12 +108,32 @@ export function ConnectorPasskeySetup({
   useHoldRestart(verifying);
 
   const effectiveSetup = verifiedLocally ? { ...passkeySetup, verified: true } : passkeySetup;
+  const webProvidersRead = useLiveQuery(
+    api.sessions.passkeyProviders,
+    platform === "web" && canConnect && !effectiveSetup.verified && initialWebProviders === undefined && sessionToken !== undefined
+      ? { sessionToken }
+      : "skip",
+    { cache: false },
+  );
+  const webProviders: WebPasskeyProvidersState | undefined = platform !== "web"
+    ? undefined
+    : initialWebProviders !== undefined
+      ? initialWebProviders
+      : sessionToken === undefined
+        ? { status: "loading" }
+        : webProvidersRead._tag === "Live" || webProvidersRead._tag === "Saved"
+          ? { status: "live", devices: webProvidersRead.data }
+          : webProvidersRead._tag === "Failed"
+            ? (isSessionEnded(webProvidersRead.error) ? { status: "loading" } : { status: "unavailable" })
+            : { status: "loading" };
+
   const providerGate = resolvePasskeyProviderGate({
     platform,
     canCheckProviderStatus: canCheckStatus,
     canOpenProviderSettings: canOpenSettings,
     status: providerStatus,
     manuallyConfirmed,
+    webProviders,
   });
   const view = passkeySetupView({ connectorName, passkeySetup: effectiveSetup, canConnect, providerGate });
 
@@ -117,10 +146,13 @@ export function ConnectorPasskeySetup({
       if (seq !== checkSeq.current) return;
       setProviderStatus(next);
       if (next === "enabled") setProblem(undefined);
+      if (sessionToken !== undefined) {
+        void passkeyProviderReporter.reportStatus(sessionToken, next);
+      }
     } finally {
       if (seq === checkSeq.current) setCheckingProvider(false);
     }
-  }, [canCheckStatus]);
+  }, [canCheckStatus, sessionToken]);
 
   useEffect(() => {
     if (view.mode !== "setup" || !canCheckStatus) return;
@@ -254,6 +286,11 @@ export function ConnectorPasskeySetup({
       );
 
   const { prerequisite } = view;
+  const hasPrerequisiteActions =
+    prerequisite.settingsButtonLabel !== undefined
+    || prerequisite.showRecheck
+    || androidInstallLink !== undefined
+    || prerequisite.confirmButtonLabel !== undefined;
 
   return (
     <YStack borderBottomWidth={1} borderColor="line-color" px="4" py="3">
@@ -268,7 +305,7 @@ export function ConnectorPasskeySetup({
               : <Dim>{prerequisite.statusLabel}</Dim>}
           </XStack>
           {prerequisite.detail === undefined ? null : <Dim>{prerequisite.detail}</Dim>}
-          {prerequisite.ready || prerequisite.checking ? null : (
+          {prerequisite.ready || prerequisite.checking || !hasPrerequisiteActions ? null : (
             <Actions>
               {prerequisite.settingsButtonLabel === undefined ? null : (
                 <ActionButton
@@ -319,6 +356,7 @@ export function ConnectorPasskeySetup({
             {setupUrl === undefined ? "2. Add a security key" : `2. ${view.openLabel}`}
           </Text>
           {view.instructions === undefined ? null : <Value>{view.instructions}</Value>}
+          {view.crossDeviceHint === undefined ? null : <Dim>{view.crossDeviceHint}</Dim>}
           {openLink}
         </YStack>
 

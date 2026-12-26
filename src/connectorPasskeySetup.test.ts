@@ -8,6 +8,7 @@ import {
   passkeyProviderStepView,
   passkeySetupUrl,
   passkeySetupView,
+  readyPasskeyDeviceLabel,
   resolvePasskeyProviderGate,
   safeAndroidInstallUrl,
   type MarkPasskeyVerifiedResult,
@@ -197,6 +198,7 @@ describe("passkeySetupView", () => {
       setupUrl: "https://github.com/settings/security",
       openLabel: "Open GitHub 2FA settings",
       instructions: "Click Add passkey and choose Jive (acme)",
+      crossDeviceHint: undefined,
       signerWarning: undefined,
       confirmLabel: "I've added the key",
     });
@@ -228,6 +230,39 @@ describe("passkeySetupView", () => {
       setupUrl: "https://github.com/settings/security",
       openLabel: "Open GitHub 2FA settings",
       instructions: "Click Add passkey and choose Jive (acme)",
+      crossDeviceHint: undefined,
+      signerWarning: undefined,
+      confirmLabel: "I've added the key",
+    });
+
+    const webReady = passkeySetupView({
+      connectorName: "GitHub",
+      passkeySetup: unverifiedSetup({
+        rpId: "github.com",
+        tfaSetupUrl: "https://github.com/settings/security",
+        instructions: "Click Add passkey and choose Jive (acme)",
+      }),
+      canConnect: true,
+      providerGate: { kind: "web-ready", deviceName: "Pixel 9" },
+    });
+    expect(webReady).toEqual({
+      mode: "setup",
+      title: "Register passkey for automated 2FA",
+      prerequisite: {
+        title: "Enable Jive as a passkey provider",
+        ready: true,
+        checking: false,
+        statusLabel: "✓ Enabled",
+        detail: "Passkey provider ready on Pixel 9",
+        settingsButtonLabel: undefined,
+        showRecheck: false,
+        confirmButtonLabel: undefined,
+      },
+      actionsUnlocked: true,
+      setupUrl: "https://github.com/settings/security",
+      openLabel: "Open GitHub 2FA settings",
+      instructions: "Click Add passkey and choose Jive (acme)",
+      crossDeviceHint: "Pick Jive on Pixel 9, or choose “Use a phone or tablet” and scan the QR code from a computer.",
       signerWarning: undefined,
       confirmLabel: "I've added the key",
     });
@@ -313,15 +348,92 @@ describe("resolvePasskeyProviderGate and passkeyProviderStepView", () => {
     expect(passkeyProviderStepView(enabled)).toMatchObject({ ready: true, checking: false, statusLabel: "✓ Enabled" });
   });
 
-  test("gates web, older native builds, and unsupported OS versions with explicit confirmation", () => {
-    const webPending = resolvePasskeyProviderGate({
+  test("reactively gates web on sessions:passkeyProviders with hard block at 0 devices and automatic unlock at ≥1 device", () => {
+    const webLoading = resolvePasskeyProviderGate({
+      platform: "web",
+      canCheckProviderStatus: false,
+      canOpenProviderSettings: false,
+      status: "unavailable",
+      manuallyConfirmed: true,
+      webProviders: { status: "loading" },
+    });
+    expect(webLoading).toEqual({ kind: "checking", scope: "account" });
+    expect(passkeyProviderStepView(webLoading)).toEqual({
+      title: "Enable Jive as a passkey provider",
+      ready: false,
+      checking: true,
+      statusLabel: "Checking…",
+      detail: "Checking whether Jive is enabled as a passkey provider on your devices…",
+      settingsButtonLabel: undefined,
+      showRecheck: false,
+      confirmButtonLabel: undefined,
+    });
+
+    const webBlocked = resolvePasskeyProviderGate({
+      platform: "web",
+      canCheckProviderStatus: false,
+      canOpenProviderSettings: false,
+      status: "unavailable",
+      manuallyConfirmed: true, // ignored when live session status has 0 ready devices!
+      webProviders: { status: "live", devices: [] },
+    });
+    expect(webBlocked).toEqual({ kind: "web-blocked" });
+    expect(passkeyProviderStepView(webBlocked)).toEqual({
+      title: "Enable Jive as a passkey provider",
+      ready: false,
+      checking: false,
+      statusLabel: "Required first",
+      detail: "Install and open the Jive app on a signed-in device, then enable Jive as a passkey provider in its system settings. This step unlocks automatically once enabled.",
+      settingsButtonLabel: undefined,
+      showRecheck: false,
+      confirmButtonLabel: undefined,
+    });
+
+    const webReadyNamed = resolvePasskeyProviderGate({
       platform: "web",
       canCheckProviderStatus: false,
       canOpenProviderSettings: false,
       status: "unavailable",
       manuallyConfirmed: false,
+      webProviders: { status: "live", devices: [{ name: "Pixel 9", osName: "Android" }] },
     });
-    expect(passkeyProviderStepView(webPending)).toEqual({
+    expect(webReadyNamed).toEqual({ kind: "web-ready", deviceName: "Pixel 9" });
+    expect(passkeyProviderStepView(webReadyNamed)).toEqual({
+      title: "Enable Jive as a passkey provider",
+      ready: true,
+      checking: false,
+      statusLabel: "✓ Enabled",
+      detail: "Passkey provider ready on Pixel 9",
+      settingsButtonLabel: undefined,
+      showRecheck: false,
+      confirmButtonLabel: undefined,
+    });
+
+    const webReadyUnnamed = resolvePasskeyProviderGate({
+      platform: "web",
+      canCheckProviderStatus: false,
+      canOpenProviderSettings: false,
+      status: "unavailable",
+      manuallyConfirmed: false,
+      webProviders: { status: "live", devices: [{}] },
+    });
+    expect(webReadyUnnamed).toEqual({ kind: "web-ready", deviceName: undefined });
+    expect(passkeyProviderStepView(webReadyUnnamed)).toMatchObject({
+      ready: true,
+      statusLabel: "✓ Enabled",
+      detail: "Passkey provider ready on your device",
+    });
+
+    // Older servers / unavailable query falls back to explicit confirmation.
+    const webFallback = resolvePasskeyProviderGate({
+      platform: "web",
+      canCheckProviderStatus: false,
+      canOpenProviderSettings: false,
+      status: "unavailable",
+      manuallyConfirmed: false,
+      webProviders: { status: "unavailable" },
+    });
+    expect(passkeyProviderStepView(webFallback)).toEqual({
       title: "Enable Jive as a passkey provider",
       ready: false,
       checking: false,
@@ -332,14 +444,15 @@ describe("resolvePasskeyProviderGate and passkeyProviderStepView", () => {
       confirmButtonLabel: "I've enabled it",
     });
 
-    const webConfirmed = resolvePasskeyProviderGate({
+    const webFallbackConfirmed = resolvePasskeyProviderGate({
       platform: "web",
       canCheckProviderStatus: false,
       canOpenProviderSettings: false,
       status: "unavailable",
       manuallyConfirmed: true,
+      webProviders: { status: "unavailable" },
     });
-    expect(passkeyProviderStepView(webConfirmed)).toMatchObject({ ready: true, statusLabel: "✓ Enabled" });
+    expect(passkeyProviderStepView(webFallbackConfirmed)).toMatchObject({ ready: true, statusLabel: "✓ Enabled" });
 
     const olderNative = resolvePasskeyProviderGate({
       platform: "android",
@@ -367,6 +480,14 @@ describe("resolvePasskeyProviderGate and passkeyProviderStepView", () => {
       confirmButtonLabel: "I've enabled it",
     });
     expect(passkeyProviderStepView(unsupportedOs).detail).toContain("Android 14+");
+  });
+
+  test("readyPasskeyDeviceLabel prefers name, falls back to osName, and handles unnamed devices", () => {
+    expect(readyPasskeyDeviceLabel([{ name: "  Pixel 9  ", osName: "Android" }])).toBe("Pixel 9");
+    expect(readyPasskeyDeviceLabel([{ name: "   ", osName: "Android" }])).toBe("Android");
+    expect(readyPasskeyDeviceLabel([{}, { name: "iPhone 16" }])).toBe("iPhone 16");
+    expect(readyPasskeyDeviceLabel([{}])).toBeUndefined();
+    expect(readyPasskeyDeviceLabel([])).toBeUndefined();
   });
 });
 

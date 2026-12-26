@@ -1,10 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { base64UrlToBytes } from "./bytes";
-import type { CachedOrganization, PasskeyProviderBridge, ProviderPasskeyIdentity } from "./interface";
+import type {
+  CachedOrganization,
+  PasskeyProviderBridge,
+  PasskeyProviderStatus,
+  ProviderPasskeyIdentity,
+} from "./interface";
 import {
   buildOrganizationUserHandle,
   buildPasskeyIdentities,
   buildRecordIdentifier,
+  createPasskeyProviderReporter,
   createPasskeyProviderSync,
   diffPasskeyIdentities,
   extractCachedOrganizations,
@@ -232,5 +238,155 @@ describe("createPasskeyProviderSync", () => {
       aborted: false,
     });
     expect(queried).toBe(false);
+  });
+});
+
+describe("createPasskeyProviderReporter", () => {
+  test("reports enabled/disabled status, deduplicates identical consecutive reports, and re-reports on flips or reset", async () => {
+    let status: PasskeyProviderStatus = "disabled";
+    let currentSession: string | undefined = "sess-1";
+    const calls: Array<{ sessionToken: string; enabled: boolean }> = [];
+
+    const reporter = createPasskeyProviderReporter({
+      bridge: {
+        canCheckProviderStatus: true,
+        async getProviderStatus() {
+          return status;
+        },
+      },
+      isCurrentSession: async (token) => token === currentSession,
+      async report(input) {
+        calls.push(input);
+      },
+    });
+
+    // First disabled report fires.
+    expect(await reporter.checkAndReport("sess-1")).toBe(true);
+    // Repeated disabled report for same session is deduplicated.
+    expect(await reporter.checkAndReport("sess-1")).toBe(false);
+    expect(await reporter.reportStatus("sess-1", "disabled")).toBe(false);
+
+    // Flipping to enabled fires once, then deduplicates.
+    status = "enabled";
+    expect(await reporter.checkAndReport("sess-1")).toBe(true);
+    expect(await reporter.checkAndReport("sess-1")).toBe(false);
+
+    // Flipping back to disabled fires again.
+    status = "disabled";
+    expect(await reporter.reportStatus("sess-1", "disabled")).toBe(true);
+
+    // Resetting on session change / sign-out allows reporting again.
+    reporter.reset();
+    expect(await reporter.checkAndReport("sess-1")).toBe(true);
+
+    // New session token always reports fresh.
+    currentSession = "sess-2";
+    expect(await reporter.checkAndReport("sess-2")).toBe(true);
+
+    expect(calls).toEqual([
+      { sessionToken: "sess-1", enabled: false },
+      { sessionToken: "sess-1", enabled: true },
+      { sessionToken: "sess-1", enabled: false },
+      { sessionToken: "sess-1", enabled: false },
+      { sessionToken: "sess-2", enabled: false },
+    ]);
+  });
+
+  test("skips reporting for unavailable, unsupported-os, legacy runtimes, and non-current sessions", async () => {
+    const calls: Array<{ sessionToken: string; enabled: boolean }> = [];
+    let canCheck = true;
+    let status: PasskeyProviderStatus = "unsupported-os";
+    let currentSession: string | undefined = "sess-1";
+
+    const reporter = createPasskeyProviderReporter({
+      bridge: {
+        get canCheckProviderStatus() {
+          return canCheck;
+        },
+        async getProviderStatus() {
+          return status;
+        },
+      },
+      isCurrentSession: async (token) => token === currentSession,
+      async report(input) {
+        calls.push(input);
+      },
+    });
+
+    expect(await reporter.checkAndReport("sess-1")).toBe(false);
+    status = "unavailable";
+    expect(await reporter.checkAndReport("sess-1")).toBe(false);
+
+    // Non-current session is ignored.
+    status = "enabled";
+    expect(await reporter.checkAndReport("stale-session")).toBe(false);
+
+    // Older native builds (0.10.0 / 0.9.0) and web are complete no-ops.
+    canCheck = false;
+    expect(await reporter.checkAndReport("sess-1")).toBe(false);
+    expect(await reporter.reportStatus("sess-1", "enabled")).toBe(false);
+
+    expect(calls).toEqual([]);
+  });
+
+  test("swallows transient network errors and retries on the next check", async () => {
+    let attempts = 0;
+    const calls: Array<{ sessionToken: string; enabled: boolean }> = [];
+
+    const reporter = createPasskeyProviderReporter({
+      bridge: {
+        canCheckProviderStatus: true,
+        async getProviderStatus() {
+          return "enabled";
+        },
+      },
+      isCurrentSession: async () => true,
+      async report(input) {
+        attempts++;
+        if (attempts === 1) throw new Error("network down");
+        calls.push(input);
+      },
+    });
+
+    // First attempt fails transiently and returns false without throwing.
+    expect(await reporter.checkAndReport("sess-1")).toBe(false);
+    // Because the first report failed, the next attempt is NOT deduplicated and succeeds.
+    expect(await reporter.checkAndReport("sess-1")).toBe(true);
+    // Subsequent identical call is deduplicated.
+    expect(await reporter.checkAndReport("sess-1")).toBe(false);
+    expect(calls).toEqual([{ sessionToken: "sess-1", enabled: true }]);
+  });
+
+  test("deduplicates concurrent identical reports and serializes flipping updates in order", async () => {
+    const calls: Array<{ sessionToken: string; enabled: boolean }> = [];
+    let releaseFirst!: () => void;
+    const firstBlocked = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const reporter = createPasskeyProviderReporter({
+      bridge: {
+        canCheckProviderStatus: true,
+        async getProviderStatus() {
+          return "disabled";
+        },
+      },
+      isCurrentSession: async () => true,
+      async report(input) {
+        if (calls.length === 0) await firstBlocked;
+        calls.push(input);
+      },
+    });
+
+    const first = reporter.reportStatus("sess-1", "disabled");
+    const duplicate = reporter.reportStatus("sess-1", "disabled");
+    const flip = reporter.reportStatus("sess-1", "enabled");
+    releaseFirst();
+
+    expect(await Promise.all([first, duplicate, flip])).toEqual([true, false, true]);
+    expect(calls).toEqual([
+      { sessionToken: "sess-1", enabled: false },
+      { sessionToken: "sess-1", enabled: true },
+    ]);
   });
 });

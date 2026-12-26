@@ -18,9 +18,22 @@ export type PasskeySetup = {
 
 export type PasskeyPlatform = "web" | "android" | "ios" | "macos" | "other";
 
+export type ReadyPasskeyProviderDevice = {
+  readonly name?: string;
+  readonly osName?: string;
+  readonly thisDevice?: boolean;
+};
+
+export type WebPasskeyProvidersState =
+  | { readonly status: "loading" }
+  | { readonly status: "live"; readonly devices: ReadonlyArray<ReadyPasskeyProviderDevice> }
+  | { readonly status: "unavailable" };
+
 export type PasskeyProviderGate =
-  | { readonly kind: "checking" }
+  | { readonly kind: "checking"; readonly scope?: "device" | "account" }
   | { readonly kind: "enabled" }
+  | { readonly kind: "web-ready"; readonly deviceName: string | undefined }
+  | { readonly kind: "web-blocked" }
   | { readonly kind: "disabled"; readonly platform: Exclude<PasskeyPlatform, "web">; readonly canOpenSettings: boolean }
   | { readonly kind: "unsupported-os"; readonly confirmed: boolean }
   | { readonly kind: "manual"; readonly platform: "web" | "native"; readonly confirmed: boolean; readonly canOpenSettings: boolean };
@@ -116,11 +129,25 @@ export function decodePasskeySetup(raw: unknown): PasskeySetup | undefined {
   };
 }
 
+/** Picks the best human-readable label for a ready passkey-provider device, or `undefined` when unnamed. */
+export function readyPasskeyDeviceLabel(devices: ReadonlyArray<ReadyPasskeyProviderDevice>): string | undefined {
+  for (const device of devices) {
+    const name = device.name?.trim();
+    if (name !== undefined && name !== "") return name;
+    const osName = device.osName?.trim();
+    if (osName !== undefined && osName !== "") return osName;
+  }
+  return undefined;
+}
+
 /**
  * Resolves how Step 1 ("Enable Jive as a passkey provider") gates Steps 2 & 3 on the current platform:
  * - Native runtimes with real OS status detection enforce the OS check (`disabled` cannot be bypassed).
- * - Web browsers, unsupported OS versions (e.g. Android < 14), and older native builds without status detection
- *   require an explicit confirmation ("I've enabled it") so cross-device users are never dead-ended.
+ * - Web browsers subscribe reactively to `sessions:passkeyProviders` on `@jive-sh/server`: 0 ready devices
+ *   hard-block Steps 2 & 3 with no manual bypass; ≥1 ready device unlocks automatically; unavailable/older servers
+ *   fall back to explicit confirmation so users are not dead-ended.
+ * - Unsupported OS versions (e.g. Android < 14) and older native builds without status detection require explicit
+ *   confirmation ("I've enabled it") so cross-device users are never dead-ended.
  */
 export function resolvePasskeyProviderGate(input: {
   readonly platform: PasskeyPlatform;
@@ -128,8 +155,19 @@ export function resolvePasskeyProviderGate(input: {
   readonly canOpenProviderSettings: boolean;
   readonly status: "checking" | PasskeyProviderStatus;
   readonly manuallyConfirmed: boolean;
+  readonly webProviders?: WebPasskeyProvidersState;
 }): PasskeyProviderGate {
   if (input.platform === "web") {
+    const webProviders = input.webProviders;
+    if (webProviders === undefined || webProviders.status === "loading") {
+      return { kind: "checking", scope: "account" };
+    }
+    if (webProviders.status === "live") {
+      if (webProviders.devices.length >= 1) {
+        return { kind: "web-ready", deviceName: readyPasskeyDeviceLabel(webProviders.devices) };
+      }
+      return { kind: "web-blocked" };
+    }
     return { kind: "manual", platform: "web", confirmed: input.manuallyConfirmed, canOpenSettings: false };
   }
   if (!input.canCheckProviderStatus) {
@@ -137,7 +175,7 @@ export function resolvePasskeyProviderGate(input: {
   }
   switch (input.status) {
     case "checking":
-      return { kind: "checking" };
+      return { kind: "checking", scope: "device" };
     case "enabled":
       return { kind: "enabled" };
     case "disabled":
@@ -171,7 +209,9 @@ export function passkeyProviderStepView(gate: PasskeyProviderGate): PasskeyProvi
         ready: false,
         checking: true,
         statusLabel: "Checking…",
-        detail: "Checking whether Jive is enabled as a passkey provider on this device…",
+        detail: gate.scope === "account"
+          ? "Checking whether Jive is enabled as a passkey provider on your devices…"
+          : "Checking whether Jive is enabled as a passkey provider on this device…",
         settingsButtonLabel: undefined,
         showRecheck: false,
         confirmButtonLabel: undefined,
@@ -183,6 +223,30 @@ export function passkeyProviderStepView(gate: PasskeyProviderGate): PasskeyProvi
         checking: false,
         statusLabel: "✓ Enabled",
         detail: undefined,
+        settingsButtonLabel: undefined,
+        showRecheck: false,
+        confirmButtonLabel: undefined,
+      };
+    case "web-ready":
+      return {
+        title,
+        ready: true,
+        checking: false,
+        statusLabel: "✓ Enabled",
+        detail: gate.deviceName === undefined
+          ? "Passkey provider ready on your device"
+          : `Passkey provider ready on ${gate.deviceName}`,
+        settingsButtonLabel: undefined,
+        showRecheck: false,
+        confirmButtonLabel: undefined,
+      };
+    case "web-blocked":
+      return {
+        title,
+        ready: false,
+        checking: false,
+        statusLabel: "Required first",
+        detail: "Install and open the Jive app on a signed-in device, then enable Jive as a passkey provider in its system settings. This step unlocks automatically once enabled.",
         settingsButtonLabel: undefined,
         showRecheck: false,
         confirmButtonLabel: undefined,
@@ -268,15 +332,13 @@ export type PasskeySetupView =
       readonly setupUrl: string | undefined;
       readonly openLabel: string;
       readonly instructions: string | undefined;
+      readonly crossDeviceHint: string | undefined;
       readonly signerWarning: string | undefined;
       readonly confirmLabel: "I've added the key";
     };
 
 const DEFAULT_PROVIDER_GATE: PasskeyProviderGate = {
-  kind: "manual",
-  platform: "web",
-  confirmed: false,
-  canOpenSettings: false,
+  kind: "web-blocked",
 };
 
 /** Pure view-model for `ConnectorPasskeySetup`, driven strictly by `connectorName`, `passkeySetup`, and `providerGate`. */
@@ -301,11 +363,17 @@ export function passkeySetupView(input: {
       detail: "Owners only",
     };
   }
-  const prerequisite = passkeyProviderStepView(input.providerGate ?? DEFAULT_PROVIDER_GATE);
+  const gate = input.providerGate ?? DEFAULT_PROVIDER_GATE;
+  const prerequisite = passkeyProviderStepView(gate);
   const trimmedName = connectorName.trim();
   const openLabel = trimmedName === "" ? "Open 2FA settings" : `Open ${trimmedName} 2FA settings`;
   const setupUrl = passkeySetupUrl({ rpId: passkeySetup.rpId, tfaSetupUrl: passkeySetup.tfaSetupUrl });
   const trimmedInstructions = passkeySetup.instructions.trim();
+  const crossDeviceHint = gate.kind === "web-ready"
+    ? gate.deviceName === undefined
+      ? "Pick Jive on your device, or choose “Use a phone or tablet” and scan the QR code from a computer."
+      : `Pick Jive on ${gate.deviceName}, or choose “Use a phone or tablet” and scan the QR code from a computer.`
+    : undefined;
   return {
     mode: "setup",
     title: "Register passkey for automated 2FA",
@@ -314,6 +382,7 @@ export function passkeySetupView(input: {
     setupUrl,
     openLabel,
     instructions: trimmedInstructions === "" ? undefined : trimmedInstructions,
+    crossDeviceHint,
     signerWarning: passkeySetup.signerConfigured ? undefined : "Passkey signer isn’t configured on this organization’s server yet.",
     confirmLabel: "I've added the key",
   };

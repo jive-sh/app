@@ -1,5 +1,10 @@
 import { bytesToBase64Url, utf8ToBytes } from "./bytes";
-import type { CachedOrganization, PasskeyProviderBridge, ProviderPasskeyIdentity } from "./interface";
+import type {
+  CachedOrganization,
+  PasskeyProviderBridge,
+  PasskeyProviderStatus,
+  ProviderPasskeyIdentity,
+} from "./interface";
 
 /** Passkey record returned by an organization server's `keys:listPasskeys` query. */
 export interface OrgServerPasskey {
@@ -180,6 +185,75 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
         failedOrganizations,
         aborted: false,
       };
+    },
+  };
+}
+
+export interface PasskeyProviderReporterDeps {
+  readonly bridge: Pick<PasskeyProviderBridge, "canCheckProviderStatus" | "getProviderStatus">;
+  readonly isCurrentSession: (sessionToken: string) => Promise<boolean>;
+  readonly report: (input: { readonly sessionToken: string; readonly enabled: boolean }) => Promise<unknown>;
+}
+
+export interface PasskeyProviderReporter {
+  checkAndReport(sessionToken: string): Promise<boolean>;
+  reportStatus(sessionToken: string, status: PasskeyProviderStatus): Promise<boolean>;
+  reset(): void;
+}
+
+/**
+ * Reports the native OS passkey provider state (`"enabled"` -> `true`, `"disabled"` -> `false`) to `@jive-sh/server`
+ * (`sessions:reportPasskeyProvider`), deduplicating identical consecutive `(sessionToken, enabled)` mutations while
+ * resetting on session change/sign-out and swallowing transient network failures cleanly.
+ */
+export function createPasskeyProviderReporter(deps: PasskeyProviderReporterDeps): PasskeyProviderReporter {
+  let epoch = 0;
+  let lastReported: { readonly sessionToken: string; readonly enabled: boolean } | undefined;
+  let pending: Promise<void> = Promise.resolve();
+
+  const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
+    const next = pending.then(task);
+    pending = next.then(() => undefined, () => undefined);
+    return next;
+  };
+
+  const reportStatus = (sessionToken: string, status: PasskeyProviderStatus): Promise<boolean> => {
+    if (!deps.bridge.canCheckProviderStatus) return Promise.resolve(false);
+    if (status !== "enabled" && status !== "disabled") return Promise.resolve(false);
+    const enabled = status === "enabled";
+    const callEpoch = epoch;
+    return enqueue(async () => {
+      try {
+        if (callEpoch !== epoch) return false;
+        if (lastReported?.sessionToken === sessionToken && lastReported.enabled === enabled) return false;
+        if (!await deps.isCurrentSession(sessionToken)) return false;
+        if (callEpoch !== epoch) return false;
+        await deps.report({ sessionToken, enabled });
+        if (callEpoch === epoch) lastReported = { sessionToken, enabled };
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  };
+
+  const checkAndReport = async (sessionToken: string): Promise<boolean> => {
+    if (!deps.bridge.canCheckProviderStatus) return false;
+    try {
+      if (!await deps.isCurrentSession(sessionToken)) return false;
+      const status = await deps.bridge.getProviderStatus();
+      return await reportStatus(sessionToken, status);
+    } catch {
+      return false;
+    }
+  };
+
+  return {
+    checkAndReport,
+    reportStatus,
+    reset() {
+      epoch++;
+      lastReported = undefined;
     },
   };
 }

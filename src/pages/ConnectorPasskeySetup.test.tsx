@@ -3,6 +3,7 @@ import { cloneElement, createElement, isValidElement, type ReactElement, type Re
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import type { MarkPasskeyVerifiedResult, PasskeySetup } from "../connectorPasskeySetup";
+import { ConvexError } from "../convex/functions";
 import { hasData, LiveRead } from "../convex/liveRead";
 
 const openedUrls: string[] = [];
@@ -10,7 +11,17 @@ let openSettingsCalls = 0;
 const buttonHandlers = new Map<string, { readonly disabled: boolean; readonly onPress: () => void }>();
 const platformState = { OS: "web" as "web" | "ios" | "android" | "macos" };
 const markPasskeyCalls: string[] = [];
+const reportedStatuses: Array<{ readonly sessionToken: string; readonly status: string }> = [];
 let nextVerifyReply: MarkPasskeyVerifiedResult = { status: "refused", reason: "Not registered yet" };
+let mockSessionToken: string | undefined = "session-token-1";
+let webPasskeyProvidersRead: LiveRead<ReadonlyArray<{
+  readonly sessionId: string;
+  readonly name?: string;
+  readonly osName?: string;
+  readonly thisDevice: boolean;
+  readonly thisSession: boolean;
+  readonly passkeyProviderEnabled: true;
+}>> = LiveRead.Live({ data: [] });
 
 const expoGlobal = globalThis as { expo?: { modules?: Record<string, unknown> } };
 const previousExpo = expoGlobal.expo;
@@ -89,7 +100,23 @@ await mock.module("../organizationConnectorsData", () => ({
   },
 }));
 
-await mock.module("../liveQueries", () => ({ hasData, useOrganizationQuery: () => LiveRead.Live({ data: npmTrustRows }) }));
+await mock.module("../passkeyProvider/reporter", () => ({
+  passkeyProviderReporter: {
+    checkAndReport: async () => false,
+    reportStatus: async (sessionToken: string, status: string) => {
+      reportedStatuses.push({ sessionToken, status });
+      return true;
+    },
+    reset: () => undefined,
+  },
+}));
+
+await mock.module("../liveQueries", () => ({
+  hasData,
+  useLiveSession: () => mockSessionToken,
+  useLiveQuery: (_query: unknown, args: unknown) => args === "skip" ? LiveRead.Loading() : webPasskeyProvidersRead,
+  useOrganizationQuery: () => LiveRead.Live({ data: npmTrustRows }),
+}));
 
 const { ConnectorPasskeySetup } = await import("./ConnectorPasskeySetup");
 const { NpmTrustedPublishing } = await import("./NpmTrustedPublishing");
@@ -138,9 +165,12 @@ beforeEach(() => {
   openedUrls.length = 0;
   openSettingsCalls = 0;
   markPasskeyCalls.length = 0;
+  reportedStatuses.length = 0;
   buttonHandlers.clear();
   platformState.OS = "web";
   nextVerifyReply = { status: "refused", reason: "Not registered yet" };
+  mockSessionToken = "session-token-1";
+  webPasskeyProvidersRead = LiveRead.Live({ data: [] });
   delete expoGlobal.expo;
 });
 
@@ -165,7 +195,25 @@ describe("ConnectorPasskeySetup rendering", () => {
     expect(html).not.toContain("<a ");
   });
 
-  test("gates Step 2 deep link and Step 3 verify on web until Step 1 is confirmed", () => {
+  test("shows Checking state on web while sessions:passkeyProviders is loading", () => {
+    webPasskeyProvidersRead = LiveRead.Loading();
+    const html = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
+      organization: org,
+      connectorName: "Example Registry",
+      connectionId: "example:conn-1",
+      passkeySetup: baseSetup(),
+      canConnect: true,
+    }));
+    expect(html).toContain("1. Enable Jive as a passkey provider");
+    expect(html).toContain("Checking…");
+    expect(html).not.toContain("I&#x27;ve enabled it");
+    expect(html).not.toContain("https://registry.example.org/settings/bot/tfa");
+    expect(buttonHandlers.get("Open Example Registry 2FA settings")?.disabled).toBe(true);
+    expect(buttonHandlers.get("I've added the key")?.disabled).toBe(true);
+  });
+
+  test("hard-blocks Step 2 deep link and Step 3 verify on web with no manual bypass when 0 devices are ready", () => {
+    webPasskeyProvidersRead = LiveRead.Live({ data: [] });
     const html = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
       organization: org,
       connectorName: "Example Registry",
@@ -177,27 +225,39 @@ describe("ConnectorPasskeySetup rendering", () => {
     expect(html).toContain("Register passkey for automated 2FA");
     expect(html).toContain("1. Enable Jive as a passkey provider");
     expect(html).toContain("Required first");
-    expect(html).toContain("Make sure the Jive app is installed and enabled as a passkey provider on your device.");
+    expect(html).toContain("Install and open the Jive app on a signed-in device");
     expect(html).toContain("Install the Jive app");
     expect(html).toContain("href=\"https://expo.dev/artifacts/jive.apk\"");
-    expect(html).toContain("I&#x27;ve enabled it");
+    // Hard block: no manual bypass button when live session status reports 0 ready devices.
+    expect(html).not.toContain("I&#x27;ve enabled it");
     // Step 2 link is gated behind a disabled button, never an active external 2FA <a> tag.
     expect(html).not.toContain("https://registry.example.org/settings/bot/tfa");
     expect(buttonHandlers.get("Open Example Registry 2FA settings")?.disabled).toBe(true);
     expect(buttonHandlers.get("I've added the key")?.disabled).toBe(true);
   });
 
-  test("unlocks validated web deep link and verify button once Step 1 is confirmed", async () => {
+  test("automatically unlocks web Step 2 deep link and Step 3 verify when ≥1 signed-in device is ready", async () => {
+    webPasskeyProvidersRead = LiveRead.Live({
+      data: [{
+        sessionId: "sess-android",
+        name: "Pixel 9",
+        osName: "Android",
+        thisDevice: false,
+        thisSession: false,
+        passkeyProviderEnabled: true,
+      }],
+    });
     const html = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
       organization: org,
       connectorName: "Example Registry",
       connectionId: "example:conn-1",
       passkeySetup: baseSetup(),
       canConnect: true,
-      initialProviderConfirmed: true,
     }));
     expect(html).toContain("1. Enable Jive as a passkey provider");
     expect(html).toContain("✓ Enabled");
+    expect(html).toContain("Passkey provider ready on Pixel 9");
+    expect(html).toContain("Use a phone or tablet");
     expect(html).not.toContain("I&#x27;ve enabled it");
     expect(html).toContain("Click Add Security Key and choose Jive (jive-sh)");
     expect(html).toContain("href=\"https://registry.example.org/settings/bot/tfa\"");
@@ -211,14 +271,67 @@ describe("ConnectorPasskeySetup rendering", () => {
     expect(markPasskeyCalls).toEqual(["example:conn-1"]);
   });
 
+  test("shows generic device wording when the ready device has no name", () => {
+    webPasskeyProvidersRead = LiveRead.Live({
+      data: [{
+        sessionId: "sess-unnamed",
+        thisDevice: false,
+        thisSession: false,
+        passkeyProviderEnabled: true,
+      }],
+    });
+    const html = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
+      organization: org,
+      connectorName: "Example Registry",
+      connectionId: "example:conn-1",
+      passkeySetup: baseSetup(),
+      canConnect: true,
+    }));
+    expect(html).toContain("✓ Enabled");
+    expect(html).toContain("Passkey provider ready on your device");
+    expect(html).toContain("Pick Jive on your device");
+  });
+
+  test("falls back gracefully on web when sessions:passkeyProviders fails on an older server, but never on ended session", () => {
+    webPasskeyProvidersRead = LiveRead.Failed({ error: new Error("Could not find public function") });
+    const fallbackHtml = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
+      organization: org,
+      connectorName: "Example Registry",
+      connectionId: "example:conn-1",
+      passkeySetup: baseSetup(),
+      canConnect: true,
+    }));
+    expect(fallbackHtml).toContain("Required first");
+    expect(fallbackHtml).toContain("I&#x27;ve enabled it");
+
+    webPasskeyProvidersRead = LiveRead.Failed({ error: new ConvexError("The session token opens no live session. Sign in again.") });
+    const endedHtml = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
+      organization: org,
+      connectorName: "Example Registry",
+      connectionId: "example:conn-1",
+      passkeySetup: baseSetup(),
+      canConnect: true,
+    }));
+    expect(endedHtml).toContain("Checking…");
+    expect(endedHtml).not.toContain("I&#x27;ve enabled it");
+  });
+
   test("never renders a link when tfaSetupUrl fails strict https origin validation even after Step 1", () => {
+    webPasskeyProvidersRead = LiveRead.Live({
+      data: [{
+        sessionId: "sess-android",
+        name: "Pixel 9",
+        thisDevice: false,
+        thisSession: false,
+        passkeyProviderEnabled: true,
+      }],
+    });
     const html = renderToStaticMarkup(createElement(ConnectorPasskeySetup, {
       organization: org,
       connectorName: "Example Registry",
       connectionId: "example:conn-1",
       passkeySetup: baseSetup({ tfaSetupUrl: "https://evil.example.net/steal" }),
       canConnect: true,
-      initialProviderConfirmed: true,
     }));
     expect(html).not.toContain("<a ");
     expect(html).not.toContain("evil.example.net");
@@ -226,7 +339,7 @@ describe("ConnectorPasskeySetup rendering", () => {
     expect(html).toContain("I&#x27;ve added the key");
   });
 
-  test("enforces Step 1 on Android 14+ when OS provider is disabled and opens native passkey settings", async () => {
+  test("enforces Step 1 on Android 14+ when OS provider is disabled, opens settings, and reports status on re-check", async () => {
     platformState.OS = "android";
     let nativeSettingsOpened = 0;
     installNativeModule({
@@ -258,6 +371,13 @@ describe("ConnectorPasskeySetup rendering", () => {
     await Promise.resolve();
     expect(nativeSettingsOpened).toBe(1);
     expect(openSettingsCalls).toBe(0);
+
+    // Re-checking status immediately reports the live OS status to sessions:reportPasskeyProvider.
+    installNativeModule({ enabled: true });
+    buttonHandlers.get("Check again")?.onPress();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(reportedStatuses).toEqual([{ sessionToken: "session-token-1", status: "enabled" }]);
   });
 
   test("unlocks native deep link and verify button on Android 14+ and iOS 17+ once OS provider is enabled", async () => {
