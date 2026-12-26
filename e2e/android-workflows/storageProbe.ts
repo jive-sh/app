@@ -1,4 +1,4 @@
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Option } from "effect";
 import { KeyValueStore } from "effect/persistence/KeyValueStore";
 import * as SecureStore from "expo-secure-store";
 import { deviceStore } from "../../src/convex/liveData/deviceStore";
@@ -13,9 +13,10 @@ const atOnce = <A>(read: Exit.Exit<A, unknown>) => Exit.isSuccess(read) ? { answ
 
 const synchronous = Effect.runSyncExit(Effect.provide(Effect.gen(function* () {
   const store = yield* KeyValueStore;
-  const fromLastLaunch = (yield* store.get(KEY)) ?? "nothing";
+  const read = Effect.map(store.get(KEY), (value) => Option.getOrElse(Option.fromUndefinedOr(value), () => "nothing"));
+  const fromLastLaunch = yield* read;
   yield* store.set(KEY, "saved");
-  return { fromLastLaunch, justWritten: yield* store.get(KEY), listed: (yield* store.keys).includes(KEY) };
+  return { fromLastLaunch, justWritten: yield* read, listed: (yield* store.keys).includes(KEY) };
 }), deviceStore));
 const asynchronous = Effect.runSyncExit(Effect.promise(() => SecureStore.getItemAsync("jive.storageProbe")));
 

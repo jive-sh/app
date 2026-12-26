@@ -1,10 +1,12 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
+import { accountReaching, chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
+import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
+import { getAttribute } from "./support/read";
 
 const organization = "fixture-org";
 const sessionToken = "connector-groups-fixture";
@@ -28,7 +30,7 @@ test.each(matrix)("Connector form at $width px in $scheme with $style tabs", asy
     const catalog = () => ({
       canConnect: owner,
       categories: [
-        ...fixtureGitHubGroup({ connected: true, owner, repositories: [repository] }).categories,
+        ...fixtureGitHubGroup({ maybeConnected: accountReaching(repository), owner }).categories,
         { kind: "package-registry", name: "Package registry", connectors: [{
           mount: "npm", system: "npm", name: "npm", connectHosts: ["app"], resourceTypes: ["package"], offers: [offer],
           connect: { inputs: [{ name: "registry", input: { _tag: "Choice", options: ["Public", "Private"] } }], steps: [{ kind: "device-code" }, { kind: "done" }] },
@@ -57,18 +59,9 @@ test.each(matrix)("Connector form at $width px in $scheme with $style tabs", asy
     yield* inBrowser("serve the organization connector fixtures", async () => {
       await page.setViewportSize({ width, height: width === 360 ? 640 : 915 });
       await page.emulateMedia({ colorScheme: scheme });
-      await page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON();
-        const args = body?.args?.[0];
+      await playServers(page, { origin, answer: async ({ name: called, args }) => {
         let value: unknown;
-        switch (body?.path?.replace(".js:", ":")) {
+        switch (called) {
           case "sessions:renew": value = { username: "fixture-user", sessionExpiresAt: Date.now() + 60_000 }; break;
           case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
           case "accounts:preferences": value = { appearance: "system", tabStyle: style }; break;
@@ -93,10 +86,10 @@ test.each(matrix)("Connector form at $width px in $scheme with $style tabs", asy
                 expiresAt: Date.now() + 60_000, pollAfterMs: 250,
               } };
             break;
-          default: return await route.abort();
+          default: return UNREACHABLE;
         }
-        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-      });
+        return value;
+      } });
       await page.goto(origin + "/organizations");
       await button("Sign in").waitFor();
       await capture("signed-out");
@@ -136,7 +129,7 @@ test.each(matrix)("Connector form at $width px in $scheme with $style tabs", asy
       await button("Open DigitalOcean A different team, Connected").click();
       const account = page.getByRole("radio", { name: "Your DigitalOcean team, Connected", exact: true });
       await account.click();
-      expect(await account.getAttribute("aria-checked")).toBe("true");
+      expect(await getAttribute(account, "aria-checked")).toEqual(Option.some("true"));
       await box("Workers").click();
       await page.getByText("Sign-in unavailable", { exact: true }).waitFor();
       expect(await button("Create new token").count()).toBe(0);

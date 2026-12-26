@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect";
+import { Effect, Option, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 /**
@@ -6,8 +6,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
  * there outranks anonymous mode and would point the Convex CLI at a cloud deployment instead of the local backend.
  */
 export const localConvexEnvironment: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
-    !entry[0].startsWith("CONVEX_") && entry[1] !== undefined)),
+  ...Object.fromEntries(Object.entries(process.env).flatMap((entry) =>
+    entry[0].startsWith("CONVEX_") ? [] : Option.toArray(Option.map(Option.fromUndefinedOr(entry[1]), (value) => [entry[0], value])))),
   CONVEX_AGENT_MODE: "anonymous",
 };
 

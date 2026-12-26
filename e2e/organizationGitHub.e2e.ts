@@ -1,9 +1,11 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
+import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { chooseGitHub, fixtureGitHubGroup, publicIndex, startGitHubSignIn } from "./support/connectorGroups";
+import { accountReaching, chooseGitHub, fixtureGitHubGroup, publicIndex, startGitHubSignIn } from "./support/connectorGroups";
 import { setForeground } from "./support/foreground";
+import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 
 test("GitHub account approval and disconnect stay scoped to eligible owners", async () => {
@@ -27,23 +29,15 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
     const expiresAt = Date.now() + 90_000;
     const waiting = (pollAfterMs: number) => ({ status: "waiting", requestId: "private-device-request",
       step: { kind: "device-code", userCode: "TEST-CODE", verificationUrl: "https://github.com/login/device", expiresAt, pollAfterMs } });
-    yield* inBrowser("serve only fixture responses", () => page.route("**/*", async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.origin === origin) return await route.continue();
-      if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-      const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-      if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-      const body = request.postDataJSON() as { path?: string; args?: Array<Record<string, unknown>> } | null;
-      const args = body?.args?.[0];
+    yield* inBrowser("serve only fixture responses", () => playServers(page, { origin, answer: async ({ name: called, args }) => {
       let value: unknown;
-      switch (body?.path?.replace(".js:", ":")) {
+      switch (called) {
         case "sessions:renew":
           value = { username: "fixture-account", sessionExpiresAt: Date.now() + 60_000 };
           break;
         case "accounts:me":
-          if (accountOffline) return await route.abort();
-          if (sessionEnded) { value = null; break; }
+          if (accountOffline) return UNREACHABLE;
+          if (sessionEnded) { value = ABSENT; break; }
           value = { username: "test-account", createdAt: 0, passkeys: [] };
           break;
         case "accounts:preferences":
@@ -59,13 +53,13 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
           value = { warning: "Can write repositories." };
           break;
         case "connectors:groups":
-          value = fixtureGitHubGroup({ connected, owner: role === "owner" });
+          value = fixtureGitHubGroup({ maybeConnected: Option.filter(accountReaching(), () => connected), owner: role === "owner" });
           break;
         case "organizationMemberships:list":
           value = { role, users: [{ username: "test-account", role, you: true }] };
           break;
         case "packageIndex:list":
-          value = publicIndex(args?.kind);
+          value = publicIndex(args.kind);
           break;
         case "connectors:startSignIn":
           expect(role).toBe("owner");
@@ -79,7 +73,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
           if (pollOffline) {
             pollOffline = false;
             pollFailed.resolve();
-            return await route.abort();
+            return UNREACHABLE;
           }
           if (sessionEnded) {
             value = { status: "refused", reason: "The session token opens no live session. Sign in again." };
@@ -96,10 +90,10 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
           value = { status: "disconnected" };
           break;
         default:
-          return await route.abort();
+          return UNREACHABLE;
       }
-      await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-    }));
+      return value;
+    } }));
     yield* inBrowser("set the fixture session", () => page.addInitScript(() => sessionStorage.setItem("jive.session.token", "fixture-session")));
     const returnToPage = () => inBrowser("return to the browser tab", async () => {
       await setForeground(page, false);
@@ -167,7 +161,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
       yield* returnToPage();
       yield* inBrowser("return to sign-in when foreground validation finds an ended session", async () => {
         await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
-        await page.waitForFunction(() => sessionStorage.getItem("jive.session.token") === null);
+        await page.waitForFunction(() => window.inPage.stored("jive.session.token").length === 0);
         expect(await page.getByRole("tab").count()).toBe(0);
         expect(await page.getByText("TEST-CODE", { exact: true }).count()).toBe(0);
       });

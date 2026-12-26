@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
-import { resolve } from "node:path";
+
 import { chromium, type Locator, type Page } from "playwright";
 import { dragUp, panTo, viewportOf } from "./support/activityCanvas";
+import { bundle } from "./support/bundle";
+import { boxOf, handleOf } from "./support/read";
 
 /** The diagram's own behaviour while its readings change: one tooltip, and updates that leave everything else alone. */
 async function withDiagram({ width, height }: { readonly width: number; readonly height: number }, check: (page: Page) => Promise<void>) {
-  const built = await Bun.build({ entrypoints: [resolve(import.meta.dir, "support/diagramPage.ts")], target: "browser" });
-  const script = await built.outputs[0]!.text();
+  const script = await bundle("diagramPage.ts", "esm");
   const server = Bun.serve({
     port: 0, hostname: "localhost",
     fetch: request => new URL(request.url).pathname === "/diagram.js"
@@ -41,7 +42,7 @@ async function anchor(target: Locator) {
     const { left, top, right, bottom, width } = node.getBoundingClientRect();
     const triangle = getComputedStyle(node, "::after");
     return {
-      left, top, right, bottom, width, side: node.dataset["side"], pointer: parseFloat(node.style.getPropertyValue("--pointer")),
+      left, top, right, bottom, width, side: window.inPage.attribute(node, "data-side"), pointer: parseFloat(node.style.getPropertyValue("--pointer")),
       triangle: triangle.content !== "none" && triangle.display !== "none" && getComputedStyle(node).overflow === "visible",
     };
   });
@@ -85,9 +86,9 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) 
     await panTo(hint);
     await hint.click();
     expect(await same("pan from the panel")).toEqual({ step: "pan from the panel", ...placed });
-    const before = (await hint.boundingBox())!.width;
+    const before = (await boxOf(hint)).width;
     for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Zoom out" }).click();
-    expect((await hint.boundingBox())!.width / before).toBeCloseTo(1 / 1.25 ** 3, 1);
+    expect((await boxOf(hint)).width / before).toBeCloseTo(1 / 1.25 ** 3, 1);
     expect(await same("zoom")).toEqual({ step: "zoom", ...placed });
     for (const name of ["Next end", "Next start", "Reset zoom", "Expand workflow", "Exit fullscreen"]) {
       await page.getByRole("button", { name }).click();
@@ -102,10 +103,9 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) 
     await canvas.evaluate(element => element.scrollIntoView({ block: "center" }));
     const blank = await canvas.evaluate(element => {
       const frame = element.getBoundingClientRect();
-      const root = element.getRootNode() as ShadowRoot;
+      const root = window.inPage.rootOf(element);
       for (let y = frame.top + 4; y < frame.bottom; y += 9) for (let x = frame.left + 4; x < frame.right; x += 9) {
-        const hit = root.elementFromPoint(x, y);
-        if (hit === element || hit?.classList.contains("flow")) return { x, y };
+        if (root.elementsFromPoint(x, y).slice(0, 1).some((hit) => hit === element || hit.classList.contains("flow"))) return { x, y };
       }
       throw new Error("The canvas has no blank point");
     });
@@ -123,8 +123,8 @@ test("a tooltip past the edge is revealed by the smallest pan at the same zoom",
   const hint = page.getByRole("tooltip");
   const canvas = page.locator(".canvas");
   await panTo(models);
-  const box = (await models.boundingBox())!;
-  const frame = (await canvas.boundingBox())!;
+  const box = await boxOf(models);
+  const frame = await boxOf(canvas);
   // Leave the icons at the left edge, where nothing fits beside them.
   await page.mouse.move(frame.x + 200, frame.y + 20);
   await page.mouse.down();
@@ -133,14 +133,14 @@ test("a tooltip past the edge is revealed by the smallest pan at the same zoom",
   const before = await viewportOf(canvas);
   await models.click();
   await hint.waitFor();
-  await page.waitForFunction(node => node!.getBoundingClientRect().left >= 0, await hint.elementHandle());
+  await page.waitForFunction(node => node.getBoundingClientRect().left >= 0, await handleOf(hint));
   await frames(page);
   const after = await viewportOf(canvas);
   expect(after.scale).toBe(before.scale);
   expect(after.top).toBeCloseTo(before.top, 1);
-  const panel = (await hint.boundingBox())!;
+  const panel = await boxOf(hint);
   expect(panel.x - frame.x).toBeCloseTo(8, 0);
-  const icons = (await models.boundingBox())!;
+  const icons = await boxOf(models);
   expect(icons.x + icons.width).toBeLessThanOrEqual(frame.x + frame.width);
 }), 60_000);
 
@@ -148,14 +148,14 @@ test("a tap on a task partly out of view opens it without moving the diagram", (
   const canvas = page.locator(".canvas");
   const task = judge(page).locator(".copy");
   await panTo(judge(page).locator(".name"));
-  const frame = (await canvas.boundingBox())!;
-  const box = (await task.boundingBox())!;
+  const frame = await boxOf(canvas);
+  const box = await boxOf(task);
   await page.mouse.move(frame.x + 40, frame.y + 20);
   await page.mouse.down();
   await page.mouse.move(frame.x + 40 + frame.x + frame.width - 60 - box.x, frame.y + 20, { steps: 4 });
   await page.mouse.up();
   const before = await viewportOf(canvas);
-  const shown = (await task.boundingBox())!;
+  const shown = await boxOf(task);
   expect(shown.x + shown.width).toBeGreaterThan(frame.x + frame.width + 40);
   await page.touchscreen.tap(shown.x + 30, shown.y + shown.height / 2);
   await page.waitForFunction(() => window.opened.length > 0);
@@ -172,11 +172,11 @@ test("an open tooltip stays in place when fullscreen widens the diagram", () => 
   const canvas = page.locator(".canvas");
   await panTo(models);
   await models.click();
-  await page.waitForFunction(node => node!.getBoundingClientRect().left >= 16, await hint.elementHandle());
+  await page.waitForFunction(node => node.getBoundingClientRect().left >= 16, await handleOf(hint));
   const place = async () => {
     await frames(page);
-    const frame = (await canvas.boundingBox())!;
-    const { x, y, width } = (await hint.boundingBox())!;
+    const frame = await boxOf(canvas);
+    const { x, y, width } = await boxOf(hint);
     return { left: Math.round(x - frame.x), top: Math.round(y - frame.y), width: Math.round(width), canvas: frame.width };
   };
   const { canvas: narrow, ...embedded } = await place();
@@ -197,7 +197,7 @@ test("a live snapshot changes the readings and nothing else", () => withDiagram(
   });
   const replaced = () => canvas.evaluate(element =>
     Array.from(element.querySelectorAll(".flow, .flow > .placed, .activity, .activity button, .wires"))
-      .filter(node => !("kept" in node)).map(node => node.getAttribute("class")));
+      .filter(node => !("kept" in node)).map(node => window.inPage.attribute(node, "class")));
   await judge(page).locator(".outcome").first().click();
   const traced = await canvas.locator(".wires > .traced").count();
   expect(traced).toBeGreaterThan(0);
@@ -210,7 +210,7 @@ test("a live snapshot changes the readings and nothing else", () => withDiagram(
   expect(await replaced()).toEqual([]);
   expect(await viewportOf(canvas)).toEqual(view);
   expect(await canvas.locator(".wires > .traced").count()).toBe(traced);
-  expect(await judge(page).locator(".kind").evaluate(node => (node.getRootNode() as ShadowRoot).activeElement === node)).toBe(true);
+  expect(await judge(page).locator(".kind").evaluate(node => node.matches(":focus"))).toBe(true);
 
   // A host can hide the page, such as while the app is in the background, and show the same diagram again.
   for (const display of ["none", "block"]) {
@@ -221,7 +221,7 @@ test("a live snapshot changes the readings and nothing else", () => withDiagram(
   expect(await viewportOf(canvas)).toEqual(view);
 
   // A press that began before the snapshot still counts, and opens the latest tasks.
-  const box = (await count.boundingBox())!;
+  const box = await boxOf(count);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.evaluate(() => window.showRunning(3));
@@ -243,5 +243,5 @@ test("a live snapshot changes the readings and nothing else", () => withDiagram(
   expect(await replaced()).toEqual(["wires"]);
   expect((await viewportOf(canvas)).scale).toBeCloseTo(view.scale, 2);
   await judge(page).locator(".comment").click();
-  expect(await page.evaluate(() => window.opened.at(-1))).toBe("step:judge");
+  expect(await page.evaluate(() => window.opened.slice(-1))).toEqual(["step:judge"]);
 }), 60_000);

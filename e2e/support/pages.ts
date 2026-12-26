@@ -1,9 +1,10 @@
 import { api } from "@jive-sh/server-client";
 import type { ConvexHttpClient } from "convex/browser";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import type { Page } from "playwright";
 import { inBrowser } from "./browser";
 import { seedOrganization, seedOrganizationWithServer } from "./localServer";
+import { getStored } from "./read";
 import { publishUsage, serveBillingFixture } from "./usage";
 import { createMachineKey, openMachineSignInRequest } from "./machine";
 
@@ -42,10 +43,9 @@ export const walkPages = Effect.fn(function* <R>(input: {
   const goto = (path: string) => inBrowser(`open ${path}`, () => page.goto(`${origin}${path}`));
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const shows = (text: string) => inBrowser(`show ${text}`, () => page.getByText(text, { exact: false }).first().waitFor());
-  const token = () => inBrowser("read the session", () => page.evaluate((key) => sessionStorage.getItem(key), SESSION_TOKEN_KEY));
-  const become = (session: string | null) => inBrowser("change the session", () => page.evaluate((value) => {
-    if (value.session === null) sessionStorage.removeItem(value.key); else sessionStorage.setItem(value.key, value.session);
-  }, { key: SESSION_TOKEN_KEY, session }));
+  const token = () => inBrowser("read the session", async () => Option.getOrThrow(await getStored(page, SESSION_TOKEN_KEY)));
+  const signOut = inBrowser("forget the session", () => page.evaluate((key) => sessionStorage.removeItem(key), SESSION_TOKEN_KEY));
+  const become = (session: string) => inBrowser("change the session", () => page.evaluate(({ key, value }) => sessionStorage.setItem(key, value), { key: SESSION_TOKEN_KEY, value: session }));
   const settle = Effect.sleep("1500 millis");
 
   yield* goto("/");
@@ -66,7 +66,7 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* goto("/login");
   yield* inBrowser("create an account", () => button("Create an account").click());
   yield* inBrowser("show this device", () => page.getByRole("group", { name: "This device", exact: true }).waitFor());
-  const session = (yield* token())!;
+  const session = yield* token();
   const key = yield* createMachineKey();
   const machineRequest = () => openMachineSignInRequest({ siteUrl: input.siteUrl, key, osName: "Layout MacBook Pro", previousSessionToken: session, executableNames: PROGRAMS });
   const openRequest = Effect.fn(function* (request: { readonly loginUrl: string }) {
@@ -77,7 +77,7 @@ export const walkPages = Effect.fn(function* <R>(input: {
 
   const untrusted = yield* machineRequest();
   for (const who of ["signed out", "signed in"] as const) {
-    yield* become(who === "signed in" ? session : null);
+    yield* who === "signed in" ? become(session) : signOut;
     yield* openRequest(untrusted);
     yield* each({ name: `approval, machine not trusted, ${who}`, required: [...APPROVAL, "⚠ Not trusted", "Trust this machine", "Nickname"] });
     yield* inBrowser("tick Trust this machine", () => page.getByRole("checkbox", { name: "Trust this machine" }).click());
@@ -94,10 +94,10 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* inBrowser("trust the machine", () => page.getByRole("checkbox", { name: "Trust this machine" }).click());
   yield* inBrowser("approve", () => button("Approve").click());
   yield* inBrowser("show this device", () => page.getByRole("group", { name: "This device", exact: true }).waitFor());
-  const signedIn = (yield* token())!;
+  const signedIn = yield* token();
   const trusted = yield* machineRequest();
   for (const who of ["signed out", "signed in"] as const) {
-    yield* become(who === "signed in" ? signedIn : null);
+    yield* who === "signed in" ? become(signedIn) : signOut;
     yield* openRequest(trusted);
     yield* each({ name: `approval, machine trusted, ${who}`, required: [...APPROVAL, "✓ Trusted"] });
   }
@@ -142,8 +142,7 @@ export const walkPages = Effect.fn(function* <R>(input: {
   if (!input.tabs) return;
 
   const run = crypto.randomUUID().slice(0, 8);
-  const organizationAccount = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: signedIn }));
-  const username = organizationAccount!.username;
+  const { username } = yield* Effect.promise(async () => Option.getOrThrow(Option.fromNullOr(await server.query(api.accounts.me, { sessionToken: signedIn }))));
   const names = { plain: `l-plain-${run}`, managed: `l-managed-${run}`, hosted: `l-hosted-${run}` };
   yield* seedOrganization({ username, organizationName: names.plain, repository: { repositoryId: `${Date.now()}`, repositoryOwnerId: "920000", owner: "e2e-owner", name: "e2e-repository" } });
   const billingFixture = { status: "measured", seedStatus: "complete", metrics: EVERY_METRIC } as const;

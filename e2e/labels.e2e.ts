@@ -1,11 +1,13 @@
-import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
+import { convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import { chromium, devices, webkit, type Page } from "playwright";
+import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser } from "./support/browser";
 import { chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
-import { installFixtureSocket } from "./support/fixtureSocket";
+import { pageTools } from "./support/bundle";
+import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 
 const organization = "an-organization-with-a-long-name-that-still-fits-the-selector";
@@ -18,32 +20,33 @@ const now = Date.now();
 
 async function auditText(page: Page, label: string) {
   const cropped = await page.evaluate(() => {
+    const { all } = window.inPage;
     const labels: string[] = [];
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-      const node = walker.currentNode;
-      const text = node.textContent?.trim();
-      const parent = node.parentElement;
-      if (!text || !parent || parent.closest("script,style,[hidden],[aria-hidden=true]")) continue;
+    /** Every text of the page with the element that holds it. */
+    const texts = all(Element, "*").flatMap((parent) => Array.from(parent.childNodes).filter((child) => child instanceof Text).map((node) => ({ node, parent, text: node.data.trim() })));
+    for (const { node, parent, text } of texts) {
+      if (text === "" || parent.matches(":is(script, style, [hidden], [aria-hidden=true]), :is(script, style, [hidden], [aria-hidden=true]) *")) continue;
       if (getComputedStyle(parent).visibility !== "visible") continue;
       const range = new Range();
       range.selectNodeContents(node);
       const rects = Array.from(range.getClientRects()).filter(({ width, height }) => width > 0 && height > 0);
       if (rects.length === 0) continue;
-      const control = parent.closest("button,[role=button],[role=tab],[role=radio],[role=checkbox],[role=switch]");
+      const around = all(Element, "*").filter((element) => element.contains(parent));
+      /** The control the text belongs to, if it belongs to one. */
+      const control = around.filter((element) => element.matches("button,[role=button],[role=tab],[role=radio],[role=checkbox],[role=switch]")).slice(-1);
       let left = 0;
       let right = innerWidth;
       let top = -Infinity;
       let bottom = Infinity;
-      for (let element: HTMLElement | null = parent; element; element = element.parentElement) {
+      for (const element of around) {
         const style = getComputedStyle(element);
         if (style.display === "inline" || style.display === "contents") continue;
         const area = element.getBoundingClientRect();
-        if (element === control || style.overflowX === "hidden" || style.overflowX === "clip") {
+        if (control.includes(element) || style.overflowX === "hidden" || style.overflowX === "clip") {
           left = Math.max(left, area.left);
           right = Math.min(right, area.right);
         }
-        if (element === control || style.overflowY === "clip") {
+        if (control.includes(element) || style.overflowY === "clip") {
           top = Math.max(top, area.top);
           bottom = Math.min(bottom, area.bottom);
         }
@@ -65,7 +68,7 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
     yield* inBrowser("read the text on all app screens with a phone viewport", async () => {
       const context = await browser.newContext({ ...devices["iPhone 15"], viewport: { width, height: 915 }, deviceScaleFactor: 1 });
       const page = await context.newPage();
-      await page.addInitScript(installFixtureSocket, { origin: convexUrl });
+      await page.addInitScript({ content: `${await pageTools()}\nwindow.inPage.installFixtureSocket(${JSON.stringify({ origin: convexUrl })});` });
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
       mkdirSync(".e2e/layout", { recursive: true });
@@ -80,17 +83,8 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
       const text = (label: string) => page.getByText(label, { exact: true }).first();
       const button = (label: string) => page.getByRole("button", { name: label, exact: true });
 
-      await page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const data = request.postDataJSON() as { path?: string; args?: Array<{ requestId?: string; kind?: string }> } | null;
-        const path = data?.path?.replace(".js:", ":");
-        if (offline && path === "accounts:me") return await route.abort();
+      await playServers(page, { origin, answer: async ({ name: called, args }) => {
+        if (offline && called === "accounts:me") return UNREACHABLE;
         const answers: Record<string, unknown> = {
           "sessions:renew": { username: "test-account", sessionExpiresAt: now + 120_000 },
           "accounts:me": { username: "test-account", createdAt: 0, passkeys: [] },
@@ -101,22 +95,21 @@ test.each(widths)("every screen fits its labels at %i px", async (width) => {
           "keychain:list": { sshPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestingKeyTextForLabelLayout example", passkeys: [passkey, { ...passkey, passkeyId: "second", name: "A second passkey", usedByThisDevice: false }] },
           "organizations:list": [{ name: organization, codeRepositories: [repository], convexServer: { hosting: "managed", url: convexUrl } }],
           "organizations:accessToken": { token: "fixture-org-access", expiresAt: now + 120_000 },
-          "connectors:groups": fixtureGitHubGroup({ connected: true, owner: true, account: "test-account", repositories: ["jive-sh/sample-repository"] }),
-          "packageIndex:list": data?.args?.[0]?.kind === "workflow" ? [{ name: workflow, kind: "workflow", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + workflow }] : publicIndex(data?.args?.[0]?.kind),
+          "connectors:groups": fixtureGitHubGroup({ maybeConnected: Option.some({ account: "test-account", repositories: ["jive-sh/sample-repository"] }), owner: true }),
+          "packageIndex:list": args.kind === "workflow" ? [{ name: workflow, kind: "workflow", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + workflow }] : publicIndex(args.kind),
           "connections:connectable": { organizations: [organization] },
-          "workflowView:list": [{ name: "An installed workflow", usesAgents: false, usesCode: true, registered: null }],
+          "workflowView:list": [{ name: "An installed workflow", usesAgents: false, usesCode: true, registered: ABSENT }],
           "workflowView:workflowPause": false,
-          "workflowView:spendingLimit": null,
+          "workflowView:spendingLimit": ABSENT,
           "organizations:billingSnapshot": { hosting: "managed", usage: { status: "measured", complete: true, monthEndsAt: now, lines: [{ label: "Query and mutation compute", unit: "GB-hours", value: 123456 }, { label: "Data egress", unit: "GB", value: 0 }], prices: { plan: "Professional", readOn: "2026-12-02", url: "https://www.convex.dev/pricing" } } },
           "organizationMemberships:list": { role: "owner", users: [{ username: "test-account", role: "owner", you: true }, { username: longMember, role: "member", you: false }] },
           "workflows:list": [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }],
           "feedback:listPosts": { page: [], isDone: true, continueCursor: "" },
-          "signInRequests:describe": data?.args?.[0]?.requestId === "expired" ? null : { status: "pending", expiresAt: now + 60_000, callers: [{ programs: ["jive login"] }], machine: { name: "Layout laptop", keyName: "fixture-machine-key", trusted: false } },
-          "signInRequests:refuse": null,
+          "signInRequests:describe": args.requestId === "expired" ? ABSENT : { status: "pending", expiresAt: now + 60_000, callers: [{ programs: ["jive login"] }], machine: { name: "Layout laptop", keyName: "fixture-machine-key", trusted: false } },
+          "signInRequests:refuse": ABSENT,
         };
-        if (!path || !(path in answers)) return await route.abort();
-        await route.fulfill({ status: 200, headers, json: { status: "success", value: answers[path], logLines: [] } });
-      });
+        return called in answers ? answers[called] : UNREACHABLE;
+      } });
 
       await page.goto(origin);
       await button("Create an account").waitFor();

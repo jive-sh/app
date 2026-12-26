@@ -1,9 +1,10 @@
 import { deployment } from "@jive-sh/server-client";
 import type { MeasuredUsage } from "../../src/organizationReads";
-import { Deferred, Effect, Stream } from "effect";
+import { Array as Arr, Deferred, Effect, Exit, Option, pipe, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { isAnonymous, readDeployment } from "./localDeployment";
 import { localConvexEnvironment, runToCompletion } from "./process";
 
 /**
@@ -18,8 +19,22 @@ const SERVER_DIR = resolve(SCRATCH_DIR, "server");
 
 /** The fake Management API's team, and what it was asked: each project created with the deployments in it. */
 export const FAKE_TEAM = 4242;
-export const fakeProjects = new Map<string, { readonly id: number; readonly deployments: Array<{ readonly name: string; readonly deploymentType: string; readonly deploymentUrl: string; readonly kind: string; readonly region: string; readonly reference: string; readonly isDefault: boolean }> }>();
+const NewDeployment = Schema.Struct({ type: Schema.String, region: Schema.String, reference: Schema.String, isDefault: Schema.optionalKey(Schema.Boolean) });
+interface FakeDeployment extends Pick<typeof NewDeployment.Type, "region" | "reference"> {
+  readonly name: string;
+  readonly deploymentType: string;
+  readonly deploymentUrl: string;
+  readonly kind: string;
+  readonly isDefault: boolean;
+}
+export const fakeProjects = new Map<string, { readonly id: number; readonly deployments: Array<FakeDeployment> }>();
 const FAKE_TEAM_TOKEN = "fake-team-token";
+const readNewProject = Schema.decodeUnknownSync(Schema.Struct({ projectName: Schema.String }));
+const readNewDeployment = Schema.decodeUnknownSync(NewDeployment);
+/** The part of an address a pattern captures, none for another address. */
+const getPart = (pathname: string, pattern: RegExp): Option.Option<string> =>
+  pipe(Option.fromNullOr(pattern.exec(pathname)), Option.flatMap(([, ...parts]) => Arr.head(parts)));
+const unknownPage = () => new Response("null", { status: 404 });
 
 /** Convex's Management API as `organizations:create` calls it, on this machine: no test creates anything in Convex. */
 const serveFakeManagementApi = Effect.acquireRelease(
@@ -27,32 +42,30 @@ const serveFakeManagementApi = Effect.acquireRelease(
     port: 0,
     hostname: "127.0.0.1",
     async fetch(request) {
-      if (request.headers.get("authorization") !== `Bearer ${FAKE_TEAM_TOKEN}`) return new Response("", { status: 401 });
+      if (!Option.contains(Option.fromNullOr(request.headers.get("authorization")), `Bearer ${FAKE_TEAM_TOKEN}`)) return new Response("", { status: 401 });
       const { pathname } = new URL(request.url);
-      const body = request.method === "POST" ? await request.json() as { projectName?: string; type?: string; region?: string; reference?: string; isDefault?: boolean } : {};
-      const byId = (id: string) => [...fakeProjects.values()].find((project) => project.id === Number(id));
+      const deploymentsOf = (id: string) => Option.map(Arr.findFirst(fakeProjects.values(), (project) => project.id === Number(id)), ({ deployments }) => deployments);
       if (pathname === "/token_details") return Response.json({ type: "teamToken", teamId: FAKE_TEAM });
-      const created = /^\/teams\/4242\/create_project$/.test(pathname);
-      const found = /^\/teams\/4242\/projects\/([^/]+)$/.exec(pathname);
-      const listed = /^\/projects\/(\d+)\/list_deployments$/.exec(pathname);
-      const deployed = /^\/projects\/(\d+)\/create_deployment$/.exec(pathname);
-      if (created) {
-        const project = { id: 1000 + fakeProjects.size, deployments: [] };
-        fakeProjects.set(body["projectName"]!, project);
-        return Response.json({ id: project.id, slug: body["projectName"] });
+      if (pathname === "/teams/4242/create_project") {
+        const { projectName: slug } = readNewProject(await request.json());
+        const id = 1000 + fakeProjects.size;
+        fakeProjects.set(slug, { id, deployments: [] });
+        return Response.json({ id, slug });
       }
-      if (found !== null) {
-        const slug = decodeURIComponent(found[1]!);
-        const project = fakeProjects.get(slug);
-        return project === undefined ? new Response("null", { status: 404 }) : Response.json({ id: project.id, slug });
+      const maybeSlug = Option.map(getPart(pathname, /^\/teams\/4242\/projects\/([^/]+)$/), decodeURIComponent);
+      if (Option.isSome(maybeSlug)) {
+        const slug = maybeSlug.value;
+        return Option.match(Option.fromUndefinedOr(fakeProjects.get(slug)), { onNone: unknownPage, onSome: ({ id }) => Response.json({ id, slug }) });
       }
-      if (listed !== null) return Response.json(byId(listed[1]!)?.deployments ?? []);
-      if (deployed !== null) {
-        const deployment = { name: `fake-otter-${deployed[1]}`, deploymentType: body["type"]!, deploymentUrl: `https://fake-otter-${deployed[1]}.convex.cloud`, kind: "cloud", region: body["region"]!, reference: body.reference!, isDefault: body.isDefault === true };
-        byId(deployed[1]!)!.deployments.push(deployment);
-        return Response.json(deployment);
-      }
-      return new Response("null", { status: 404 });
+      const maybeListed = getPart(pathname, /^\/projects\/(\d+)\/list_deployments$/);
+      if (Option.isSome(maybeListed)) return Response.json(Option.getOrElse(deploymentsOf(maybeListed.value), () => []));
+      const maybeDeployed = getPart(pathname, /^\/projects\/(\d+)\/create_deployment$/);
+      if (Option.isNone(maybeDeployed)) return unknownPage();
+      const name = "fake-otter-" + maybeDeployed.value;
+      const { type, region, reference, isDefault = false } = readNewDeployment(await request.json());
+      const deployment = { name, deploymentType: type, deploymentUrl: `https://${name}.convex.cloud`, kind: "cloud", region, reference, isDefault };
+      Option.getOrThrow(deploymentsOf(maybeDeployed.value)).push(deployment);
+      return Response.json(deployment);
     },
   })),
   (fake) => Effect.promise(() => fake.stop(true)),
@@ -79,13 +92,11 @@ const checkOutServerSource = Effect.fn(function* () {
  * elsewhere.
  */
 function localDeploymentUrls(): Effect.Effect<LocalServer, string> {
-  const envLocal = readFileSync(resolve(SERVER_DIR, ".env.local"), "utf8");
-  const deploymentName = envLocal.match(/^CONVEX_DEPLOYMENT=(.*)$/m)?.[1]?.trim() ?? "(none)";
-  const url = envLocal.match(/^CONVEX_URL=(.*)$/m)?.[1]?.trim() ?? "(none)";
-  const siteUrl = envLocal.match(/^CONVEX_SITE_URL=(.*)$/m)?.[1]?.trim() ?? "(none)";
-  return deploymentName.startsWith("anonymous:") && url.startsWith("http://127.0.0.1:") && siteUrl.startsWith("http://127.0.0.1:")
+  const named = readDeployment(SERVER_DIR);
+  const { name, url, siteUrl } = named;
+  return isAnonymous(named) && siteUrl.startsWith("http://127.0.0.1:")
     ? Effect.succeed({ url, siteUrl })
-    : Effect.fail(`refusing to run against ${deploymentName} at ${url} and ${siteUrl}: this test only acts on an anonymous local deployment`);
+    : Effect.fail(`refusing to run against ${name} at ${url} and ${siteUrl}: this test only acts on an anonymous local deployment`);
 }
 
 /** A JWKS of one fresh RS256 key as a data URI: the server refuses to push while `GITHUB_ACTIONS_JWKS` is unset. */
@@ -117,10 +128,10 @@ export const startLocalServer = Effect.fn(function* (input: { readonly websiteDo
   );
   const managementApi = yield* serveFakeManagementApi;
   const environment = {
-    CONVEX_MANAGEMENT_API_URL: `http://127.0.0.1:${managementApi.port}`,
+    CONVEX_MANAGEMENT_API_URL: managementApi.url.origin,
     CONVEX_TEAM_ACCESS_TOKEN: FAKE_TEAM_TOKEN,
     CONVEX_TEAM_ID: String(FAKE_TEAM),
-    IP_LOCATION_URL: `http://127.0.0.1:${ipLocation.port}`,
+    IP_LOCATION_URL: ipLocation.url.origin,
     GITHUB_ACTIONS_JWKS: yield* githubActionsJwks(),
     WEBSITE_DOMAIN: input.websiteDomain,
     CONNECTION_KEY: `1:${btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))}`,
@@ -140,7 +151,7 @@ export const startLocalServer = Effect.fn(function* (input: { readonly websiteDo
   let printed = "";
   yield* Effect.forkScoped(Stream.runForEach(Stream.decodeText(devServer.all), (chunk) => {
     printed += chunk;
-    return /Convex functions ready/.test(printed) ? Deferred.succeed(ready, undefined) : Effect.void;
+    return /Convex functions ready/.test(printed) ? Deferred.done(ready, Exit.void) : Effect.void;
   }));
   yield* Effect.timeoutOrElse(Deferred.await(ready), {
     duration: "4 minutes",
@@ -149,6 +160,10 @@ export const startLocalServer = Effect.fn(function* (input: { readonly websiteDo
   return yield* localDeploymentUrls();
 });
 
+/** The JSON among the lines a command prints, from the first of one bracket to the last of the other. */
+const printedJson = (printed: string, [open, close]: readonly [string, string]): string => printed.slice(printed.indexOf(open), printed.lastIndexOf(close) + 1);
+const readCreated = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ organizationId: Schema.String })));
+
 /**
  * Registers an organization and one GitHub repository on the local backend the way a deploy's after-deploy step does
  * (`seed:organizationWithRepository`), for the Organizations tab to show.
@@ -156,31 +171,32 @@ export const startLocalServer = Effect.fn(function* (input: { readonly websiteDo
 export const seedOrganization = Effect.fn(function* (input: { readonly username: string; readonly organizationName: string; readonly repository: { readonly repositoryId: string; readonly repositoryOwnerId: string; readonly owner: string; readonly name: string } }) {
   const { username, ...seed } = input;
   const printed = yield* runToCompletion({ command: "bunx", args: ["convex", "run", "seed:organizationWithRepository", JSON.stringify(seed)], cwd: SERVER_DIR });
-  const { organizationId } = JSON.parse(printed.slice(printed.indexOf("{"), printed.lastIndexOf("}") + 1));
+  const { organizationId } = readCreated(printedJson(printed, ["{", "}"]));
   const accountId = yield* fixtureAccountId(username);
   yield* runToCompletion({ command: "bunx", args: ["convex", "run", "organizationMemberships:set", JSON.stringify({ organizationId, accountId, role: "owner" })], cwd: SERVER_DIR });
 });
 
-interface AccountRow {
-  readonly _id: string;
-  /** What it was given at sign-up. */
-  readonly username: string;
-  readonly chosenUsername?: string;
-}
+/** `username` is what an account was given at sign-up. The columns the test doesn't know are kept, since it writes rows back. */
+const AccountRow = Schema.StructWithRest(
+  Schema.Struct({ _id: Schema.String, username: Schema.String, chosenUsername: Schema.optionalKey(Schema.String) }),
+  [Schema.Record(Schema.String, Schema.Unknown)],
+);
+type AccountRow = typeof AccountRow.Type;
+const readAccounts = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(AccountRow)));
 
 /** What the server shows an account as. */
-const shownAs = (row: AccountRow): string => row.chosenUsername ?? row.username;
+const shownAs = (row: AccountRow): string => Option.getOrElse(Option.fromUndefinedOr(row.chosenUsername), () => row.username);
 
 /** Every row of the local backend's `accounts` table, oldest first. */
 const accountRows = Effect.fn(function* () {
   const printed = yield* runToCompletion({ command: "bunx", args: ["convex", "data", "accounts", "--format", "jsonArray", "--order", "asc", "--limit", "1000"], cwd: SERVER_DIR });
-  return JSON.parse(printed.slice(printed.indexOf("["), printed.lastIndexOf("]") + 1)) as ReadonlyArray<AccountRow>;
+  return readAccounts(printedJson(printed, ["[", "]"]));
 });
 
 const fixtureAccountId = Effect.fn(function* (username: string) {
-  const account = (yield* accountRows()).find((row) => shownAs(row) === username);
-  if (account === undefined) return yield* Effect.fail("Fixture account missing");
-  return account._id;
+  const maybeAccount = Arr.findFirst(yield* accountRows(), (row) => shownAs(row) === username);
+  if (Option.isNone(maybeAccount)) return yield* Effect.fail("no account named " + username);
+  return maybeAccount.value._id;
 });
 
 /** An organization with its Convex server, as `organizations:create` records one, without calling Convex. */
@@ -192,10 +208,9 @@ export const seedOrganizationWithServer = Effect.fn(function* (input: { readonly
 
 /** Gives an account on the local backend a second passkey, which nothing here can use, for one to be removed. */
 export const addPasskeyRow = Effect.fn(function* (input: { readonly username: string }) {
-  const account = (yield* accountRows()).find((row) => shownAs(row) === input.username);
-  if (account === undefined) return yield* Effect.fail(`no account named ${input.username}`);
+  const accountId = yield* fixtureAccountId(input.username);
   const file = resolve(SCRATCH_DIR, "passkeys.jsonl");
-  yield* Effect.promise(() => Bun.write(file, JSON.stringify({ accountId: account._id, credentialId: `e2e-${crypto.randomUUID()}`, publicKey: "pQECAyYgASFYIA", createdAt: Date.now(), name: "Old phone" })));
+  yield* Effect.promise(() => Bun.write(file, JSON.stringify({ accountId, credentialId: `e2e-${crypto.randomUUID()}`, publicKey: "pQECAyYgASFYIA", createdAt: Date.now(), name: "Old phone" })));
   yield* runToCompletion({ command: "bunx", args: ["convex", "import", "--table", "passkeys", "--append", "--yes", "--format", "jsonLines", file], cwd: SERVER_DIR });
 });
 
@@ -214,6 +229,12 @@ export const grantPlatformAdmin = Effect.fn(function* (input: { readonly usernam
 type OrganizationSample =
   | { readonly kind: "billing"; readonly value: MeasuredUsage | { readonly status: "unavailable" } };
 
+const readOrganizations = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({
+  _id: Schema.String,
+  name: Schema.String,
+  convexServer: Schema.optionalKey(Schema.Struct({ hosting: Schema.String, url: Schema.String, team: Schema.optionalKey(Schema.Number) })),
+}))));
+
 /** Deliver a provider sample to the same anonymous backend the browser subscribes to. */
 export const publishOrganizationSample = Effect.fn(function* ({ name, sample }: {
   readonly name: string;
@@ -221,21 +242,17 @@ export const publishOrganizationSample = Effect.fn(function* ({ name, sample }: 
 }) {
   yield* localDeploymentUrls();
   const printed = yield* runToCompletion({ command: "bunx", args: ["convex", "data", "organizations", "--format", "jsonArray", "--limit", "1000"], cwd: SERVER_DIR });
-  const rows = JSON.parse(printed.slice(printed.indexOf("["), printed.lastIndexOf("]") + 1)) as ReadonlyArray<{
-    readonly _id: string;
-    readonly name: string;
-    readonly convexServer?: { readonly hosting: string; readonly url: string; readonly team?: number };
-  }>;
-  const organization = rows.find((row) => row.name === name);
-  const target = organization?.convexServer;
-  if (organization === undefined || target?.hosting !== "managed" || target.team === undefined) {
-    return yield* Effect.fail("Managed snapshot fixture missing for " + name);
-  }
+  const maybeTarget = pipe(
+    Arr.findFirst(readOrganizations(printedJson(printed, ["[", "]"])), (row) => row.name === name),
+    Option.flatMap((row) => Option.map(Option.fromUndefinedOr(row.convexServer), (server) => ({ organizationId: row._id, server }))),
+    Option.filter(({ server }) => server.hosting === "managed"),
+    Option.flatMap(({ organizationId, server }) => Option.map(Option.fromUndefinedOr(server.team), (team) => ({ organizationId, target: { url: server.url, team } }))),
+  );
+  if (Option.isNone(maybeTarget)) return yield* Effect.fail("Managed snapshot fixture missing for " + name);
 
   const sampledAt = Date.now();
   const date = new Date(sampledAt);
   const month = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
-  const reading = { ...sample, organizationId: organization._id, target: { url: target.url, team: target.team }, sampledAt,
-    ...(sample.kind === "billing" ? { month } : {}) };
+  const reading = { ...sample, ...maybeTarget.value, sampledAt, month };
   yield* runToCompletion({ command: "bunx", args: ["convex", "run", "organizationSnapshots:publish", JSON.stringify({ reading })], cwd: SERVER_DIR });
 });

@@ -1,11 +1,13 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import type { InstalledWorkflowAnswer } from "../src/organizationWorkflowView";
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../src/organizationDependencyAdd";
+import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
+import { accountReaching, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
+import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 
 const name = "fixture-organization";
@@ -26,6 +28,8 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
     });
     const deadline = Date.now() + 90_000;
     let connected = false;
+    /** What a resource of the example workflow is bound to once GitHub is connected. */
+    const bindingTo = (repository: string) => connected ? { connectionId: "fixture-connection", resourceId: "repo:" + repository, resourceName: repository } : ABSENT;
     const folder = ".e2e/layout";
     mkdirSync(folder, { recursive: true });
     const shot = async (frame: string) => {
@@ -36,18 +40,9 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
       await page.setViewportSize({ width, height: width === 360 ? 640 : 915 });
       await page.emulateMedia({ colorScheme: scheme });
       await page.addInitScript(() => sessionStorage.setItem("jive.session.token", "workflow-setup-fixture"));
-      await page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON();
-        const args = body?.args?.[0];
+      await playServers(page, { origin, answer: async ({ name: called, args }) => {
         let value: unknown;
-        switch (body?.path?.replace(".js:", ":")) {
+        switch (called) {
           case "sessions:renew": value = { username: "fixture-user", sessionExpiresAt: deadline }; break;
           case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
           case "accounts:preferences": value = { appearance: "system", tabStyle: style }; break;
@@ -61,7 +56,7 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
               binding: { connection: "fixture-connection", provider: "git-host", type: "repository", instance: "repo:org/primary" },
             }] : [];
             break;
-          case "workflowView:workflow": value = null; break;
+          case "workflowView:workflow": value = ABSENT; break;
           case "proposals:list": value = []; break;
           case "workflowComments:list": value = []; break;
           case "dependencies:installAvailability":
@@ -72,22 +67,22 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
               name: packageName, npmUrl: "https://www.npmjs.com/package/" + packageName, version: "1.0.0", status: "ready",
               workflows: [{ name: "Example", resources: [{
                 name: "source", provider: "git-host", type: "repository", connectorPresent: connected,
-                binding: connected ? { connectionId: "fixture-connection", resourceId: "repo:org/primary", resourceName: "org/primary" } : null,
+                binding: bindingTo("org/primary"),
               }, {
                 name: "site", provider: "git-host", type: "repository", connectorPresent: connected,
-                binding: connected ? { connectionId: "fixture-connection", resourceId: "repo:org/alternate", resourceName: "org/alternate" } : null,
+                binding: bindingTo("org/alternate"),
               }] }],
             }] };
             break;
           case "organizations:connectorGroups": case "connectors:groups": {
-            const groups = fixtureGitHubGroup({ connected, owner: true, repositories: ["org/primary", "org/alternate"] });
+            const groups = fixtureGitHubGroup({ maybeConnected: Option.filter(accountReaching("org/primary", "org/alternate"), () => connected), owner: true });
             value = { ...groups, categories: groups.categories.map((group) => ({
               ...group, connectors: group.connectors.map((connector) => ({ ...connector, mount: "github" })),
             })) };
             break;
           }
           case "packageIndex:list":
-            value = args?.kind === "workflow" ? [{ name: packageName, kind: "workflow", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + packageName }] : publicIndex(args?.kind);
+            value = args.kind === "workflow" ? [{ name: packageName, kind: "workflow", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + packageName }] : publicIndex(args.kind);
             break;
           case "connections:start": case "connectors:startSignIn":
             value = { status: "waiting", requestId: "fixture-request", step: {
@@ -98,10 +93,10 @@ test.each(views)("workflow picker on a $width px phone", async ({ width, scheme,
             connected = true;
             value = { status: "completed", step: { kind: "done", connectionId: "fixture-connection" } };
             break;
-          default: return await route.abort();
+          default: return UNREACHABLE;
         }
-        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-      });
+        return value;
+      } });
     });
 
     yield* inBrowser("select an installed workflow", async () => {

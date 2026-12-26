@@ -1,10 +1,11 @@
 import { BunServices } from "@effect/platform-bun";
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Array as Arr, Effect } from "effect";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { startLocalServer } from "./support/localServer";
 import { serveWebsite } from "./support/website";
+import { getStored } from "./support/read";
 
 const deliveryTimeout = 5_000;
 const tokenKey = "jive.session.token";
@@ -25,9 +26,8 @@ test("one account receives theme, device name and feedback vote changes in anoth
       await second.page.goto(website.origin);
       await second.page.getByRole("button", { name: "Sign in", exact: true }).click();
       await second.page.getByRole("tab", { name: "Preferences", exact: true }).click();
-      const tokens = await Promise.all([first.page, second.page].map((page) =>
-        page.evaluate((key) => sessionStorage.getItem(key), tokenKey)));
-      expect(tokens.every((token) => token !== null) && tokens[0] !== tokens[1]).toBe(true);
+      const tokens = Arr.getSomes([await getStored(first.page, tokenKey), await getStored(second.page, tokenKey)]);
+      expect(new Set(tokens).size).toBe(2);
     });
     yield* inBrowser("receive the saved theme without reloading or focusing the other browser", async () => {
       await second.page.getByRole("radio", { name: "Ink", exact: true, checked: true }).waitFor();

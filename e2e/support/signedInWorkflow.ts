@@ -1,10 +1,12 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { activityOfGraph, activityRuntime } from "@jive-sh/workflow-platform";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import type { Page } from "playwright";
 import { today } from "../../src/reviews/skillRefinement";
+import { ABSENT } from "../../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./browser";
 import { setForeground } from "./foreground";
+import { getPostedCall, textArg, type PostedCall } from "./postedCall";
 import { serveWebsite } from "./website";
 
 export const TOKEN = "jive.session.token";
@@ -52,11 +54,13 @@ export const openSignedIn = Effect.fn(function* (path: string) {
   };
 
   const budgets = { agents: { inUse: 0, limit: 0 }, cpu: { inUse: 0, limit: 0 } };
-  const answer = (name: string, args: { sessionToken?: string; asOf?: number } | undefined): unknown => {
-    switch (name) {
-      case "sessions:renew": return server.sessionEnded ? null : { username: args?.sessionToken, sessionExpiresAt: Date.now() + 3_600_000 };
-      case "sessions:signOut": return null;
-      case "accounts:me": return server.sessionEnded ? null : { username: args?.sessionToken, createdAt: 0, passkeys: [] };
+  /** What a server answers a function it has. */
+  const answer = (call: PostedCall): unknown => {
+    const username = textArg(call, "sessionToken");
+    switch (call.name) {
+      case "sessions:renew": return server.sessionEnded ? ABSENT : { username, sessionExpiresAt: Date.now() + 3_600_000 };
+      case "sessions:signOut": return ABSENT;
+      case "accounts:me": return server.sessionEnded ? ABSENT : { username, createdAt: 0, passkeys: [] };
       case "accounts:preferences": return { appearance: "light", tabStyle: "flat" };
       case "linkedDevices:list": return { activeWithinMs: 300_000, devices: [] };
       case "organizations:list": return server.leftOrganization ? [] : [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
@@ -68,20 +72,21 @@ export const openSignedIn = Effect.fn(function* (path: string) {
         registered: { version: "v1", queued: server.waiting, inSteps: 0, ends: [], budgets } }];
       case "workflowView:workflow": return { graph: today, version: "v1" };
       case "workflowView:activityRuntime": return activityRuntime({
-        asOf: args?.asOf ?? Date.now(), workflow: activityOfGraph(today), running: [], queued: [], arrivals: [], attempts: [], completions: [],
+        asOf: typeof call.args["asOf"] === "number" ? call.args["asOf"] : Date.now(), workflow: activityOfGraph(today), running: [], queued: [], arrivals: [], attempts: [], completions: [],
       }, { metrics: "finished" });
       case "workflowView:counts": return { lines: [], steps: [], ends: [], budgets };
       case "workflowView:workflowPause": return false;
-      case "workflowView:spendingLimit": return { limit: null, reading: null, failedSince: null, holds: false };
+      case "workflowView:spendingLimit": return { limit: ABSENT, reading: ABSENT, failedSince: ABSENT, holds: false };
       case "workflowView:stepRuns": return { page: [], isDone: true, continueCursor: "" };
       case "workflowView:stepStats": return { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, perTask: { wallSeconds: { median: 0 } } };
       case "signInRequests:describe": return { status: "pending", expiresAt: Date.now() + 60_000, callers: [] };
       case "auth:signInOptions": return { options: { challenge: "Zml4dHVyZQ", rpId: "localhost", userVerification: "required" } };
       case "auth:signIn": return { sessionToken: "second-account", expiresAt: Date.now() + 3_600_000 };
       case "workflows:requirements": case "proposals:list": case "workflowComments:list": return [];
-      default: return undefined;
+      default: throw new Error("No answer to " + call.name);
     }
   };
+  const getAnswer = Option.liftThrowable(answer);
   /** Read from an organization's own server, which sees no one without an access token. */
   const ofOrganizationServer = (name: string) => /^(connectors|workflowView|workflows|proposals|workflowComments):/.test(name);
 
@@ -95,10 +100,12 @@ export const openSignedIn = Effect.fn(function* (path: string) {
       const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
       if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
       if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-      const body = request.postDataJSON();
-      const name: string = body?.path?.replace(".js:", ":") ?? "";
-      const call = { name, subscription: request.headers()["x-jive-fixture-subscription"] === "true" };
-      for (const held of [...holds].filter(({ matches }) => matches(call))) {
+      const maybeCall = getPostedCall(request);
+      if (Option.isNone(maybeCall)) return await route.abort();
+      const call = maybeCall.value;
+      const { name } = call;
+      const sent = request.headers();
+      for (const held of [...holds].filter(({ matches }) => matches({ name, subscription: "x-jive-fixture-subscription" in sent }))) {
         held.ask();
         await held.released;
       }
@@ -109,10 +116,10 @@ export const openSignedIn = Effect.fn(function* (path: string) {
       const refuse = (reason: string) => route.fulfill({ status: 200, headers, json: { status: "error", errorData: reason, errorMessage: reason, logLines: [] } });
       if (server.sessionEnded && name === "organizations:list") return await refuse(SESSION_ENDED);
       if ((server.refusesOrganization || server.leftOrganization) && name === "organizations:accessToken") return await refuse(NOT_A_MEMBER);
-      if (ofOrganizationServer(name) && request.headers()["x-jive-fixture-token"] === undefined) return await refuse("Not a member");
-      const value = answer(name, body?.args?.[0]);
-      if (value === undefined) return await route.abort();
-      await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
+      if (ofOrganizationServer(name) && !("x-jive-fixture-token" in sent)) return await refuse("Not a member");
+      const maybeValue = getAnswer(call);
+      if (Option.isNone(maybeValue)) return await route.abort();
+      await route.fulfill({ status: 200, headers, json: { status: "success", value: maybeValue.value, logLines: [] } });
     });
     await page.goto(origin);
     await page.evaluate((key) => sessionStorage.setItem(key, "first-account"), TOKEN);
@@ -133,7 +140,7 @@ export const openSignedIn = Effect.fn(function* (path: string) {
       await connection("drop");
     },
     /** What reached the organization's server without a valid token. */
-    untrustedMessages: () => page.evaluate(() => Reflect.get(window, "fixtureUntrusted") as string[]),
+    untrustedMessages: () => page.evaluate((): ReadonlyArray<string> => window.fixtureUntrusted),
   };
 });
 
@@ -152,23 +159,25 @@ const PAGE = `[role="group"][aria-label="Workflow ${today.name}"]`;
 
 /** Marks the workflow's page, its diagram and the drawing in it, so a later read tells whether they are still the same elements. */
 export const markPage = (page: Page) => page.evaluate((selector) => {
-  const host = document.querySelector(".jive-activity")!;
-  const root = [...host.querySelectorAll("*")].map(child => child.shadowRoot).find(shadow => shadow !== null)!;
-  for (const element of [document.querySelector(selector)!, host, root.querySelector(".flow:not(.measuring)")!]) Object.assign(element, { opened: true });
+  const { Arr, Option, pick, shadowsIn } = window.inPage;
+  const host = pick(Element, ".jive-activity");
+  const root = Option.getOrThrow(Arr.head(shadowsIn(host)));
+  for (const element of [pick(Element, selector), host, pick(Element, ".flow:not(.measuring)", root)]) Object.assign(element, { opened: true });
 }, PAGE);
 
 /** What the person sees, and which of the marked elements are still there. */
 export const readPage = (page: Page) => page.evaluate((selector) => {
-  const opened = (element: Element | null | undefined) => (element as (Element & { opened?: boolean }) | null | undefined)?.opened === true;
-  const host = document.querySelector(".jive-activity");
-  const root = [...host?.querySelectorAll("*") ?? []].map(child => child.shadowRoot).find(shadow => shadow !== null);
-  const box = root?.querySelector(".canvas")?.getBoundingClientRect();
+  const { all, shadowsIn } = window.inPage;
+  const isOpened = (element: Element) => Reflect.get(element, "opened") === true;
+  /** The diagrams on the page, and what the first one draws in its shadow root. */
+  const hosts = all(Element, ".jive-activity").slice(0, 1);
+  const inDiagram = (within: string) => hosts.flatMap(shadowsIn).slice(0, 1).flatMap((root) => all(Element, within, root).slice(0, 1));
   return {
-    samePage: opened(document.querySelector(selector)),
-    sameDiagram: opened(host),
-    sameDrawing: opened(root?.querySelector(".flow:not(.measuring)")),
-    shown: box !== undefined && box.width > 0 && box.height > 0,
-    spinners: [...document.querySelectorAll('[role="progressbar"]')].filter(spinner => spinner.checkVisibility()).length,
+    samePage: all(Element, selector).slice(0, 1).some(isOpened),
+    sameDiagram: hosts.some(isOpened),
+    sameDrawing: inDiagram(".flow:not(.measuring)").some(isOpened),
+    shown: inDiagram(".canvas").map((canvas) => canvas.getBoundingClientRect()).some(({ width, height }) => width > 0 && height > 0),
+    spinners: all(Element, '[role="progressbar"]').filter(spinner => spinner.checkVisibility()).length,
   };
 }, PAGE);
 

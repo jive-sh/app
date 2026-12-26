@@ -2,16 +2,20 @@ import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { activityOfGraph, activityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import type { StepStatsResult } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Array as Arr, Effect, Option, Schema } from "effect";
 import { mkdirSync } from "node:fs";
 import type { CDPSession, Locator } from "playwright";
+import { ABSENT, orAbsent } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { checkOutcomes, checkEntry, checkLinkedPanes, checkTapKeepsPanes, clickInDiagram, dragUp, panTo, viewportOf } from "./support/activityCanvas";
 import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
 import type { StepRunStats } from "../src/workflowRuns";
 import { memberModels, withAgentModels } from "./support/workflowModels";
+import { fail, playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 import type { WorkflowResourceUse } from "../src/organizationWorkflowView";
+import { boxOf, getAttribute, handleOf, textOf, windowOf } from "./support/read";
+import { textArg } from "./support/postedCall";
 
 /** Each version's description, which heads the page once; computeCheck's is blank, so it shows none. */
 const descriptions = {
@@ -19,6 +23,7 @@ const descriptions = {
   proposed: "Turns one piece of feedback into a skill change that beats today's skill in a judged comparison.",
   draft: "Writes the changed skill and checks every case it names.",
 };
+const withoutRetries = ({ retries: _, ...step }: WorkflowGraph["steps"][number]): WorkflowGraph["steps"][number] => step;
 const graphs = {
   today: withAgentModels({
     ...today, description: descriptions.today,
@@ -29,7 +34,7 @@ const graphs = {
         title: "Judge", description: "",
         question: "Did a candidate beat the current skill on every example in the comparison, or should we draft another candidate and run the examples again?",
       },
-    } : step.id === "ab" ? { ...step, endStates: ["written"], retries: undefined } : step),
+    } : step.id === "ab" ? withoutRetries({ ...step, endStates: ["written"] }) : step),
   }),
   proposed: withAgentModels({
     ...proposed,
@@ -93,6 +98,15 @@ const verifyCaseWorkflow = childCheck("verifyCaseWorkflow");
  */
 const name = "jive-sh";
 const ref = "mock/skill-refinement-proposed";
+const readBudgets = Schema.decodeUnknownSync(Schema.Struct({ budgets: Schema.Struct({ agents: Schema.Number, cpu: Schema.Number }) }));
+const readVersion = Schema.decodeUnknownSync(Schema.Struct({
+  version: Schema.Union([Schema.Struct({ kind: Schema.Literal("current") }), Schema.Struct({ kind: Schema.Literal("proposal"), ref: Schema.String })]),
+}));
+/** The version of a workflow that a call about its comments names: `current`, or a proposal's ref. */
+const versionOf = (args: unknown): string => {
+  const { version } = readVersion(args);
+  return version.kind === "current" ? version.kind : version.ref;
+};
 /** Two runs of Judge, the newest still running; the page lists every workflow's newest runs across its steps. */
 const stepRunsAt = (now: number) => [
   { task: "task-2", call: 1, status: "running", startedAt: now - 2 * 60_000, spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 }, transcripts: [] },
@@ -126,12 +140,15 @@ async function closeComments(dialog: Locator) {
   await dialog.page().waitForURL(url => !url.searchParams.has("element"));
 }
 
+/** What an element is called to a screen reader. */
+const labelOf = async (target: Locator) => Option.getOrThrow(await getAttribute(target, "aria-label"));
+
 async function checkStaticModels(activity: Locator) {
   const panels = activity.locator(".canvas + .model-panels");
   await panels.getByText("Connector unavailable", { exact: true }).first().waitFor();
-  expect(await panels.textContent()).not.toMatch(/First account|Second account|62\.5%/);
+  expect(await textOf(panels)).not.toMatch(/First account|Second account|62\.5%/);
   expect(await activity.locator('.model[data-active=true], .model-choice[aria-current=true]').count()).toBe(0);
-  expect(await activity.locator(".flow:not(.measuring) .model-stack").first().getAttribute("aria-label")).toContain("Active choice unknown");
+  expect(await labelOf(activity.locator(".flow:not(.measuring) .model-stack").first())).toContain("Active choice unknown");
 }
 
 async function checkModelDetails({ activity, card, shot, devtools }: {
@@ -147,10 +164,10 @@ async function checkModelDetails({ activity, card, shot, devtools }: {
   expect(await panels.locator("h2, h3").evaluateAll(headings => headings.every(heading => {
     const style = getComputedStyle(heading);
     return parseFloat(style.fontSize) >= 13 && Number(style.fontWeight) >= 600 &&
-      style.color !== getComputedStyle(heading.closest(".editor")!).backgroundColor;
+      style.color !== getComputedStyle(window.inPage.around(heading, ".editor")).backgroundColor;
   }))).toBe(true);
   const group = panels.locator("#model-groups .model-group");
-  expect(await group.locator("h3").textContent()).toBe("Writing");
+  expect(await textOf(group.locator("h3"))).toBe("Writing");
   const choices = group.locator(".model-choice");
   expect(await choices.locator(".model-rank").allTextContents()).toEqual(["1", "2"]);
   expect(await choices.locator(".model-name").allTextContents()).toEqual(["claude-opus-5-5", "claude-opus-5-5"]);
@@ -160,33 +177,35 @@ async function checkModelDetails({ activity, card, shot, devtools }: {
   ]);
   expect(await group.locator('[aria-current="true"] .model-connector').allTextContents()).toEqual(["Second account"]);
   const assigned = panels.locator("#step-assignments .step-assignment").filter({ has: activity.page().getByText("Judge", { exact: true }) });
-  expect(await assigned.locator(".step-kind").textContent()).toBe("Agentic");
-  expect(await assigned.locator(".assigned-group").textContent()).toBe("Writing");
-  expect(await assigned.locator(".model-connector").textContent()).toBe("Second account");
-  expect(await assigned.locator(".model-name").textContent()).toBe("claude-opus-5-5");
-  expect(await activity.locator("#definition pre").textContent()).not.toMatch(/First account|Second account|primaryInference|backupInference|remainingPercent/);
+  expect(await textOf(assigned.locator(".step-kind"))).toBe("Agentic");
+  expect(await textOf(assigned.locator(".assigned-group"))).toBe("Writing");
+  expect(await textOf(assigned.locator(".model-connector"))).toBe("Second account");
+  expect(await textOf(assigned.locator(".model-name"))).toBe("claude-opus-5-5");
+  expect(await textOf(activity.locator("#definition pre"))).not.toMatch(/First account|Second account|primaryInference|backupInference|remainingPercent/);
 
   const kind = card.locator(".badges > button.kind");
   const stack = card.locator(".badges > button.model-stack");
   const models = stack.locator(".model");
   expect(await stack.count()).toBe(1);
   expect(await models.count()).toBe(2);
-  expect(await models.first().getAttribute("data-active")).toBeNull();
-  expect(await models.last().getAttribute("data-active")).toBe("true");
+  expect(await getAttribute(models.first(), "data-active")).toEqual(Option.none());
+  expect(await getAttribute(models.last(), "data-active")).toEqual(Option.some("true"));
   // The active account omits its icon. Its task badge must draw the same Claude glyph as the explicit one.
   const glyphs = await models.locator('.glyph[data-symbol="anthropic"] > svg > path').evaluateAll(paths =>
-    paths.map(path => ({ drawing: path.getAttribute("d"), width: path.getBoundingClientRect().width })));
+    paths.map(path => ({ drawing: window.inPage.attribute(path, "d"), isShown: path.getBoundingClientRect().width > 0 })));
   expect(glyphs).toHaveLength(2);
-  expect(glyphs[0]!.drawing).toBeTruthy();
-  expect(glyphs[1]!.drawing).toBe(glyphs[0]!.drawing);
-  expect(glyphs[1]!.width).toBeGreaterThan(0);
+  expect(glyphs.slice(1).every(({ isShown }) => isShown)).toBe(true);
+  expect(new Set(glyphs.map(({ drawing }) => drawing)).size).toBe(1);
+  expect(glyphs.some(({ drawing }) => drawing === "")).toBe(false);
   expect(await card.evaluate(node => {
-    const [first, second] = Array.from(node.querySelectorAll(".model"), logo => logo.getBoundingClientRect());
-    const title = node.querySelector(".copy .name")!.getBoundingClientRect();
-    const comment = node.querySelector(".comment")!.getBoundingClientRect();
+    const { pick } = window.inPage;
+    const boundsOf = (selector: string) => pick(Element, selector, node).getBoundingClientRect();
+    const [first, second] = [boundsOf(".model"), boundsOf(".model ~ .model")];
+    const title = boundsOf(".copy .name");
+    const comment = boundsOf(".comment");
     const task = node.getBoundingClientRect();
-    return first!.right < title.left && first!.bottom < second!.top && first!.width > second!.width && second!.bottom < comment.top &&
-      [first!, second!].every(logo => Math.abs(logo.left + logo.width / 2 - task.left) < 1);
+    return first.right < title.left && first.bottom < second.top && first.width > second.width && second.bottom < comment.top &&
+      [first, second].every(logo => Math.abs(logo.left + logo.width / 2 - task.left) < 1);
   })).toBe(true);
   const hint = activity.getByRole("tooltip");
   await panTo(kind);
@@ -197,16 +216,16 @@ async function checkModelDetails({ activity, card, shot, devtools }: {
   await models.first().hover();
   await hint.locator("strong", { hasText: /^Writing$/ }).waitFor();
   const highlighted = await borders();
-  expect(highlighted.every((color, index) => color !== neutral[index])).toBe(true);
+  expect(Arr.zip(highlighted, neutral).every(([color, before]) => color !== before)).toBe(true);
   const rows = hint.locator("tbody tr");
   expect(await hint.locator("thead th").allTextContents()).toEqual(["Subscription", "Window", "Used", "Resets"]);
   expect(await rows.evaluateAll(all => all.map(row => Array.from(row.children, cell => cell.textContent)))).toEqual([
     ["Claude Max (First account)", "5 hr", "100%", "Unknown"], ["1 week", "Unknown", "Unknown"],
     ["Claude Max (Second account)", "5 hr", "37.5%", "Unknown"], ["1 week", "20%", "3d 6h"],
   ]);
-  const [panel, icons] = [(await hint.boundingBox())!, (await stack.boundingBox())!];
+  const [panel, icons] = [await boxOf(hint), await boxOf(stack)];
   expect(panel.x + panel.width).toBeLessThanOrEqual(icons.x);
-  expect(await hint.evaluate(node => node.querySelector("table")!.getBoundingClientRect().right < node.getBoundingClientRect().right)).toBe(true);
+  expect(await hint.evaluate(node => window.inPage.pick(Element, "table", node).getBoundingClientRect().right < node.getBoundingClientRect().right)).toBe(true);
   await models.last().hover();
   expect(await borders()).toEqual(highlighted);
   await kind.press("Tab");
@@ -216,14 +235,14 @@ async function checkModelDetails({ activity, card, shot, devtools }: {
   await hint.waitFor({ state: "hidden" });
   await stack.click();
   await activity.page().mouse.move(0, 0);
-  expect(await hint.textContent()).toContain("Second account");
+  expect(await textOf(hint)).toContain("Second account");
   await shot("active-model");
   expect(await activity.locator(".wires > .traced").count()).toBe(0);
   expect(await activity.page().getByRole("dialog", { name: /Comments on/ }).count()).toBe(0);
   await activity.page().keyboard.press("Escape");
   await hint.waitFor({ state: "hidden" });
   const page = activity.page();
-  const size = page.viewportSize()!;
+  const size = windowOf(page);
   if (size.width === 390) {
     // A model group remains one touch target, and its tooltip is part of the diagram at any zoom.
     await activity.getByRole("button", { name: "Expand workflow" }).click();
@@ -250,12 +269,12 @@ async function checkModelDetails({ activity, card, shot, devtools }: {
     await touch(stack, 0);
     await hint.locator("table").waitFor();
     await page.waitForFunction(node => {
-      const box = node!.getBoundingClientRect();
+      const box = node.getBoundingClientRect();
       return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
-    }, await hint.elementHandle());
+    }, await handleOf(hint));
     await shot("model-stack-touch");
     const offset = async () => {
-      const [panel, icons] = [(await hint.boundingBox())!, (await stack.boundingBox())!];
+      const [panel, icons] = [await boxOf(hint), await boxOf(stack)];
       return { x: Math.round(panel.x + panel.width - icons.x), y: Math.round(panel.y - icons.y), top: panel.y };
     };
     const opened = await offset();
@@ -300,31 +319,34 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await page.getByText(text, { exact: true }).count()).toBe(1);
     };
     /** The description is the first thing in a workflow's section, above its Version, Retention and diagram. */
-    const descriptionFirstIn = (section: Locator) => section.evaluate((group) => group.firstElementChild?.getAttribute("aria-label"));
+    const descriptionFirstIn = (section: Locator) => section.evaluate((group) => window.inPage.attribute(window.inPage.pick(Element, ":scope > :first-child", group), "aria-label"));
     // An owner's limit changes, as the organization's server receives them; the list reads the new limit back.
-    const budgetCalls: Array<{ workflow: string; budgets: { agents: number; cpu: number } }> = [];
+    const budgetCalls: Array<unknown> = [];
     let agentLimit = 3;
     let paused = !installed;
     const pauseCalls: boolean[] = [];
     let spendingLimit = 500;
     const spendingCalls: number[] = [];
     const spendingReadAt = Date.now() - 60_000;
-    const spendingReading = scheme === "dark" ? null : { used: 520, readAt: spendingReadAt };
-    const runLimitCalls: Array<{ workflow: string; limit: number | null }> = [];
+    const spendingUsed = 520;
+    /** Whether the organization's spending was ever read. */
+    const isSpendingRead = scheme !== "dark";
+    const runLimitCalls: Array<unknown> = [];
     let canManage = installed;
     let brokenGraph = false;
     let unavailableWorkflowList = false;
     const graphReads = new Set<string>();
     const activityReads = new Set<string>();
-    let pendingActivity: Promise<void> | undefined;
-    let computeUse: WorkflowResourceUse | undefined;
+    /** The first live snapshot waits for this. */
+    let pendingActivity = Promise.resolve();
+    let maybeComputeUse = Option.none<WorkflowResourceUse>();
     let computeUnbound = false;
     const runOverrides = new Map<string, number>([["skillRefinement", 3]]);
     const runLimitOf = (workflow: string) => ({
       inProgress: workflow === "skillRefinement" ? 2 : 0,
-      limit: runOverrides.get(workflow) ?? null,
+      limit: orAbsent(Option.fromUndefinedOr(runOverrides.get(workflow))),
       overridden: runOverrides.has(workflow),
-      per: workflow === "skillRefinement" ? { field: "group", limit: 1 } : null,
+      per: workflow === "skillRefinement" ? { field: "group", limit: 1 } : ABSENT,
     });
     const computeWorkflow = () => ({
       name: "computeCheck", usesAgents: false, usesCode: true,
@@ -335,18 +357,19 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         runLimit: runLimitOf("computeCheck"),
       },
     });
-    const comments: Array<{ workflow: string; element: string; version: string; id: string; text: string; author: object; createdAt: number; conversation: string | null }> = [{
+    /** `conversation` is the id of the comment that started it, a comment's own id when it did. */
+    const comments: Array<{ workflow: string; element: string; version: string; id: string; text: string; author: object; createdAt: number; conversation: string }> = [{
       workflow: "skillRefinement", element: "decision:ab", version: ref, id: "failure-question",
-      text: "What happens if writing fails?", author: { kind: "person", account: "fixture" }, createdAt: Date.now(), conversation: null,
+      text: "What happens if writing fails?", author: { kind: "person", account: "fixture" }, createdAt: Date.now(), conversation: "failure-question",
     }];
     const listed = (workflow: string, version: string) => {
       const mine = comments.filter((one) => one.workflow === workflow && one.version === version);
       const elements = [...new Set(mine.map((one) => one.element))];
       return elements.map((element) => ({
         element,
-        conversations: mine.filter((one) => one.element === element && one.conversation === null).map((root) => ({
+        conversations: mine.filter((one) => one.element === element && one.conversation === one.id).map((root) => ({
           conversation: root.id,
-          comments: mine.filter((one) => one.id === root.id || one.conversation === root.id).map(({ id, text, author, createdAt }) => ({ id, text, author, createdAt, reactions: [] })),
+          comments: mine.filter((one) => one.conversation === root.id).map(({ id, text, author, createdAt }) => ({ id, text, author, createdAt, reactions: [] })),
         })),
       }));
     };
@@ -355,64 +378,54 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ colorScheme: scheme });
       await page.addInitScript(() => sessionStorage.setItem("jive.session.token", "workflow-page-fixture"));
-      await page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON();
-        const args = body?.args?.[0];
+      await playServers(page, { origin, answer: async ({ name: called, args, maybeToken }) => {
+        const asked = textArg({ args }, "workflow");
         let value: unknown;
-        switch (body?.path?.replace(".js:", ":")) {
+        switch (called) {
           case "sessions:renew": value = { username: "fixture-user", sessionExpiresAt: deadline }; break;
           case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
           case "accounts:preferences": value = { appearance: "system", tabStyle: "flat" }; break;
           case "organizations:list": value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }]; break;
           case "organizations:accessToken":
-            if (args.sessionToken !== "workflow-page-fixture" || args.organization !== name) return await route.abort();
+            if (args.sessionToken !== "workflow-page-fixture" || args.organization !== name) return UNREACHABLE;
             value = { token: memberToken, expiresAt: deadline };
             break;
           case "connectors:groups":
             value = { canConnect: canManage, categories: [{
               kind: "compute", name: "Compute", connectors: [{
-                mount: "computeDigitalOcean", system: "digitalocean", name: "DigitalOcean", connectHosts: [], connect: null,
+                mount: "computeDigitalOcean", system: "digitalocean", name: "DigitalOcean", connectHosts: [], connect: ABSENT,
                 resourceTypes: ["droplet"],
-                connections: [{ connectionId: "computeDigitalOcean:account", accountName: "fixture", resources: null }],
+                connections: [{ connectionId: "computeDigitalOcean:account", accountName: "fixture", resources: ABSENT }],
               }],
             }] };
             break;
           case "workflowView:workflowPause": value = paused; break;
           case "workflowView:setWorkflowPause":
-            pauseCalls.push(args.paused);
-            paused = args.paused;
-            value = null;
+            paused = args.paused === true;
+            pauseCalls.push(paused);
+            value = ABSENT;
             break;
-          case "workflowView:setBudgets": budgetCalls.push(args); agentLimit = args.budgets.agents; value = null; break;
+          case "workflowView:setBudgets": budgetCalls.push(args); agentLimit = readBudgets(args).budgets.agents; value = ABSENT; break;
           case "workflowView:spendingLimit":
             value = {
-              limit: { limit: spendingLimit, setAt: spendingReadAt }, reading: spendingReading,
-              failedSince: scheme === "dark" ? null : { error: "fixture source unavailable", at: spendingReadAt + 1000 },
-              holds: spendingReading !== null && spendingReading.used >= spendingLimit,
+              limit: { limit: spendingLimit, setAt: spendingReadAt }, reading: isSpendingRead ? { used: spendingUsed, readAt: spendingReadAt } : ABSENT,
+              failedSince: scheme === "dark" ? ABSENT : { error: "fixture source unavailable", at: spendingReadAt + 1000 },
+              holds: isSpendingRead && spendingUsed >= spendingLimit,
             };
             break;
           case "workflowView:setSpendingLimit":
-            spendingCalls.push(args.limit);
-            spendingLimit = args.limit;
-            value = null;
+            spendingLimit = Number(args.limit);
+            spendingCalls.push(spendingLimit);
+            value = ABSENT;
             break;
           case "workflowView:setRunLimit":
             runLimitCalls.push(args);
-            if (args.limit === null) runOverrides.delete(args.workflow);
-            else runOverrides.set(args.workflow, args.limit);
-            value = null;
+            if (typeof args.limit === "number") runOverrides.set(asked, args.limit);
+            else runOverrides.delete(asked);
+            value = ABSENT;
             break;
           case "workflowView:list":
-            if (unavailableWorkflowList) return await route.fulfill({
-              status: 200, headers, json: { status: "error", errorMessage: "Fixture workflow list unavailable", logLines: [] },
-            });
+            if (unavailableWorkflowList) return fail("Fixture workflow list unavailable");
             value = installed ? [
               { name: "skillRefinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: counts.ends, budgets: { agents: { inUse: 1, limit: agentLimit }, cpu: { inUse: 0, limit: 0 } }, runLimit: runLimitOf("skillRefinement") } },
               computeWorkflow(),
@@ -423,28 +436,26 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
               name: "worker", provider: "compute", type: "droplet",
               ...(computeUnbound ? { status: "unbound", reason: "Its connection ended" } : {
                 status: "bound", binding: { connection: "computeDigitalOcean:account", provider: "compute", type: "droplet", instance: "jive-compute-test" },
-                ...(computeUse === undefined ? {} : { use: computeUse }),
+                ...Option.match(maybeComputeUse, { onNone: () => ({}), onSome: (use) => ({ use }) }),
               }),
             }] : [];
             break;
           case "workflowView:workflow":
-            graphReads.add(args.workflow);
-            value = brokenGraph && args.workflow === "skillRefinement" ? { graph: { name: args.workflow }, version: "v1" }
-              : args.workflow === "workerCheck" ? { graph: workerCheck, version: "v1" }
-              : args.workflow === "computeCheck" ? { graph: computeCheck, version: "v1" }
-              : args.workflow === "skillRefinement" && installed ? { graph: graphs.today, version: "v1" } : null;
+            graphReads.add(asked);
+            value = brokenGraph && asked === "skillRefinement" ? { graph: { name: asked }, version: "v1" }
+              : asked === "workerCheck" ? { graph: workerCheck, version: "v1" }
+              : asked === "computeCheck" ? { graph: computeCheck, version: "v1" }
+              : asked === "skillRefinement" && installed ? { graph: graphs.today, version: "v1" } : ABSENT;
             break;
           case "workflowView:activityRuntime": {
-            expect(await request.headerValue("x-jive-fixture-token")).toBe(memberToken);
-            const { asOf, workflow } = args;
+            expect(maybeToken).toEqual(Option.some(memberToken));
+            const asOf = Number(args.asOf);
             expect(Number.isSafeInteger(asOf)).toBe(true);
-            activityReads.add(workflow);
-            if (workflow === "computeCheck" && scheme === "dark") return await route.fulfill({
-              status: 200, headers, json: { status: "error", errorMessage: "No measurements available", logLines: [] },
-            });
-            const refinement = workflow === "skillRefinement";
-            if (refinement && pendingActivity) await pendingActivity;
-            const graph = refinement ? graphs.today : workflow === "computeCheck" ? computeCheck : workerCheck;
+            activityReads.add(asked);
+            if (asked === "computeCheck" && scheme === "dark") return fail("No measurements available");
+            const refinement = asked === "skillRefinement";
+            if (refinement) await pendingActivity;
+            const graph = refinement ? graphs.today : asked === "computeCheck" ? computeCheck : workerCheck;
             // Both tasks finished in the last 24 hours. Only the recent one reached Judge and Install.
             const installedRun = { taskId: "completed", runId: "run-1" };
             const failedRun = { taskId: "failed", runId: "run-2", endedAt: asOf - 2 * 3_600_000 };
@@ -452,7 +463,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             const judgeQueue = "step.ab.written>step.judge";
             value = activityRuntime({
               workflow: activityOfGraph(graph), asOf,
-              ...(graph.modelGroups ? { modelGroups: memberModels(graph) } : {}),
+              ...Option.match(Option.fromUndefinedOr(graph.modelGroups), { onNone: () => ({}), onSome: () => ({ modelGroups: memberModels(graph) }) }),
               running: refinement ? [
                 { id: "in-progress", step: "judge", title: "Review the example", since: asOf - 8 * 86_400_000 },
                 { id: "checking", step: "judge", title: "Compare the replies", since: asOf - 3000 },
@@ -492,9 +503,9 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             break;
           case "workflowView:stepStats":
             expect(args.since).toBe(0);
-            value = (args.workflow === "skillRefinement" ? refinementStats[args.step] : undefined) ?? emptyStats;
+            value = Option.getOrElse(Option.filter(Option.fromUndefinedOr(refinementStats[textArg({ args }, "step")]), () => asked === "skillRefinement"), () => emptyStats);
             break;
-          case "workflowView:task": value = null; break;
+          case "workflowView:task": value = ABSENT; break;
           case "proposals:list":
             value = args.workflow !== "skillRefinement" ? [] : [
               { workflow: "skillRefinement", ref, title: "Proposed skill refinement (mock)", source: "mock", updatedAt: 2 },
@@ -503,24 +514,26 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
             break;
           case "proposals:get": {
             const proposedGraphs: Readonly<Record<string, WorkflowGraph>> = { skillRefinement: graphs.proposed, draft: graphs.draft, verifyCaseWorkflow };
-            const graph = args.ref === ref ? proposedGraphs[args.workflow]
-              : args.ref === "main" && args.workflow === "skillRefinement" && !installed ? graphs.today : undefined;
-            value = graph === undefined ? null : { workflow: args.workflow, ref: args.ref, title: graph.name, source: "mock", graph, updatedAt: 1 };
+            const maybeGraph = args.ref === ref ? Option.fromUndefinedOr(proposedGraphs[asked])
+              : args.ref === "main" && asked === "skillRefinement" && !installed ? Option.some(graphs.today) : Option.none();
+            value = orAbsent(Option.map(maybeGraph, (graph) => ({ workflow: asked, ref: args.ref, title: graph.name, source: "mock", graph, updatedAt: 1 })));
             break;
           }
-          case "workflowComments:list": value = listed(args.workflow, args.version.kind === "current" ? "current" : args.version.ref); break;
+          case "workflowComments:list": value = listed(asked, versionOf(args)); break;
           case "workflowComments:add": {
             const id = `comment-${comments.length + 1}`;
-            comments.push({ id, workflow: args.workflow, element: args.element, version: args.version.kind === "current" ? "current" : args.version.ref, text: args.text, author: { kind: "person", account: "fixture" }, createdAt: Date.now(), conversation: args.conversation ?? null });
-            if (args.conversation === undefined)
-              comments.push({ id: `${id}-reply`, workflow: args.workflow, element: args.element, version: args.version.kind === "current" ? "current" : args.version.ref, text: "🤖: Seen. The judge decides whether a candidate wins.", author: { kind: "agent", agent: "clanker" }, createdAt: Date.now() + 1, conversation: id });
+            const on = { workflow: asked, element: textArg({ args }, "element"), version: versionOf(args) };
+            const isReply = "conversation" in args;
+            comments.push({ ...on, id, text: textArg({ args }, "text"), author: { kind: "person", account: "fixture" }, createdAt: Date.now(), conversation: isReply ? textArg({ args }, "conversation") : id });
+            if (!isReply)
+              comments.push({ ...on, id: `${id}-reply`, text: "🤖: Seen. The judge decides whether a candidate wins.", author: { kind: "agent", agent: "clanker" }, createdAt: Date.now() + 1, conversation: id });
             value = { comment: id };
             break;
           }
-          default: return await route.abort();
+          default: return UNREACHABLE;
         }
-        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-      });
+        return value;
+      } });
     });
 
     if (installed && width === 390 && scheme === "light") yield* inBrowser("draw the member's wide workflow once the view expands", async () => {
@@ -594,9 +607,9 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       const picker = workflowTabs.getByRole("tab", { name: "All workflows", exact: true, selected: true });
       const options = page.getByRole("list", { name: "Organization workflows", exact: true });
       await picker.click();
-      expect(await picker.getAttribute("aria-expanded")).toBe("true");
+      expect(await getAttribute(picker, "aria-expanded")).toEqual(Option.some("true"));
       await options.getByRole("button", { name: "All workflows", exact: true, pressed: true }).click();
-      expect(await picker.getAttribute("aria-expanded")).toBe("false");
+      expect(await getAttribute(picker, "aria-expanded")).toEqual(Option.some("false"));
       const spending = page.getByRole("group", { name: "Organization spending limit" });
       await spending.getByText("Limit: 500", { exact: true }).waitFor();
       const admission = page.getByRole("group", { name: "Workflow admission" });
@@ -604,7 +617,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await admission.getByRole("button", { name: "Stop everything", exact: true }).click();
       await admission.getByText("⏸ New work stopped", { exact: true }).waitFor();
       await admission.getByText("Queued work stays in place. Running steps can finish.", { exact: true }).waitFor();
-      if (spendingReading !== null) {
+      if (isSpendingRead) {
         await spending.getByText("⏸ Spending limit holds new agent steps", { exact: true }).waitFor();
         expect(await spending.getByText("⏸ New agent steps held · Code steps continue", { exact: true }).count()).toBe(0);
       }
@@ -618,7 +631,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await admission.scrollIntoViewIfNeeded();
       await shot("workflows-resumed");
       const hold = spending.getByText("⏸ New agent steps held · Code steps continue", { exact: true });
-      if (spendingReading === null) {
+      if (!isSpendingRead) {
         await spending.getByText("Waiting for the first spending reading", { exact: true }).waitFor();
         expect(await hold.count()).toBe(0);
       } else {
@@ -668,10 +681,10 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
           expect((await viewportOf(canvas)).top - before.top).toBeCloseTo(-64, 0);
         }
         expect(await flow.locator(".model[data-active=true]").count()).toBe(0);
-        expect(await workflow.locator(".model-panels").textContent()).not.toContain("Second account");
+        expect(await textOf(workflow.locator(".model-panels"))).not.toContain("Second account");
         const panned = await viewportOf(canvas);
         firstSnapshot.resolve();
-        pendingActivity = undefined;
+        pendingActivity = Promise.resolve();
         await flow.locator("[data-step=judge]").getByRole("button", { name: /2 running/ }).waitFor();
         if (scheme === "dark") {
           const updated = await viewportOf(canvas);
@@ -689,11 +702,9 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await spending.count()).toBe(0);
       expect(await admission.count()).toBe(0);
       expect(await refinement.evaluate((row, strip) => {
-        for (let parent = row.parentElement; parent !== null; parent = parent.parentElement) {
-          if (["scroll", "auto"].includes(getComputedStyle(parent).overflowY)) return !parent.contains(strip);
-        }
-        return false;
-      }, await workflowTabs.elementHandle())).toBe(true);
+        const scrollers = window.inPage.all(Element, "*").filter((other) => other !== row && other.contains(row) && ["scroll", "auto"].includes(getComputedStyle(other).overflowY));
+        return scrollers.slice(-1).some((scroller) => !scroller.contains(strip));
+      }, await handleOf(workflowTabs))).toBe(true);
       await refinement.getByRole("img", { name: "8 ended · 2 running · 1 waiting" }).waitFor();
       await refinement.getByText("installed 8", { exact: true }).waitFor();
       await refinement.getByText(/^judge · ▶ Running · .* · 2 minutes ago$/).waitFor();
@@ -725,7 +736,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await runLimit.getByText("Definition limit: 1 per group", { exact: true }).waitFor();
       expect(runLimitCalls).toEqual([
         { workflow: "skillRefinement", limit: 2 }, { workflow: "skillRefinement", limit: 1 },
-        { workflow: "skillRefinement", limit: 2 }, { workflow: "skillRefinement", limit: null },
+        { workflow: "skillRefinement", limit: 2 }, { workflow: "skillRefinement", limit: ABSENT },
       ]);
 
       // Where the shown workflow's runs stopped, step by step, adding up.
@@ -734,20 +745,19 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await stopped.getByText("Most stopped at judge: 5 of 12 runs", { exact: true }).waitFor();
       await resources.waitFor();
       expect(await stopped.evaluate((section) => {
-        const resourceSummary = section.previousElementSibling;
-        return resourceSummary?.textContent?.includes("skillRefinement uses")
-          && resourceSummary.textContent.includes("No connectors");
+        const { previous, textOf } = window.inPage;
+        return previous(section).map(textOf).some((summary) => summary.includes("skillRefinement uses") && summary.includes("No connectors"));
       })).toBe(true);
       const judge = stopped.getByRole("listitem", { name: "judge" });
       await judge.getByText("12 runs: 2 running · 5 went on · 5 stopped", { exact: true }).waitFor();
       await judge.getByText("Stopped: ■ no winner in the last round 2 · ✗ failed 1 · ■ no end state 2", { exact: true }).waitFor();
       await judge.getByText("Median 4 min a task", { exact: true }).waitFor();
       await stopped.getByRole("listitem", { name: "draft" }).getByText("0 runs", { exact: true }).waitFor();
-      await resources.evaluate((line) => line.parentElement?.scrollIntoView({ block: "start" }));
+      await resources.locator("..").evaluate((line) => line.scrollIntoView({ block: "start" }));
       await shot("where-runs-stopped");
       const outputs = workflow.getByRole("group", { name: "What runs produced" });
       await outputs.getByText("8 recorded outcomes · 4 file writes", { exact: true }).waitFor();
-      expect(await outputs.evaluate((section) => section.previousElementSibling?.getAttribute("aria-label"))).toBe("Where runs stopped");
+      expect(await outputs.evaluate((section) => window.inPage.previous(section).map((before) => window.inPage.attribute(before, "aria-label")))).toEqual(["Where runs stopped"]);
       await outputs.getByRole("listitem", { name: "ab", exact: true }).getByText("■ written · 1 run", { exact: true }).waitFor();
       await outputs.getByRole("listitem", { name: "ab", exact: true }).getByText("4 file writes", { exact: true }).waitFor();
       await outputs.getByRole("listitem", { name: "judge", exact: true }).getByText("■ a candidate wins · 3 runs", { exact: true }).waitFor();
@@ -778,9 +788,9 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       const waiting = scheme === "light" ? "2 waiting" : "0 waiting";
       const checkLiveCounts = async () => {
         await judgeCard.getByRole("button", { name: /2 running$/ }).waitFor();
-        expect(await inProgress.getAttribute("aria-pressed")).toBe("true");
+        expect(await getAttribute(inProgress, "aria-pressed")).toEqual(Option.some("true"));
         expect(await totals.getByRole("button").allTextContents()).toEqual([waiting, "2 running"]);
-        expect(await arrow.locator("button.queued").textContent()).toBe(waiting);
+        expect(await textOf(arrow.locator("button.queued"))).toBe(waiting);
         expect(await activity.getByRole("group", { name: /^(Lookback|Statistic|Metric)$/ }).count()).toBe(0);
         expect(await diagram.locator(".step-metric, .wait, .terminal .count").count()).toBe(0);
       };
@@ -788,16 +798,16 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await checkOutcomes(diagram);
       expect(await judgeCard.locator(".outcomes > button").count()).toBe(4);
       expect(await diagram.locator("[data-step=ab] > .outcomes > button").count()).toBe(1);
-      expect(await arrow.locator(":scope > .guard").textContent()).toBe("written");
+      expect(await textOf(arrow.locator(":scope > .guard"))).toBe("written");
       expect(await arrow.evaluate(queue => {
         const body = queue.getBoundingClientRect();
-        const count = queue.querySelector(".queued")!.getBoundingClientRect();
+        const count = window.inPage.pick(Element, ".queued", queue).getBoundingClientRect();
         return count.top < body.top && count.bottom > body.top && count.left < body.right && count.right > body.right;
       })).toBe(true);
       await panTo(arrow);
       await page.mouse.move(0, 0);
       const statusPaint = () => diagram.evaluate(root => {
-        const color = (selector: string) => getComputedStyle(root.querySelector(selector)!).borderTopColor;
+        const color = (selector: string) => getComputedStyle(window.inPage.pick(Element, selector, root)).borderTopColor;
         return {
           running: color("[data-step=judge] > button.running"),
           waiting: color('[data-edge="step.ab.written>step.judge"] > button.queued'),
@@ -818,7 +828,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await judgeCard.locator(".question").evaluate(question => {
         const text = document.createRange();
         text.selectNodeContents(question);
-        const bounds = question.closest(".activity")!.getBoundingClientRect();
+        const bounds = window.inPage.around(question, ".activity").getBoundingClientRect();
         const lines = Array.from(text.getClientRects());
         return lines.length > 1 && lines.every(line => line.left >= bounds.left && line.right <= bounds.right);
       })).toBe(true);
@@ -836,19 +846,19 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
 
       await finished.click();
       await arrow.getByText("p90: 500ms", { exact: true }).waitFor();
-      expect(await finished.getAttribute("aria-pressed")).toBe("true");
-      expect(await arrow.locator(".wait").textContent()).toBe("p90: 500ms");
-      expect(await diagram.locator('[data-edge="event.arrives>step.calibrate"] .wait').textContent()).toBe("p90: Not measured");
+      expect(await getAttribute(finished, "aria-pressed")).toEqual(Option.some("true"));
+      expect(await textOf(arrow.locator(".wait"))).toBe("p90: 500ms");
+      expect(await textOf(diagram.locator('[data-edge="event.arrives>step.calibrate"] .wait'))).toBe("p90: Not measured");
       expect(await diagram.locator(".queued, .running").count()).toBe(0);
       const checkShares = async (period: string) => {
         const hour = period === "1h";
         const share = hour ? "1 · 100%" : "1 · 50%";
         await activity.locator(".workflow-summary").getByText("Whole workflow · " + period, { exact: true }).waitFor();
         await activity.locator(".flow.measuring").waitFor({ state: "detached" });
-        expect(await totals.textContent()).toBe(hour ? "1 finished" : "2 finished");
-        expect(await judgeCard.locator(".step-count.finished > .visits").textContent()).toBe(hour ? "1 ran · 100%" : "1 ran · 50%");
+        expect(await textOf(totals)).toBe(hour ? "1 finished" : "2 finished");
+        expect(await textOf(judgeCard.locator(".step-count.finished > .visits"))).toBe(hour ? "1 ran · 100%" : "1 ran · 50%");
         await arrow.getByText(share, { exact: true }).waitFor();
-        expect(await diagram.locator('[data-key="end:installed"] .count').textContent()).toBe(share);
+        expect(await textOf(diagram.locator('[data-key="end:installed"] .count'))).toBe(share);
         expect(await failedEnd.locator(".count").allTextContents()).toEqual([hour ? "0 · 0%" : "1 · 50%"]);
       };
       await checkShares("24h");
@@ -866,11 +876,12 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await panTo(judgeCard);
         expect(await judgeCard.evaluate(card => {
           const bounds = card.getBoundingClientRect();
-          const count = card.querySelector(".step-count.finished")!;
+          const { pick } = window.inPage;
+          const count = pick(Element, ".step-count.finished", card);
           const badge = count.getBoundingClientRect();
-          const visits = count.querySelector(":scope > .visits")!.getBoundingClientRect();
-          const metric = count.querySelector(":scope > .step-metric")!.getBoundingClientRect();
-          const name = card.querySelector(".copy .name")!.getBoundingClientRect();
+          const visits = pick(Element, ":scope > .visits", count).getBoundingClientRect();
+          const metric = pick(Element, ":scope > .step-metric", count).getBoundingClientRect();
+          const name = pick(Element, ".copy .name", card).getBoundingClientRect();
           return badge.top < bounds.top && badge.bottom > bounds.top && badge.right > bounds.right &&
             badge.left > bounds.left + bounds.width / 2 && visits.bottom <= metric.top &&
             metric.bottom <= badge.bottom && badge.bottom <= name.top;
@@ -899,7 +910,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await finished.click();
       await judgeCard.getByText("p99: $0.25").waitFor();
       for (const name of ["Usage", "p99", "7d"]) {
-        expect(await activity.getByRole("button", { name, exact: true }).getAttribute("aria-pressed")).toBe("true");
+        expect(await getAttribute(activity.getByRole("button", { name, exact: true }), "aria-pressed")).toEqual(Option.some("true"));
       }
       await checkShares("7d");
       await checkMetric();
@@ -932,7 +943,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await page.waitForTimeout(500);
       await shot("proposed");
       await checkStaticModels(activity);
-      expect(await panel.textContent()).not.toContain("First account");
+      expect(await textOf(panel)).not.toContain("First account");
       const addedDecision = diagram.locator('[data-step=ab] .question[data-key="decision:ab"].jive-added');
       const note = diagram.locator('[data-key="decision:ab"] + .annotation');
       await note.getByText("NEW", { exact: true }).waitFor();
@@ -961,7 +972,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await activity.first().getByRole("button", { name: /2 running/ }).first().waitFor();
         await checkLinkedPanes(activity);
         await checkStaticModels(activity.nth(1));
-        expect(await activity.first().locator(".model-choice[aria-current=true] .model-connector").textContent()).toBe("Second account");
+        expect(await textOf(activity.first().locator(".model-choice[aria-current=true] .model-connector"))).toBe("Second account");
         await shot("side-by-side");
         await expectDescription(workflow, descriptions.today);
         expect(await page.getByText(descriptions.proposed, { exact: true }).count()).toBe(0);
@@ -987,7 +998,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await clickInDiagram(target);
         const thread = page.getByRole("dialog", { name: "Comments on Line: Judge, no winner, a round left, to Draft" });
         await thread.waitFor();
-        expect(new URL(page.url()).searchParams.get("element")).toBe("line:" + retry);
+        expect(new URL(page.url()).searchParams.getAll("element")).toEqual(["line:" + retry]);
         await closeComments(thread);
       }
       await clickInDiagram(judgeCard.locator(".copy"));
@@ -1006,7 +1017,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       await closeComments(sheet);
       const bubble = judgeCard.locator(":scope > button.comment");
       await bubble.filter({ hasText: /^2$/ }).waitFor({ timeout: 10_000 });
-      expect(await bubble.getAttribute("aria-label")).toMatch(/judge · 2 comments/i);
+      expect(await labelOf(bubble)).toMatch(/judge · 2 comments/i);
       await bubble.press("Enter");
       await sheet.getByText("Agent · clanker", { exact: true }).waitFor();
       await closeComments(sheet);
@@ -1026,7 +1037,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
         await draft.getByRole("button", { name: "Copy link" }).scrollIntoViewIfNeeded();
         await shot("sub-workflow");
         await expectDescription(draft, descriptions.draft);
-        expect(await draft.getByRole("group", { name: "Description", exact: true }).evaluate((node) => node.previousElementSibling?.textContent?.startsWith("skillRefinement › Draft"))).toBe(true);
+        expect(await draft.getByRole("group", { name: "Description", exact: true }).evaluate((node) => window.inPage.previous(node).map(window.inPage.textOf).some((text) => text.startsWith("skillRefinement › Draft")))).toBe(true);
         await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
         await draft.getByRole("button", { name: "Copy link" }).click();
         await draft.getByRole("button", { name: "Copied" }).waitFor();
@@ -1074,7 +1085,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
           { use: { status: "failed", at: spendingReadAt, by: "machine", name: "worker-1", reason: "timed out" }, label: "✗ DigitalOcean · jive-compute-test · Failed" },
           { use: { status: "worked", at: spendingReadAt, step: "check", endState: "checked" }, label: "✓ DigitalOcean · jive-compute-test · Worked" },
         ] as const) {
-          computeUse = use;
+          maybeComputeUse = Option.some(use);
           await page.evaluate(() => window.dispatchEvent(new Event("focus")));
           const line = compute.getByText(label, { exact: use.status === "unused" });
           await line.waitFor();
@@ -1106,22 +1117,22 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       if (scheme === "dark") {
         await compute.getByText("Task counts and metrics unavailable", { exact: true }).waitFor();
         await computeActivity.locator(".flow:not(.measuring) .copy").first().waitFor();
-        expect(await classifier.getAttribute("aria-label")).toContain("Connector unavailable");
-        expect(await computeActivity.locator(".model-panels").textContent()).not.toMatch(/Review account|Second account|62\.5%/);
+        expect(await labelOf(classifier)).toContain("Connector unavailable");
+        expect(await textOf(computeActivity.locator(".model-panels"))).not.toMatch(/Review account|Second account|62\.5%/);
         expect(await computeActivity.getByRole("button", { name: /[0-9]+ (waiting|queued|running)|^Finished$/ }).count()).toBe(0);
       } else {
         await computeActivity.locator("#step-assignments .model-connector").filter({ hasText: "Review account" }).waitFor();
         await classifier.locator('.model[data-active="true"]').waitFor();
-        expect(await classifier.locator(".model").getAttribute("data-icon")).toBe("typesafe");
-        expect(await classifier.getAttribute("aria-label")).toMatch(/Jev.*Review account.*No usage windows/s);
+        expect(await getAttribute(classifier.locator(".model"), "data-icon")).toEqual(Option.some("typesafe"));
+        expect(await labelOf(classifier)).toMatch(/Jev.*Review account.*No usage windows/s);
         await computeActivity.getByRole("button", { name: "Finished", exact: true }).click();
         await computeActivity.locator(".flow:not(.measuring) [data-step=check]").getByText("0 ran · —", { exact: true }).waitFor();
-        expect(await computeActivity.locator(".workflow-summary .totals").textContent()).toBe("0 finished");
+        expect(await textOf(computeActivity.locator(".workflow-summary .totals"))).toBe("0 finished");
         await computeActivity.getByRole("button", { name: "In progress", exact: true }).click();
       }
       await computeLimit.getByRole("button", { name: "Set run limit" }).click();
       await computeLimit.getByText("Runs: 0 in progress of 1", { exact: true }).waitFor();
-      expect(runLimitCalls.at(-1)).toEqual({ workflow: "computeCheck", limit: 1 });
+      expect(runLimitCalls.slice(-1)).toEqual([{ workflow: "computeCheck", limit: 1 }]);
       await empty.getByText("No runs kept yet", { exact: true }).waitFor();
       await empty.getByRole("listitem", { name: "check" }).getByText("0 runs", { exact: true }).waitFor();
       expect(await empty.getByText(/^Median /).count()).toBe(0);
@@ -1144,7 +1155,7 @@ test.each(views)("workflow page at $width px, $scheme, installed: $installed", a
       expect(await current.getByRole("group", { name: "Queued for agent steps" }).count()).toBe(0);
       await current.getByRole("button", { name: "Record result", exact: true }).waitFor();
       await current.getByRole("button", { name: "worker. ready", exact: true }).waitFor();
-      expect(await current.locator('[data-edge="arrive"] > .guard').textContent()).toBe("On ready");
+      expect(await textOf(current.locator('[data-edge="arrive"] > .guard'))).toBe("On ready");
       await current.getByRole("button", { name: "archiveResult · worker. Resource action", exact: true }).waitFor();
       expect(activityReads.has("workerCheck")).toBe(true);
       await workflowTabs.getByRole("tab", { name: "computeCheck", exact: true }).click();

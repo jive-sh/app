@@ -1,4 +1,12 @@
 import { activityModelGroups, type WorkflowGraph } from "@jive-sh/workflow-platform";
+import { Option, Schema } from "effect";
+
+type Access = NonNullable<WorkflowGraph["steps"][number]["access"]>;
+/** What a step may use already, and these resources too. */
+const accessTo = ({ maybeAccess, resources }: { readonly maybeAccess: Option.Option<Access>; readonly resources: ReadonlyArray<string> }): Access => {
+  const access: Access = Option.getOrElse(maybeAccess, () => ({ services: [] }));
+  return { ...access, resources: [...Option.getOrElse(Option.fromUndefinedOr(access.resources), () => []), ...resources] };
+};
 
 /** The same model is installed on two accounts. Only the second can take new work. */
 export function withAgentModels(graph: WorkflowGraph): WorkflowGraph {
@@ -9,17 +17,18 @@ export function withAgentModels(graph: WorkflowGraph): WorkflowGraph {
   ];
   return {
     ...graph,
-    resources: { ...graph.resources, primaryInference: inference, backupInference: inference },
+    resources: { ...Option.getOrElse(Option.fromUndefinedOr(graph.resources), () => ({})), primaryInference: inference, backupInference: inference },
     modelGroups: { writing: { kind: "agent", title: "Writing", choices } },
     steps: graph.steps.map(step => step.kind !== "agent" ? step : {
       ...step, modelGroup: "writing",
-      access: {
-        ...(step.access ?? { services: [] }),
-        resources: [...(step.access?.resources ?? []), ...choices.map(choice => choice.resource)],
-      },
+      access: accessTo({ maybeAccess: Option.fromUndefinedOr(step.access), resources: choices.map(choice => choice.resource) }),
     }),
   };
 }
+
+/** A window whose use nobody has measured, as the platform takes it. */
+const unmeasured = (window: string) => Schema.encodeSync(Schema.Struct({ window: Schema.String, maybeRemaining: Schema.OptionFromNullOr(Schema.Number) })
+  .pipe(Schema.encodeKeys({ maybeRemaining: "remainingPercent" })))({ window, maybeRemaining: Option.none() });
 
 export const memberModels = (graph: WorkflowGraph) => activityModelGroups({
   graph,
@@ -27,7 +36,7 @@ export const memberModels = (graph: WorkflowGraph) => activityModelGroups({
     switch (resource) {
       case "primaryInference": return {
         icon: "anthropic", connector: "First account", plan: "Claude Max", available: false,
-        windows: [{ window: "5h", remainingPercent: 0 }, { window: "7d", remainingPercent: null }],
+        windows: [{ window: "5h", remainingPercent: 0 }, unmeasured("7d")],
       };
       case "backupInference": return {
         icon: "", connector: "Second account", plan: "Claude Max", available: true,

@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import type { Page } from "playwright";
 import { inBrowser } from "./support/browser";
 import { setForeground } from "./support/foreground";
 import { awaitDiagram, leaveAndReturn, openSignedIn, TOKEN, workflowPath } from "./support/signedInWorkflow";
+import { getStored } from "./support/read";
 
 const evidence = ".e2e/return-to-app";
 mkdirSync(evidence, { recursive: true });
@@ -32,26 +33,28 @@ const readWhileChecking = Effect.fn(function* <A>({ hold, start, read }: {
 });
 
 /** What the person sees of the diagram, and whether it is still the drawing marked by `markDrawing`. */
-const readDiagram = (page: Page) => page.locator(".jive-activity").evaluate((element) => {
-  const host = element as HTMLElement & { opened?: boolean };
-  const root = [...host.querySelectorAll("*")].map(child => child.shadowRoot).find(shadow => shadow !== null)!;
-  const flow = root.querySelector<HTMLElement & { opened?: boolean }>(".flow:not(.measuring)");
-  const box = root.querySelector(".canvas")!.getBoundingClientRect();
+const readDiagram = (page: Page) => page.locator(".jive-activity").evaluate((host) => {
+  const { all, around, Arr, Option, pick, shadowsIn } = window.inPage;
+  const isOpened = (element: Element) => Reflect.get(element, "opened") === true;
+  const root = Option.getOrThrow(Arr.head(shadowsIn(host)));
+  const flows = all(Element, ".flow:not(.measuring)", root).slice(0, 1);
+  const box = pick(Element, ".canvas", root).getBoundingClientRect();
   return {
-    samePage: host.opened === true,
-    sameDrawing: flow?.opened === true,
+    samePage: isOpened(host),
+    sameDrawing: flows.some(isOpened),
     shown: box.width > 0 && box.height > 0,
-    zoom: flow === null ? undefined : getComputedStyle(flow.parentElement!).transform,
+    zoom: flows.map((flow) => getComputedStyle(around(flow, ".stage")).transform),
     selectedLines: root.querySelectorAll(".wires .traced").length,
-    fullscreen: root.querySelector("dialog.fullscreen[open]") !== null,
+    fullscreen: root.querySelectorAll("dialog.fullscreen[open]").length > 0,
     top: Math.round(host.getBoundingClientRect().top),
   };
 });
 
 const markDrawing = (page: Page) => page.locator(".jive-activity").evaluate((element) => {
-  const root = [...element.querySelectorAll("*")].map(child => child.shadowRoot).find(shadow => shadow !== null)!;
+  const { Arr, Option, pick, shadowsIn } = window.inPage;
+  const root = Option.getOrThrow(Arr.head(shadowsIn(element)));
   Object.assign(element, { opened: true });
-  Object.assign(root.querySelector(".flow:not(.measuring)")!, { opened: true });
+  Object.assign(pick(Element, ".flow:not(.measuring)", root), { opened: true });
 });
 
 test.each([{ view: "page" }, { view: "fullscreen" }] as const)("returning to a workflow leaves its $view in place while the session is checked", async ({ view }) => {
@@ -63,16 +66,19 @@ test.each([{ view: "page" }, { view: "fullscreen" }] as const)("returning to a w
       const top = (await readDiagram(page)).top;
       await page.mouse.move(195, 320);
       await page.mouse.wheel(0, 60);
-      await page.waitForFunction(({ element, top }) => element!.getBoundingClientRect().top < top, { element: await diagram.elementHandle(), top });
+      await page.waitForFunction((from) => window.inPage.pick(Element, ".jive-activity").getBoundingClientRect().top < from, top);
       await diagram.getByRole("button", { name: "Zoom in" }).click();
       const line = await diagram.locator(".canvas").evaluate((canvas) => {
-        const root = canvas.getRootNode() as ShadowRoot;
+        const { all, along } = window.inPage;
+        const root = canvas.getRootNode();
+        if (!(root instanceof ShadowRoot)) throw new Error("The diagram isn't in a shadow root");
         const box = canvas.getBoundingClientRect();
-        for (const wire of canvas.querySelectorAll<SVGPathElement>(".flow:not(.measuring) .wires > path")) {
+        const isLabel = (element: Element) => element.matches(":is(button, .placed, .count), :is(button, .placed, .count) *");
+        for (const wire of all(SVGPathElement, ".flow:not(.measuring) .wires > path", canvas)) {
           for (const part of [0.2, 0.35, 0.5, 0.65, 0.8]) {
-            const { x, y } = wire.getPointAtLength(wire.getTotalLength() * part).matrixTransform(wire.getScreenCTM()!);
+            const { x, y } = along(wire, part);
             const inside = x > box.left + 8 && x < box.right - 8 && y > box.top + 8 && y < Math.min(box.bottom, innerHeight) - 8;
-            if (inside && root.elementFromPoint(x, y)?.closest("button, .placed, .count") === null) return { x, y };
+            if (inside && root.elementsFromPoint(x, y).slice(0, 1).some((top) => !isLabel(top))) return { x, y };
           }
         }
         throw new Error("No line is visible on its own");
@@ -150,7 +156,7 @@ test("signing in over an open session never shows the first account's page", asy
     });
     expect(tabs).toBe(0);
     yield* inBrowser("open the second account", () => page.getByRole("tab", { name: "Sessions" }).waitFor());
-    expect(yield* inBrowser("read the stored session", () => page.evaluate((key) => sessionStorage.getItem(key), TOKEN))).toBe("second-account");
+    expect(yield* inBrowser("read the stored session", () => getStored(page, TOKEN))).toEqual(Option.some("second-account"));
     expect(pageErrors).toEqual([]);
   })));
 }, 30_000);

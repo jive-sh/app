@@ -1,13 +1,16 @@
 import { convexSiteUrl, convexUrl, type api } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import type { Page } from "playwright";
 import type { FunctionReturnType } from "../src/convex/functions";
 import { LEGACY_KEYS } from "../src/preferenceStorage/interface";
+import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { setForeground } from "./support/foreground";
+import { playServers, refuse, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
+import { getStored } from "./support/read";
 
 type Preferences = FunctionReturnType<typeof api.accounts.preferences>;
 
@@ -27,7 +30,8 @@ test("account preferences follow the account, roll back failures, and migrate th
     const nextFailure = Promise.withResolvers<void>();
     const cacheReadStarted = Promise.withResolvers<void>();
     const finishCacheRead = Promise.withResolvers<void>();
-    let delayRead: Page | undefined;
+    /** Whether the other browser's next read of the preferences waits. */
+    let delaysRead = false;
     let failWrite = false;
     let sequence = 0;
     mkdirSync(".e2e/layout", { recursive: true });
@@ -35,53 +39,46 @@ test("account preferences follow the account, roll back failures, and migrate th
     const open = async (page: Page, width: number) => {
       let signInAs: Account = "first";
       await page.setViewportSize({ width, height: width === 360 ? 640 : 915 });
-      await page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON() as { path?: string; args?: Array<Preferences & { sessionToken?: string }> };
-        const path = body.path?.replace(".js:", ":");
-        const { sessionToken, ...changes } = body.args?.[0] ?? {};
-        const account = sessionToken === undefined ? undefined : sessions.get(sessionToken);
+      await playServers(page, { origin, answer: async ({ name: called, args }) => {
+                
+        const { sessionToken, ...changes } = args;
+        const maybeAccount = Option.fromUndefinedOr(sessions.get(String(sessionToken)));
         let value: unknown;
-        if (path === "auth:signInOptions") value = { options: { challenge: "Y2hhbGxlbmdl", rpId: "localhost" } };
-        else if (path === "auth:signIn") {
+        if (called === "auth:signInOptions") value = { options: { challenge: "Y2hhbGxlbmdl", rpId: "localhost" } };
+        else if (called === "auth:signIn") {
           const token = `preferences-fixture-${++sequence}`;
           sessions.set(token, signInAs);
           value = { sessionToken: token };
-        } else if (path === "sessions:renew") {
+        } else if (called === "sessions:renew") {
           value = { username: "fixture-account", sessionExpiresAt: Date.now() + 60_000 };
-        } else if (path === "accounts:me") {
-          value = account === undefined ? null : { username: account, createdAt: account.length, passkeys: [] };
-        } else if (account === undefined) {
-          return await route.fulfill({ status: 200, headers, json: { status: "error", errorData: DEAD_SESSION, errorMessage: DEAD_SESSION, logLines: [] } });
-        } else if (path === "accounts:preferences") {
-          if (delayRead === page) {
+        } else if (called === "accounts:me") {
+          value = Option.match(maybeAccount, { onNone: () => ABSENT, onSome: (username) => ({ username, createdAt: username.length, passkeys: [] }) });
+        } else if (Option.isNone(maybeAccount)) {
+          return refuse(DEAD_SESSION);
+        } else if (called === "accounts:preferences") {
+          if (delaysRead && page === other.page) {
             cacheReadStarted.resolve();
             await finishCacheRead.promise;
           }
-          value = values[account];
+          value = values[maybeAccount.value];
         }
-        else if (path === "accounts:setPreferences") {
+        else if (called === "accounts:setPreferences") {
           if (failWrite) {
             failWrite = false;
             await nextFailure.promise;
-            return await route.abort();
+            return UNREACHABLE;
           }
+          const account = maybeAccount.value;
           writes.push({ account, changes });
           values[account] = { ...values[account], ...changes };
           value = values[account];
-        } else if (path === "linkedDevices:list") value = { activeWithinMs: 300_000, devices: [] };
-        else if (path === "sessions:signOut") {
-          sessions.delete(sessionToken!);
-          value = null;
-        } else return await route.abort();
-        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-      });
+        } else if (called === "linkedDevices:list") value = { activeWithinMs: 300_000, devices: [] };
+        else if (called === "sessions:signOut") {
+          sessions.delete(String(sessionToken));
+          value = ABSENT;
+        } else return UNREACHABLE;
+        return value;
+      } });
       await page.goto(origin);
       await page.evaluate(async () => {
         await navigator.credentials.create({ publicKey: {
@@ -104,8 +101,8 @@ test("account preferences follow the account, roll back failures, and migrate th
     const choose = (page: Page, name: string) => page.getByRole("radio", { name, exact: true }).click();
     const comeToFront = async (page: Page) => { await setForeground(page, false); await setForeground(page, true); };
     const ensureSaved = async (page: Page, key: keyof Preferences, value: string) => {
-      await page.waitForFunction(({ key, value }) => Object.entries(sessionStorage).some(([name, copy]) =>
-        name.includes("/accounts=3Apreferences/") && JSON.parse(copy).value[key] === value), { key, value });
+      await page.waitForFunction((field) => Object.keys(sessionStorage).some((name) =>
+        name.includes("/accounts=3Apreferences/") && window.inPage.stored(name).some((copy) => copy.includes(field))), `"${key}":"${value}"`);
     };
     const signOut = async (page: Page) => {
       await page.getByRole("tab", { name: "Sessions", exact: true }).click();
@@ -135,11 +132,11 @@ test("account preferences follow the account, roll back failures, and migrate th
         await other.page.screenshot({ path: ".e2e/layout/account-preferences-412.png" });
       });
       yield* inBrowser("open in the cached theme while the server answer is still pending", async () => {
-        delayRead = other.page;
+        delaysRead = true;
         await other.page.reload();
         await cacheReadStarted.promise;
         for (const name of ["Dark", "Paper", "Boxed"]) await chosen(other.page, name);
-        delayRead = undefined;
+        delaysRead = false;
         finishCacheRead.resolve();
       });
       yield* inBrowser("show an optimistic choice, then restore the saved one after a failed write", async () => {
@@ -149,7 +146,7 @@ test("account preferences follow the account, roll back failures, and migrate th
         nextFailure.resolve();
         await chosen(other.page, "Dark");
         await other.page.getByText("Preferences not saved", { exact: true }).waitFor();
-        expect(values.first.appearance).toBe("dark");
+        expect(values.first).toMatchObject({ appearance: "dark" });
       });
       yield* inBrowser("show a change from the other device on return to the foreground", async () => {
         await choose(other.page, "Light");
@@ -167,9 +164,7 @@ test("account preferences follow the account, roll back failures, and migrate th
         expect(values.second).toEqual({});
       });
       yield* inBrowser("clear preferences after a session ends while the app stays open", async () => {
-        const token = await other.page.evaluate(() => sessionStorage.getItem("jive.session.token"));
-        expect(token).not.toBeNull();
-        sessions.delete(token!);
+        expect(sessions.delete(Option.getOrThrow(await getStored(other.page, "jive.session.token")))).toBe(true);
         await comeToFront(other.page);
         await other.page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
         await other.page.waitForFunction(() => !Object.keys(sessionStorage).some((key) => key.startsWith("live-data/")));
@@ -185,7 +180,7 @@ test("account preferences follow the account, roll back failures, and migrate th
         await signInFirst("legacy");
         for (const name of ["Dark", "Paper", "Boxed"]) await chosen(first.page, name);
         expect(values.legacy).toEqual({ appearance: "dark", theme: "paper", tabStyle: "boxed" });
-        expect(await first.page.evaluate((keys) => Object.values(keys).map((key) => localStorage.getItem(key)), LEGACY_KEYS)).toEqual([null, null, null]);
+        expect(await first.page.evaluate((keys) => Object.values(keys).filter((key) => key in localStorage), LEGACY_KEYS)).toEqual([]);
         await first.page.reload();
         await chosen(first.page, "Boxed");
         await comeToFront(first.page);

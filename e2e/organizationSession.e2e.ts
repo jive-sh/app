@@ -1,8 +1,10 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
+import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
+import { accountReaching, chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
+import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 
 test("signing out discards the owner's organization list and its pending refresh", async () => {
@@ -23,18 +25,10 @@ test("signing out discards the owner's organization list and its pending refresh
     const releaseNonmember = Promise.withResolvers<void>();
     let ownerReads = 0;
     try {
-      yield* inBrowser("route all requests to local fixtures", () => page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON() as { readonly path: string; readonly args: ReadonlyArray<{ readonly sessionToken?: string }> };
-        const token = body.args[0]?.sessionToken;
+      yield* inBrowser("route all requests to local fixtures", () => playServers(page, { origin, answer: async ({ name: called, args }) => {
+                const token = args.sessionToken;
         let value: unknown;
-        switch (body.path.replace(".js:", ":")) {
+        switch (called) {
           case "sessions:renew":
             value = { username: "fixture-account", sessionExpiresAt: Date.now() + 60_000 };
             break;
@@ -60,22 +54,22 @@ test("signing out discards the owner's organization list and its pending refresh
               await releaseNonmember.promise;
               value = [];
             } else {
-              return await route.abort();
+              return UNREACHABLE;
             }
             break;
           case "organizations:accessToken":
-            if (token !== ownerToken) return await route.abort();
+            if (token !== ownerToken) return UNREACHABLE;
             value = { token: "fixture-org-access", expiresAt: Date.now() + 60_000 };
             break;
           case "packageIndex:list":
-            value = publicIndex(Reflect.get(body.args[0] ?? {}, "kind"));
+            value = publicIndex(args.kind);
             break;
           case "connectors:groups":
-            value = fixtureGitHubGroup({ connected: true, owner: false, repositories: ["private-owner/private-repository"] });
+            value = fixtureGitHubGroup({ maybeConnected: accountReaching("private-owner/private-repository"), owner: false });
             break;
           case "sessions:signOut":
-            if (token !== ownerToken) return await route.abort();
-            value = null;
+            if (token !== ownerToken) return UNREACHABLE;
+            value = ABSENT;
             break;
           case "auth:signInOptions":
             value = { options: { challenge: "Y2hhbGxlbmdl", rpId: "localhost" } };
@@ -84,10 +78,10 @@ test("signing out discards the owner's organization list and its pending refresh
             value = { sessionToken: nonmemberToken };
             break;
           default:
-            return await route.abort();
+            return UNREACHABLE;
         }
-        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-      }));
+        return value;
+      } }));
       yield* inBrowser("start the owner's fixture session", () => page.addInitScript((token) => {
         sessionStorage.setItem("jive.session.token", token);
       }, ownerToken));
@@ -146,7 +140,7 @@ test("signing out discards the owner's organization list and its pending refresh
       expect(yield* privateDataSeen()).toEqual([]);
       yield* inBrowser("open a former organization address in the same document", async () => {
         await page.evaluate((name) => {
-          history.pushState(null, "", `/organizations?name=${encodeURIComponent(name)}&tab=billing`);
+          history.pushState({}, "", `/organizations?name=${encodeURIComponent(name)}&tab=billing`);
           window.dispatchEvent(new PopStateEvent("popstate"));
         }, organizationName);
         await page.getByText("Not found", { exact: true }).waitFor();

@@ -1,15 +1,23 @@
-import { convexSiteUrl, convexUrl, type api } from "@jive-sh/server-client";
+import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
-import type { FunctionReturnType } from "../src/convex/functions";
+
 import type { TabStyle } from "../src/preferences";
+import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { playServers, refuse, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
+import { textArg } from "./support/postedCall";
+import { getAttribute } from "./support/read";
 
-type GitIdentity = FunctionReturnType<typeof api.accounts.gitIdentity>;
 
-const empty = { gitUsername: null, gitEmail: null };
+/** An account's Git identity as the server answers it. */
+interface GitIdentity {
+  readonly gitUsername: unknown;
+  readonly gitEmail: unknown;
+}
+const empty: GitIdentity = { gitUsername: ABSENT, gitEmail: ABSENT };
 const longIdentity = {
   gitUsername: "A".repeat(128),
   gitEmail: "e".repeat(64) + "@" + ["a".repeat(63), "b".repeat(63), "c".repeat(58), "io"].join("."),
@@ -23,18 +31,9 @@ test("Profile saves both private Git fields together, clears one, and fits all f
     let tabStyle: TabStyle = "flat";
     const writes: Array<Record<string, unknown>> = [];
     mkdirSync(".e2e/layout", { recursive: true });
-    yield* inBrowser("route reads and mutations to the Profile fixture", () => page.route("**/*", async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.origin === origin) return await route.continue();
-      if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-      const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-      if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-      if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-      const body = request.postDataJSON() as { path?: string; args?: Array<Record<string, unknown>> } | null;
-      const args = body?.args?.[0];
+    yield* inBrowser("route reads and mutations to the Profile fixture", () => playServers(page, { origin, answer: async ({ name: called, args }) => {
       let value: unknown;
-      switch (body?.path?.replace(".js:", ":")) {
+      switch (called) {
         case "sessions:renew":
           value = { username: "fixture-account", sessionExpiresAt: Date.now() + 60_000 };
           break;
@@ -54,21 +53,25 @@ test("Profile saves both private Git fields together, clears one, and fits all f
           value = { sshPublicKey: "fixture-public-key", passkeys: [] };
           break;
         case "accounts:setGitIdentity": {
-          writes.push(args ?? {});
-          if (args?.gitEmail === "invalid") {
+          writes.push(args);
+          if (args.gitEmail === "invalid") {
             const error = "Enter a valid Git email address.";
-            return await route.fulfill({ status: 200, headers, json: { status: "error", errorData: error, errorMessage: error, logLines: [] } });
+            return refuse(error);
           }
-          const normalized = (input: unknown, existing: string | null) => input === undefined ? existing : typeof input === "string" ? input.trim() || null : null;
-          identity = { gitUsername: normalized(args?.gitUsername, identity.gitUsername), gitEmail: normalized(args?.gitEmail, identity.gitEmail) };
+          /** What a field holds after the write: what it held when the write doesn't name it, and nothing for a blank text. */
+          const normalized = (field: keyof GitIdentity): unknown => {
+            const typed = textArg({ args }, field).trim();
+            return !(field in args) ? identity[field] : typed === "" ? ABSENT : typed;
+          };
+          identity = { gitUsername: normalized("gitUsername"), gitEmail: normalized("gitEmail") };
           value = identity;
           break;
         }
         default:
-          return await route.abort();
+          return UNREACHABLE;
       }
-      await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-    }));
+      return value;
+    } }));
     yield* inBrowser("set the fixture session", () => page.addInitScript(() => sessionStorage.setItem("jive.session.token", "profile-session")));
     const field = (label: string) => page.getByRole("textbox", { name: label, exact: true });
     const button = (label: string) => page.getByRole("button", { name: label, exact: true });
@@ -83,8 +86,8 @@ test("Profile saves both private Git fields together, clears one, and fits all f
     });
     yield* inBrowser("save both fields in one write", async () => {
       await button("Change").click();
-      expect(await field("Git username").getAttribute("maxlength")).toBe("128");
-      expect(await field("Git email").getAttribute("maxlength")).toBe("254");
+      expect(await getAttribute(field("Git username"), "maxlength")).toEqual(Option.some("128"));
+      expect(await getAttribute(field("Git email"), "maxlength")).toEqual(Option.some("254"));
       await field("Git username").fill("  Jive Author  ");
       await field("Git email").fill("author@example.com");
       await button("Save").click();
@@ -96,7 +99,7 @@ test("Profile saves both private Git fields together, clears one, and fits all f
       await button("Clear Git email").click();
       await button("Save").click();
       await page.getByText("Not set", { exact: true }).waitFor();
-      expect(writes[1]).toEqual({ sessionToken: "profile-session", gitEmail: null });
+      expect(writes.slice(1)).toEqual([{ sessionToken: "profile-session", gitEmail: ABSENT }]);
       expect(await page.getByText("Jive Author", { exact: true }).count()).toBe(1);
     });
     yield* inBrowser("show the validation label, retain the draft and cancel", async () => {
@@ -119,8 +122,8 @@ test("Profile saves both private Git fields together, clears one, and fits all f
         await page.goto(origin + "/profile");
         await page.getByText(longIdentity.gitEmail, { exact: true }).waitFor();
         await page.waitForFunction((boxed) => {
-          const tab = document.querySelector('[role="tab"][aria-label="Profile"]');
-          return tab !== null && (getComputedStyle(tab).borderBottomWidth === "0px") === boxed;
+          const tabs = window.inPage.all(Element, '[role="tab"][aria-label="Profile"]');
+          return tabs.some((tab) => (getComputedStyle(tab).borderBottomWidth === "0px") === boxed);
         }, style === "boxed");
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         expect(await page.getByText(longIdentity.gitEmail, { exact: true }).evaluate((value) => value.scrollWidth <= value.clientWidth)).toBe(true);
@@ -131,13 +134,17 @@ test("Profile saves both private Git fields together, clears one, and fits all f
           await page.getByRole("tab", { name: selected, selected: true, exact: true }).waitFor();
           for (const label of labels) {
             const widths = await navigation(label).evaluate((tab) => {
-              const walker = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT);
-              const text = walker.nextNode();
-              if (!text?.parentElement) return { available: 0, needed: Infinity };
-              const style = getComputedStyle(text.parentElement);
-              const context = document.createElement("canvas").getContext("2d")!;
-              context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-              return { available: text.parentElement.clientWidth, needed: Math.ceil(context.measureText(text.textContent ?? "").width) };
+              const { all, Arr, Option } = window.inPage;
+              const maybeText = Arr.findFirst([tab, ...all(Element, "*", tab)], (element) => Array.from(element.childNodes).some((child) => child instanceof Text));
+              return Option.match(maybeText, {
+                onNone: () => ({ available: 0, needed: Infinity }),
+                onSome: (holder) => {
+                  const style = getComputedStyle(holder);
+                  const context = Option.getOrThrow(Option.fromNullOr(document.createElement("canvas").getContext("2d")));
+                  context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                  return { available: holder.clientWidth, needed: Math.ceil(context.measureText(holder.textContent).width) };
+                },
+              });
             });
             if (widths.needed > widths.available + 1) clipped.push({ style, selected, label, ...widths });
           }
@@ -157,11 +164,11 @@ test("Profile saves both private Git fields together, clears one, and fits all f
         await page.goto(origin + "/profile");
         await page.getByRole("group", { name: "Git email", exact: true }).waitFor();
         await page.waitForFunction((boxed) => {
-          const tab = document.querySelector('[role="tab"][aria-label="Profile"]');
-          return tab !== null && (getComputedStyle(tab).borderBottomWidth === "0px") === boxed;
+          const tabs = window.inPage.all(Element, '[role="tab"][aria-label="Profile"]');
+          return tabs.some((tab) => (getComputedStyle(tab).borderBottomWidth === "0px") === boxed);
         }, style === "boxed");
         const rows = page.getByRole("group").filter({ has: page.getByText(/^(?:Username|Git username|Git email)$/, { exact: true }) });
-        expect(await rows.evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label")))).toEqual(["Account name", "Git username", "Git email"]);
+        expect(await rows.evaluateAll((elements) => elements.map((element) => window.inPage.attribute(element, "aria-label")))).toEqual(["Account name", "Git username", "Git email"]);
         await page.getByLabel("Username", { exact: true }).filter({ hasText: "jive-account" }).waitFor();
         const name = `${width}-${style}`;
         await page.screenshot({ path: `.e2e/layout/username-profile-${name}.png` });

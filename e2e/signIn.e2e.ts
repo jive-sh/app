@@ -3,14 +3,19 @@ import { BunServices } from "@effect/platform-bun";
 import { api, convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { afterAll, beforeAll, expect, test as buntest } from "bun:test";
 import { ConvexHttpClient } from "convex/browser";
-import { Effect, Exit, Scope } from "effect";
+import { Array as Arr, Effect, Exit, Option, Schema, Scope } from "effect";
 import { resolve } from "node:path";
+import { version } from "../package.json";
+import { ConvexError, type FunctionReturnType } from "../src/convex/functions";
 import { inBrowser, openWebsiteInBrowser, type WebsiteInBrowser } from "./support/browser";
 import { isOrganizationRefused } from "../src/problem";
 import { FAKE_TEAM, addPasskeyRow, fakeProjects, grantPlatformAdmin, publishOrganizationSample, seedOrganization, seedOrganizationWithServer, startLocalServer } from "./support/localServer";
 import { MACHINE_IP_ADDRESS, claimSignatureOf, createMachineKey, openMachineSignInRequest, type MachineKey, type MachineSignInRequest } from "./support/machine";
 import { publishUsage } from "./support/usage";
 import { serveWebsite } from "./support/website";
+import { getAttribute, getStored, textOf } from "./support/read";
+
+import { getPostedCall } from "./support/postedCall";
 
 /**
  * jive.sh end to end, before any deploy: the exported website in a real browser with a software passkey, against
@@ -21,26 +26,28 @@ import { serveWebsite } from "./support/website";
  * machine" sets the trust the next request shows.
  */
 
+const readLink = Schema.decodeUnknownSync(Schema.Struct({ value: Schema.Struct({ requestId: Schema.String, claimSecret: Schema.String }) }));
 const SETUP_TIMEOUT = 10 * 60 * 1000;
 const STEP_TIMEOUT = 60 * 1000;
 const SESSION_TOKEN_KEY = "jive.session.token";
 const SCREENSHOTS_DIR = resolve(import.meta.dir, "../.e2e/screenshots");
 
-let scope: Scope.Closeable;
+/** Holds the servers and the browser open until every test is done. */
+let maybeScope = Option.none<Scope.Closeable>();
 let website: { readonly origin: string; readonly domain: string };
 let browser: WebsiteInBrowser;
 let server: ConvexHttpClient;
 let siteUrl: string;
 
 const run = <A>(effect: Effect.Effect<A, unknown, BunServices.BunServices | Scope.Scope>) =>
-  Effect.runPromise(Effect.provide(Scope.provide(effect, scope), BunServices.layer));
+  Effect.runPromise(Effect.provide(Scope.provide(effect, Option.getOrThrow(maybeScope)), BunServices.layer));
 
 function test(name: string, body: Effect.Effect<void, unknown, BunServices.BunServices | Scope.Scope>, timeout = STEP_TIMEOUT) {
   buntest(name, async () => { await run(body); }, timeout);
 }
 
 beforeAll(async () => {
-  scope = await Effect.runPromise(Scope.make());
+  maybeScope = Option.some(await Effect.runPromise(Scope.make()));
   await run(Effect.gen(function* () {
     website = yield* serveWebsite();
     const local = yield* startLocalServer({ websiteDomain: website.domain });
@@ -51,18 +58,26 @@ beforeAll(async () => {
 }, SETUP_TIMEOUT);
 
 afterAll(async () => {
-  if (scope !== undefined) await Effect.runPromise(Scope.close(scope, Exit.void));
+  if (Option.isSome(maybeScope)) await Effect.runPromise(Scope.close(maybeScope.value, Exit.void));
 });
 
-const shownPublicKey = () => inBrowser("read the shown key", () => browser.page.getByLabel("SSH public key").textContent());
-const sessionToken = () => inBrowser("read the session token", () =>
-  browser.page.evaluate((key) => sessionStorage.getItem(key), SESSION_TOKEN_KEY));
+const shownPublicKey = () => inBrowser("read the shown key", () => textOf(browser.page.getByLabel("SSH public key")));
+const sessionToken = () => inBrowser("read the session token", async () => Option.getOrThrow(await getStored(browser.page, SESSION_TOKEN_KEY)));
+/** Whether a device goes by this name. */
+const isNamed = (name: string) => (device: FunctionReturnType<typeof api.linkedDevices.list>["devices"][number]) => Option.contains(Option.fromUndefinedOr(device.name), name);
+/** The account a session belongs to. */
+const accountOf = (session: string) => Effect.promise(async () => Option.getOrThrow(Option.fromNullOr(await server.query(api.accounts.me, { sessionToken: session }))));
+/** The machine a sign-in request came from, as the server describes it. */
+const machineOf = ({ requestId }: { readonly requestId: string }) => Effect.promise(async () => {
+  const request = Option.getOrThrow(Option.fromNullOr(await server.query(api.signInRequests.describe, { requestId })));
+  return Option.getOrThrow(Option.fromUndefinedOr(request.machine));
+});
 
 /** The home page, signed in: at `/`, on Sessions, with the account's handle in this device's row. */
 const expectHomeSignedIn = Effect.fn(function* () {
   yield* inBrowser("land on the home page", () => browser.page.waitForURL(`${website.origin}/`));
   yield* inBrowser("show who is signed in", () => browser.page.getByRole("group", { name: "This device", exact: true }).waitFor());
-  expect(yield* inBrowser("read the Sessions tab", () => browser.page.getByRole("tab", { name: "Sessions", exact: true }).getAttribute("aria-selected"))).toBe("true");
+  expect(yield* inBrowser("read the Sessions tab", () => getAttribute(browser.page.getByRole("tab", { name: "Sessions", exact: true }), "aria-selected"))).toEqual(Option.some("true"));
 });
 
 /** Account, Keychain, reached by its tab, once it shows the key. */
@@ -76,11 +91,11 @@ const openKeychain = Effect.fn(function* () {
 const requestPageUrl = (request: { readonly requestId: string; readonly loginUrl: string }, direct: boolean) => {
   if (!direct) return `${website.origin}/login?request=${encodeURIComponent(request.requestId)}`;
   const login = new URL(request.loginUrl);
-  expect(login.searchParams.get("request")).toBe(request.requestId);
-  expect(login.searchParams.get("approval")).toBeTruthy();
+  expect(login.searchParams.getAll("request")).toEqual([request.requestId]);
+  expect(login.searchParams.getAll("approval").join()).not.toBe("");
   return website.origin + login.pathname + login.search;
 };
-const openRequestPage = Effect.fn(function* (request: { readonly requestId: string; readonly loginUrl: string }, direct = true) {
+const openRequestPage = Effect.fn(function* (request: { readonly requestId: string; readonly loginUrl: string }, direct: boolean = true) {
   yield* inBrowser("open the request's login page", () => browser.page.goto(requestPageUrl(request, direct)));
   yield* inBrowser("show the request", () => browser.page.getByRole("button", { name: "Approve", exact: true }).waitFor());
 });
@@ -93,14 +108,15 @@ const expectNothingOverlaps = Effect.fn(function* (where: string) {
       const shown = [...document.querySelectorAll("button, input, img, span, h1, p")].filter((element) => element.getBoundingClientRect().height > 0 && (element.children.length === 0 || element.tagName === "BUTTON"));
       const bars = [...document.querySelectorAll("[role=tab], [aria-label='Version']")];
       const scrollers = [...document.querySelectorAll("div")].filter((element) => getComputedStyle(element).overflowY === "auto" || getComputedStyle(element).overflowY === "scroll");
-      const scrollerOf = (element: Element) => scrollers.filter((scroller) => scroller.contains(element)).at(-1);
-      /** Where what scrolls with an element starts: the top of its scroller, or of the window for the tabs, which don't scroll. */
-      const topOf = (element: Element) => { const scroller = scrollerOf(element); return scroller === undefined ? 0 : scroller.getBoundingClientRect().top - scroller.scrollTop; };
-      const name = (element: Element) => (element.getAttribute("aria-label") ?? element.textContent ?? element.tagName).slice(0, 40);
+      const { attribute } = window.inPage;
+      /** The scroller an element is in, empty for the tabs, which don't scroll. */
+      const scrollerOf = (element: Element) => scrollers.filter((scroller) => scroller.contains(element)).slice(-1);
+      /** Where what scrolls with an element starts: the top of its scroller, or of the window. */
+      const topOf = (element: Element) => scrollerOf(element).map((scroller) => scroller.getBoundingClientRect().top - scroller.scrollTop).reduce((_, top) => top, 0);
+      const name = (element: Element) => (element.hasAttribute("aria-label") ? attribute(element, "aria-label") : element.textContent).slice(0, 40);
       return shown.flatMap((element) => {
         const box = element.getBoundingClientRect();
-        const clip = scrollerOf(element)?.getBoundingClientRect();
-        const bottom = clip === undefined ? box.bottom : Math.min(box.bottom, clip.bottom);
+        const bottom = Math.min(box.bottom, ...scrollerOf(element).map((scroller) => scroller.getBoundingClientRect().bottom));
         const over = bars.filter((bar) => !bar.contains(element) && !element.contains(bar)).filter((bar) => { const b = bar.getBoundingClientRect(); return box.top < b.bottom - 1 && bottom > b.top + 1 && box.left < b.right - 1 && box.right > b.left + 1; });
         return [...over.map((bar) => `${name(element)} over ${name(bar)}`), ...(box.top < topOf(element) - 1 ? [`${name(element)} above the page`] : [])];
       });
@@ -123,9 +139,9 @@ test("creating an account on the login page lands on the home page, which shows 
 
   const token = yield* sessionToken();
   expect(token).toStartWith("jive_");
-  const account = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: token! }));
+  yield* accountOf(token);
 
-  const fromServer = yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: token! }));
+  const fromServer = yield* Effect.promise(() => server.query(api.ssh.publicKey, { sessionToken: token }));
   publicKey = fromServer.publicKey;
   expect(publicKey).toMatch(/^ssh-ed25519 [A-Za-z0-9+/]+=* jive\.sh$/);
   yield* openKeychain();
@@ -134,7 +150,7 @@ test("creating an account on the login page lands on the home page, which shows 
   // The app deletes an organization's saved copies on these two answers, which it can only tell by their words.
   const isRefusedFor = (sessionToken: string) => Effect.promise(() =>
     server.action(api.organizations.accessToken, { sessionToken, organization: "not-a-member" }).then(() => false, isOrganizationRefused));
-  expect(yield* isRefusedFor(token!)).toBe(true);
+  expect(yield* isRefusedFor(token)).toBe(true);
   expect(yield* isRefusedFor("jive_no_such_session")).toBe(true);
 }));
 
@@ -149,8 +165,8 @@ test("approving a program's sign-in request on the login page ends on the home p
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
   yield* openRequestPage(request);
   // A request opened without a machine (the Jive app, jive 0.12 or older) names none, so there is nothing to trust.
-  expect(yield* inBrowser("read the time", () => detailRow("time").textContent())).toMatch(/^time[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M$/);
-  for (const label of ["jive version", "device", "trust", "asked by"]) expect(yield* inBrowser(`read ${label}`, () => detailRow(label).textContent())).toBe(`${label}unknown`);
+  expect(yield* inBrowser("read the time", () => textOf(detailRow("time")))).toMatch(/^time[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M$/);
+  for (const label of ["jive version", "device", "trust", "asked by"]) expect(yield* inBrowser(`read ${label}`, () => textOf(detailRow(label)))).toBe(`${label}unknown`);
   expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
   yield* inBrowser("sign in", () => browser.page.getByRole("button", { name: "Approve", exact: true }).click());
   yield* expectHomeSignedIn();
@@ -169,9 +185,10 @@ const PROGRAMS = ["launchd", "agenticloud-connect", "jive"];
 let machineKey: MachineKey;
 
 /** Opens a request from the test's machine for the browser's account, as `jive-daemon` would for `PROGRAMS`. */
-const openMachineRequest = Effect.fn(function* (previousSessionToken?: string) {
-  const token = previousSessionToken ?? (yield* sessionToken());
-  return yield* openMachineSignInRequest({ siteUrl, key: machineKey, osName: MACHINE_OS_NAME, previousSessionToken: token!, executableNames: PROGRAMS });
+const openMachineRequestAfter = (previousSessionToken: string) =>
+  openMachineSignInRequest({ siteUrl, key: machineKey, osName: MACHINE_OS_NAME, previousSessionToken, executableNames: PROGRAMS });
+const openMachineRequest = Effect.fn(function* () {
+  return yield* openMachineRequestAfter(yield* sessionToken());
 });
 
 /** The program's claim, signed with the machine's key, gets a session for the browser's account. */
@@ -193,15 +210,15 @@ test("a machine's request shows the programs, the machine, its trust and its add
   const request = yield* openMachineRequest();
   yield* openRequestPage(request);
 
-  expect(yield* inBrowser("read Asked by", () => detailRow("asked by").textContent())).toBe("asked bylaunchd › agenticloud-connect › jive");
-  const keyName = (yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: request.requestId })))?.machine?.keyName;
+  expect(yield* inBrowser("read Asked by", () => textOf(detailRow("asked by")))).toBe("asked bylaunchd › agenticloud-connect › jive");
+  const keyName = Option.getOrThrow(Option.fromUndefinedOr((yield* machineOf(request)).keyName));
   expect(keyName).toMatch(/^[a-z]+-[a-z]+-[a-z]+$/);
-  expect(yield* inBrowser("read Device", () => detailRow("device").textContent())).toBe(`device${MACHINE_OS_NAME} · key ${keyName}`);
-  expect(yield* inBrowser("read jive version", () => detailRow("jive version").textContent())).toBe("jive versionunknown");
+  expect(yield* inBrowser("read Device", () => textOf(detailRow("device")))).toBe(`device${MACHINE_OS_NAME} · key ${keyName}`);
+  expect(yield* inBrowser("read jive version", () => textOf(detailRow("jive version")))).toBe("jive versionunknown");
   expect(yield* inBrowser("read the title", () => browser.page.getByText("Approve Sign-In?", { exact: true }).count())).toBe(1);
-  expect(yield* inBrowser("read Trust", () => detailRow("trust").textContent())).toBe("trust⚠ Not trusted");
-  expect(yield* inBrowser("read Location", () => detailRow("location (unverified)").textContent())).toBe("location (unverified)Toronto, Ontario, CA");
-  expect(yield* inBrowser("read IP address", () => detailRow("IP address (unverified)").textContent())).toBe(`IP address (unverified)${MACHINE_IP_ADDRESS}`);
+  expect(yield* inBrowser("read Trust", () => textOf(detailRow("trust")))).toBe("trust⚠ Not trusted");
+  expect(yield* inBrowser("read Location", () => textOf(detailRow("location (unverified)")))).toBe("location (unverified)Toronto, Ontario, CA");
+  expect(yield* inBrowser("read IP address", () => textOf(detailRow("IP address (unverified)")))).toBe(`IP address (unverified)${MACHINE_IP_ADDRESS}`);
   expect(yield* inBrowser("read the trust box", () => trustBox().isChecked())).toBe(false);
   expect(yield* inBrowser("read the machine name", () => machineNameField().inputValue())).toBe(MACHINE_OS_NAME);
   yield* expectNothingOverlaps("a machine's request");
@@ -212,7 +229,7 @@ test("a machine's request shows the programs, the machine, its trust and its add
   yield* expectMachineClaimsSession(request);
 
   const next = yield* openMachineRequest();
-  expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
+  expect(yield* machineOf(next))
     .toMatchObject({ name: MACHINE_OS_NAME, osName: MACHINE_OS_NAME, trusted: false, keyStorage: "file" });
 }));
 
@@ -228,11 +245,11 @@ test("ticking Trust this machine with a new name trusts the machine under that n
   yield* expectMachineClaimsSession(request);
 
   const next = yield* openMachineRequest();
-  expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
+  expect(yield* machineOf(next))
     .toMatchObject({ name: "E2E work laptop", osName: MACHINE_OS_NAME, trusted: true, keyStorage: "file" });
   yield* openRequestPage(next);
-  expect(yield* inBrowser("read Device", () => detailRow("device").textContent())).toMatch(/^deviceE2E work laptop · key [a-z]+-[a-z]+-[a-z]+$/);
-  expect(yield* inBrowser("read Trust", () => detailRow("trust").textContent())).toBe("trust✓ Trusted");
+  expect(yield* inBrowser("read Device", () => textOf(detailRow("device")))).toMatch(/^deviceE2E work laptop · key [a-z]+-[a-z]+-[a-z]+$/);
+  expect(yield* inBrowser("read Trust", () => textOf(detailRow("trust")))).toBe("trust✓ Trusted");
   expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
   expect(yield* inBrowser("count name fields", () => machineNameField().count())).toBe(0);
   yield* screenshot("machine-request-trusted");
@@ -240,11 +257,11 @@ test("ticking Trust this machine with a new name trusts the machine under that n
 
 test("a request from jive 0.12 or older, which names no machine, is shown as an unknown machine with no trust box", Effect.gen(function* () {
   const token = yield* sessionToken();
-  const request = yield* Effect.promise(() => server.action(api.signInRequests.open, { previousSessionToken: token! }));
+  const request = yield* Effect.promise(() => server.action(api.signInRequests.open, { previousSessionToken: token }));
   yield* openRequestPage(request);
-  expect(yield* inBrowser("read Device", () => detailRow("device").textContent())).toBe("device⚠ unknown");
-  expect(yield* inBrowser("read Trust", () => detailRow("trust").textContent())).toBe("trust⚠ Not trusted");
-  expect(yield* inBrowser("read jive version", () => detailRow("jive version").textContent())).toBe("jive version0.12 or older");
+  expect(yield* inBrowser("read Device", () => textOf(detailRow("device")))).toBe("device⚠ unknown");
+  expect(yield* inBrowser("read Trust", () => textOf(detailRow("trust")))).toBe("trust⚠ Not trusted");
+  expect(yield* inBrowser("read jive version", () => textOf(detailRow("jive version")))).toBe("jive version0.12 or older");
   expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
   yield* screenshot("old-jive-request");
 }));
@@ -261,10 +278,11 @@ const openHomeWithMachine = Effect.fn(function* (name: string) {
 test("the home page lists the machine with its key name, trust, place and last sign-in; untrust, trust under a nickname and rename change it", Effect.gen(function* () {
   yield* openHomeWithMachine("E2E work laptop");
   const token = yield* sessionToken();
-  const { devices } = yield* Effect.promise(() => server.query(api.linkedDevices.list, { sessionToken: token! }));
-  const listed = devices.find(({ name }) => name === "E2E work laptop");
+  const { devices } = yield* Effect.promise(() => server.query(api.linkedDevices.list, { sessionToken: token }));
+  const listed = Option.getOrThrow(Arr.findFirst(devices, isNamed("E2E work laptop")));
+  const listedKey = Option.getOrThrow(Option.fromUndefinedOr(listed.keyName));
   yield* inBrowser("read Trust", () => machineCard("E2E work laptop").getByText("✓ Trusted", { exact: true }).waitFor());
-  yield* inBrowser("read its key", () => machineCard("E2E work laptop").getByText(new RegExp(` · key ${listed!.keyName}$`)).waitFor());
+  yield* inBrowser("read its key", () => machineCard("E2E work laptop").getByText(new RegExp(` · key ${listedKey}$`)).waitFor());
   yield* inBrowser("read whether it is in use", () => machineCard("E2E work laptop").getByText(/^(● Online now|○ Last seen (just now|\d+ minutes? ago))$/).waitFor());
   yield* inBrowser("open its history", () => browser.page.getByRole("button", { name: "History of E2E work laptop" }).click());
   const history = machineCard("E2E work laptop").getByRole("list", { name: "Login history" });
@@ -293,7 +311,7 @@ test("the home page lists the machine with its key name, trust, place and last s
 
   // The next request from the machine shows what the home page set.
   const next = yield* openMachineRequest();
-  expect((yield* Effect.promise(() => server.query(api.signInRequests.describe, { requestId: next.requestId })))?.machine)
+  expect(yield* machineOf(next))
     .toMatchObject({ name: "E2E studio", trusted: true });
 }));
 
@@ -302,7 +320,7 @@ test("this browser checks in, names itself, and can be renamed; its secret stays
   const here = browser.page.getByRole("group", { name: "This device", exact: true });
   yield* inBrowser("read its own name", () => here.getByText("Chrome on Linux", { exact: true }).waitFor());
   yield* inBrowser("read that it is in use", () => here.getByText("● Online now", { exact: true }).waitFor());
-  const secret = () => inBrowser("read the device secret", () => browser.page.evaluate(() => localStorage.getItem("jive.device.secret")));
+  const secret = () => inBrowser("read the device secret", () => browser.page.evaluate(() => String(localStorage["jive.device.secret"])));
   const before = yield* secret();
   expect(before).toMatch(/^[A-Za-z0-9_-]{43}$/);
   yield* inBrowser("start renaming it", () => here.getByRole("button", { name: "Rename Chrome on Linux" }).click());
@@ -316,9 +334,10 @@ test("this browser checks in, names itself, and can be renamed; its secret stays
   yield* expectHomeSignedIn();
   yield* inBrowser("be the same device", () => here.getByText("E2E browser", { exact: true }).waitFor());
   expect(yield* secret()).toBe(before);
-  const { devices } = yield* Effect.promise(async () => server.query(api.linkedDevices.list, { sessionToken: (await browser.page.evaluate((key) => sessionStorage.getItem(key), SESSION_TOKEN_KEY))! }));
-  expect(devices.filter(({ name }) => name === "E2E browser").length).toBe(1);
-  expect(devices[0]).toMatchObject({ name: "E2E browser", kind: "browser", thisDevice: true, signedIn: true });
+  const token = yield* sessionToken();
+  const { devices } = yield* Effect.promise(() => server.query(api.linkedDevices.list, { sessionToken: token }));
+  expect(devices.filter(isNamed("E2E browser")).length).toBe(1);
+  expect(devices.slice(0, 1)).toMatchObject([{ name: "E2E browser", kind: "browser", thisDevice: true, signedIn: true }]);
 }));
 
 test("a sign-out the server doesn't hear of keeps the session, says so, and works when tried again", Effect.gen(function* () {
@@ -349,7 +368,7 @@ test("Keychain lists the account's passkeys, renames one, and refuses a second o
 
 test("Profile: the username changes to what the server stores, and its refusals are labels", Effect.gen(function* () {
   yield* inBrowser("open Profile", () => browser.page.goto(`${website.origin}/profile`));
-  const shown = () => inBrowser("read the username", () => browser.page.getByLabel("Username", { exact: true }).textContent());
+  const shown = () => inBrowser("read the username", () => textOf(browser.page.getByLabel("Username", { exact: true })));
   yield* inBrowser("show the username", () => browser.page.getByLabel("Username", { exact: true }).waitFor());
   const before = yield* shown();
   yield* inBrowser("change it", () => browser.page.getByRole("button", { name: "Change username" }).click());
@@ -386,7 +405,7 @@ test("only a session admin can log out another device, and its row stays listed"
   yield* screenshot("sessions-real-admin");
   yield* inBrowser("log it out", () => browser.page.getByRole("button", { name: "Log out E2E studio" }).click());
   yield* inBrowser("clear its start time", () => machineCard("E2E studio").getByText(/^Started /).waitFor({ state: "detached" }));
-  expect(yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: claimed.sessionToken }))).toBe(null);
+  expect(yield* Effect.promise(async () => Option.fromNullOr(await server.query(api.accounts.me, { sessionToken: claimed.sessionToken })))).toEqual(Option.none());
   yield* inBrowser("keep its row", () => machineCard("E2E studio").waitFor());
   yield* inBrowser("keep this one signed in", () => browser.page.getByRole("group", { name: "This device", exact: true }).waitFor());
 }));
@@ -400,7 +419,7 @@ test("a session admin approves an in-app request without replacing its own sessi
   yield* expectHomeSignedIn();
   const previousMachineSession = yield* expectMachineClaimsSession(first);
   const before = yield* sessionToken();
-  const request = yield* openMachineRequest(previousMachineSession);
+  const request = yield* openMachineRequestAfter(previousMachineSession);
   yield* openRequestPage(request, false);
   yield* inBrowser("approve with the session admin's passkey", () => browser.page.getByRole("button", { name: "Approve", exact: true }).click());
   yield* expectHomeSignedIn();
@@ -409,7 +428,7 @@ test("a session admin approves an in-app request without replacing its own sessi
 }));
 
 test("Refuse ends a request: the program can't claim it, and nobody can approve it", Effect.gen(function* () {
-  const request = yield* openMachineRequest(machineSession);
+  const request = yield* openMachineRequestAfter(machineSession);
   yield* openRequestPage(request, false);
   yield* inBrowser("refuse it", () => browser.page.getByRole("button", { name: "Refuse", exact: true }).click());
   yield* inBrowser("say so", () => browser.page.getByText("✕ Refused", { exact: true }).waitFor());
@@ -423,9 +442,7 @@ test("Keychain removes a passkey once another says yes, and offers no Remove for
   yield* openHomeWithMachine("E2E studio");
   yield* openKeychain();
   expect(yield* inBrowser("count Remove with one passkey", () => browser.page.getByRole("button", { name: /^Remove / }).count())).toBe(0);
-  const token = yield* sessionToken();
-  const account = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: token! }));
-  yield* addPasskeyRow({ username: account!.username });
+  yield* addPasskeyRow({ username: yield* currentUsername() });
   yield* inBrowser("reload", () => browser.page.reload());
   const old = browser.page.getByRole("group", { name: "Passkey Old phone", exact: true });
   yield* inBrowser("list the second", () => old.waitFor());
@@ -456,32 +473,31 @@ const thisMonth = (name: string) => organizationCard(name).getByRole("group", { 
 const expectAddress = (path: string) => inBrowser(`be at ${path}`, () => browser.page.waitForURL(`${website.origin}${path}`));
 
 const currentUsername = Effect.fn(function* () {
-  const token = yield* sessionToken();
-  const account = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: token! }));
-  return account!.username;
+  const { username } = yield* accountOf(yield* sessionToken());
+  return username;
 });
 
 test("the selector under Organizations drops the organizations on Jive; choosing one opens its connector groups at its own address", Effect.gen(function* () {
   yield* openHomeWithMachine("E2E studio");
   yield* seedOrganization({ ...ORGANIZATION, username: yield* currentUsername() });
-  expect(yield* inBrowser("read the Account tab", () => tab("Account").getAttribute("aria-selected"))).toBe("true");
+  expect(yield* inBrowser("read the Account tab", () => getAttribute(tab("Account"), "aria-selected"))).toEqual(Option.some("true"));
   yield* inBrowser("open Organizations", () => tab("Organizations").click());
   yield* expectAddress("/organizations");
-  expect(yield* inBrowser("read the Organizations tab", () => tab("Organizations").getAttribute("aria-selected"))).toBe("true");
+  expect(yield* inBrowser("read the Organizations tab", () => getAttribute(tab("Organizations"), "aria-selected"))).toEqual(Option.some("true"));
   expect(yield* inBrowser("show the site name only in the header", () => browser.page.getByText("Jive", { exact: true }).count())).toBe(1);
   expect(yield* inBrowser("show no redundant Organization title", () => browser.page.getByText("Organization", { exact: true }).count())).toBe(0);
   yield* inBrowser("drop the list of organizations", () => selector().click());
   yield* inBrowser("choose the organization", () => browser.page.getByRole("button", { name: "e2e-organization", exact: true }).click());
   yield* expectAddress("/organizations?name=e2e-organization");
   yield* inBrowser("show Connectors for an organization without a server", () => connectorUnavailable("e2e-organization").waitFor());
-  expect(yield* inBrowser("read the selector", () => tab("e2e-organization").textContent())).toBe("e2e-organization ▾");
+  expect(yield* inBrowser("read the selector", () => textOf(tab("e2e-organization")))).toBe("e2e-organization ▾");
   yield* inBrowser("drop the list", () => tab("e2e-organization").click());
-  expect(yield* inBrowser("read the open selector", () => tab("e2e-organization").textContent())).toBe("e2e-organization ▴");
+  expect(yield* inBrowser("read the open selector", () => textOf(tab("e2e-organization")))).toBe("e2e-organization ▴");
   const options = browser.page.getByRole("list", { name: "Organizations", exact: true });
   const entries = yield* inBrowser("read the list", () => options.getByRole("button").allTextContents());
   const selected = options.getByRole("button", { name: "e2e-organization", exact: true });
-  expect(yield* inBrowser("the current organization is selected", () => selected.getAttribute("aria-pressed"))).toBe("true");
-  expect(entries.at(-1)).toBe("+ New");
+  expect(yield* inBrowser("the current organization is selected", () => getAttribute(selected, "aria-pressed"))).toEqual(Option.some("true"));
+  expect(entries.slice(-1)).toEqual(["+ New"]);
   yield* inBrowser("close the list", () => tab("e2e-organization").click());
   yield* inBrowser("show its tabs again", () => tab("Billing").waitFor());
   yield* inBrowser("go back to Account", () => tab("Account").click());
@@ -495,13 +511,13 @@ test("Organization Billing and Workflows update open pages as new managed server
   yield* publishOrganizationSample({ name: MANAGED, sample: { kind: "billing", value: { status: "unavailable" } } });
   yield* inBrowser("open the managed organization's billing", () => browser.page.goto(`${website.origin}/organizations?name=${MANAGED}&tab=billing`));
   yield* inBrowser("wait for Billing to load", () => hosting(MANAGED).waitFor());
-  expect(yield* inBrowser("read its hosting", () => hosting(MANAGED).textContent())).toBe("HostingManaged");
+  expect(yield* inBrowser("read its hosting", () => textOf(hosting(MANAGED)))).toBe("HostingManaged");
   yield* inBrowser("show usage as unknown before a measured sample arrives", () => organizationCard(MANAGED).getByText("unknown", { exact: true }).waitFor());
   yield* publishUsage({ name: MANAGED, usage: { status: "measured", seedStatus: "partial", metrics: [
     { metric: "actionComputeConvexGbHours", unit: "GB-hours", currentMonth: 0.4 }, { metric: "databaseIoGb", unit: "GB", currentMonth: 12.5 }, { metric: "functionCalls", unit: "calls", currentMonth: 1234567 }, { metric: "dataEgressGb", unit: "GB", currentMonth: 0 },
   ] } });
   yield* inBrowser("show the next billing sample without reloading", () => thisMonth(MANAGED).getByText("1,234,567", { exact: true }).waitFor());
-  expect(yield* inBrowser("read the month", () => thisMonth(MANAGED).textContent())).toContain("Function calls1,234,567");
+  expect(yield* inBrowser("read the month", () => textOf(thisMonth(MANAGED)))).toContain("Function calls1,234,567");
   expect(yield* inBrowser("list every line in the server's order, the one used none of in its place", () => thisMonth(MANAGED).getByRole("group").allTextContents()))
     .toEqual(["Action compute, Convex0.4 GB-hours", "Database I/O12.5 GB", "Function calls1,234,567", "Data egress0 GB"]);
   yield* screenshot("organization-managed");
@@ -510,13 +526,13 @@ test("Organization Billing and Workflows update open pages as new managed server
   yield* inBrowser("choose the self-hosted organization", () => browser.page.getByRole("button", { name: SELF_HOSTED, exact: true }).click());
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=billing`);
   yield* inBrowser("wait for Billing to load", () => hosting(SELF_HOSTED).waitFor());
-  expect(yield* inBrowser("read the self-hosted hosting", () => organizationCard(SELF_HOSTED).textContent())).toBe("HostingSelf-hosted");
+  expect(yield* inBrowser("read the self-hosted hosting", () => textOf(organizationCard(SELF_HOSTED)))).toBe("HostingSelf-hosted");
   // The Workflows tab reads the organization's own server, which this local backend doesn't run: workflowPage.e2e.ts covers it.
 }));
 
 test("the third level is Connectors and Billing: each has its own address, and + New has neither", Effect.gen(function* () {
   yield* inBrowser("open an old address", () => browser.page.goto(`${website.origin}/organizations?name=${SELF_HOSTED}&tab=resources`));
-  expect(yield* inBrowser("read the first tab", () => tab("Connectors").getAttribute("aria-selected"))).toBe("true");
+  expect(yield* inBrowser("read the first tab", () => getAttribute(tab("Connectors"), "aria-selected"))).toEqual(Option.some("true"));
   yield* inBrowser("show the Connectors tab at the legacy address", () => organizationCard(SELF_HOSTED).waitFor());
   yield* inBrowser("open Users", () => tab("Users").click());
   yield* expectAddress(`/organizations?name=${SELF_HOSTED}&tab=users`);
@@ -557,14 +573,14 @@ test("+ New refuses a managed organization until billing exists, and creates a s
   yield* expectAddress("/organizations/new");
   const form = browser.page.getByRole("group", { name: "New organization", exact: true });
   yield* inBrowser("name it", () => form.getByLabel("Name", { exact: true }).fill(CREATED));
-  expect(yield* inBrowser("read Managed", () => form.getByRole("radio", { name: "Managed", exact: true }).getAttribute("aria-checked"))).toBe("true");
+  expect(yield* inBrowser("read Managed", () => getAttribute(form.getByRole("radio", { name: "Managed", exact: true }), "aria-checked"))).toEqual(Option.some("true"));
   yield* inBrowser("try to create it managed", () => form.getByRole("button", { name: "Create", exact: true }).click());
   yield* inBrowser("show the refusal", () => form.getByText("Billing coming soon", { exact: true }).waitFor());
   expect(yield* inBrowser("read the name still typed", () => form.getByLabel("Name", { exact: true }).inputValue())).toBe(CREATED);
   yield* inBrowser("choose Self-hosted", () => form.getByRole("radio", { name: "Self-hosted", exact: true }).click());
   yield* inBrowser("give its address", () => form.getByLabel("Server address", { exact: true }).fill("http://127.0.0.1:3298"));
   yield* inBrowser("give its admin key", () => form.getByLabel("Admin key", { exact: true }).fill("e2e-admin-key"));
-  expect(yield* inBrowser("read the admin key field's kind", () => form.getByLabel("Admin key", { exact: true }).getAttribute("type"))).toBe("password");
+  expect(yield* inBrowser("read the admin key field's kind", () => getAttribute(form.getByLabel("Admin key", { exact: true }), "type"))).toEqual(Option.some("password"));
   yield* expectNothingOverlaps("the new-organization form");
   yield* screenshot("new-organization");
   const token = yield* sessionToken();
@@ -572,9 +588,9 @@ test("+ New refuses a managed organization until billing exists, and creates a s
   yield* expectAddress(`/organizations?name=${CREATED}`);
   yield* inBrowser("open its billing", () => tab("Billing").click());
   yield* inBrowser("wait for Billing to load", () => hosting(CREATED).waitFor());
-  expect(yield* inBrowser("read its server", () => organizationCard(CREATED).textContent())).toBe("HostingSelf-hosted");
-  const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token! }));
-  expect(listed.find(({ name }) => name === CREATED)?.convexServer).toEqual({ hosting: "selfHosted", url: "http://127.0.0.1:3298" });
+  expect(yield* inBrowser("read its server", () => textOf(organizationCard(CREATED)))).toBe("HostingSelf-hosted");
+  const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token }));
+  expect(listed.filter(({ name }) => name === CREATED)).toMatchObject([{ convexServer: { hosting: "selfHosted", url: "http://127.0.0.1:3298" } }]);
 }));
 
 /** Every tab's name is drawn whole on a 360-wide phone, whichever tab is open (the open one is bold, so wider). */
@@ -583,8 +599,9 @@ const expectTabsFit = Effect.fn(function* (where: string) {
   for (const name of ["Sessions", "Keychain", "Preferences"]) {
     yield* inBrowser(`open ${name}`, () => tab(name).click());
     const cut = yield* inBrowser("measure the tabs", () => browser.page.evaluate(() => [...document.querySelectorAll("[role=tab]")].flatMap((element) => {
-      const text = element.querySelector("span");
-      return text === null || text.scrollWidth > text.clientWidth ? [`${element.getAttribute("aria-label")}: ${text?.scrollWidth} in ${text?.clientWidth}`] : [];
+      const { attribute, pick } = window.inPage;
+      const text = pick(HTMLElement, "span", element);
+      return text.scrollWidth > text.clientWidth ? [`${attribute(element, "aria-label")}: ${text.scrollWidth} in ${text.clientWidth}`] : [];
     })));
     expect({ where, open: name, cut }).toEqual({ where, open: name, cut: [] });
   }
@@ -595,11 +612,13 @@ test("Preferences: Tab style is Flat until Boxed is chosen, changes every strip 
   const radio = (name: string) => browser.page.getByRole("radio", { name, exact: true });
   const looks = () => inBrowser("read how the tabs look", () => browser.page.evaluate(() => [...document.querySelectorAll("[role=tab]")].map((element) => {
     const style = getComputedStyle(element);
-    const text = getComputedStyle(element.querySelector("span") ?? element);
-    return { name: element.getAttribute("aria-label"), selected: element.getAttribute("aria-selected") === "true", bar: style.borderBottomWidth, round: style.borderTopLeftRadius, background: style.backgroundColor, weight: text.fontWeight };
+    const { all, attribute } = window.inPage;
+    const [holder = element] = all(Element, "span", element);
+    const text = getComputedStyle(holder);
+    return { name: attribute(element, "aria-label"), selected: attribute(element, "aria-selected") === "true", bar: style.borderBottomWidth, round: style.borderTopLeftRadius, background: style.backgroundColor, weight: text.fontWeight };
   })));
   yield* inBrowser("show the choice", () => radio("Flat").waitFor());
-  expect(yield* inBrowser("read Flat", () => radio("Flat").getAttribute("aria-checked"))).toBe("true");
+  expect(yield* inBrowser("read Flat", () => getAttribute(radio("Flat"), "aria-checked"))).toEqual(Option.some("true"));
   const flat = yield* looks();
   expect(flat.map(({ name }) => name)).toEqual(["Account", "Organizations", "Community", "Sessions", "Keychain", "Preferences", "Profile"]);
   expect(flat.every(({ bar, round }) => bar === "3px" && round === "0px")).toBe(true);
@@ -611,7 +630,8 @@ test("Preferences: Tab style is Flat until Boxed is chosen, changes every strip 
   const boxed = yield* looks();
   expect(boxed.every(({ bar, round }) => bar === "0px" && round === "4px")).toBe(true);
   expect(new Set(boxed.filter(({ selected }) => selected).map(({ background }) => background)).size).toBe(1);
-  expect(boxed.filter(({ selected }) => selected)[0]!.background).not.toBe(boxed.filter(({ selected }) => !selected)[0]!.background);
+  const backgroundsOf = (chosen: boolean) => boxed.filter(({ selected }) => selected === chosen).map(({ background }) => background).slice(0, 1);
+  expect(backgroundsOf(true)).not.toEqual(backgroundsOf(false));
   yield* expectNothingOverlaps("Preferences, boxed");
   yield* screenshot("preferences-boxed");
   yield* expectTabsFit("boxed");
@@ -625,16 +645,21 @@ test("Preferences: Tab style is Flat until Boxed is chosen, changes every strip 
 
 test("Preferences: every theme applies at once, survives a reload, fits a small phone in both tab styles, and is told apart in grayscale", Effect.gen(function* () {
   const radio = (name: string) => browser.page.getByRole("radio", { name, exact: true });
-  const background = () => inBrowser("read the background", () => browser.page.evaluate(() => { let e: Element | null = document.querySelector("[aria-label='Version']"); while (e !== null && getComputedStyle(e).backgroundColor === "rgba(0, 0, 0, 0)") e = e.parentElement; return e === null ? "none" : getComputedStyle(e).backgroundColor; }));
+  const background = () => inBrowser("read the background", () => browser.page.evaluate(() => window.inPage.backgroundOf(window.inPage.pick(Element, "[aria-label='Version']"))));
   /** What is left of two colours in grayscale, as the contrast between them. */
-  const grayContrast = (a: string, b: string) => { const lum = (c: string) => (c.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((v) => Number(v) / 255).map((v) => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0); const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi! + 0.05) / (lo! + 0.05); };
+  const grayContrast = (a: string, b: string) => {
+    const luminanceOf = (color: string) => Arr.zip(Array.from(color.matchAll(/\d+(\.\d+)?/g), ([digits]) => Number(digits) / 255), [0.2126, 0.7152, 0.0722])
+      .map(([value, weight]) => weight * (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)).reduce((sum, part) => sum + part, 0);
+    const both = [luminanceOf(a), luminanceOf(b)];
+    return (Math.max(...both) + 0.05) / (Math.min(...both) + 0.05);
+  };
   const seen = new Set<string>();
   for (const look of ["Slate", "Paper", "Terminal", "Bloom", "Bold", "Ink"]) for (const scheme of ["light", "dark"] as const) {
     yield* inBrowser(`make the browser ${scheme}`, () => browser.page.emulateMedia({ colorScheme: scheme }));
     yield* inBrowser("open Preferences", () => browser.page.goto(`${website.origin}/preferences`));
     yield* inBrowser(`choose ${look}`, () => radio(look).click());
     yield* inBrowser("show it chosen", () => browser.page.getByRole("radio", { name: look, checked: true }).waitFor());
-    expect(yield* inBrowser("read its mark", () => radio(look).textContent())).toContain(`✓ ${look}`);
+    expect(yield* inBrowser("read its mark", () => textOf(radio(look)))).toContain(`✓ ${look}`);
     yield* Effect.sleep("150 millis");
     const shown = yield* background();
     seen.add(shown);
@@ -642,8 +667,15 @@ test("Preferences: every theme applies at once, survives a reload, fits a small 
       yield* inBrowser(`choose ${style}`, () => radio(style).click());
       yield* expectTabsFit(`${look}, ${scheme}, ${style}`);
     }
-    const tabs = yield* inBrowser("read the tabs", () => browser.page.evaluate(() => [...document.querySelectorAll("[role=tab]")].map((e) => ({ selected: e.getAttribute("aria-selected") === "true", bar: getComputedStyle(e).borderBottomColor, weight: Number(getComputedStyle(e.querySelector("span")!).fontWeight), color: getComputedStyle(e.querySelector("span")!).color }))));
-    const on = tabs.find(({ selected }) => selected)!, off = tabs.find(({ selected }) => !selected)!;
+    const tabs = yield* inBrowser("read the tabs", () => browser.page.evaluate(() => {
+      const { all, attribute, pick } = window.inPage;
+      return all(Element, "[role=tab]").map((tab) => {
+        const text = getComputedStyle(pick(Element, "span", tab));
+        return { selected: attribute(tab, "aria-selected") === "true", bar: getComputedStyle(tab).borderBottomColor, weight: Number(text.fontWeight), color: text.color };
+      });
+    }));
+    const on = Option.getOrThrow(Arr.findFirst(tabs, ({ selected }) => selected));
+    const off = Option.getOrThrow(Arr.findFirst(tabs, ({ selected }) => !selected));
     expect(grayContrast(on.bar, off.bar)).toBeGreaterThanOrEqual(3);
     expect(on.weight - off.weight).toBeGreaterThanOrEqual(200);
     expect(grayContrast(off.color, shown)).toBeGreaterThanOrEqual(4.5);
@@ -664,14 +696,12 @@ test("+ New creates a managed organization for a platform admin: a project of it
   yield* inBrowser("hold the organization subscription open", () => browser.page.routeWebSocket(
     /^wss:\/\/fake-otter-\d+\.convex\.cloud\//, () => {},
   ));
-  const adminToken = yield* sessionToken();
-  const admin = yield* Effect.promise(() => server.query(api.accounts.me, { sessionToken: adminToken! }));
-  yield* grantPlatformAdmin({ username: admin!.username });
+  yield* grantPlatformAdmin({ username: yield* currentUsername() });
   const openForm = Effect.gen(function* () {
     yield* inBrowser("open + New", () => browser.page.goto(`${website.origin}/organizations/new`));
     yield* inBrowser("show the form", () => browser.page.getByRole("group", { name: "New organization", exact: true }).waitFor());
     yield* inBrowser("name it", () => browser.page.getByLabel("Name", { exact: true }).fill(name));
-    expect(yield* inBrowser("read Managed", () => browser.page.getByRole("radio", { name: "Managed", exact: true }).getAttribute("aria-checked"))).toBe("true");
+    expect(yield* inBrowser("read Managed", () => getAttribute(browser.page.getByRole("radio", { name: "Managed", exact: true }), "aria-checked"))).toEqual(Option.some("true"));
     yield* inBrowser("create it", () => browser.page.getByRole("button", { name: "Create", exact: true }).click());
   });
   yield* openForm;
@@ -684,31 +714,27 @@ test("+ New creates a managed organization for a platform admin: a project of it
   yield* inBrowser("finish waiting for connectors", () => setup.getByText("Organization connector unavailable").waitFor({ timeout: 20_000 }));
   yield* inBrowser("retry without leaving the organization", () => setup.getByRole("button", { name: "Retry" }).click());
   yield* inBrowser("check again", () => setup.getByText("Checking organization connectors…").waitFor());
-  const project = fakeProjects.get(name);
-  expect(project?.deployments.map(({ deploymentType, kind, region, reference, isDefault }) => ({ deploymentType, kind, region, reference, isDefault }))).toEqual([{ deploymentType: "prod", kind: "cloud", region: "aws-us-east-1", reference: "production", isDefault: true }]);
+  const project = Option.getOrThrow(Option.fromUndefinedOr(fakeProjects.get(name)));
+  expect(project.deployments.map(({ deploymentType, kind, region, reference, isDefault }) => ({ deploymentType, kind, region, reference, isDefault }))).toEqual([{ deploymentType: "prod", kind: "cloud", region: "aws-us-east-1", reference: "production", isDefault: true }]);
   yield* inBrowser("open its billing", () => tab("Billing").click());
   yield* inBrowser("wait for Billing to load", () => hosting(name).waitFor());
-  expect(yield* inBrowser("read its hosting", () => hosting(name).textContent())).toBe("HostingManaged");
+  expect(yield* inBrowser("read its hosting", () => textOf(hosting(name)))).toBe("HostingManaged");
   const token = yield* sessionToken();
-  const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token! }));
-  expect(listed.find((organization) => organization.name === name)?.convexServer).toEqual({ hosting: "managed", url: project!.deployments[0]!.deploymentUrl });
+  const listed = yield* Effect.promise(() => server.query(api.organizations.list, { sessionToken: token }));
+  expect(listed.filter((organization) => organization.name === name)).toMatchObject(project.deployments.map(({ deploymentUrl: url }) => ({ convexServer: { hosting: "managed", url } })));
   expect(FAKE_TEAM).toBe(4242);
   yield* screenshot("new-organization-managed");
   yield* openForm;
   yield* inBrowser("ask for its infrastructure repository", () => browser.page.getByRole("group", { name: "New organization", exact: true }).getByText("Infrastructure repository", { exact: true }).waitFor());
   yield* inBrowser("defer setup", () => browser.page.getByRole("button", { name: "Set up later" }).click());
   yield* expectAddress(`/organizations?name=${name}`);
-  expect(fakeProjects.get(name)).toBe(project!);
-  expect(project!.deployments).toHaveLength(1);
-  expect(project!.deployments.length).toBe(1);
+  expect(Option.getOrThrow(Option.fromUndefinedOr(fakeProjects.get(name)))).toBe(project);
+  expect(project.deployments).toHaveLength(1);
 }));
 
 const backgroundColour = () => inBrowser("read the page's background", () =>
   browser.page.evaluate(() => {
-    const versionLine = document.querySelector("[aria-label='Version']");
-    let element: Element | null = versionLine;
-    while (element !== null && getComputedStyle(element).backgroundColor === "rgba(0, 0, 0, 0)") element = element.parentElement;
-    return element === null ? "none" : getComputedStyle(element).backgroundColor;
+    return window.inPage.backgroundOf(window.inPage.pick(Element, "[aria-label='Version']"));
   }));
 /** Waits for the page to be drawn on `expected`, which it redraws to after the browser's setting or the choice changes, and checks it stays there. */
 const expectBackground = Effect.fn(function* (expected: string) {
@@ -729,18 +755,17 @@ test("Appearance: System follows the browser, Light and Dark override it, and th
   yield* inBrowser("open Preferences", () => tab("Preferences").click());
   yield* expectAddress("/preferences");
   const token = yield* sessionToken();
-  expect(token).not.toBeNull();
   const chooseAppearance = (label: "System" | "Light" | "Dark", appearance: "system" | "light" | "dark") => Effect.gen(function* () {
     yield* inBrowser("choose " + label, () => appearanceOption(label).click());
-    const stored = () => Effect.promise(() => server.query(api.accounts.preferences, { sessionToken: token! }));
+    const stored = () => Effect.promise(() => server.query(api.accounts.preferences, { sessionToken: token }));
     let saved = yield* stored();
-    for (let attempt = 0; attempt < 100 && saved.appearance !== appearance; attempt++) {
+    for (let attempt = 0; attempt < 100 && !Option.contains(Option.fromUndefinedOr(saved.appearance), appearance); attempt++) {
       yield* Effect.sleep("50 millis");
       saved = yield* stored();
     }
-    expect(saved.appearance).toBe(appearance);
+    expect(saved).toMatchObject({ appearance });
   });
-  expect(yield* inBrowser("read System", () => appearanceOption("System").getAttribute("aria-checked"))).toBe("true");
+  expect(yield* inBrowser("read System", () => getAttribute(appearanceOption("System"), "aria-checked"))).toEqual(Option.some("true"));
   yield* expectBackground("rgb(255, 255, 255)");
   yield* inBrowser("make the browser dark", () => browser.page.emulateMedia({ colorScheme: "dark" }));
   yield* expectBackground("rgb(18, 18, 18)");
@@ -748,11 +773,11 @@ test("Appearance: System follows the browser, Light and Dark override it, and th
 
   yield* chooseAppearance("Light", "light");
   yield* expectBackground("rgb(255, 255, 255)");
-  expect(yield* inBrowser("read the chosen label", () => appearanceOption("Light").textContent())).toBe("✓ Light");
+  expect(yield* inBrowser("read the chosen label", () => textOf(appearanceOption("Light")))).toBe("✓ Light");
   yield* screenshot("home-light");
   yield* inBrowser("reload", () => browser.page.reload());
   yield* inBrowser("show the choice again", () => appearanceOption("✓ Light").or(appearanceOption("Light")).waitFor());
-  expect(yield* inBrowser("read Light", () => appearanceOption("Light").getAttribute("aria-checked"))).toBe("true");
+  expect(yield* inBrowser("read Light", () => getAttribute(appearanceOption("Light"), "aria-checked"))).toEqual(Option.some("true"));
   yield* expectBackground("rgb(255, 255, 255)");
 
   yield* chooseAppearance("Dark", "dark");
@@ -783,36 +808,36 @@ test("Appearance: System follows the browser, Light and Dark override it, and th
 }));
 
 test("every page ends with the version line naming this release", Effect.gen(function* () {
-  const { version } = yield* Effect.promise(() => Bun.file(resolve(import.meta.dir, "../package.json")).json() as Promise<{ version: string }>);
-  expect(yield* inBrowser("read the version on the home page", () => browser.page.getByLabel("Version", { exact: true }).textContent())).toBe(version);
+
+  expect(yield* inBrowser("read the version on the home page", () => textOf(browser.page.getByLabel("Version", { exact: true })))).toBe(version);
   const request = yield* Effect.promise(() => server.action(api.signInRequests.open, {}));
   yield* openRequestPage(request);
-  expect(yield* inBrowser("read the version on the request page", () => browser.page.getByLabel("Version", { exact: true }).textContent())).toBe(version);
+  expect(yield* inBrowser("read the version on the request page", () => textOf(browser.page.getByLabel("Version", { exact: true })))).toBe(version);
 }));
 
 test("Add a phone's code lets the phone that scans it sign in and add a passkey; a session from a plain sign-in request may not", Effect.gen(function* () {
   yield* openHomeWithMachine("E2E studio");
-  const opened = browser.page.waitForResponse(async (response) => response.url().endsWith("/api/action") && (response.request().postData() ?? "").includes("keychain:openPhoneLink"));
+  const opened = browser.page.waitForResponse(async (response) => response.url().endsWith("/api/action") && Option.exists(getPostedCall(response.request()), ({ name }) => name === "keychain:openPhoneLink"));
   yield* inBrowser("add a phone", () => browser.page.getByRole("button", { name: "Add a phone" }).click());
   yield* inBrowser("show the code", () => browser.page.getByLabel("QR code that signs in the Jive app on your phone").waitFor());
-  const { value: link } = yield* inBrowser("read what the code carries", async () => await (await opened).json() as { value: { requestId: string; claimSecret: string; expiresAt: number } });
+  const { value: link } = yield* inBrowser("read what the code carries", async () => readLink(await (await opened).json()));
   const phone = yield* Effect.promise(() => server.action(api.signInRequests.claim, { requestId: link.requestId, claimSecret: link.claimSecret }));
   expect(phone.status).toBe("approved");
   if (phone.status !== "approved") return;
   const allowed = yield* Effect.promise(() => server.action(api.auth.addPasskeyOptions, { sessionToken: phone.sessionToken }));
-  expect(typeof allowed.options.challenge).toBe("string");
+  expect(allowed.options).toMatchObject({ challenge: expect.any(String) });
   yield* inBrowser("the page sees the phone has it", () => browser.page.getByText("✓ Phone signed in").waitFor());
 
   const token = yield* sessionToken();
-  const refused = yield* Effect.promise(() => server.action(api.auth.addPasskeyOptions, { sessionToken: token! }).then(() => "allowed", (cause: unknown) => String((cause as { data?: unknown }).data)));
+  const refused = yield* Effect.promise(() => server.action(api.auth.addPasskeyOptions, { sessionToken: token }).then(() => "allowed", (cause: unknown) => cause instanceof ConvexError ? String(cause.data) : "failed"));
   expect(refused).toBe("Adding a passkey takes one this account already has. On a computer that has one, show a new code with Add a phone, and scan it.");
 }));
 
 test("Forget removes another device after confirming and requires Session admin", Effect.gen(function* () {
   yield* openHomeWithMachine("E2E studio");
-  const before = (yield* sessionToken())!;
+  const before = yield* sessionToken();
   const original = yield* Effect.promise(() => server.query(api.linkedDevices.list, { sessionToken: before }));
-  const machine = original.devices.find(({ name }) => name === "E2E studio")!;
+  const machine = Option.getOrThrow(Arr.findFirst(original.devices, isNamed("E2E studio")));
   const adminSwitch = browser.page.getByRole("switch", { name: "Session admin", exact: true });
   if (!original.devices.some(({ thisDevice, sessionAdmin }) => thisDevice && sessionAdmin)) {
     yield* inBrowser("enable Session admin with the browser passkey", () => adminSwitch.click());

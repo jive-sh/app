@@ -1,11 +1,13 @@
 import { expect } from "bun:test";
+import { Array as Arr, Option } from "effect";
 import type { CDPSession, Locator } from "playwright";
+import { boxOf, getAttribute, textOf, windowOf } from "./read";
 
 export const viewportOf = (canvas: Locator) => canvas.evaluate(element => {
-  const flow = element.querySelector(".stage > .flow:not(.measuring)");
-  if (!(flow instanceof HTMLElement)) throw new Error("The workflow has no visible layout");
+  const { around, pick } = window.inPage;
+  const flow = pick(HTMLElement, ".stage > .flow:not(.measuring)", element);
   const frame = element.getBoundingClientRect();
-  const content = flow.parentElement!.getBoundingClientRect();
+  const content = around(flow, ".stage").getBoundingClientRect();
   return { left: content.left - frame.left, top: content.top - frame.top, scale: content.width / flow.offsetWidth };
 });
 
@@ -32,22 +34,23 @@ async function panBy({ target, dx, dy, frame }: Movement) {
 
 export async function panTo(target: Locator) {
   await target.waitFor();
-  const measure = () => target.evaluate((element, description) => {
-    if (!element.isConnected) return;
-    const canvas = element.closest(".canvas");
-    if (!canvas) throw new Error("Gesture target is outside the workflow: " + description);
+  /** Empty when the target was replaced. */
+  const measure = () => target.evaluate((element) => {
+    if (!element.isConnected) return [];
+    const canvas = window.inPage.around(element, ".canvas");
     canvas.scrollIntoView({ block: "center", inline: "center" });
     const frame = canvas.getBoundingClientRect();
     const bounds = element.getBoundingClientRect();
-    return {
+    return [{
       frame: { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
       dx: frame.left + frame.width / 2 - bounds.left - bounds.width / 2,
       dy: frame.top + frame.height / 2 - bounds.top - bounds.height / 2,
-    };
-  }, target.toString());
+    }];
+  });
   // A flow can be replaced between Playwright resolving the locator and the browser reading it.
-  const movement = await measure() ?? await measure();
-  if (!movement) throw new Error("Workflow target detached during measurement: " + target);
+  const first = await measure();
+  const maybeMovement = Arr.head(first.length > 0 ? first : await measure());
+  const movement = Option.getOrThrowWith(maybeMovement, () => new Error("Workflow target detached during measurement: " + target.toString()));
   if (Math.hypot(movement.dx, movement.dy) >= 5) await panBy({ target, ...movement });
 }
 
@@ -59,38 +62,35 @@ export async function clickInDiagram(target: Locator) {
 /** Compare the transformed SVG endpoints to the actual card peaks and outlet tips, even on wrapped labels. */
 export async function checkOutcomes(flow: Locator) {
   const layout = await flow.evaluate(root => {
-    const wires = Array.from(root.querySelectorAll<SVGPathElement>(".wires > path"));
-    const labels = new Map(Array.from(root.querySelectorAll<HTMLElement>(".count[data-edge]"),
-      queue => [queue.dataset.edge, queue.querySelector(":scope > .guard")?.textContent] as const));
-    const cards = Array.from(root.querySelectorAll<HTMLElement>(".activity[data-step]"));
+    const { all, attribute, onScreen, pick, textOf } = window.inPage;
+    const wires = all(SVGPathElement, ".wires > path", root);
+    /** Whether one wire is drawn, and its end lies at a point of the window. */
+    const meets = (drawn: ReadonlyArray<SVGPathElement>, lengthOf: (wire: SVGPathElement) => number, x: number, y: number) => drawn.length === 1 && drawn.every((wire) => {
+      const end = onScreen(wire, wire.getPointAtLength(lengthOf(wire)));
+      return Math.hypot(end.x - x, end.y - y) <= 1;
+    });
+    const cards = all(HTMLElement, ".activity[data-step]", root);
     const failures: string[] = [];
     for (const card of cards) {
-      const node = "node:" + card.dataset.step;
-      const incoming = wires.filter(path => path.dataset.to === node);
-      const outgoing = wires.filter(path => path.dataset.from === node);
-      const outline = card.querySelector<SVGPathElement>(":scope > .task-outline > path")!;
-      const bounds = outline.getBoundingClientRect();
-      const [peak] = incoming;
-      const end = peak?.getPointAtLength(peak.getTotalLength()).matrixTransform(peak.getScreenCTM()!);
-      if (incoming.length !== 1 || !end || Math.hypot(end.x - (bounds.left + bounds.width / 2), end.y - bounds.top) > 1) {
-        failures.push(node + " intake");
-      }
+      const node = "node:" + attribute(card, "data-step");
+      const incoming = wires.filter(path => attribute(path, "data-to") === node);
+      const outgoing = wires.filter(path => attribute(path, "data-from") === node);
+      const bounds = pick(SVGPathElement, ":scope > .task-outline > path", card).getBoundingClientRect();
+      if (!meets(incoming, (wire) => wire.getTotalLength(), bounds.left + bounds.width / 2, bounds.top)) failures.push(node + " intake");
       const body = card.getBoundingClientRect();
-      const comment = card.querySelector(":scope > button.comment")!.getBoundingClientRect();
-      const outlets = card.querySelectorAll<HTMLButtonElement>(":scope > .outcomes > button.outcome[data-outcome]");
-      if (!outlets.length || outlets.length !== outgoing.length) failures.push(node + " outlet count");
+      const comment = pick(Element, ":scope > button.comment", card).getBoundingClientRect();
+      const outlets = all(HTMLButtonElement, ":scope > .outcomes > button.outcome[data-outcome]", card);
+      if (outlets.length === 0 || outlets.length !== outgoing.length) failures.push(node + " outlet count");
       let lastRight = comment.right;
-      for (const outlet of Array.from(outlets)) {
-        const id = outlet.dataset.outcome!;
+      for (const outlet of outlets) {
+        const id = attribute(outlet, "data-outcome");
         const label = outlet.getBoundingClientRect();
-        const tip = outlet.querySelector("svg")!.getBoundingClientRect();
-        const matches = outgoing.filter(path => path.dataset.to === "line:" + id);
-        const [wire] = matches;
-        const start = wire?.getPointAtLength(0).matrixTransform(wire.getScreenCTM()!);
-        if (matches.length !== 1 || !start || Math.hypot(start.x - (tip.left + tip.width / 2), start.y - tip.bottom) > 1) {
-          failures.push(id + " wire");
-        }
-        if (!outlet.textContent?.trim() || labels.get(id) !== outlet.textContent) failures.push(id + " label");
+        const tip = pick(Element, "svg", outlet).getBoundingClientRect();
+        const matches = outgoing.filter(path => attribute(path, "data-to") === "line:" + id);
+        if (!meets(matches, () => 0, tip.left + tip.width / 2, tip.bottom)) failures.push(id + " wire");
+        const names = all(HTMLElement, ".count[data-edge]", root).filter((queue) => attribute(queue, "data-edge") === id).slice(-1)
+          .flatMap((queue) => all(Element, ":scope > .guard", queue).slice(0, 1).map(textOf));
+        if (textOf(outlet) === "" || !names.includes(textOf(outlet))) failures.push(id + " label");
         if (label.left < lastRight || label.right > body.right || label.top >= body.bottom || label.bottom <= body.bottom) {
           failures.push(id + " position");
         }
@@ -103,7 +103,7 @@ export async function checkOutcomes(flow: Locator) {
         const style = getComputedStyle(wire);
         return style.markerStart !== "none" || style.markerMid !== "none" || style.markerEnd !== "none";
       }).length,
-      decisions: wires.filter(wire => [wire.dataset.from, wire.dataset.to].some(key => key?.startsWith("decision:"))).length,
+      decisions: wires.filter(wire => ["data-from", "data-to"].some(end => attribute(wire, end).startsWith("decision:"))).length,
     };
   });
   expect(layout.tasks).toBeGreaterThan(0);
@@ -119,34 +119,35 @@ export async function checkTrace({ card, scheme }: { card: Locator; scheme: "lig
   await panTo(outlet);
   await card.page().mouse.move(0, 0);
   const paint = () => card.evaluate(node => {
-    const root = node.closest(".flow")!;
-    const [chosen, sibling] = Array.from(node.querySelectorAll<HTMLElement>(".outcome"));
-    const wire = Array.from(root.querySelectorAll<SVGPathElement>(".wires > path"))
-      .find(path => path.dataset.to === "line:" + chosen!.dataset.outcome)!;
-    const outline = node.querySelector(".task-outline > path")!;
-    const tip = chosen!.querySelector("path")!;
-    const other = sibling!.querySelector("path")!;
-    const control = node.querySelector(":scope > button.comment")!;
+    const { all, around, Arr, attribute, Option, pick } = window.inPage;
+    const root = around(node, ".flow");
+    const chosen = pick(HTMLElement, ".outcome", node);
+    const sibling = pick(HTMLElement, ".outcome ~ .outcome", node);
+    const wire = Option.getOrThrow(Arr.findFirst(all(SVGPathElement, ".wires > path", root), path => attribute(path, "data-to") === "line:" + attribute(chosen, "data-outcome")));
+    const outline = pick(Element, ".task-outline > path", node);
+    const tip = pick(Element, "path", chosen);
+    const other = pick(Element, "path", sibling);
+    const control = pick(Element, ":scope > button.comment", node);
     const stroke = (element: Element) => getComputedStyle(element).stroke;
     const border = (element: Element) => getComputedStyle(element).borderTopColor;
     return {
-      light: !!root.closest(".editor.light"),
+      light: root.matches(".editor.light *"),
       widths: [wire, outline, tip, other].map(element => getComputedStyle(element).strokeWidth)
-        .concat([chosen!, sibling!, control].map(element => getComputedStyle(element).borderTopWidth)),
+        .concat([chosen, sibling, control].map(element => getComputedStyle(element).borderTopWidth)),
       line: stroke(wire), outline: stroke(outline), tip: stroke(tip), sibling: stroke(other),
-      upper: getComputedStyle(sibling!, "::before").borderTopColor, comment: border(control),
-      traced: Array.from(node.querySelectorAll(".outcome.traced"), button => button.textContent),
+      upper: getComputedStyle(sibling, "::before").borderTopColor, comment: border(control),
+      traced: all(Element, ".outcome.traced", node).map(button => button.textContent),
     };
   });
   const idle = await paint();
   expect(idle.light).toBe(scheme === "light");
   expect(new Set(idle.widths)).toEqual(new Set(["1px"]));
-  expect([idle.tip, idle.sibling, idle.outline, idle.comment]).toEqual(Array(4).fill(idle.line));
+  expect(new Set([idle.tip, idle.sibling, idle.outline, idle.comment])).toEqual(new Set([idle.line]));
   await outlet.hover();
   const hover = await paint();
   expect(hover.widths).toEqual(idle.widths);
   expect(hover.line).not.toBe(idle.line);
-  expect([hover.tip, hover.upper, hover.outline, hover.comment]).toEqual(Array(4).fill(hover.line));
+  expect(new Set([hover.tip, hover.upper, hover.outline, hover.comment])).toEqual(new Set([hover.line]));
   expect(hover.sibling).toBe(idle.sibling);
   expect(hover.traced).toEqual(await outlet.allTextContents());
   await card.page().mouse.move(0, 0);
@@ -158,42 +159,50 @@ export async function checkTrace({ card, scheme }: { card: Locator; scheme: "lig
   expect((await paint()).traced).toEqual([]);
 }
 
+/** Where each of these wires begins and ends. */
+export const endsOf = (wires: Locator) => wires.evaluateAll(paths => {
+  const { attribute } = window.inPage;
+  return paths.map(path => ({ from: attribute(path, "data-from"), to: attribute(path, "data-to") }));
+});
+
 export async function traceCrossing(canvas: Locator) {
   const wires = canvas.locator(".flow:not(.measuring) > .wires");
   const crossing = await wires.evaluate(svg => {
-    const frame = svg.closest(".canvas")!;
+    const { all, around, Arr, attribute, onScreen, Option } = window.inPage;
+    const frame = around(svg, ".canvas");
     frame.scrollIntoView({ block: "center" });
     const bounds = frame.getBoundingClientRect();
-    const paths = Array.from(svg.querySelectorAll<SVGPathElement>(":scope > path[data-from][data-to]"));
-    const arcs = paths.flatMap(path => Array.from(path.getAttribute("d")!.matchAll(
+    const paths = all(SVGPathElement, ":scope > path[data-from][data-to]", svg);
+    /** A circular jump: its two radii, which way round it goes, and where it ends. */
+    const arcs = paths.flatMap(path => Array.from(attribute(path, "d").matchAll(
       /A([\d.]+) ([\d.]+) 0 0 ([01]) ([-\d.]+) ([-\d.]+)/g,
-    ), arc => ({ path, arc })));
-    const radii = new Set(arcs.flatMap(({ arc }) => [Number(arc[1]), Number(arc[2])]));
-    if (arcs.length < 2 || radii.size !== 1 || !arcs.every(({ arc }) => Number(arc[1]) > 0)) {
+    ), ([, ...parts]) => {
+      const [radius = 0, height = 0, sweep = 0, endX = 0, endY = 0] = parts.map(Number);
+      return { path, radius, height, direction: sweep === 1 ? 1 : -1, endX, endY };
+    }));
+    const radii = new Set(arcs.flatMap(({ radius, height }) => [radius, height]));
+    if (arcs.length < 2 || radii.size !== 1 || !arcs.every(({ radius }) => radius > 0)) {
       throw new Error("Expected several equal circular jumps, got " + JSON.stringify([...radii]));
     }
     // Use a through stroke with room to approach and leave on either side of the gap.
-    for (const { path, arc } of arcs) {
-      const radius = Number(arc[1]);
-      const direction = arc[3] === "1" ? 1 : -1;
-      const x = Number(arc[4]);
-      const y = Number(arc[5]) - direction * radius;
+    for (const { path, radius, height, direction, endX: x, endY } of arcs) {
+      const y = endY - direction * radius;
       const apex = new DOMPoint(x + radius, y);
-      const point = apex.matrixTransform(path.getScreenCTM()!);
+      const point = onScreen(path, apex);
       // Sample both sides of the gap on the same horizontal stroke.
       const left = { x: apex.x - radius * 1.1, y };
       const right = { x: apex.x + radius * 1.1, y };
-      const across = paths.find(other => other !== path && !other.isPointInStroke(apex) &&
+      const maybeAcross = Arr.findFirst(paths, other => other !== path && !other.isPointInStroke(apex) &&
         other.isPointInStroke(left) && other.isPointInStroke(right));
-      if (!across) continue;
-      const endpoints = (line: SVGPathElement) => ({ from: line.getAttribute("data-from"), to: line.getAttribute("data-to") });
+      if (Option.isNone(maybeAcross)) continue;
+      const endpoints = (line: SVGPathElement) => ({ from: attribute(line, "data-from"), to: attribute(line, "data-to") });
       return {
         routes: [
-          { line: endpoints(across), start: left, end: right },
+          { line: endpoints(maybeAcross.value), start: left, end: right },
           { line: endpoints(path), start: { x, y: y - direction * radius }, end: { x, y: y + direction * radius } },
         ],
         apex: { x: apex.x, y: apex.y },
-        rightFacing: radius === Number(arc[2]) && path.isPointInStroke(apex) && !path.isPointInStroke(new DOMPoint(x - radius, y)),
+        rightFacing: radius === height && path.isPointInStroke(apex) && !path.isPointInStroke(new DOMPoint(x - radius, y)),
         dx: bounds.left + bounds.width / 2 - point.x,
         dy: bounds.top + bounds.height / 2 - point.y,
       };
@@ -212,24 +221,21 @@ export async function traceCrossing(canvas: Locator) {
     await mouse.move(0, 0);
     const points = await wires.evaluate((svg, positions) => {
       if (!(svg instanceof SVGSVGElement)) throw new Error("Missing workflow wires");
-      const matrix = svg.getScreenCTM()!;
       return positions.map(point => {
-        const position = new DOMPoint(point.x, point.y).matrixTransform(matrix);
-        return { x: position.x, y: position.y };
+        const { x, y } = window.inPage.onScreen(svg, point);
+        return { x, y };
       });
     }, [start, crossing.apex, end]);
     for (const point of points) {
       await mouse.move(point.x, point.y);
-      expect(await wires.locator(".traced[data-from][data-to]").evaluateAll(paths => paths.map(path => ({
-        from: path.getAttribute("data-from"), to: path.getAttribute("data-to"),
-      })))).toContainEqual(line);
+      expect(await endsOf(wires.locator(".traced[data-from][data-to]"))).toContainEqual(line);
     }
   }
 }
 
+
 async function centerOf(target: Locator) {
-  const bounds = await target.boundingBox();
-  if (!bounds) throw new Error("The gesture target is missing");
+  const bounds = await boxOf(target);
   return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
 }
 
@@ -247,9 +253,7 @@ export async function checkEntry(canvas: Locator) {
   await canvas.locator(".flow.measuring").waitFor({ state: "detached" });
   const start = await canvas.evaluate(element => {
     const frame = element.getBoundingClientRect();
-    const dot = element.querySelector(".stage > .flow:not([inert]) .start");
-    if (!dot) throw new Error("Missing workflow entry after layout");
-    const bounds = dot.getBoundingClientRect();
+    const bounds = window.inPage.pick(Element, ".stage > .flow:not([inert]) .start", element).getBoundingClientRect();
     return {
       offset: bounds.left + bounds.width / 2 - frame.left - frame.width / 2,
       visible: bounds.top >= frame.top && bounds.bottom <= frame.bottom,
@@ -262,23 +266,24 @@ export async function checkEntry(canvas: Locator) {
 async function checkEndpoint(activity: Locator, kind: "start" | "end", index: number) {
   const canvas = activity.locator(".canvas");
   const button = activity.getByRole("button", { name: "Next " + kind, exact: true });
-  expect(await button.textContent()).toBe("");
+  expect(await textOf(button)).toBe("");
   const percentage = activity.getByRole("button", { name: "Reset zoom" });
   await button.evaluate(element => element.scrollIntoView({ block: "center" }));
   const before = await viewportOf(canvas);
-  const zoom = await percentage.textContent();
+  const zoom = await textOf(percentage);
   await button.click();
   const offset = await canvas.evaluate((element, target) => new Promise<{ x: number; y: number; clipped: boolean }>(resolve => {
-    const observer = new IntersectionObserver(([entry]) => {
+    const { all, Arr, Option } = window.inPage;
+    const observer = new IntersectionObserver((entries) => {
       observer.disconnect();
-      const visible = entry!.intersectionRect;
+      const { intersectionRect: visible, boundingClientRect: whole } = Option.getOrThrow(Arr.head(entries));
       // Both observers can run in one delivery. Measure after the renderer has applied its pan.
       requestAnimationFrame(() => {
-        const symbol = element.querySelectorAll(".stage > .flow ." + target.kind)[target.index]!.getBoundingClientRect();
+        const symbol = Option.getOrThrow(Arr.get(all(Element, ".stage > .flow ." + target.kind, element), target.index)).getBoundingClientRect();
         resolve({
           x: symbol.left + symbol.width / 2 - visible.left - visible.width / 2,
           y: symbol.top + symbol.height / 2 - visible.top - visible.height / 2,
-          clipped: visible.height < entry!.boundingClientRect.height - 1,
+          clipped: visible.height < whole.height - 1,
         });
       });
     });
@@ -287,7 +292,7 @@ async function checkEndpoint(activity: Locator, kind: "start" | "end", index: nu
   expect(Math.abs(offset.x)).toBeLessThan(1);
   expect(Math.abs(offset.y)).toBeLessThan(1);
   expect((await viewportOf(canvas)).scale).toBeCloseTo(before.scale, 5);
-  expect(await percentage.textContent()).toBe(zoom);
+  expect(await textOf(percentage)).toBe(zoom);
   return offset.clipped;
 }
 
@@ -322,7 +327,7 @@ export async function checkKeyOverlay(activity: Locator, shot: (name: string) =>
   await panel.locator(".outcome > svg > path").waitFor();
   await panel.getByText("Outcome", { exact: true }).waitFor();
   await panel.locator(".merge-icon polygon").waitFor();
-  expect(await key.getAttribute("aria-expanded")).toBe("true");
+  expect(await getAttribute(key, "aria-expanded")).toEqual(Option.some("true"));
   expect(await canvasFrame(canvas)).toEqual(frame);
   expect(await viewportOf(canvas)).toEqual(before);
   const overlay = await canvasFrame(panel);
@@ -330,7 +335,7 @@ export async function checkKeyOverlay(activity: Locator, shot: (name: string) =>
   await shot(fullscreen ? "fullscreen-key" : "key");
   expect(await panel.evaluate(element => {
     element.scrollTop = element.scrollHeight;
-    return element.scrollTop > 0 && element.lastElementChild!.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom + 1;
+    return element.scrollTop > 0 && window.inPage.pick(Element, ":scope > :last-child", element).getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom + 1;
   })).toBe(true);
   expect(await viewportOf(canvas)).toEqual(before);
   if (fullscreen) {
@@ -343,7 +348,7 @@ export async function checkKeyOverlay(activity: Locator, shot: (name: string) =>
     await activity.locator(".toolbar").click({ position: { x: 4, y: 4 } });
   }
   await panel.waitFor({ state: "hidden" });
-  expect(await key.getAttribute("aria-expanded")).toBe("false");
+  expect(await getAttribute(key, "aria-expanded")).toEqual(Option.some("false"));
   expect(await canvasFrame(canvas)).toEqual(frame);
   expect(await viewportOf(canvas)).toEqual(before);
 }
@@ -355,7 +360,7 @@ export async function checkFullscreen({ activity, route, shot }: {
   const expand = activity.getByRole("button", { name: "Expand workflow", exact: true });
   const exit = activity.getByRole("button", { name: "Exit fullscreen", exact: true });
   const canvas = activity.locator(".canvas");
-  const window = activity.page().viewportSize()!;
+  const window = windowOf(activity.page());
   const settled = async () => {
     await canvas.locator(".flow.measuring").waitFor({ state: "detached" });
     await route.waitFor({ state: "attached" });
@@ -389,10 +394,13 @@ export async function checkFullscreen({ activity, route, shot }: {
         return { left, right, middle: top + height / 2 };
       }));
       expect(controls.length).toBe(7);
-      for (const [index, rect] of controls.entries()) {
-        expect(rect.left).toBeGreaterThanOrEqual(controls[index - 1]?.right ?? 0);
+      const { middle } = Option.getOrThrow(Arr.head(controls));
+      let end = 0;
+      for (const rect of controls) {
+        expect(rect.left).toBeGreaterThanOrEqual(end);
         expect(rect.right).toBeLessThanOrEqual(width);
-        expect(Math.abs(rect.middle - controls[0]!.middle)).toBeLessThan(1);
+        expect(Math.abs(rect.middle - middle)).toBeLessThan(1);
+        end = rect.right;
       }
     }
     await settled();
@@ -420,7 +428,7 @@ export async function checkFreePan(canvas: Locator) {
   const initial = await viewportOf(canvas);
   const extent = await canvas.evaluate(element => {
     const frame = element.getBoundingClientRect();
-    const flow = element.querySelector(".flow:not(.measuring)")!.getBoundingClientRect();
+    const flow = window.inPage.pick(Element, ".flow:not(.measuring)", element).getBoundingClientRect();
     return { width: frame.width, height: frame.height, right: flow.right - frame.left, bottom: flow.bottom - frame.top };
   });
   for (const movement of [
@@ -430,7 +438,7 @@ export async function checkFreePan(canvas: Locator) {
     await panBy({ target: canvas, frame: await canvasFrame(canvas), ...movement });
     expect(await canvas.evaluate(element => {
       const frame = element.getBoundingClientRect();
-      const flow = element.querySelector(".flow:not(.measuring)")!.getBoundingClientRect();
+      const flow = window.inPage.pick(Element, ".flow:not(.measuring)", element).getBoundingClientRect();
       return (flow.right < frame.left || flow.left > frame.right) && (flow.bottom < frame.top || flow.top > frame.bottom);
     })).toBe(true);
     const blank = await viewportOf(canvas);
@@ -466,16 +474,16 @@ export async function checkLinkedPanes(activity: Locator) {
   const initial = await viewportOf(second);
   await activity.first().getByRole("button", { name: "Zoom in" }).click();
   expect((await viewportOf(first)).scale).toBeGreaterThan(1);
+  expect(await viewportOf(second)).toEqual(initial);
   for (const target of [first, second]) {
-    const before = await Promise.all([viewportOf(first), viewportOf(second)]);
-    if (target === first) expect(before[1]).toEqual(initial);
+    const panes = [{ pane: first, before: await viewportOf(first) }, { pane: second, before: await viewportOf(second) }];
     await target.evaluate(element => element.scrollIntoView({ block: "center" }));
     await dragUp(target);
-    for (const [index, pane] of [first, second].entries()) {
+    for (const { pane, before } of panes) {
       const after = await viewportOf(pane);
-      expect(after.top - before[index]!.top).toBeCloseTo(-64, 0);
-      expect(after.left - before[index]!.left).toBeCloseTo(-32, 0);
-      expect(after.scale).toBe(before[index]!.scale);
+      expect(after.top - before.top).toBeCloseTo(-64, 0);
+      expect(after.left - before.left).toBeCloseTo(-32, 0);
+      expect(after.scale).toBe(before.scale);
     }
   }
   const other = await viewportOf(second);
@@ -517,5 +525,5 @@ export async function pinchOut({ canvas, devtools }: { canvas: Locator; devtools
     await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
   }
   expect((await viewportOf(canvas)).scale).toBeCloseTo(1.5, 1);
-  expect(await canvas.evaluate(() => window.visualViewport?.scale)).toBe(1);
+  expect(await canvas.evaluate(() => window.inPage.Option.getOrThrow(window.inPage.Option.fromNullOr(window.visualViewport)).scale)).toBe(1);
 }

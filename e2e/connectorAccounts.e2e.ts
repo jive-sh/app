@@ -1,9 +1,13 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
+import { textArg } from "./support/postedCall";
+import { getAttribute } from "./support/read";
+import { ABSENT } from "../src/testDoubles/absent";
 
 /** The Connectors list with several accounts in each status, and what an owner does from there. Every name is invented. */
 const organization = "fixture-org";
@@ -30,26 +34,26 @@ test.each([
     });
     let jiraStatus: object = { _tag: "SignInExpired" };
     let cloudflareStatus: object = { _tag: "SignInExpired" };
-    let completedAt: number | undefined;
+    let maybeCompletedAt = Option.none<number>();
     let keyAdded = false;
     const completions: Array<unknown> = [];
     const catalog = () => ({
       canConnect: true,
       categories: [{ kind: "git-host", name: "Git host", connectors: [
         connector({ mount: "github", name: "GitHub", offers: [offer("git-host", "repository", "Repositories")], connections: [
-          { connectionId: "github:1", accountName: "fixture-owner", resources: null, enabled: [], status: connected },
-          { connectionId: "github:2", accountName: "fixture-release-bot", resources: null, enabled: [], status: { _tag: "SignInExpired" } },
+          { connectionId: "github:1", accountName: "fixture-owner", resources: ABSENT, enabled: [], status: connected },
+          { connectionId: "github:2", accountName: "fixture-release-bot", resources: ABSENT, enabled: [], status: { _tag: "SignInExpired" } },
         ] }),
         connector({ mount: "npm", name: "npm", offers: [packages], connections: [
-          { connectionId: "npm:1", accountName: "fixture-npm-bot", resources: null, enabled: [packages],
-            status: completedAt === undefined ? { _tag: "SetupIncomplete", missing: ["passkey"] } : connected,
-            setup: [{ ...passkeyStep, ...(completedAt === undefined ? {} : { completedAt }) }] },
+          { connectionId: "npm:1", accountName: "fixture-npm-bot", resources: ABSENT, enabled: [packages],
+            status: Option.isNone(maybeCompletedAt) ? { _tag: "SetupIncomplete", missing: ["passkey"] } : connected,
+            setup: [{ ...passkeyStep, ...Option.match(maybeCompletedAt, { onNone: () => ({}), onSome: (completedAt) => ({ completedAt }) }) }] },
         ] }),
         connector({ mount: "cloudflare", name: "Cloudflare", offers: [offer("domain-host", "zone", "Zones")], connections: [
-          { connectionId: "cloudflare:1", accountName: "Fixture Domains", resources: null, enabled: [offer("domain-host", "zone", "Zones")], status: cloudflareStatus },
+          { connectionId: "cloudflare:1", accountName: "Fixture Domains", resources: ABSENT, enabled: [offer("domain-host", "zone", "Zones")], status: cloudflareStatus },
         ] }),
         connector({ mount: "jira", name: "Jira", offers: [], connections: [
-          { connectionId: "jira:1", accountName: "Fixture Person at fixture.example", resources: null, enabled: [], status: jiraStatus },
+          { connectionId: "jira:1", accountName: "Fixture Person at fixture.example", resources: ABSENT, enabled: [], status: jiraStatus },
         ] }),
         connector({ mount: "digitalocean", name: "DigitalOcean", offers: [offer("compute", "worker", "Workers")], connections: [] }),
       ] }],
@@ -61,22 +65,13 @@ test.each([
     };
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const back = () => page.getByRole("link", { name: "Back to Connectors", exact: true }).click();
-    const rows = () => page.getByRole("button", { name: /^Open / }).evaluateAll((found) => found.map((row) => row.getAttribute("aria-label")));
+    const rows = () => page.getByRole("button", { name: /^Open / }).evaluateAll((found) => found.map((row) => window.inPage.attribute(row, "aria-label")));
 
     yield* inBrowser("serve the connectors", async () => {
       await page.setViewportSize({ width, height });
-      await page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON();
-        const args = body?.args?.[0];
+      await playServers(page, { origin, answer: async ({ name: called, args }) => {
         let value: unknown;
-        switch (body?.path?.replace(".js:", ":")) {
+        switch (called) {
           case "sessions:renew": value = { username: "fixture-user", sessionExpiresAt: Date.now() + 60_000 }; break;
           case "sessions:passkeyProviders": value = [{ sessionId: "phone", name: "Fixture phone", thisDevice: false, thisSession: false, passkeyProviderEnabled: true }]; break;
           case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
@@ -87,21 +82,21 @@ test.each([
           case "connectors:request": value = { warning: "Can edit zones." }; break;
           case "connectors:completeSetupStep":
             completions.push(args);
-            if (keyAdded) completedAt = Date.now();
+            if (keyAdded) maybeCompletedAt = Option.some(Date.now());
             value = keyAdded ? { status: "completed" } : { status: "refused", reason: "npm didn't accept the key: npm asked for a different security key" };
             break;
           case "connectors:startSignIn": value = { status: "waiting", requestId: "request", step: {
             kind: "device-code", userCode: "FIXT-1111", verificationUrl: "https://example.com/approval", expiresAt: Date.now() + 60_000, pollAfterMs: 250,
           } };
-            expect(["jira", "cloudflare"]).toContain(args.mount);
+            expect(["jira", "cloudflare"]).toContain(textArg({ args }, "mount"));
             if (args.mount === "jira") jiraStatus = connected; else cloudflareStatus = connected;
             break;
-          case "connectors:pollSignIn": value = { status: "completed", step: { kind: "done", connectionId: `${args.mount}:1` } }; break;
+          case "connectors:pollSignIn": value = { status: "completed", step: { kind: "done", connectionId: textArg({ args }, "mount") + ":1" } }; break;
           case "packageIndex:list": value = args.kind === "connector" ? [{ name: "jive-connector-maple", kind: "connector", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/jive-connector-maple" }] : []; break;
-          default: return await route.abort();
+          default: return UNREACHABLE;
         }
-        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-      });
+        return value;
+      } });
       await page.goto(origin + "/organizations");
       await button("Sign in").waitFor();
       await page.evaluate((token) => sessionStorage.setItem("jive.session.token", token), sessionToken);
@@ -125,9 +120,9 @@ test.each([
       await button("Open GitHub fixture-release-bot, Sign-in expired").click();
       const shown = page.getByRole("radio", { name: "fixture-release-bot, Sign-in expired", exact: true });
       await shown.waitFor();
-      expect(await shown.getAttribute("aria-checked")).toBe("true");
+      expect(await getAttribute(shown, "aria-checked")).toEqual(Option.some("true"));
       await page.getByText("✓ Shown · Sign-in expired", { exact: true }).waitFor();
-      expect(await page.getByRole("radio", { name: "fixture-owner, Connected", exact: true }).getAttribute("aria-checked")).toBe("false");
+      expect(await getAttribute(page.getByRole("radio", { name: "fixture-owner, Connected", exact: true }), "aria-checked")).toEqual(Option.some("false"));
       await capture("several-accounts");
       await back();
     });

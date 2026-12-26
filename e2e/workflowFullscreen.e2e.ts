@@ -1,14 +1,18 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { activityOfGraph, activityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import type { Locator, Page } from "playwright";
 import { proposed, today } from "../src/reviews/skillRefinement";
 import { clickInDiagram, panTo, viewportOf } from "./support/activityCanvas";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { playServers, type ServerCall, UNREACHABLE } from "./support/playServers";
+import { boxOf, handleOf } from "./support/read";
 import { serveWebsite } from "./support/website";
 import { memberModels, withAgentModels } from "./support/workflowModels";
+import { ABSENT } from "../src/testDoubles/absent";
+import { textArg } from "./support/postedCall";
 
 /** Fullscreen ends only at its exit button. Whatever a tap opens is read, used and closed over the diagram. */
 const organization = "fixture-organization";
@@ -29,8 +33,9 @@ const openWorkflow = Effect.fn(function* ({ width, height }: { readonly width: n
   });
   const childGraph = Promise.withResolvers<void>();
   const sent: string[] = [];
-  const answer = async (name: string | undefined, args: { workflow?: string; text?: string; asOf?: number } | undefined) => {
-    switch (name) {
+  const answer = async (call: ServerCall): Promise<unknown> => {
+    const graph = textArg(call, "workflow") === child.name ? child : parent;
+    switch (call.name) {
       case "sessions:renew": return { username: "fixture", sessionExpiresAt: Date.now() + 3_600_000 };
       case "accounts:me": return { username: "fixture", createdAt: 0, passkeys: [] };
       case "accounts:preferences": return { appearance: "light", tabStyle: "flat" };
@@ -40,44 +45,32 @@ const openWorkflow = Effect.fn(function* ({ width, height }: { readonly width: n
       case "connectors:groups": return { canConnect: false, categories: [] };
       case "workflowView:list": return [{ name: parent.name, usesAgents: true, usesCode: false, registered: { version: "v1", queued: 0, inSteps: 1, ends: [], budgets } }];
       case "workflowView:workflow":
-        if (args?.workflow === child.name) await childGraph.promise;
-        return { graph: args?.workflow === child.name ? child : parent, version: "v1" };
+        if (graph === child) await childGraph.promise;
+        return { graph, version: "v1" };
       case "workflowView:activityRuntime": {
-        const asOf = args?.asOf ?? Date.now();
-        const graph = args?.workflow === child.name ? child : parent;
+        const { asOf: asked } = call.args;
+        const asOf = typeof asked === "number" ? asked : Date.now();
         return activityRuntime({
           asOf, workflow: activityOfGraph(graph), queued: [], arrivals: [], attempts: [], completions: [],
-          ...(graph.modelGroups ? { modelGroups: memberModels(graph) } : {}),
+          ...Option.match(Option.fromUndefinedOr(graph.modelGroups), { onNone: () => ({}), onSome: () => ({ modelGroups: memberModels(graph) }) }),
           running: graph === parent ? [{ id: "task", step: "judge", title: "Compare the replies", since: asOf - 3000 }] : [],
         }, { metrics: "finished" });
       }
       case "workflowView:counts": return { lines: [], steps: [], ends: [], budgets };
       case "workflowView:workflowPause": return false;
-      case "workflowView:spendingLimit": return { limit: null, reading: null, failedSince: null, holds: false };
+      case "workflowView:spendingLimit": return { limit: ABSENT, reading: ABSENT, failedSince: ABSENT, holds: false };
       case "workflowView:stepRuns": case "workflowView:tasksAt": return { page: [], isDone: true, continueCursor: "" };
       case "workflowView:stepStats": return { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, perTask: { wallSeconds: { median: 0 } } };
       case "workflows:requirements": case "proposals:list": case "workflowComments:list": return [];
-      case "workflowComments:add": sent.push(args?.text ?? ""); return { comment: "sent" };
-      default: return undefined;
+      case "workflowComments:add": sent.push(textArg(call, "text")); return { comment: "sent" };
+      default: return UNREACHABLE;
     }
   };
   yield* inBrowser("open the workflow", async () => {
     mkdirSync(evidence, { recursive: true });
     await page.setViewportSize({ width, height });
     await page.addInitScript(() => sessionStorage.setItem("jive.session.token", "fullscreen-fixture"));
-    await page.route("**/*", async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.origin === origin) return await route.continue();
-      if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-      const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-      if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-      if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-      const body = request.postDataJSON();
-      const value = await answer(body?.path?.replace(".js:", ":"), body?.args?.[0]);
-      if (value === undefined) return await route.abort();
-      await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-    });
+    await playServers(page, { origin, answer });
     await page.goto(origin + "/organizations?name=" + organization + "&tab=workflows");
     await page.getByRole("button", { name: new RegExp("^Open " + parent.name) }).click();
     await page.locator(".jive-activity [data-step=judge]").getByText("1 running", { exact: true }).waitFor();
@@ -86,16 +79,14 @@ const openWorkflow = Effect.fn(function* ({ width, height }: { readonly width: n
 });
 
 /** The control really is on top and can be pressed, not only present in the page. */
-const onTop = (control: Locator) => control.evaluate((element) => {
-  const { left, top, width, height } = element.getBoundingClientRect();
-  const hit = document.elementFromPoint(left + width / 2, top + height / 2);
-  return hit !== null && (element === hit || element.contains(hit));
-});
+const onTop = (control: Locator) => control.evaluate((element) => window.inPage.isOnTop(element));
 
 /** Whether keyboard focus is in the fullscreen diagram or what is drawn over it. */
 const focusInside = (page: Page) => page.evaluate(() => {
-  const host = document.querySelector(".jive-activity > div")!;
-  return document.activeElement === document.body || host.contains(document.activeElement);
+  const { all, pick } = window.inPage;
+  const host = pick(Element, ".jive-activity > div");
+  const focused = all(Element, ":focus");
+  return focused.every((element) => host.contains(element));
 });
 
 test.each([{ width: 390, height: 844 }, { width: 1280, height: 800 }])("only the exit button leaves fullscreen at $width px", async (size) => {
@@ -114,9 +105,9 @@ test.each([{ width: 390, height: 844 }, { width: 1280, height: 800 }])("only the
       await expand.click();
       const stays = async (after: string) => {
         expect({ after, fullscreen: await activity.locator("dialog.fullscreen[open]").count() }).toEqual({ after, fullscreen: 1 });
-        const frame = (await canvas.boundingBox())!;
+        const frame = await boxOf(canvas);
         expect(frame.width).toBeGreaterThan(size.width - 4);
-        expect(await onTopInDiagram(exit)).toBe(true);
+        expect(await onTop(exit)).toBe(true);
         expect((await viewportOf(canvas)).scale).toBeCloseTo(1.25, 2);
       };
       await stays("expanding");
@@ -151,7 +142,7 @@ test.each([{ width: 390, height: 844 }, { width: 1280, height: 800 }])("only the
         const before = await viewportOf(canvas);
         const close = comments.getByRole("button", { name: "Close comments" });
         expect({ name, onTop: await onTop(close) }).toEqual({ name, onTop: true });
-        const box = (await comments.boundingBox())!;
+        const box = await boxOf(comments);
         expect(Math.round(box.x + box.width)).toBe(size.width);
         expect(Math.round(box.y + box.height)).toBe(size.height);
         if (name === "outcome") await close.click();
@@ -161,13 +152,13 @@ test.each([{ width: 390, height: 844 }, { width: 1280, height: 800 }])("only the
         expect(await viewportOf(canvas)).toEqual(before);
       }
       // Focus goes into the comments and back to the task. Nothing behind the diagram can take it.
-      expect(await judge.locator(".copy").evaluate((task) => (task.getRootNode() as ShadowRoot).activeElement === task)).toBe(true);
+      expect(await judge.locator(".copy").evaluate((task) => task.matches(":focus"))).toBe(true);
       await judge.locator(".copy").press("Enter");
       const draft = comments.getByRole("textbox", { name: "New comment" });
       await draft.fill("Which example decides?");
       await shot("comments");
       await comments.getByRole("button", { name: "Send" }).click();
-      await page.waitForFunction((box) => (box as HTMLTextAreaElement).value === "", await draft.elementHandle());
+      await page.waitForFunction((box) => box instanceof HTMLTextAreaElement && box.value === "", await handleOf(draft));
       expect(sent).toEqual(["Which example decides?"]);
       for (let press = 0; press < 40; press++) {
         await page.keyboard.press("Tab");
@@ -178,9 +169,8 @@ test.each([{ width: 390, height: 844 }, { width: 1280, height: 800 }])("only the
       const wire = flow.locator(".wires > path").first();
       await panTo(wire);
       const point = await wire.evaluate((path) => {
-        const line = path as unknown as SVGPathElement;
-        const { x, y } = line.getPointAtLength(line.getTotalLength() / 2).matrixTransform(line.getScreenCTM()!);
-        return { x, y };
+        if (!(path instanceof SVGPathElement)) throw new Error("The wire is no path");
+        return window.inPage.along(path, 0.5);
       });
       await page.mouse.click(point.x, point.y);
       await flow.locator(".wires > .traced").first().waitFor({ state: "attached" });
@@ -219,7 +209,7 @@ test.each([{ width: 390, height: 844 }, { width: 1280, height: 800 }])("only the
       await comments.getByRole("button", { name: "Close comments" }).click();
       await expand.click();
       await exit.waitFor();
-      await page.getByRole("tab", { name: "Connectors", exact: true }).evaluate((tab) => (tab as HTMLElement).click());
+      await page.getByRole("tab", { name: "Connectors", exact: true }).evaluate((tab) => { if (tab instanceof HTMLElement) tab.click(); });
       await activity.waitFor({ state: "detached" });
       expect(await page.locator("dialog[open]").count()).toBe(0);
       await page.getByRole("tab", { name: "Workflows", exact: true }).click();
@@ -228,12 +218,7 @@ test.each([{ width: 390, height: 844 }, { width: 1280, height: 800 }])("only the
   })));
 }, 120_000);
 
-/** The exit button inside the diagram's shadow root. */
-const onTopInDiagram = (control: Locator) => control.evaluate((element) => {
-  const { left, top, width, height } = element.getBoundingClientRect();
-  const hit = (element.getRootNode() as ShadowRoot).elementFromPoint(left + width / 2, top + height / 2);
-  return hit !== null && element.contains(hit);
-});
+
 
 test("a signed-out review keeps fullscreen through a tap and a sub-workflow", async () => {
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {

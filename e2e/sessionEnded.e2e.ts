@@ -1,11 +1,14 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
+import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { chooseGitHub, fixtureGitHubGroup, publicIndex, startGitHubSignIn } from "./support/connectorGroups";
 import { setForeground } from "./support/foreground";
+import { playServers, refuse, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
+import { getStored } from "./support/read";
 
 const DEAD_SESSION = "The session token opens no live session. Sign in again.";
 const organization = "private-organization";
@@ -47,26 +50,18 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
 
     yield* inBrowser("use a phone viewport and the fixture server", async () => {
       await page.setViewportSize({ width: 360, height: 640 });
-      await page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON() as { path?: string; args?: Array<{ kind?: string }> } | null;
+      await playServers(page, { origin, answer: async ({ name: called, args, subscription }) => {
         let value: unknown;
-        switch (body?.path?.replace(".js:", ":")) {
+        switch (called) {
           case "sessions:renew":
             value = { username: "fixture-account", sessionExpiresAt: Date.now() + 60_000 };
             break;
           case "accounts:me":
             // Count one-time foreground validation, not subscriptions simulated by the route fixture.
-            if (request.headers()["x-jive-fixture-subscription"] !== "true") ++accountReads;
-            if (offline) return await route.abort();
+            if (!subscription) ++accountReads;
+            if (offline) return UNREACHABLE;
             if (expired) { validating.resolve(); await validation.promise; }
-            value = expired ? null : { username: "private-account", createdAt: 0, passkeys: [] };
+            value = expired ? ABSENT : { username: "private-account", createdAt: 0, passkeys: [] };
             break;
           case "accounts:gitIdentity":
             value = { gitUsername: "private-git-author", gitEmail: "private@example.com" };
@@ -80,7 +75,7 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
           case "keychain:list":
             if (name === "navigate" && expired) {
               validating.resolve(); await validation.promise;
-              return await route.fulfill({ status: 200, headers, json: { status: "error", errorData: DEAD_SESSION, errorMessage: DEAD_SESSION, logLines: [] } });
+              return refuse(DEAD_SESSION);
             }
             value = { sshPublicKey: "fixture-public-key", passkeys: [] };
             break;
@@ -94,10 +89,10 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
             value = { warning: "Can write repositories." };
             break;
           case "connectors:groups":
-            value = fixtureGitHubGroup({ connected: false, owner: true });
+            value = fixtureGitHubGroup({ maybeConnected: Option.none(), owner: true });
             break;
           case "packageIndex:list":
-            value = publicIndex(body?.args?.[0]?.kind);
+            value = publicIndex(args.kind);
             break;
           case "connectors:startSignIn":
             value = { status: "refused", reason: DEAD_SESSION };
@@ -116,12 +111,12 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
               ...(name === "offline approval" ? { machine: { name: "Fixture laptop", keyName: "fixture-machine-key", trusted: false } } : {}) };
             break;
           case "signInRequests:refuse":
-            return await route.fulfill({ status: 200, headers, json: { status: "error", errorData: DEAD_SESSION, errorMessage: DEAD_SESSION, logLines: [] } });
+            return refuse(DEAD_SESSION);
           default:
-            return await route.abort();
+            return UNREACHABLE;
         }
-        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-      });
+        return value;
+      } });
       if (name !== "signed out") {
         // Set it once. An init script on every navigation would hide failure to forget a token.
         await page.goto(origin);
@@ -156,7 +151,7 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
             await page.getByRole("button", { name: "Refuse", exact: true }).waitFor();
             expect(await page.getByLabel("Nickname", { exact: true }).inputValue()).toBe("private-approval-draft");
           }
-          expect(await page.evaluate(() => sessionStorage.getItem("jive.session.token"))).toBe("dead-session-fixture");
+          expect(await getStored(page, "jive.session.token")).toEqual(Option.some("dead-session-fixture"));
         });
         offline = true;
         yield* returnToPage();
@@ -201,7 +196,7 @@ test.each(paths)("$name: the session controls whether its screen is shown", asyn
       }
       yield* inBrowser("show only sign-in", async () => {
         await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
-        await page.waitForFunction(() => sessionStorage.getItem("jive.session.token") === null);
+        await page.waitForFunction(() => window.inPage.stored("jive.session.token").length === 0);
         expect(await page.getByRole("tab").count()).toBe(0);
         expect(await page.getByText("Signed out", { exact: true }).count()).toBe(0);
         expect(await page.locator("body").innerText()).not.toContain("private-");

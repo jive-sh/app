@@ -1,8 +1,9 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Array as Arr, Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { playServers, refuse, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 
 const pkg = (slug: string) => ({
@@ -36,33 +37,24 @@ test.each(matrix)("Community on a $width px phone in $scheme with $style tabs", 
     yield* inBrowser("use the fixture and check signed-out navigation", async () => {
       await page.setViewportSize({ width, height: width === 360 ? 640 : 915 });
       await page.emulateMedia({ colorScheme: scheme });
-      await page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON();
-        const path = body?.path?.replace(".js:", ":");
+      await playServers(page, { origin, answer: async ({ name: called, args }) => {
         let value: unknown;
-        if (path === "sessions:renew") value = { username: "workflow-fixture", sessionExpiresAt: Date.now() + 120_000 };
-        else if (path === "accounts:me") value = { username: "workflow-fixture", createdAt: 0, passkeys: [] };
-        else if (path === "accounts:preferences") value = { appearance: "system", tabStyle: style };
-        else if (path === "linkedDevices:list") value = { activeWithinMs: 300_000, devices: [] };
-        else if (path === "workflows:list") {
+        if (called === "sessions:renew") value = { username: "workflow-fixture", sessionExpiresAt: Date.now() + 120_000 };
+        else if (called === "accounts:me") value = { username: "workflow-fixture", createdAt: 0, passkeys: [] };
+        else if (called === "accounts:preferences") value = { appearance: "system", tabStyle: style };
+        else if (called === "linkedDevices:list") value = { activeWithinMs: 300_000, devices: [] };
+        else if (called === "workflows:list") {
           ++catalogReads;
-          expect(body.args[0]).toEqual({ sessionToken: "workflow-fixture-token" });
-          if (failed) return await route.abort();
+          expect(args).toEqual({ sessionToken: "workflow-fixture-token" });
+          if (failed) return UNREACHABLE;
           if (expired) {
             const reason = "The session token opens no live session. Sign in again.";
-            return await route.fulfill({ status: 200, headers, json: { status: "error", errorData: reason, errorMessage: reason, logLines: [] } });
+            return refuse(reason);
           }
           value = catalog;
-        } else return await route.abort();
-        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-      });
+        } else return UNREACHABLE;
+        return value;
+      } });
       await page.goto(origin + "/community");
       await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
       expect(await sections.count()).toBe(0);
@@ -74,12 +66,12 @@ test.each(matrix)("Community on a $width px phone in $scheme with $style tabs", 
       await page.waitForURL(origin + "/community");
       await page.getByText("No workflows", { exact: true }).waitFor();
       await capture("empty");
-      expect(await sections.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("aria-label")))).toEqual(["Account", "Organizations", "Community"]);
-      expect(await subsection.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("aria-label")))).toEqual(["Workflows", "Feedback"]);
+      expect(await sections.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => window.inPage.attribute(tab, "aria-label")))).toEqual(["Account", "Organizations", "Community"]);
+      expect(await subsection.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => window.inPage.attribute(tab, "aria-label")))).toEqual(["Workflows", "Feedback"]);
       expect(await page.getByRole("heading").count()).toBe(0);
       expect(await sections.getByRole("tab").evaluateAll((tabs) => tabs.every((tab) => {
-        const label = tab.querySelector("span");
-        return label !== null && label.scrollWidth <= label.clientWidth + 1;
+        const label = window.inPage.pick(Element, "span", tab);
+        return label.scrollWidth <= label.clientWidth + 1;
       }))).toBe(true);
     });
 
@@ -91,8 +83,8 @@ test.each(matrix)("Community on a $width px phone in $scheme with $style tabs", 
       ]) {
         catalog = workflows;
         await page.reload();
-        await page.getByRole("link", { name: workflows[0]!.name, exact: true }).waitFor();
-        expect(await rows.evaluateAll((elements) => elements.map((element) => element.getAttribute("aria-label")))).toEqual(workflows.map(({ name }) => name));
+        await page.getByRole("link", { name: Option.getOrThrow(Arr.head(workflows)).name, exact: true }).waitFor();
+        expect(await rows.evaluateAll((elements) => elements.map((element) => window.inPage.attribute(element, "aria-label")))).toEqual(workflows.map(({ name }) => name));
         expect(await rows.evaluateAll((elements) => elements.map((element) => element.textContent))).toEqual(workflows.map(({ name }) => name));
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         expect(await rows.getByRole("link").count()).toBe(workflows.length);
@@ -120,7 +112,7 @@ test.each(matrix)("Community on a $width px phone in $scheme with $style tabs", 
         expired = true;
         await page.reload();
         await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
-        await page.waitForFunction(() => sessionStorage.getItem("jive.session.token") === null);
+        await page.waitForFunction(() => window.inPage.stored("jive.session.token").length === 0);
         expect(await rows.count()).toBe(0);
       });
     }

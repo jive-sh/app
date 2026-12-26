@@ -1,9 +1,13 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
+import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
+import { getAttribute } from "./support/read";
+import { textArg } from "./support/postedCall";
 
 const now = Date.now();
 const current = { deviceId: "current", name: "Pocket phone", kind: "phone", thisDevice: true, signedIn: true,
@@ -38,17 +42,9 @@ test.each(matrix)("Sessions on a $width px phone in $scheme with $style tabs", a
     yield* inBrowser("load the page and read the session admin controls", async () => {
       await page.setViewportSize({ width, height: width === 360 ? 640 : 915 });
       await page.emulateMedia({ colorScheme: scheme });
-      await page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON();
+      await playServers(page, { origin, answer: async ({ name: called, args }) => {
         let value: unknown;
-        switch (body?.path?.replace(".js:", ":")) {
+        switch (called) {
           case "sessions:renew": value = { username: "fixture-account", sessionExpiresAt: now + 120_000 }; break;
           case "accounts:me": value = { username: "fixture-account", createdAt: 0, passkeys: [] }; break;
           case "accounts:preferences": value = { appearance: "system", tabStyle: style }; break;
@@ -56,18 +52,18 @@ test.each(matrix)("Sessions on a $width px phone in $scheme with $style tabs", a
             value = { activeWithinMs: 300_000, devices: showOther ? [other, { ...current, sessionAdmin: admin }] : [{ ...current, sessionAdmin: admin }] };
             break;
           case "linkedDevices:forget":
-            forgotten.push(body.args[0].deviceId);
+            forgotten.push(textArg({ args }, "deviceId"));
             showOther = false;
-            value = null;
+            value = ABSENT;
             break;
           case "sessions:signOut":
-            loggedOut.push(body.args[0].sessionToken);
-            value = null;
+            loggedOut.push(textArg({ args }, "sessionToken"));
+            value = ABSENT;
             break;
-          default: return await route.abort();
+          default: return UNREACHABLE;
         }
-        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-      });
+        return value;
+      } });
       await page.goto(origin);
       await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
       await page.evaluate(() => sessionStorage.setItem("jive.session.token", "fixture-session"));
@@ -82,7 +78,7 @@ test.each(matrix)("Sessions on a $width px phone in $scheme with $style tabs", a
       await ownLogOut.waitFor();
       await otherLogOut.waitFor();
       await forget.waitFor();
-      expect(await page.getByRole("group").first().getAttribute("aria-label")).toBe("This device");
+      expect(await getAttribute(page.getByRole("group").first(), "aria-label")).toEqual(Option.some("This device"));
       expect(await page.getByText("Linked Devices", { exact: true }).count()).toBe(0);
       expect(await page.getByText("Remote approval", { exact: true }).count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

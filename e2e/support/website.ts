@@ -25,5 +25,6 @@ export const serveWebsite = Effect.fn(function* () {
     })),
     (server) => Effect.promise(() => server.stop(true)),
   );
-  return { origin: `http://localhost:${server.port}`, domain: `localhost:${server.port}` };
+  const { origin, host } = server.url;
+  return { origin, domain: host };
 });

@@ -1,6 +1,7 @@
 import { activityOfGraph, activityRuntime } from "@jive-sh/workflow-platform";
 import { mountActivity, type ActivityView } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { today } from "../../src/reviews/skillRefinement";
+import "./inPage";
 import { memberModels, withAgentModels } from "./workflowModels";
 
 /** Mounts the published renderer by itself, so a test can choose when each live snapshot arrives. */
@@ -27,7 +28,7 @@ const snapshot = (running: number) => activityRuntime({
 
 const opened: string[] = [];
 const onComment = ({ key }: { readonly key: string }) => { opened.push(key); };
-const view: ActivityView = mountActivity({ element: document.querySelector<HTMLElement>("main")!, workflow, dark: true, runtime: snapshot(1), onComment });
+const view: ActivityView = mountActivity({ element: window.inPage.pick(HTMLElement, "main"), workflow, dark: true, runtime: snapshot(1), onComment });
 Object.assign(window, {
   opened,
   showRunning: (count: number) => view.update({ workflow, dark: true, runtime: snapshot(count), onComment }),

@@ -1,10 +1,12 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { checkEntry, checkOutcomes, checkTrace, checkFreePan, checkFullscreen, checkLinkedPanes, checkTapKeepsPanes, checkEndpoints, checkKeyOverlay, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
+import { checkEntry, checkOutcomes, checkTrace, checkFreePan, checkFullscreen, checkLinkedPanes, checkTapKeepsPanes, checkEndpoints, endsOf, checkKeyOverlay, clickInDiagram, dragUp, panTo, pinchOut, traceCrossing, viewportOf } from "./support/activityCanvas";
 import { serveWebsite } from "./support/website";
+import { getPostedCall } from "./support/postedCall";
+import { getAttribute, textOf } from "./support/read";
 
 /** `/review/skill-refinement` with no session and no server: today's and the proposed skill refinement, drawn and compared. */
 const views = [
@@ -31,8 +33,8 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
         const request = route.request();
         const url = new URL(request.url());
         if (request.method() === "POST" && url.pathname.startsWith("/api/")) {
-          const path = request.postDataJSON()?.path;
-          if (/^(workflowView|workflowComments|organizations|workflows|proposals)(\.js)?:/.test(path)) privateReads.push(path);
+          const { name } = Option.getOrThrow(getPostedCall(request));
+          if (/^(workflowView|workflowComments|organizations|workflows|proposals):/.test(name)) privateReads.push(name);
         }
         return url.origin === origin ? route.continue() : route.abort();
       });
@@ -65,7 +67,7 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       const clipped = await checkEndpoints(activity);
       if (width === 390) expect(clipped).toBe(true);
       await reset.press("Space");
-      expect(await reset.textContent()).toBe("100%");
+      expect(await textOf(reset)).toBe("100%");
       if (width === 390) {
         await pinchOut({ canvas, devtools: authenticator.devtools });
         await shot("pinch");
@@ -87,8 +89,8 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await checkEntry(canvas);
       expect((await viewportOf(canvas)).scale).toBeCloseTo(1, 2);
       await checkOutcomes(visible);
-      expect(await visible.locator('[data-edge="event.arrives>step.calibrate"] > .guard').textContent()).toBe("Manual trigger");
-      expect(await visible.locator('[data-edge="event.retryAfterFailed>step.calibrate"] > .guard').textContent()).toBe("Retry time changed");
+      expect(await textOf(visible.locator('[data-edge="event.arrives>step.calibrate"] > .guard'))).toBe("Manual trigger");
+      expect(await textOf(visible.locator('[data-edge="event.retryAfterFailed>step.calibrate"] > .guard'))).toBe("Retry time changed");
       expect(await activity.locator("#model-groups, #step-assignments, .model[data-active=true]").count()).toBe(0);
       for (const { step, count } of [{ step: "classify", count: 3 }, { step: "ab", count: 2 }, { step: "judge", count: 5 }]) {
         expect(await visible.locator(`[data-step="${step}"] > .outcomes > button`).count()).toBe(count);
@@ -123,20 +125,14 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       const wire = visible.locator(`[data-from][data-to="line:${path}"]`);
       const point = await wire.evaluate(element => {
         if (!(element instanceof SVGGeometryElement)) throw new Error("Missing return path");
-        const matrix = element.getScreenCTM();
-        if (!matrix) throw new Error("Missing wire transform");
         // Tap midway between the two labels, outside Chromium's touch adjustment near a button.
-        const { x, y } = element.getPointAtLength(element.getTotalLength() / 2).matrixTransform(matrix);
-        return { x, y };
+        return window.inPage.along(element, 0.5);
       });
       await page.mouse.move(point.x, point.y);
-      expect(await traced.evaluateAll(lines => lines.map(line => ({
-        from: line.getAttribute("data-from"), to: line.getAttribute("data-to"),
-      })))).toEqual(expect.arrayContaining([
-        { from: "node:judge", to: "line:" + path },
-        { from: "line:" + path, to: "merge:draft" },
-        { from: "merge:draft", to: "node:draft" },
-      ]));
+      const tracedEnds = await endsOf(traced);
+      for (const line of [{ from: "node:judge", to: "line:" + path }, { from: "line:" + path, to: "merge:draft" }, { from: "merge:draft", to: "node:draft" }]) {
+        expect(tracedEnds).toContainEqual(line);
+      }
       expect(await traced.count()).toBe(3);
       expect(await outcome.evaluate(button => button.classList.contains("traced"))).toBe(true);
       expect(await visible.locator(".traced.merge > svg > polygon").count()).toBe(1);
@@ -188,7 +184,7 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await tapped.getByRole("button", { name: "Close", exact: true }).click();
       await page.mouse.move(0, 0);
       expect(await wire.evaluate(line => line.classList.contains("traced"))).toBe(false);
-      expect(await failure.evaluate(label => label.closest(".placed")?.classList.contains("traced"))).toBe(true);
+      expect(await failure.evaluate(label => window.inPage.around(label, ".placed").classList.contains("traced"))).toBe(true);
       await clearTrace();
       await panTo(visible.locator('[data-key="end:failed"] .end'));
       await page.mouse.move(0, 0);
@@ -201,9 +197,7 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       const follow = async (segment: typeof stem) => {
         const point = await segment.evaluate(element => {
           if (!(element instanceof SVGPathElement)) throw new Error("Missing merge wire");
-          const offset = element.getTotalLength() - 6;
-          const { x, y } = element.getPointAtLength(offset).matrixTransform(element.getScreenCTM()!);
-          return { x, y };
+          return window.inPage.along(element, 1 - 6 / element.getTotalLength());
         });
         await page.mouse.move(point.x, point.y);
       };
@@ -218,9 +212,9 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await shot("merged-ending");
       await follow(failures.first());
       expect(await selected.count()).toBe(1);
-      const branchId = await selected.getAttribute("data-from");
+      const lines = await endsOf(selected);
       await follow(stem);
-      expect(await selected.getAttribute("data-from")).toBe(branchId);
+      expect(await endsOf(selected)).toEqual(lines);
       expect(await stemPaint()).toEqual(highlighted);
       await traceCrossing(canvas);
       await shot("crossing");
@@ -241,7 +235,7 @@ test.each(views)("public review at $width px, $scheme", async ({ width, height, 
       await tapped.getByRole("button", { name: "Close", exact: true }).click();
       await clickInDiagram(judge);
       await tapped.getByText("Step: Judge", { exact: true }).waitFor();
-      expect(await judge.getAttribute("aria-pressed")).toBe("true");
+      expect(await getAttribute(judge, "aria-pressed")).toEqual(Option.some("true"));
       await page.locator(".jive-panel").getByText(/Can use: nothing/).waitFor();
       await tapped.getByRole("button", { name: "Close", exact: true }).click();
       await clickInDiagram(draft);

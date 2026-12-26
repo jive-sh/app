@@ -1,9 +1,12 @@
-import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
+import { convexSiteUrl, convexUrl, type api } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
+import type { FunctionReturnType } from "../src/convex/functions";
+import { orAbsent } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { publicIndex } from "./support/connectorGroups";
+import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 
 const organization = "jive-sh";
@@ -19,17 +22,8 @@ test.each([360, 412])("connector passkey setup deep-link and read-only trusted p
       origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
     });
     let passkeyRegistered = false;
-    let verifiedAt: number | null = null;
-    let passkeyProviders: ReadonlyArray<{
-      readonly sessionId: string;
-      readonly name?: string;
-      readonly osName?: string;
-      readonly kind?: "computer" | "phone" | "browser" | "unknown";
-      readonly thisDevice: boolean;
-      readonly thisSession: boolean;
-      readonly passkeyProviderEnabled: true;
-      readonly passkeyProviderUpdatedAt?: number;
-    }> = [];
+    let maybeVerifiedAt = Option.none<number>();
+    let passkeyProviders: FunctionReturnType<typeof api.sessions.passkeyProviders> = [];
     const offer = { provider: "package-registry", resourceType: "package", label: "Packages", description: "Packages", permissions: ["publish"] };
     mkdirSync(".e2e/layout", { recursive: true });
     const capture = (state: string) => page.screenshot({ path: `.e2e/layout/connector-passkey-${width}-${state}.png` });
@@ -38,26 +32,17 @@ test.each([360, 412])("connector passkey setup deep-link and read-only trusted p
     yield* inBrowser("serve connector passkey setup and read-only trusted publishing fixtures", async () => {
       await page.setViewportSize({ width, height: width === 360 ? 640 : 915 });
       await page.addInitScript(() => {
-        const open = window.open.bind(window);
-        Object.assign(window, { scriptOpens: 0 });
-        window.open = (...args: Parameters<typeof window.open>) => {
-          Object.assign(window, { scriptOpens: (window as unknown as { scriptOpens: number }).scriptOpens + 1 });
-          return open(...args);
-        };
+        const opened: Array<string> = [];
+        Object.assign(window, { scriptOpens: opened });
+        window.open = new Proxy(window.open, { apply: (open, self, args: ReadonlyArray<unknown>) => {
+          opened.push(String(args));
+          return Reflect.apply(open, self, args);
+        } });
       });
       await page.context().route("https://www.npmjs.com/**", (route) => route.fulfill({ body: "2fa settings fixture" }));
-      await page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON();
-        const args = body?.args?.[0];
+      await playServers(page, { origin, answer: async ({ name: called, args }) => {
         let value: unknown;
-        switch (body?.path?.replace(".js:", ":")) {
+        switch (called) {
           case "sessions:renew": value = { username: "fixture-user", sessionExpiresAt: Date.now() + 60_000 }; break;
           case "sessions:passkeyProviders": value = passkeyProviders; break;
           case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
@@ -77,8 +62,8 @@ test.each([360, 412])("connector passkey setup deep-link and read-only trusted p
                 tfaSetupUrl,
                 instructions: "Click Add Security Key and choose Jive (jive-sh)",
                 signerConfigured: true,
-                verified: verifiedAt !== null,
-                verifiedAt,
+                verified: Option.isSome(maybeVerifiedAt),
+                verifiedAt: orAbsent(maybeVerifiedAt),
               },
             }],
           }] }] }; break;
@@ -87,7 +72,8 @@ test.each([360, 412])("connector passkey setup deep-link and read-only trusted p
             if (!passkeyRegistered) {
               value = { status: "refused", reason: missingPasskeyReason };
             } else {
-              verifiedAt = Date.now();
+              const verifiedAt = Date.now();
+              maybeVerifiedAt = Option.some(verifiedAt);
               value = { status: "verified", connectionId, account: "fixture-npm", passkeyId: "pk_1", verifiedAt };
             }
             break;
@@ -96,10 +82,10 @@ test.each([360, 412])("connector passkey setup deep-link and read-only trusted p
             { packageName: "jive-connector-npm", repository: "jive-sh/jive-connector-npm", workflowFile: "pipeline.yml", environment: "latest", verified: true },
             { packageName: "jive-connector-github", repository: "jive-sh/jive-connector-github", workflowFile: "pipeline.yml", environment: "latest", verified: false },
           ] }; break;
-          default: return await route.abort();
+          default: return UNREACHABLE;
         }
-        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-      });
+        return value;
+      } });
       await page.goto(origin + "/organizations");
       await button("Sign in").waitFor();
       await page.evaluate((token) => sessionStorage.setItem("jive.session.token", token), sessionToken);
@@ -135,12 +121,10 @@ test.each([360, 412])("connector passkey setup deep-link and read-only trusted p
       expect(await page.getByText(/Use a phone or tablet/).count()).toBe(1);
 
       const link = page.getByRole("link", { name: "Open npm 2FA settings", exact: true });
-      expect(await link.evaluate((element) => ({
-        tag: element.tagName,
-        href: element.getAttribute("href"),
-        target: element.getAttribute("target"),
-        rel: element.getAttribute("rel"),
-      }))).toEqual({ tag: "A", href: tfaSetupUrl, target: "_blank", rel: "noopener noreferrer" });
+      expect(await link.evaluate((element) => {
+        const { attribute } = window.inPage;
+        return { tag: element.tagName, href: attribute(element, "href"), target: attribute(element, "target"), rel: attribute(element, "rel") };
+      })).toEqual({ tag: "A", href: tfaSetupUrl, target: "_blank", rel: "noopener noreferrer" });
       expect(await page.getByText("Approve on npm", { exact: true }).count()).toBe(0);
       expect(await page.getByRole("button", { name: /Set up trusted publishing/ }).count()).toBe(0);
       expect(await page.getByRole("button", { name: "Set up first release", exact: true }).count()).toBe(0);
@@ -153,7 +137,7 @@ test.each([360, 412])("connector passkey setup deep-link and read-only trusted p
       const targetPage = await opened;
       await targetPage.waitForURL(tfaSetupUrl);
       await targetPage.close();
-      expect(await page.evaluate(() => (window as unknown as { scriptOpens: number }).scriptOpens)).toBe(0);
+      expect(await page.evaluate((): unknown => Reflect.get(window, "scriptOpens"))).toEqual([]);
 
       await button("I've added the key").click();
       await page.getByText(missingPasskeyReason, { exact: true }).waitFor();

@@ -1,16 +1,20 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Array as Arr, Effect, Option, Schema } from "effect";
 import { mkdirSync } from "node:fs";
+import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
+import { textArg } from "./support/postedCall";
+import { getAttribute } from "./support/read";
 
 const now = Date.now();
 const workflow = "jive-agentic-workflow-skill-refinement";
 const first = {
   postId: "first", section: "platform", title: "Test the small-screen layout",
   body: "Plain <b>text</b>. See https://example.com/feedback.",
-  packageName: null, createdAt: now - 1000, editedAt: null, author: { username: "another-author" },
+  packageName: ABSENT, createdAt: now - 1000, editedAt: ABSENT, author: { username: "another-author" },
   canEdit: false, canRemove: true, score: 2, myVote: 0,
 };
 const second = {
@@ -21,12 +25,17 @@ const longPost = {
   ...first, postId: "long", section: "abstractions", title: "A long post for a small screen",
   body: "The complete text should wrap on small screens. ".repeat(8) + "unbroken".repeat(25),
 };
+const ownComment = { author: { username: "fixture-author" }, canEdit: true, canRemove: true, score: 1, myVote: 0, editedAt: ABSENT, createdAt: now - 400 };
 const comments = [
-  { commentId: "older", postId: "first", body: "First comment", createdAt: now - 900, editedAt: null,
+  { commentId: "older", postId: "first", body: "First comment", createdAt: now - 900, editedAt: ABSENT,
     author: { username: "another-author" }, canEdit: false, canRemove: true, score: 0, myVote: 0 },
-  { commentId: "newer", postId: "first", body: "Second comment", createdAt: now - 400, editedAt: null,
+  { commentId: "newer", postId: "first", body: "Second comment", createdAt: now - 400, editedAt: ABSENT,
     author: { username: "fixture-author" }, canEdit: true, canRemove: true, score: 1, myVote: 0 },
 ];
+/** Where a page of a feed begins and ends, each none where the feed itself does. */
+const Pagination = Schema.Struct({ maybeCursor: Schema.OptionFromNullOr(Schema.String), maybeEndCursor: Schema.OptionFromOptionalNullOr(Schema.String) })
+  .pipe(Schema.encodeKeys({ maybeCursor: "cursor", maybeEndCursor: "endCursor" }));
+const readPagination = Schema.decodeUnknownSync(Schema.Struct({ paginationOpts: Pagination }));
 const matrix = [360, 412].flatMap((width) =>
   (["flat", "boxed"] as const).flatMap((style) => (["light", "dark"] as const).map((scheme) => ({ width, style, scheme }))),
 );
@@ -38,10 +47,18 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
       origin, productionServerUrl: convexUrl, localServerUrl: origin,
       productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
     });
-    let posts: Array<Omit<typeof first, "packageName"> & { packageName: string | null }> = [first, second, longPost].map((entry) => ({ ...entry }));
+    let posts = [first, second, longPost].map((entry) => ({ ...entry }));
     let replies = comments.map((entry) => ({ ...entry }));
     const mutations: string[] = [];
-    const packageEdits: Array<string | null | undefined> = [];
+    /** The package each edit of a post named: nothing, or one package or none. */
+    const packageEdits: Array<ReadonlyArray<unknown>> = [];
+    /** Counts a vote on the one of these entries it is for, as the server does. */
+    const vote = <Entry extends { score: number; myVote: number }>(entries: ReadonlyArray<Entry>, isVoted: (entry: Entry) => boolean, given: number) => {
+      const entry = Option.getOrThrow(Arr.findFirst(entries, isVoted));
+      entry.score += given - entry.myVote;
+      entry.myVote = given;
+      return { score: entry.score, myVote: entry.myVote };
+    };
     let splitComments = false;
     let connectorOffline = true;
     let externalOpens = 0;
@@ -56,97 +73,73 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
     yield* inBrowser("navigate through all three levels and wrap untrusted text", async () => {
       await page.setViewportSize({ width, height: width === 360 ? 640 : 915 });
       await page.emulateMedia({ colorScheme: scheme });
-      await page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON();
-        const path = body?.path?.replace(".js:", ":");
-        const input = body?.args?.[0];
+      await playServers(page, { origin, answer: async (call) => {
+        const { name: called, args } = call;
+        const text = (name: string) => textArg(call, name);
+        if (called.startsWith("feedback:") && !called.startsWith("feedback:list")) mutations.push(called);
         let value: unknown;
-        switch (path) {
+        switch (called) {
           case "sessions:renew": value = { username: "fixture-author", sessionExpiresAt: now + 1_200_000 }; break;
           case "accounts:me": value = { username: "fixture-author", createdAt: 0, passkeys: [] }; break;
           case "accounts:preferences": value = { appearance: "system", tabStyle: style }; break;
           case "workflows:list": value = [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }]; break;
           case "feedback:listPosts": {
-            if (input.section === "connectors" && connectorOffline) return await route.abort();
-            const items = posts.filter((item) => item.section === input.section).sort((left, right) => right.score - left.score || right.createdAt - left.createdAt);
-            value = input.section === "platform" && items.length > 1 && input.paginationOpts.cursor === null
+            if (args.section === "connectors" && connectorOffline) return UNREACHABLE;
+            const items = posts.filter((item) => item.section === args.section).sort((left, right) => right.score - left.score || right.createdAt - left.createdAt);
+            const { maybeCursor } = readPagination(args).paginationOpts;
+            value = args.section === "platform" && items.length > 1 && Option.isNone(maybeCursor)
               ? { page: items.slice(0, 1), continueCursor: "next-posts", isDone: false }
-              : feeds(input.paginationOpts.cursor === "next-posts" ? items.slice(1) : items);
+              : feeds(Option.contains(maybeCursor, "next-posts") ? items.slice(1) : items);
             break;
           }
           case "feedback:listComments": {
-            const items = replies.filter((entry) => entry.postId === input.postId);
-            const { cursor, endCursor } = input.paginationOpts;
+            const items = replies.filter((entry) => entry.postId === args.postId);
+            const { maybeCursor, maybeEndCursor } = readPagination(args).paginationOpts;
+            const range = [maybeCursor, maybeEndCursor].map((maybeEnd) => Option.getOrElse(maybeEnd, () => "open")).join(" to ");
             if (!splitComments || items.length < 2) value = feeds(items);
-            else if (cursor === null && endCursor === undefined) value = {
+            else if (range === "open to open") value = {
               ...feeds(items.slice(0, 1)), continueCursor: "comments-end", splitCursor: "comments-middle", pageStatus: "SplitRequired",
             };
-            else if (cursor === null && endCursor === "comments-middle") value = feeds(items.slice(0, 1));
-            else if (cursor === "comments-middle" && endCursor === "comments-end") value = feeds(items.slice(1));
-            else throw new Error("Unexpected comment cursor range");
+            else if (range === "open to comments-middle") value = feeds(items.slice(0, 1));
+            else if (range === "comments-middle to comments-end") value = feeds(items.slice(1));
+            else throw new Error("Unexpected comment cursor range " + range);
             break;
           }
-          case "feedback:createPost":
-            mutations.push(path);
-            value = "created-" + input.section;
-            posts.push({ ...second, postId: String(value), section: input.section, title: input.title, body: input.body, packageName: input.packageName ?? null, score: 0 });
+          case "feedback:createPost": {
+            const postId = "created-" + text("section");
+            posts.push({ ...second, postId, section: text("section"), title: text("title"), body: text("body"), packageName: "packageName" in args ? args.packageName : ABSENT, score: 0 });
+            value = postId;
             break;
-          case "feedback:editPost":
-            mutations.push(path);
-            packageEdits.push(input.packageName);
-            posts = posts.map((entry) => entry.postId === input.postId ? {
-              ...entry, title: input.title, body: input.body,
-              ...(input.packageName === undefined ? {} : { packageName: input.packageName }),
-            } : entry);
-            value = null;
+          }
+          case "feedback:editPost": {
+            const named = "packageName" in args ? { packageName: args.packageName } : {};
+            packageEdits.push(Object.values(named));
+            posts = posts.map((entry) => entry.postId === args.postId ? { ...entry, title: text("title"), body: text("body"), ...named } : entry);
+            value = ABSENT;
             break;
+          }
           case "feedback:deletePost":
-            mutations.push(path);
-            posts = posts.filter((entry) => entry.postId !== input.postId);
-            value = null;
+            posts = posts.filter((entry) => entry.postId !== args.postId);
+            value = ABSENT;
             break;
           case "feedback:createComment":
-            mutations.push(path);
-            replies.push({ ...comments[1]!, commentId: "created-comment", postId: input.postId, body: input.body });
+            replies.push({ ...ownComment, commentId: "created-comment", postId: text("postId"), body: text("body") });
             value = "created-comment";
             break;
           case "feedback:editComment":
-            mutations.push(path);
-            replies = replies.map((entry) => entry.commentId === input.commentId ? { ...entry, body: input.body } : entry);
-            value = null;
+            replies = replies.map((entry) => entry.commentId === args.commentId ? { ...entry, body: text("body") } : entry);
+            value = ABSENT;
             break;
           case "feedback:deleteComment":
-            mutations.push(path);
-            replies = replies.filter((entry) => entry.commentId !== input.commentId);
-            value = null;
+            replies = replies.filter((entry) => entry.commentId !== args.commentId);
+            value = ABSENT;
             break;
-          case "feedback:votePost": {
-            mutations.push(path);
-            const entry = posts.find((item) => item.postId === input.postId)!;
-            entry.score += input.vote - entry.myVote;
-            entry.myVote = input.vote;
-            value = { score: entry.score, myVote: entry.myVote };
-            break;
-          }
-          case "feedback:voteComment": {
-            mutations.push(path);
-            const entry = replies.find((item) => item.commentId === input.commentId)!;
-            entry.score += input.vote - entry.myVote;
-            entry.myVote = input.vote;
-            value = { score: entry.score, myVote: entry.myVote };
-            break;
-          }
-          default: return await route.abort();
+          case "feedback:votePost": value = vote(posts, ({ postId }) => postId === args.postId, Number(args.vote)); break;
+          case "feedback:voteComment": value = vote(replies, ({ commentId }) => commentId === args.commentId, Number(args.vote)); break;
+          default: return UNREACHABLE;
         }
-        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-      });
+        return value;
+      } });
       await page.context().route("https://example.com/feedback", (route) => {
         ++externalOpens;
         return route.fulfill({ body: "Link fixture" });
@@ -159,7 +152,7 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
       await community.getByRole("tab", { name: "Feedback", exact: true }).click();
       await feedback.getByRole("tab", { name: "Platform", selected: true }).waitFor();
       await row.getByText(first.title, { exact: true }).waitFor();
-      expect(await feedback.getByRole("tab").evaluateAll((all) => all.map((item) => item.getAttribute("aria-label"))))
+      expect(await feedback.getByRole("tab").evaluateAll((all) => all.map((item) => window.inPage.attribute(item, "aria-label"))))
         .toEqual(["Platform", "Workflows", "Connectors", "Abstractions"]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(await row.getByText("Plain <b>text</b>.", { exact: false }).count()).toBe(1);
@@ -207,9 +200,9 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
         await own.getByText(second.title, { exact: true }).waitFor();
         for (const name of ["Upvote", "Downvote", "Downvote"]) {
           const button = row.getByRole("button", { name, exact: true });
-          const current = await button.getAttribute("aria-pressed");
+          const wasPressed = Option.contains(await getAttribute(button, "aria-pressed"), "true");
           await button.click();
-          await row.getByRole("button", { name, exact: true, pressed: current !== "true" }).waitFor();
+          await row.getByRole("button", { name, exact: true, pressed: !wasPressed }).waitFor();
         }
         await own.getByRole("button", { name: "Edit post", exact: true }).click();
         const editedTitle = "  Edited post  ";
@@ -218,7 +211,7 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
         await own.getByRole("textbox", { name: "Post", exact: true }).fill(editedPostBody);
         await own.getByRole("button", { name: "Save", exact: true }).click();
         await own.getByText("Edited post", { exact: true }).waitFor();
-        expect(posts.find(({ postId }) => postId === second.postId)).toMatchObject({ title: editedTitle, body: editedPostBody });
+        expect(posts.filter(({ postId }) => postId === second.postId)).toMatchObject([{ title: editedTitle, body: editedPostBody }]);
         splitComments = true;
         await row.getByRole("button", { name: "Comments", exact: true }).click();
         await row.getByText("Second comment", { exact: true }).waitFor();
@@ -230,7 +223,7 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
         await comment.fill(commentBody);
         await row.getByRole("button", { name: "Comment", exact: true }).click();
         await row.getByText("New comment Second line", { exact: true }).waitFor();
-        expect(replies.find(({ commentId }) => commentId === "created-comment")?.body).toBe(commentBody);
+        expect(replies.filter(({ commentId }) => commentId === "created-comment")).toMatchObject([{ body: commentBody }]);
         const newComment = row.getByRole("group", { name: "fixture-author", exact: true }).filter({ hasText: "New comment" });
         await newComment.getByRole("button", { name: "Upvote", exact: true }).click();
         await newComment.getByRole("button", { name: "Upvote", exact: true, pressed: true }).waitFor();
@@ -239,7 +232,7 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
         await newComment.getByRole("textbox", { name: "Comment", exact: true }).fill(editedComment);
         await newComment.getByRole("button", { name: "Save", exact: true }).click();
         await newComment.getByText("New comment, edited", { exact: true }).waitFor();
-        expect(replies.find(({ commentId }) => commentId === "created-comment")?.body).toBe(editedComment);
+        expect(replies.filter(({ commentId }) => commentId === "created-comment")).toMatchObject([{ body: editedComment }]);
         await newComment.getByRole("button", { name: "Delete comment" }).click();
         await newComment.getByRole("button", { name: "Confirm delete comment" }).click();
         await newComment.waitFor({ state: "detached" });
@@ -255,7 +248,7 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
         await page.getByRole("textbox", { name: "Post", exact: true }).fill(body);
         await page.getByRole("button", { name: "Post", exact: true }).click();
         await own.filter({ hasText: "A new post" }).getByText("A new post", { exact: true }).waitFor();
-        expect(posts.find(({ postId }) => postId === "created-platform")).toMatchObject({ title, body, packageName: null });
+        expect(posts.filter(({ postId }) => postId === "created-platform")).toMatchObject([{ title, body, packageName: ABSENT }]);
 
         await feedback.getByRole("tab", { name: "Workflows", exact: true }).click();
         await page.getByRole("button", { name: "New post" }).click();
@@ -270,13 +263,13 @@ test.each(matrix)("Feedback at $width px in $scheme with $style tabs", async ({ 
         await own.getByRole("textbox", { name: "Title", exact: true }).fill("Updated workflow discussion");
         await own.getByRole("button", { name: "Save", exact: true }).click();
         await own.getByText("Updated workflow discussion", { exact: true }).waitFor();
-        expect(posts.find(({ postId }) => postId === "created-workflows")?.packageName).toBe(workflow);
+        expect(posts.filter(({ postId }) => postId === "created-workflows")).toMatchObject([{ packageName: workflow }]);
         await own.getByRole("button", { name: "Edit post", exact: true }).click();
         await packageTab.click();
         await page.getByRole("button", { name: "None", exact: true }).click();
         await own.getByRole("button", { name: "Save", exact: true }).click();
         await own.getByText(workflow, { exact: true }).waitFor({ state: "detached" });
-        expect(packageEdits).toEqual([undefined, undefined, null]);
+        expect(packageEdits).toEqual([[], [], [ABSENT]]);
         expect(mutations).toEqual(["feedback:votePost", "feedback:votePost", "feedback:votePost", "feedback:editPost", "feedback:createComment", "feedback:voteComment", "feedback:editComment", "feedback:deleteComment", "feedback:deletePost", "feedback:createPost", "feedback:createPost", "feedback:editPost", "feedback:editPost"]);
       });
     }

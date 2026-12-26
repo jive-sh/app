@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Array as Arr, Effect } from "effect";
 import type { OrganizationUsage } from "../../src/session";
 import { usageLines } from "../../src/usageFigure/format";
 import { publishOrganizationSample } from "./localServer";
@@ -15,7 +15,7 @@ export const publishUsage = Effect.fn(function* ({ name, usage }: {
     complete: usage.seedStatus === "complete",
     monthEndsAt: Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1),
     prices: { url: "https://www.convex.dev/pricing", readOn: "2026-12-01", plan: "Professional" },
-    lines: usage.metrics.map((metric, index) => ({ label: labels[index]!.label, unit: metric.unit, value: metric.currentMonth })),
+    lines: Arr.zip(usage.metrics, labels).map(([metric, { label }]) => ({ label, unit: metric.unit, value: metric.currentMonth })),
   } } });
 });
 
@@ -27,7 +27,7 @@ export const serveBillingFixture = Effect.fn(function* (usage: Extract<Organizat
       hostname: "127.0.0.1",
       port: 0,
       fetch(request) {
-        if (new URL(request.url).pathname !== "/api/v1/get_current_usage") return new Response(null, { status: 404 });
+        if (new URL(request.url).pathname !== "/api/v1/get_current_usage") return new Response("", { status: 404 });
         return Response.json({ seedStatus: usage.seedStatus, metrics });
       },
     })),

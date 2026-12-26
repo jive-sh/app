@@ -2,13 +2,16 @@ import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { makeFunctionReference } from "convex/server";
 import { ConvexHttpClient } from "convex/browser";
-import { Effect } from "effect";
-import { mkdirSync, readFileSync } from "node:fs";
+import { Effect, Equal, Option } from "effect";
+import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../src/organizationDependencyAdd";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
+import { isAnonymous, readDeployment } from "./support/localDeployment";
 import { localConvexEnvironment } from "./support/process";
 import { serveWebsite } from "./support/website";
+import { playServers, UNREACHABLE } from "./support/playServers";
+import { boxOf, getAttribute } from "./support/read";
 
 /**
  * The Connectors tab's sign-in against an organization's own server: an anonymous local Convex backend standing in for
@@ -21,8 +24,9 @@ const SERVER_DIR = resolve(import.meta.dir, "support/connectorServer");
 const TIMEOUT = 5 * 60 * 1000;
 const organization = "fixture-org";
 const sessionToken = "connector-sign-in-fixture";
-const reset = makeFunctionReference<"mutation", Record<string, never>, null>("connectors:reset");
-const publish = makeFunctionReference<"mutation", { deployed: boolean; installBlocked?: string }, null>("dependencies:publish");
+const reset = makeFunctionReference<"mutation", Record<string, never>, unknown>("connectors:reset");
+const publish = makeFunctionReference<"mutation", { deployed: boolean } | { deployed: boolean; installBlocked: string }, unknown>("dependencies:publish");
+const publishRepository = makeFunctionReference<"mutation", { id: string; name: string; defaultBranch: string }, unknown>("connectors:publishRepository");
 const lockBlocked = "This organization’s lockfile requires lockfile preparation.";
 /** Connector packages by account type, and two by provider kind and system, the layout before jive-abstract-connector 0.10.0, which the tab doesn't offer. */
 const indexedConnectors = ["jive-connector-cloudflare", "jive-connector-digitalocean", "jive-connector-github", "jive-connector-jira",
@@ -31,9 +35,9 @@ const indexedResourceProviders = ["jive-resource-provider-observability"];
 const indexedAbstracts = ["jive-abstract-connector", "jive-abstract-connector-git-host", "jive-abstract-resource-provider-git-host",
   "jive-abstract-resource-provider-task-board", "jive-abstract-resource-provider-domain-host"];
 const jira = "jive-connector-jira";
-const approve = makeFunctionReference<"mutation", { mount: string }, null>("connectors:approve");
+const approve = makeFunctionReference<"mutation", { mount: string }, unknown>("connectors:approve");
 type Requested = ReadonlyArray<{ provider: string; resourceType: string }>;
-const connect = makeFunctionReference<"mutation", { mount: string; accountName: string; enabled: Requested }, null>("connectors:connect");
+const connect = makeFunctionReference<"mutation", { mount: string; accountName: string; enabled: Requested }, unknown>("connectors:connect");
 const started = makeFunctionReference<"query", Record<string, never>, ReadonlyArray<{ mount: string; requested: Requested }>>("connectors:started");
 const held = makeFunctionReference<"query", Record<string, never>, ReadonlyArray<{ mount: string; connectionId: string; enabled: Requested }>>("connectors:held");
 
@@ -41,7 +45,8 @@ const toBase64Url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).r
 const encode = (value: unknown) => toBase64Url(new TextEncoder().encode(JSON.stringify(value)));
 
 let signingKey: CryptoKey;
-let stopServer: (() => Promise<void>) | undefined;
+/** Stops the local backend, once there is one. */
+let stopServer = async (): Promise<void> => {};
 let serverUrl: string;
 
 async function convex(args: ReadonlyArray<string>) {
@@ -52,10 +57,9 @@ async function convex(args: ReadonlyArray<string>) {
 
 /** The local backend `.env.local` names, refusing anything but an anonymous one on this machine. */
 function localUrl(): string {
-  const envLocal = readFileSync(resolve(SERVER_DIR, ".env.local"), "utf8");
-  const deployment = envLocal.match(/^CONVEX_DEPLOYMENT=(.*)$/m)?.[1]?.trim() ?? "(none)";
-  const url = envLocal.match(/^CONVEX_URL=(.*)$/m)?.[1]?.trim() ?? "(none)";
-  if (!deployment.startsWith("anonymous:") || !url.startsWith("http://127.0.0.1:")) throw new Error(`refusing to run against ${deployment} at ${url}`);
+  const deployment = readDeployment(SERVER_DIR);
+  const { url } = deployment;
+  if (!isAnonymous(deployment)) throw new Error(`refusing to run against ${deployment.name} at ${url}`);
   // Ports 3250 and 3251 belong to another service on this machine.
   if (["3250", "3251"].includes(new URL(url).port)) throw new Error(`refusing ${url}: that port belongs to another service`);
   return url;
@@ -74,8 +78,7 @@ async function signedToken(role: "owner" | "member", audience = organization): P
 beforeAll(async () => {
   const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   signingKey = pair.privateKey;
-  const { kty, crv, x, y } = await crypto.subtle.exportKey("jwk", pair.publicKey);
-  const jwks = JSON.stringify({ keys: [{ kty, crv, x, y, alg: "ES256", use: "sig", kid: "test-key" }] });
+  const jwks = JSON.stringify({ keys: [{ ...await crypto.subtle.exportKey("jwk", pair.publicKey), alg: "ES256", use: "sig", kid: "test-key" }] });
   await convex(["init"]);
   localUrl();
   await convex(["env", "set", "JIVE_JWKS_URL", `data:text/plain;charset=utf-8;base64,${Buffer.from(jwks).toString("base64")}`]);
@@ -86,18 +89,20 @@ beforeAll(async () => {
   stopServer = async () => {
     // SIGINT lets convex dev stop its local backend; killing it harder would orphan the backend.
     devServer.kill("SIGINT");
-    await Promise.race([devServer.exited, Bun.sleep(20_000)]);
-    if (devServer.exitCode === null) devServer.kill("SIGKILL");
+    const exited = devServer.exited.then(() => true);
+    if (!await Promise.race([exited, Bun.sleep(20_000).then(() => false)])) devServer.kill("SIGKILL");
   };
-  let printed = "";
-  const reader = (devServer.stderr as ReadableStream<Uint8Array>).getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) throw new Error(`convex dev stopped before the functions were ready:\n${printed}`);
-    printed += new TextDecoder().decode(value);
-    if (/Convex functions ready/.test(printed)) break;
-  }
-  void (async () => { while (!(await reader.read()).done); })();
+  const ready = Promise.withResolvers<void>();
+  const follow = async () => {
+    let printed = "";
+    for await (const chunk of devServer.stderr) {
+      printed += new TextDecoder().decode(chunk);
+      if (/Convex functions ready/.test(printed)) ready.resolve();
+    }
+    ready.reject(new Error(`convex dev stopped before the functions were ready:\n${printed}`));
+  };
+  follow();
+  await ready.promise;
   serverUrl = localUrl();
 }, TIMEOUT);
 
@@ -106,7 +111,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  await stopServer?.();
+  await stopServer();
 });
 
 const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-blocked" | "coexistence" | "picker") => Effect.scoped(Effect.gen(function* () {
@@ -129,7 +134,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
   const box = (name: string) => page.getByRole("checkbox", { name, exact: true });
   const enabledRow = (name: string, provider: string) => page.getByRole("group", { name: `${name}, ${provider}, enabled`, exact: true });
   const expectUnchecked = async (names: ReadonlyArray<string>) => {
-    for (const name of names) expect(await box(name).getAttribute("aria-checked")).toBe("false");
+    for (const name of names) expect(await getAttribute(box(name), "aria-checked")).toEqual(Option.some("false"));
   };
   const organizationServer = new URL(serverUrl);
   /** `row`: "Not connected", or one of its accounts and that account's status. */
@@ -146,21 +151,10 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
       { provider: "domain-host", resourceType: "zone" }, { provider: "domain-host", resourceType: "dns-record" },
     ] });
     if (scenario === "coexistence") await client.mutation(connect, { mount: "gitHostGithub", accountName: "legacy-github", enabled: [] });
-    await page.route("**/*", async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.origin === origin || url.host === organizationServer.host) return await route.continue();
-      if (url.href === `https://registry.npmjs.org/${jira}/latest`) {
-        return await route.fulfill({ headers: { "access-control-allow-origin": origin }, json: { version: "0.2.1" } });
-      }
-      if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-      const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-      if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-      if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-      const body = request.postDataJSON();
-      const args = body?.args?.[0];
+    const choice = { sessionToken, name: organization, resource: "infrastructureRepository", connection: "github:connection-1", instance: "repo-42" };
+    await playServers(page, { origin, answer: async ({ name: called, args }) => {
       let value: unknown;
-      switch (body?.path?.replace(".js:", ":")) {
+      switch (called) {
         case "sessions:renew": value = { username: "fixture-user", sessionExpiresAt: Date.now() + 60_000 }; break;
         case "accounts:me": value = { username: "fixture-user", createdAt: 0, passkeys: [] }; break;
         case "accounts:preferences": value = { appearance: "system", tabStyle: "flat" }; break;
@@ -170,10 +164,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           name: "infrastructureRepository", provider: "git-host", type: "repository", label: "Infrastructure repository", chosen,
         }] : []; break;
         case "organizations:chooseRequiredResource":
-          if (scenario !== "picker" || args?.sessionToken !== sessionToken || args?.name !== organization ||
-              args?.resource !== "infrastructureRepository" || args?.connection !== "github:connection-1" || args?.instance !== "repo-42") {
-            return await route.abort();
-          }
+          if (scenario !== "picker" || !Equal.equals(args, choice)) return UNREACHABLE;
           saves++;
           chosen = saves === 2;
           value = chosen ? { status: "recorded", repository: { owner: organization, name: "infra" } }
@@ -184,7 +175,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           value = { token: await signedToken(role, acceptsIdentity ? organization : "other-fixture-org"), expiresAt: Date.now() + 600_000 };
           break;
         case "packageIndex:list": {
-          const kind = args?.kind;
+          const { kind } = args;
           const names = kind === "abstraction" ? indexedAbstracts
             : kind === "resource-provider" ? indexedResourceProviders
             : kind === "workflow" ? ["jive-agentic-workflow-example"]
@@ -192,10 +183,12 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           value = names.map((name) => ({ name, kind, firstSeenAt: 0, npmUrl: `https://www.npmjs.com/package/${name}` }));
           break;
         }
-        default: return await route.abort();
+        default: return UNREACHABLE;
       }
-      await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-    });
+      return value;
+    } });
+    await page.route((url) => url.host === organizationServer.host, (route) => route.continue());
+    await page.route(`https://registry.npmjs.org/${jira}/latest`, (route) => route.fulfill({ headers: { "access-control-allow-origin": origin }, json: { version: "0.2.1" } }));
     await page.goto(origin + "/organizations?name=" + encodeURIComponent(organization));
     await page.evaluate((token) => sessionStorage.setItem("jive.session.token", token), sessionToken);
     await page.reload();
@@ -209,12 +202,12 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
       expect(tokensAsked.length).toBeGreaterThan(previousRequests);
     }
     const cloudflareRows = scenario === "sign-in" ? ["Open Cloudflare", "Open Cloudflare fixture-cloudflare, Connected"] : ["Open Cloudflare, Not connected"];
-    await button(cloudflareRows[0]!).waitFor();
-    expect(tokensAsked[0]).toEqual({ sessionToken, organization });
+    await button(scenario === "sign-in" ? "Open Cloudflare" : "Open Cloudflare, Not connected").waitFor();
+    expect(tokensAsked.slice(0, 1)).toEqual([{ sessionToken, organization }]);
     const githubRows = scenario === "coexistence"
       ? ["Open GitHub (gitHostGithub)", "Open GitHub (gitHostGithub) legacy-github, Connected", "Open GitHub (github), Not connected"]
       : ["Open GitHub, Not connected"];
-    expect(await page.getByRole("button", { name: /^Open / }).evaluateAll((rows) => rows.map((row) => row.getAttribute("aria-label"))))
+    expect(await page.getByRole("button", { name: /^Open / }).evaluateAll((rows) => rows.map((row) => window.inPage.attribute(row, "aria-label"))))
       .toEqual([...cloudflareRows, "Open DigitalOcean, Not connected", ...githubRows, "Open jira, Not installed"]);
     await capture("0-connectors");
   });
@@ -228,15 +221,16 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
       expect(await client.query(started, {})).toEqual([{ mount: "github", requested: [{ provider: "git-host", resourceType: "repository" }] }]);
       await client.mutation(approve, { mount: "github" });
       await setup.getByText("Repositories unavailable").waitFor();
-      await client.mutation(makeFunctionReference<"mutation">("connectors:publishRepository"), {
+      await client.mutation(publishRepository, {
         id: "repo-42", name: organization + "/infra", defaultBranch: "main",
       });
       await action("Retry").click();
       await action("Repository").click();
       await action(organization + "/infra").click();
       await action("Choose").evaluate((element) => {
-        (element as HTMLElement).click();
-        (element as HTMLElement).click();
+        if (!(element instanceof HTMLElement)) throw new Error("Choose is no button");
+        element.click();
+        element.click();
       });
       await setup.getByText("Try again").waitFor();
       expect(saves).toBe(1);
@@ -254,7 +248,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
   if (role === "member") {
     yield* inBrowser("a member sees each connector's resources and can't change them", async () => {
       await openConnector("GitHub", "Not connected");
-      expect(await box("Repositories").getAttribute("aria-disabled")).toBe("true");
+      expect(await getAttribute(box("Repositories"), "aria-disabled")).toEqual(Option.some("true"));
       expect(await page.getByRole("button", { name: /^Sign in/ }).count()).toBe(0);
       await back();
       await openConnector("jira", "Not installed");
@@ -348,10 +342,10 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
     expect(await page.getByRole("button", { name: /^Sign in/ }).count()).toBe(0);
     await capture("1-github-unchecked");
     const repositories = box("Repositories");
-    expect((await repositories.boundingBox())?.width).toBeGreaterThan(350);
+    expect((await boxOf(repositories)).width).toBeGreaterThan(350);
     await repositories.press("Space");
     await box("Pages sites").click();
-    expect(await box("Repositories").getAttribute("aria-checked")).toBe("true");
+    expect(await getAttribute(box("Repositories"), "aria-checked")).toEqual(Option.some("true"));
     await page.getByText("GitHub will grant", { exact: true }).waitFor();
     await page.getByText("Read and write every repository the account can reach, including private ones. Publish the repositories' Pages sites.", { exact: true }).waitFor();
     await capture("2-github-checked");
@@ -405,9 +399,9 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
     await enabledRow("DNS records", "Domain host").waitFor({ state: "detached" });
     await expectUnchecked(offers);
     expect(await button("Create new token").count()).toBe(0);
-    expect((await client.query(held, {})).find(({ mount }) => mount === "cloudflare")).toEqual({
+    expect((await client.query(held, {})).filter(({ mount }) => mount === "cloudflare")).toEqual([{
       mount: "cloudflare", connectionId: "cloudflare:connection-1", enabled: replacement,
-    });
+    }]);
     await capture("5-cloudflare-replaced");
     expect(pageErrors).toEqual([]);
   });

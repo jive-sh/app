@@ -1,9 +1,12 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
+import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { setForeground } from "./support/foreground";
+import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
+import { getStored } from "./support/read";
 
 const TOKEN = "jive.session.token";
 const EXPIRY = "jive.session.expiresAt";
@@ -21,7 +24,7 @@ test("the website renews on visible activity and returns to sign in when renewal
     let offline = false;
     const expiry = (number: number) => 4_000_000_000_000 + number;
     const expectExpiry = (number: number) => page.waitForFunction(
-      ({ key, value }) => sessionStorage.getItem(key) === value, { key: EXPIRY, value: String(expiry(number)) },
+      ({ key, value }) => window.inPage.stored(key).includes(value), { key: EXPIRY, value: String(expiry(number)) },
     );
 
     yield* inBrowser("launch and persist expiry, coalescing the first signed-in reads", async () => {
@@ -31,23 +34,15 @@ test("the website renews on visible activity and returns to sign in when renewal
         Date.now = () => now() + offset;
         window.addEventListener("advance-fixture-clock", () => { offset += 300_001; });
       });
-      await page.route("**/*", async (route) => {
-        const request = route.request();
-        const url = new URL(request.url());
-        if (url.origin === origin) return await route.continue();
-        if (url.origin !== convexUrl && url.origin !== convexSiteUrl) return await route.abort();
-        const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
-        if (request.method() === "OPTIONS") return await route.fulfill({ status: 204, headers });
-        if (url.pathname === "/device-check-in") return await route.fulfill({ status: 200, headers, json: { status: "recorded" } });
-        const body = request.postDataJSON();
+      await playServers(page, { origin, answer: async ({ name: called, args, url }) => {
         let value: unknown;
-        switch (body?.path?.replace(".js:", ":")) {
+        switch (called) {
           case "sessions:renew":
             expect(url.pathname).toBe("/api/mutation");
-            expect(body.args[0]).toEqual({ sessionToken: "session-renewal-fixture" });
+            expect(args).toEqual({ sessionToken: "session-renewal-fixture" });
             ++renewals;
-            if (offline) return await route.abort();
-            value = expired ? null : { username: "fixture-account", sessionExpiresAt: expiry(renewals) };
+            if (offline) return UNREACHABLE;
+            value = expired ? ABSENT : { username: "fixture-account", sessionExpiresAt: expiry(renewals) };
             break;
           case "accounts:me": value = { username: "fixture-account", createdAt: 0, passkeys: [] }; break;
           case "accounts:preferences": value = {}; break;
@@ -56,10 +51,10 @@ test("the website renews on visible activity and returns to sign in when renewal
             ++keychainReads;
             value = { sshPublicKey: "fixture-public-key", passkeys: [] };
             break;
-          default: return await route.abort();
+          default: return UNREACHABLE;
         }
-        await route.fulfill({ status: 200, headers, json: { status: "success", value, logLines: [] } });
-      });
+        return value;
+      } });
       await page.goto(origin);
       await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
       expect(renewals).toBe(0);
@@ -105,14 +100,14 @@ test("the website renews on visible activity and returns to sign in when renewal
       await setForeground(page, true);
       await page.getByText("Offline", { exact: true }).waitFor();
       await page.getByText("SSH key", { exact: true }).waitFor();
-      expect(await page.evaluate((key) => sessionStorage.getItem(key), EXPIRY)).toBe(String(expiry(3)));
+      expect(await getStored(page, EXPIRY)).toEqual(Option.some(String(expiry(3))));
       expect(renewals).toBe(4);
       offline = false;
       expired = true;
       await setForeground(page, false);
       await setForeground(page, true);
       await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
-      await page.waitForFunction(([token, expiry]) => sessionStorage.getItem(token!) === null && sessionStorage.getItem(expiry!) === null, [TOKEN, EXPIRY]);
+      await page.waitForFunction((keys) => keys.every((key) => window.inPage.stored(key).length === 0), [TOKEN, EXPIRY]);
       expect(renewals).toBe(5);
       expect(await page.getByRole("tab", { name: "Sessions" }).count()).toBe(0);
       expect(await page.getByText("Offline", { exact: true }).count()).toBe(0);

@@ -3,7 +3,7 @@ import { BunServices } from "@effect/platform-bun";
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { ConvexHttpClient } from "convex/browser";
-import { Effect, Result } from "effect";
+import { Effect, Formatter, Result } from "effect";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
@@ -47,22 +47,22 @@ test("every page can be read and pressed in full, and the check fails on a page 
         // The dropped list is drawn again for the new window's height; measured before that, the page has the old one's.
         yield* Effect.sleep("500 millis");
         const tall = yield* inBrowser("measure the page's height", () => page.evaluate(() => {
-          const scroller = [...document.querySelectorAll("div")].filter((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowY)).at(-1);
-          return scroller !== undefined && scroller.scrollHeight > scroller.clientHeight + 60;
+          const scrollers = [...document.querySelectorAll("div")].filter((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowY));
+          return scrollers.slice(-1).some((scroller) => scroller.scrollHeight > scroller.clientHeight + 60);
         }));
         if (!tall) return;
-        const styles = yield* inBrowser("keep the styles", () => page.evaluate(() => [...document.querySelectorAll("div")].map((element) => element.getAttribute("style"))));
+        const styles = yield* inBrowser("keep the styles", () => page.evaluate(() => [...document.querySelectorAll("div")].map((element) => window.inPage.attribute(element, "style"))));
         yield* shrinkPageToWindow(page);
         caughtWhenSqueezed.set(name, (yield* measureLayout(page)).problems.length);
         yield* inBrowser("restore the styles", () => page.evaluate((kept) => {
-          [...document.querySelectorAll("div")].forEach((element, index) => {
-            const style = kept[index];
-            if (style === null || style === undefined) element.removeAttribute("style"); else element.setAttribute("style", style);
-          });
+          const { Arr } = window.inPage;
+          for (const [element, style] of Arr.zip([...document.querySelectorAll("div")], kept)) {
+            if (style === "") element.removeAttribute("style"); else element.setAttribute("style", style);
+          }
         }, styles));
       }),
     });
-    writeFileSync(resolve(SCRATCH, "layout.json"), JSON.stringify(positions, null, 1));
+    writeFileSync(resolve(SCRATCH, "layout.json"), Formatter.formatJson(positions, { space: 1 }));
     yield* Effect.logInfo(`problems found on each tall page once squeezed: ${JSON.stringify([...caughtWhenSqueezed])}`);
     expect(browser.pageErrors).toEqual([]);
   });
