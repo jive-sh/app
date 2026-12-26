@@ -6,6 +6,10 @@ interface NativePasskeyProviderModule {
   syncPasskeys(identitiesJson: string): Promise<void>;
   clearAll(): Promise<void>;
   getProviderState(): Promise<PasskeyProviderState>;
+  /** Added in native runtime 0.11.0; optional so OTA updates keep running cleanly on 0.10.0 builds. */
+  isProviderEnabled?: () => Promise<boolean>;
+  /** Added in native runtime 0.11.0; optional so OTA updates keep running cleanly on 0.10.0 builds. */
+  openProviderSettings?: () => Promise<boolean>;
 }
 
 interface ExpoGlobal {
@@ -39,6 +43,14 @@ export const passkeyProviderBridge: PasskeyProviderBridge = {
   get isSupported(): boolean {
     return getNativeModule() !== null;
   },
+  get canCheckProviderStatus(): boolean {
+    const mod = getNativeModule();
+    return mod !== null && typeof mod.isProviderEnabled === "function";
+  },
+  get canOpenProviderSettings(): boolean {
+    const mod = getNativeModule();
+    return mod !== null && typeof mod.openProviderSettings === "function";
+  },
   async syncSession({ sessionToken, serverUrl }) {
     const mod = getNativeModule();
     if (mod === null) return;
@@ -61,7 +73,28 @@ export const passkeyProviderBridge: PasskeyProviderBridge = {
   },
   async getProviderState() {
     const mod = getNativeModule();
-    if (mod === null) return { enabled: false, supportsIncrementalUpdates: false };
+    if (mod === null) return { enabled: false, supportsIncrementalUpdates: false, supported: false };
     return await mod.getProviderState();
+  },
+  async getProviderStatus() {
+    const mod = getNativeModule();
+    if (mod === null || typeof mod.isProviderEnabled !== "function") return "unavailable";
+    try {
+      if (Boolean(await mod.isProviderEnabled())) return "enabled";
+      const state = await mod.getProviderState();
+      if (state.supported === false) return "unsupported-os";
+      return "disabled";
+    } catch {
+      return "unavailable";
+    }
+  },
+  async openProviderSettings() {
+    const mod = getNativeModule();
+    if (mod === null || typeof mod.openProviderSettings !== "function") return false;
+    try {
+      return Boolean(await mod.openProviderSettings());
+    } catch {
+      return false;
+    }
   },
 };

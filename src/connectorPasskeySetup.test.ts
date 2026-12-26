@@ -5,8 +5,11 @@ import {
   interpretPasskeyVerifyReply,
   markPasskeyVerifiedOnClient,
   markPasskeyVerifiedRef,
+  passkeyProviderStepView,
   passkeySetupUrl,
   passkeySetupView,
+  resolvePasskeyProviderGate,
+  safeAndroidInstallUrl,
   type MarkPasskeyVerifiedResult,
   type PasskeySetup,
 } from "./connectorPasskeySetup";
@@ -166,8 +169,8 @@ describe("passkeySetupView", () => {
     });
   });
 
-  test("builds generic setup card model from connectorName and passkeySetup", () => {
-    const view = passkeySetupView({
+  test("builds generic setup card model gated on Step 1 until provider is enabled", () => {
+    const blocked = passkeySetupView({
       connectorName: "GitHub",
       passkeySetup: unverifiedSetup({
         rpId: "github.com",
@@ -175,17 +178,56 @@ describe("passkeySetupView", () => {
         instructions: "Click Add passkey and choose Jive (acme)",
       }),
       canConnect: true,
+      providerGate: { kind: "disabled", platform: "android", canOpenSettings: true },
     });
-    expect(view).toEqual({
+    expect(blocked).toEqual({
       mode: "setup",
       title: "Register passkey for automated 2FA",
+      prerequisite: {
+        title: "Enable Jive as a passkey provider",
+        ready: false,
+        checking: false,
+        statusLabel: "Required first",
+        detail: "Turn on Jive under Passwords, passkeys & accounts, then return here.",
+        settingsButtonLabel: "Open Passkey Settings",
+        showRecheck: true,
+        confirmButtonLabel: undefined,
+      },
+      actionsUnlocked: false,
       setupUrl: "https://github.com/settings/security",
       openLabel: "Open GitHub 2FA settings",
-      steps: [
-        "Open GitHub 2FA settings.",
-        "Click Add passkey and choose Jive (acme)",
-        "Return here and select \"I've added the key\".",
-      ],
+      instructions: "Click Add passkey and choose Jive (acme)",
+      signerWarning: undefined,
+      confirmLabel: "I've added the key",
+    });
+
+    const unlocked = passkeySetupView({
+      connectorName: "GitHub",
+      passkeySetup: unverifiedSetup({
+        rpId: "github.com",
+        tfaSetupUrl: "https://github.com/settings/security",
+        instructions: "Click Add passkey and choose Jive (acme)",
+      }),
+      canConnect: true,
+      providerGate: { kind: "enabled" },
+    });
+    expect(unlocked).toEqual({
+      mode: "setup",
+      title: "Register passkey for automated 2FA",
+      prerequisite: {
+        title: "Enable Jive as a passkey provider",
+        ready: true,
+        checking: false,
+        statusLabel: "✓ Enabled",
+        detail: undefined,
+        settingsButtonLabel: undefined,
+        showRecheck: false,
+        confirmButtonLabel: undefined,
+      },
+      actionsUnlocked: true,
+      setupUrl: "https://github.com/settings/security",
+      openLabel: "Open GitHub 2FA settings",
+      instructions: "Click Add passkey and choose Jive (acme)",
       signerWarning: undefined,
       confirmLabel: "I've added the key",
     });
@@ -200,15 +242,142 @@ describe("passkeySetupView", () => {
         signerConfigured: false,
       }),
       canConnect: true,
+      providerGate: { kind: "enabled" },
     });
     expect(view.mode).toBe("setup");
     if (view.mode === "setup") {
       expect(view.setupUrl).toBeUndefined();
-      expect(view.steps).toEqual([
-        "Click Add Security Key and choose Jive (acme)",
-        "Return here and select \"I've added the key\".",
-      ]);
+      expect(view.actionsUnlocked).toBe(true);
+      expect(view.instructions).toBe("Click Add Security Key and choose Jive (acme)");
       expect(view.signerWarning).toBe("Passkey signer isn’t configured on this organization’s server yet.");
     }
+  });
+});
+
+describe("resolvePasskeyProviderGate and passkeyProviderStepView", () => {
+  test("enforces OS detection on native Android/iOS/macOS without a manual bypass when disabled", () => {
+    const androidDisabled = resolvePasskeyProviderGate({
+      platform: "android",
+      canCheckProviderStatus: true,
+      canOpenProviderSettings: true,
+      status: "disabled",
+      manuallyConfirmed: true, // ignored on OS-verified disabled!
+    });
+    expect(androidDisabled).toEqual({ kind: "disabled", platform: "android", canOpenSettings: true });
+    expect(passkeyProviderStepView(androidDisabled)).toEqual({
+      title: "Enable Jive as a passkey provider",
+      ready: false,
+      checking: false,
+      statusLabel: "Required first",
+      detail: "Turn on Jive under Passwords, passkeys & accounts, then return here.",
+      settingsButtonLabel: "Open Passkey Settings",
+      showRecheck: true,
+      confirmButtonLabel: undefined,
+    });
+
+    const iosDisabled = resolvePasskeyProviderGate({
+      platform: "ios",
+      canCheckProviderStatus: true,
+      canOpenProviderSettings: true,
+      status: "disabled",
+      manuallyConfirmed: false,
+    });
+    expect(passkeyProviderStepView(iosDisabled).detail).toContain("Settings › General › AutoFill & Passwords");
+    expect(passkeyProviderStepView(iosDisabled).confirmButtonLabel).toBeUndefined();
+
+    const macDisabled = resolvePasskeyProviderGate({
+      platform: "macos",
+      canCheckProviderStatus: true,
+      canOpenProviderSettings: true,
+      status: "disabled",
+      manuallyConfirmed: false,
+    });
+    expect(passkeyProviderStepView(macDisabled).detail).toContain("System Settings › General › AutoFill & Passwords");
+
+    const checking = resolvePasskeyProviderGate({
+      platform: "android",
+      canCheckProviderStatus: true,
+      canOpenProviderSettings: true,
+      status: "checking",
+      manuallyConfirmed: false,
+    });
+    expect(passkeyProviderStepView(checking)).toMatchObject({ ready: false, checking: true, statusLabel: "Checking…" });
+
+    const enabled = resolvePasskeyProviderGate({
+      platform: "android",
+      canCheckProviderStatus: true,
+      canOpenProviderSettings: true,
+      status: "enabled",
+      manuallyConfirmed: false,
+    });
+    expect(passkeyProviderStepView(enabled)).toMatchObject({ ready: true, checking: false, statusLabel: "✓ Enabled" });
+  });
+
+  test("gates web, older native builds, and unsupported OS versions with explicit confirmation", () => {
+    const webPending = resolvePasskeyProviderGate({
+      platform: "web",
+      canCheckProviderStatus: false,
+      canOpenProviderSettings: false,
+      status: "unavailable",
+      manuallyConfirmed: false,
+    });
+    expect(passkeyProviderStepView(webPending)).toEqual({
+      title: "Enable Jive as a passkey provider",
+      ready: false,
+      checking: false,
+      statusLabel: "Required first",
+      detail: "Make sure the Jive app is installed and enabled as a passkey provider on your device.",
+      settingsButtonLabel: undefined,
+      showRecheck: false,
+      confirmButtonLabel: "I've enabled it",
+    });
+
+    const webConfirmed = resolvePasskeyProviderGate({
+      platform: "web",
+      canCheckProviderStatus: false,
+      canOpenProviderSettings: false,
+      status: "unavailable",
+      manuallyConfirmed: true,
+    });
+    expect(passkeyProviderStepView(webConfirmed)).toMatchObject({ ready: true, statusLabel: "✓ Enabled" });
+
+    const olderNative = resolvePasskeyProviderGate({
+      platform: "android",
+      canCheckProviderStatus: false,
+      canOpenProviderSettings: true,
+      status: "unavailable",
+      manuallyConfirmed: false,
+    });
+    expect(passkeyProviderStepView(olderNative)).toMatchObject({
+      ready: false,
+      settingsButtonLabel: "Open Settings",
+      confirmButtonLabel: "I've enabled it",
+    });
+
+    const unsupportedOs = resolvePasskeyProviderGate({
+      platform: "android",
+      canCheckProviderStatus: true,
+      canOpenProviderSettings: true,
+      status: "unsupported-os",
+      manuallyConfirmed: false,
+    });
+    expect(passkeyProviderStepView(unsupportedOs)).toMatchObject({
+      ready: false,
+      settingsButtonLabel: undefined,
+      confirmButtonLabel: "I've enabled it",
+    });
+    expect(passkeyProviderStepView(unsupportedOs).detail).toContain("Android 14+");
+  });
+});
+
+describe("safeAndroidInstallUrl", () => {
+  test("accepts clean https install links and rejects unsafe schemes or malformed values", () => {
+    expect(safeAndroidInstallUrl("https://expo.dev/artifacts/eas/abc123.apk")).toBe("https://expo.dev/artifacts/eas/abc123.apk");
+    expect(safeAndroidInstallUrl("http://expo.dev/app.apk")).toBeUndefined();
+    expect(safeAndroidInstallUrl("javascript:alert(1)")).toBeUndefined();
+    expect(safeAndroidInstallUrl("https://user:pass@expo.dev/app.apk")).toBeUndefined();
+    expect(safeAndroidInstallUrl(" https://expo.dev/app.apk")).toBeUndefined();
+    expect(safeAndroidInstallUrl(null)).toBeUndefined();
+    expect(safeAndroidInstallUrl(undefined)).toBeUndefined();
   });
 });

@@ -29,14 +29,32 @@ export interface ProviderPasskeyIdentity {
 export interface PasskeyProviderState {
   readonly enabled: boolean;
   readonly supportsIncrementalUpdates: boolean;
+  /** False on native OS versions that do not support third-party passkey providers (e.g. Android < 14). */
+  readonly supported?: boolean;
 }
+
+export type PasskeyProviderStatus =
+  /** OS confirmed Jive is enabled as a passkey provider. */
+  | "enabled"
+  /** OS confirmed Jive is not enabled as a passkey provider yet. */
+  | "disabled"
+  /** Device OS does not support third-party passkey providers (e.g. Android < 14). */
+  | "unsupported-os"
+  /** Native status detection is unavailable (web browser or older native runtime without real detection). */
+  | "unavailable";
 
 export interface PasskeyProviderBridge {
   /** True when the installed native build carries `JivePasskeyProvider`. */
   readonly isSupported: boolean;
+  /** True when this runtime exposes real OS-level passkey provider status detection (`isProviderEnabled`). */
+  readonly canCheckProviderStatus: boolean;
+  /** True when this runtime exposes a native intent/opener for OS passkey provider settings. */
+  readonly canOpenProviderSettings: boolean;
   syncSession(input: { readonly sessionToken: string; readonly serverUrl: string }): Promise<void>;
   syncOrganizations(organizations: ReadonlyArray<CachedOrganization>): Promise<void>;
   syncPasskeys(identities: ReadonlyArray<ProviderPasskeyIdentity>): Promise<void>;
   clearAll(): Promise<void>;
   getProviderState(): Promise<PasskeyProviderState>;
+  getProviderStatus(): Promise<PasskeyProviderStatus>;
+  openProviderSettings(): Promise<boolean>;
 }

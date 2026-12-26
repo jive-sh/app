@@ -10,6 +10,7 @@ await mock.module("react-native-passkeys", () => ({}));
 
 const { forgetCachesIfSignedOut, endSession, rememberSession } = await import("../sessionState");
 const { passkeyProviderBridge } = await import("./index");
+const { passkeyProviderBridge: webPasskeyProviderBridge } = await import("./index.web");
 
 const expoGlobal = globalThis as { expo?: { modules?: Record<string, unknown> } };
 const previousExpo = expoGlobal.expo;
@@ -68,4 +69,101 @@ test("session lifecycle mirrors sessionToken to JivePasskeyProvider and clears s
   // forgetCachesIfSignedOut also guarantees clean shared storage when signed out.
   await forgetCachesIfSignedOut();
   expect(clearCalls).toBe(clearsAfterFirst + 3);
+});
+
+test("provider status & settings bridge handles 0.11.0 native, 0.10.0 OTA fallback, missing module, and web cleanly", async () => {
+  // Absent module (0.9.0 or earlier) degrades safely without throwing.
+  delete expoGlobal.expo;
+  expect(passkeyProviderBridge.isSupported).toBe(false);
+  expect(passkeyProviderBridge.canCheckProviderStatus).toBe(false);
+  expect(passkeyProviderBridge.canOpenProviderSettings).toBe(false);
+  expect(await passkeyProviderBridge.getProviderStatus()).toBe("unavailable");
+  expect(await passkeyProviderBridge.openProviderSettings()).toBe(false);
+
+  // 0.10.0 native module: has sync + stub getProviderState, lacks isProviderEnabled / openProviderSettings.
+  expoGlobal.expo = {
+    modules: {
+      JivePasskeyProvider: {
+        async syncSession() {},
+        async syncOrganizations() {},
+        async syncPasskeys() {},
+        async clearAll() {},
+        async getProviderState() {
+          return { enabled: true, supportsIncrementalUpdates: true };
+        },
+      },
+    },
+  };
+  expect(passkeyProviderBridge.isSupported).toBe(true);
+  expect(passkeyProviderBridge.canCheckProviderStatus).toBe(false);
+  expect(passkeyProviderBridge.canOpenProviderSettings).toBe(false);
+  expect(await passkeyProviderBridge.getProviderStatus()).toBe("unavailable");
+  expect(await passkeyProviderBridge.openProviderSettings()).toBe(false);
+
+  // 0.11.0 native module: reports real disabled -> enabled -> unsupported-os states and opens settings.
+  let enabled = false;
+  let supported = true;
+  let openedCount = 0;
+  expoGlobal.expo = {
+    modules: {
+      JivePasskeyProvider: {
+        async syncSession() {},
+        async syncOrganizations() {},
+        async syncPasskeys() {},
+        async clearAll() {},
+        async getProviderState() {
+          return { enabled, supportsIncrementalUpdates: supported, supported };
+        },
+        async isProviderEnabled() {
+          return enabled;
+        },
+        async openProviderSettings() {
+          openedCount++;
+          return true;
+        },
+      },
+    },
+  };
+  expect(passkeyProviderBridge.canCheckProviderStatus).toBe(true);
+  expect(passkeyProviderBridge.canOpenProviderSettings).toBe(true);
+  expect(await passkeyProviderBridge.getProviderStatus()).toBe("disabled");
+  expect(await passkeyProviderBridge.openProviderSettings()).toBe(true);
+  expect(openedCount).toBe(1);
+
+  enabled = true;
+  expect(await passkeyProviderBridge.getProviderStatus()).toBe("enabled");
+
+  enabled = false;
+  supported = false;
+  expect(await passkeyProviderBridge.getProviderStatus()).toBe("unsupported-os");
+
+  // Throwing native methods degrade gracefully instead of crashing the UI.
+  expoGlobal.expo = {
+    modules: {
+      JivePasskeyProvider: {
+        async syncSession() {},
+        async syncOrganizations() {},
+        async syncPasskeys() {},
+        async clearAll() {},
+        async getProviderState() {
+          throw new Error("boom");
+        },
+        async isProviderEnabled() {
+          throw new Error("boom");
+        },
+        async openProviderSettings() {
+          throw new Error("boom");
+        },
+      },
+    },
+  };
+  expect(await passkeyProviderBridge.getProviderStatus()).toBe("unavailable");
+  expect(await passkeyProviderBridge.openProviderSettings()).toBe(false);
+
+  // Web bridge is always a clean no-op.
+  expect(webPasskeyProviderBridge.isSupported).toBe(false);
+  expect(webPasskeyProviderBridge.canCheckProviderStatus).toBe(false);
+  expect(webPasskeyProviderBridge.canOpenProviderSettings).toBe(false);
+  expect(await webPasskeyProviderBridge.getProviderStatus()).toBe("unavailable");
+  expect(await webPasskeyProviderBridge.openProviderSettings()).toBe(false);
 });

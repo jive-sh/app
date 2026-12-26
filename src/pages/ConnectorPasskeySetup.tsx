@@ -1,14 +1,46 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
-import { interpretPasskeyVerifyReply, passkeySetupView, type MarkPasskeyVerifiedResult, type PasskeySetup } from "../connectorPasskeySetup";
+import {
+  interpretPasskeyVerifyReply,
+  passkeySetupView,
+  resolvePasskeyProviderGate,
+  safeAndroidInstallUrl,
+  type MarkPasskeyVerifiedResult,
+  type PasskeyPlatform,
+  type PasskeySetup,
+} from "../connectorPasskeySetup";
+import { onForeground } from "../foreground";
 import { markPasskeyVerified } from "../organizationConnectorsData";
+import { passkeyProviderBridge } from "../passkeyProvider";
+import type { PasskeyProviderStatus } from "../passkeyProvider/interface";
 import { failureOf } from "../problem";
 import type { Organization } from "../session";
 import { ActionButton, Actions, ErrorText, Text, TrustedLabel, Value } from "../theme/components";
 import { Dim } from "../theme/rows";
 import { BORDER_WIDTH, RADIUS_CONTROL, WEIGHT_STRONG } from "../theme/shape";
 import { XStack, YStack } from "../theme/tamagui";
+
+const INSTALL_LINKS_PATH = "/install-links.json";
+
+function currentPlatform(): PasskeyPlatform {
+  if (Platform.OS === "web") return "web";
+  if (Platform.OS === "android") return "android";
+  if (Platform.OS === "ios") return "ios";
+  if (Platform.OS === "macos") return "macos";
+  return "other";
+}
+
+function isAndroidWebBrowser(): boolean {
+  return Platform.OS === "web" && typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+}
+
+async function fetchAndroidInstallLink(): Promise<string | undefined> {
+  const response = await fetch(INSTALL_LINKS_PATH, { cache: "no-store" });
+  if (!response.ok) return undefined;
+  const links = await response.json() as { android?: { url?: unknown } };
+  return safeAndroidInstallUrl(links.android?.url);
+}
 
 export type ConnectorPasskeySetupProps = {
   readonly organization: Pick<Organization, "name" | "convexServer">;
@@ -18,12 +50,21 @@ export type ConnectorPasskeySetupProps = {
   readonly canConnect: boolean;
   /** Optional override used in tests. */
   readonly onVerify?: (connectionId: string) => Promise<MarkPasskeyVerifiedResult>;
+  /** Optional initial native provider status used in unit tests. */
+  readonly initialProviderStatus?: "checking" | PasskeyProviderStatus;
+  /** Optional initial manual Step 1 confirmation used in unit tests. */
+  readonly initialProviderConfirmed?: boolean;
+  /** Optional Android app install URL override used in unit tests. */
+  readonly initialAndroidInstallUrl?: string;
 };
 
 /**
  * Generic deep-link passkey setup card for any connector connection reporting `passkeySetup`.
- * Shows a subtle verified indicator once registered, or concise inline instructions + validated
- * HTTPS deep link + "I've added the key" verification button until verified.
+ * Shows a subtle verified indicator once registered, or a gated 3-step setup flow:
+ * 1. Blocking prerequisite to enable Jive as the OS passkey provider (OS-verified on Android 14+ /
+ *    iOS 17+ / macOS 14+ with automatic foreground re-check; explicit confirmation on web/older builds).
+ * 2. Validated HTTPS deep link + instructions to register the passkey on the provider's 2FA page.
+ * 3. "I've added the key" verification button (`connectors:markPasskeyVerified`).
  */
 export function ConnectorPasskeySetup({
   organization,
@@ -32,15 +73,81 @@ export function ConnectorPasskeySetup({
   passkeySetup,
   canConnect,
   onVerify,
+  initialProviderStatus,
+  initialProviderConfirmed,
+  initialAndroidInstallUrl,
 }: ConnectorPasskeySetupProps) {
+  const platform = currentPlatform();
+  const canCheckStatus = platform !== "web" && passkeyProviderBridge.canCheckProviderStatus;
+  const canOpenSettings = platform !== "web" && (
+    passkeyProviderBridge.canOpenProviderSettings || typeof Linking.openSettings === "function"
+  );
+
+  const [providerStatus, setProviderStatus] = useState<"checking" | PasskeyProviderStatus>(
+    () => initialProviderStatus ?? (canCheckStatus ? "checking" : "unavailable"),
+  );
+  const [manuallyConfirmed, setManuallyConfirmed] = useState(initialProviderConfirmed ?? false);
+  const [checkingProvider, setCheckingProvider] = useState(false);
+  const [androidInstallLink, setAndroidInstallLink] = useState<string | undefined>(
+    () => safeAndroidInstallUrl(initialAndroidInstallUrl),
+  );
   const [verifying, setVerifying] = useState(false);
   const [verifiedLocally, setVerifiedLocally] = useState(false);
   const [problem, setProblem] = useState<string>();
   const inFlight = useRef(false);
+  const checkSeq = useRef(0);
   useHoldRestart(verifying);
 
   const effectiveSetup = verifiedLocally ? { ...passkeySetup, verified: true } : passkeySetup;
-  const view = passkeySetupView({ connectorName, passkeySetup: effectiveSetup, canConnect });
+  const providerGate = resolvePasskeyProviderGate({
+    platform,
+    canCheckProviderStatus: canCheckStatus,
+    canOpenProviderSettings: canOpenSettings,
+    status: providerStatus,
+    manuallyConfirmed,
+  });
+  const view = passkeySetupView({ connectorName, passkeySetup: effectiveSetup, canConnect, providerGate });
+
+  const refreshProviderStatus = useCallback(async () => {
+    if (!canCheckStatus) return;
+    const seq = ++checkSeq.current;
+    setCheckingProvider(true);
+    try {
+      const next = await passkeyProviderBridge.getProviderStatus();
+      if (seq !== checkSeq.current) return;
+      setProviderStatus(next);
+      if (next === "enabled") setProblem(undefined);
+    } finally {
+      if (seq === checkSeq.current) setCheckingProvider(false);
+    }
+  }, [canCheckStatus]);
+
+  useEffect(() => {
+    if (view.mode !== "setup" || !canCheckStatus) return;
+    void refreshProviderStatus();
+    const stopForeground = onForeground(() => {
+      void refreshProviderStatus();
+    });
+    return () => {
+      checkSeq.current++;
+      stopForeground();
+    };
+  }, [view.mode, canCheckStatus, refreshProviderStatus]);
+
+  useEffect(() => {
+    if (view.mode !== "setup" || view.prerequisite.ready || !isAndroidWebBrowser()) return;
+    if (androidInstallLink !== undefined) return;
+    let active = true;
+    void fetchAndroidInstallLink().then(
+      (url) => {
+        if (active && url !== undefined) setAndroidInstallLink(url);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [view.mode, view.mode === "setup" ? view.prerequisite.ready : true, androidInstallLink]);
 
   if (view.mode === "verified") {
     return (
@@ -66,8 +173,25 @@ export function ConnectorPasskeySetup({
     );
   }
 
+  const openSettings = async () => {
+    setProblem(undefined);
+    try {
+      if (passkeyProviderBridge.canOpenProviderSettings) {
+        const opened = await passkeyProviderBridge.openProviderSettings();
+        if (opened) return;
+      }
+      if (typeof Linking.openSettings === "function") {
+        await Linking.openSettings();
+        return;
+      }
+      setProblem("Open failed");
+    } catch {
+      setProblem("Open failed");
+    }
+  };
+
   const verify = async () => {
-    if (inFlight.current) return;
+    if (!view.actionsUnlocked || inFlight.current) return;
     inFlight.current = true;
     setVerifying(true);
     setProblem(undefined);
@@ -91,51 +215,128 @@ export function ConnectorPasskeySetup({
   };
 
   const setupUrl = view.setupUrl;
-  const openLink = setupUrl === undefined ? null : Platform.OS === "web"
+  const openLink = setupUrl === undefined ? null : !view.actionsUnlocked
     ? (
-      <Value
-        self="center"
-        render={<a href={setupUrl} target="_blank" rel="noopener noreferrer" />}
-        textDecorationLine="underline"
-      >
-        {view.openLabel}
-      </Value>
+      <Actions>
+        <ActionButton emphasis="secondary" size="small" disabled onPress={() => undefined}>
+          {view.openLabel}
+        </ActionButton>
+      </Actions>
     )
-    : (
-      <ActionButton
-        emphasis="secondary"
-        size="small"
-        role="link"
-        onPress={() => {
-          void Linking.openURL(setupUrl).then(
-            () => setProblem(undefined),
-            () => setProblem("Open failed"),
-          );
-        }}
-      >
-        {view.openLabel}
-      </ActionButton>
-    );
+    : Platform.OS === "web"
+      ? (
+        <Actions>
+          <Value
+            self="center"
+            render={<a href={setupUrl} target="_blank" rel="noopener noreferrer" />}
+            textDecorationLine="underline"
+          >
+            {view.openLabel}
+          </Value>
+        </Actions>
+      )
+      : (
+        <Actions>
+          <ActionButton
+            emphasis="secondary"
+            size="small"
+            role="link"
+            onPress={() => {
+              void Linking.openURL(setupUrl).then(
+                () => setProblem(undefined),
+                () => setProblem("Open failed"),
+              );
+            }}
+          >
+            {view.openLabel}
+          </ActionButton>
+        </Actions>
+      );
+
+  const { prerequisite } = view;
 
   return (
     <YStack borderBottomWidth={1} borderColor="line-color" px="4" py="3">
-      <YStack borderWidth={BORDER_WIDTH} borderColor="border-color" rounded={RADIUS_CONTROL} p="3" gap="2">
+      <YStack borderWidth={BORDER_WIDTH} borderColor="border-color" rounded={RADIUS_CONTROL} p="3" gap="3">
         <Text fontSize={15} fontWeight={WEIGHT_STRONG}>{view.title}</Text>
-        <YStack gap="1">
-          {view.steps.map((step, index) => (
-            <Value key={index}>{`${index + 1}. ${step}`}</Value>
-          ))}
+
+        <YStack gap="1-5">
+          <XStack items="center" justify="space-between" flexWrap="wrap" gap="2">
+            <Text fontSize={14} fontWeight={WEIGHT_STRONG}>{`1. ${prerequisite.title}`}</Text>
+            {prerequisite.ready
+              ? <TrustedLabel>{prerequisite.statusLabel}</TrustedLabel>
+              : <Dim>{prerequisite.statusLabel}</Dim>}
+          </XStack>
+          {prerequisite.detail === undefined ? null : <Dim>{prerequisite.detail}</Dim>}
+          {prerequisite.ready || prerequisite.checking ? null : (
+            <Actions>
+              {prerequisite.settingsButtonLabel === undefined ? null : (
+                <ActionButton
+                  emphasis={prerequisite.confirmButtonLabel === undefined ? "primary" : "secondary"}
+                  size="small"
+                  onPress={() => void openSettings()}
+                >
+                  {prerequisite.settingsButtonLabel}
+                </ActionButton>
+              )}
+              {prerequisite.showRecheck ? (
+                <ActionButton
+                  emphasis="secondary"
+                  size="small"
+                  disabled={checkingProvider}
+                  onPress={() => void refreshProviderStatus()}
+                >
+                  {checkingProvider ? "Checking…" : "Check again"}
+                </ActionButton>
+              ) : null}
+              {androidInstallLink === undefined ? null : (
+                <Value
+                  self="center"
+                  render={<a href={androidInstallLink} target="_blank" rel="noopener noreferrer" />}
+                  textDecorationLine="underline"
+                >
+                  Install the Jive app
+                </Value>
+              )}
+              {prerequisite.confirmButtonLabel === undefined ? null : (
+                <ActionButton
+                  emphasis="primary"
+                  size="small"
+                  onPress={() => {
+                    setManuallyConfirmed(true);
+                    setProblem(undefined);
+                  }}
+                >
+                  {prerequisite.confirmButtonLabel}
+                </ActionButton>
+              )}
+            </Actions>
+          )}
         </YStack>
-        <Dim>
-          Enable <Text color="color" fontSize={14} fontWeight={WEIGHT_STRONG}>Jive</Text> under Passwords/Passkeys settings on your iPhone, Mac, or Android device if you haven’t already.
-        </Dim>
-        {view.signerWarning === undefined ? null : <Dim>{view.signerWarning}</Dim>}
-        <Actions>
+
+        <YStack gap="1-5" opacity={view.actionsUnlocked ? 1 : 0.45}>
+          <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
+            {setupUrl === undefined ? "2. Add a security key" : `2. ${view.openLabel}`}
+          </Text>
+          {view.instructions === undefined ? null : <Value>{view.instructions}</Value>}
           {openLink}
-          <ActionButton emphasis="primary" size="small" disabled={verifying} onPress={() => void verify()}>
-            {verifying ? "Checking…" : view.confirmLabel}
-          </ActionButton>
-        </Actions>
+        </YStack>
+
+        <YStack gap="1-5" opacity={view.actionsUnlocked ? 1 : 0.45}>
+          <Text fontSize={14} fontWeight={WEIGHT_STRONG}>3. Return here and verify</Text>
+          <Actions>
+            <ActionButton
+              emphasis="primary"
+              size="small"
+              disabled={!view.actionsUnlocked || verifying}
+              onPress={() => void verify()}
+            >
+              {verifying ? "Checking…" : view.confirmLabel}
+            </ActionButton>
+          </Actions>
+        </YStack>
+
+        {view.signerWarning === undefined ? null : <Dim>{view.signerWarning}</Dim>}
         {problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>}
       </YStack>
     </YStack>

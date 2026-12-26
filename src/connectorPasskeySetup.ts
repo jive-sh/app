@@ -1,4 +1,5 @@
 import { makeFunctionReference } from "./convex/functions";
+import type { PasskeyProviderStatus } from "./passkeyProvider/interface";
 
 /**
  * Generic passkey-backed 2FA setup for a connector connection (`connectors:groups` -> `passkeySetup`,
@@ -13,6 +14,26 @@ export type PasskeySetup = {
   readonly signerConfigured: boolean;
   readonly verified: boolean;
   readonly verifiedAt: number | null;
+};
+
+export type PasskeyPlatform = "web" | "android" | "ios" | "macos" | "other";
+
+export type PasskeyProviderGate =
+  | { readonly kind: "checking" }
+  | { readonly kind: "enabled" }
+  | { readonly kind: "disabled"; readonly platform: Exclude<PasskeyPlatform, "web">; readonly canOpenSettings: boolean }
+  | { readonly kind: "unsupported-os"; readonly confirmed: boolean }
+  | { readonly kind: "manual"; readonly platform: "web" | "native"; readonly confirmed: boolean; readonly canOpenSettings: boolean };
+
+export type PasskeyProviderStepView = {
+  readonly title: "Enable Jive as a passkey provider";
+  readonly ready: boolean;
+  readonly checking: boolean;
+  readonly statusLabel: "✓ Enabled" | "Checking…" | "Required first";
+  readonly detail: string | undefined;
+  readonly settingsButtonLabel: "Open Passkey Settings" | "Open Settings" | undefined;
+  readonly showRecheck: boolean;
+  readonly confirmButtonLabel: "I've enabled it" | undefined;
 };
 
 export type MarkPasskeyVerifiedResult =
@@ -58,6 +79,19 @@ export function passkeySetupUrl(input: { readonly rpId: string; readonly tfaSetu
   return url.href;
 }
 
+/** Validates an Android app install link read from `/install-links.json` (must be a clean `https:` URL). */
+export function safeAndroidInstallUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || raw === "" || raw.trim() !== raw) return undefined;
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return undefined;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return undefined;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Decodes optional `passkeySetup` metadata from `connectors:groups`, staying backward compatible when omitted. */
 export function decodePasskeySetup(raw: unknown): PasskeySetup | undefined {
   if (raw === undefined || raw === null || typeof raw !== "object") return undefined;
@@ -82,6 +116,139 @@ export function decodePasskeySetup(raw: unknown): PasskeySetup | undefined {
   };
 }
 
+/**
+ * Resolves how Step 1 ("Enable Jive as a passkey provider") gates Steps 2 & 3 on the current platform:
+ * - Native runtimes with real OS status detection enforce the OS check (`disabled` cannot be bypassed).
+ * - Web browsers, unsupported OS versions (e.g. Android < 14), and older native builds without status detection
+ *   require an explicit confirmation ("I've enabled it") so cross-device users are never dead-ended.
+ */
+export function resolvePasskeyProviderGate(input: {
+  readonly platform: PasskeyPlatform;
+  readonly canCheckProviderStatus: boolean;
+  readonly canOpenProviderSettings: boolean;
+  readonly status: "checking" | PasskeyProviderStatus;
+  readonly manuallyConfirmed: boolean;
+}): PasskeyProviderGate {
+  if (input.platform === "web") {
+    return { kind: "manual", platform: "web", confirmed: input.manuallyConfirmed, canOpenSettings: false };
+  }
+  if (!input.canCheckProviderStatus) {
+    return { kind: "manual", platform: "native", confirmed: input.manuallyConfirmed, canOpenSettings: input.canOpenProviderSettings };
+  }
+  switch (input.status) {
+    case "checking":
+      return { kind: "checking" };
+    case "enabled":
+      return { kind: "enabled" };
+    case "disabled":
+      return { kind: "disabled", platform: input.platform, canOpenSettings: input.canOpenProviderSettings };
+    case "unsupported-os":
+      return { kind: "unsupported-os", confirmed: input.manuallyConfirmed };
+    case "unavailable":
+      return { kind: "manual", platform: "native", confirmed: input.manuallyConfirmed, canOpenSettings: input.canOpenProviderSettings };
+  }
+}
+
+function nativeDisabledDetail(platform: Exclude<PasskeyPlatform, "web">): string {
+  switch (platform) {
+    case "android":
+      return "Turn on Jive under Passwords, passkeys & accounts, then return here.";
+    case "ios":
+      return "Turn on Jive under Settings › General › AutoFill & Passwords, then return here.";
+    case "macos":
+      return "Turn on Jive under System Settings › General › AutoFill & Passwords, then return here.";
+    case "other":
+      return "Turn on Jive under Passwords & Passkeys settings, then return here.";
+  }
+}
+
+export function passkeyProviderStepView(gate: PasskeyProviderGate): PasskeyProviderStepView {
+  const title = "Enable Jive as a passkey provider" as const;
+  switch (gate.kind) {
+    case "checking":
+      return {
+        title,
+        ready: false,
+        checking: true,
+        statusLabel: "Checking…",
+        detail: "Checking whether Jive is enabled as a passkey provider on this device…",
+        settingsButtonLabel: undefined,
+        showRecheck: false,
+        confirmButtonLabel: undefined,
+      };
+    case "enabled":
+      return {
+        title,
+        ready: true,
+        checking: false,
+        statusLabel: "✓ Enabled",
+        detail: undefined,
+        settingsButtonLabel: undefined,
+        showRecheck: false,
+        confirmButtonLabel: undefined,
+      };
+    case "disabled":
+      return {
+        title,
+        ready: false,
+        checking: false,
+        statusLabel: "Required first",
+        detail: nativeDisabledDetail(gate.platform),
+        settingsButtonLabel: gate.canOpenSettings ? "Open Passkey Settings" : undefined,
+        showRecheck: true,
+        confirmButtonLabel: undefined,
+      };
+    case "unsupported-os":
+      if (gate.confirmed) {
+        return {
+          title,
+          ready: true,
+          checking: false,
+          statusLabel: "✓ Enabled",
+          detail: undefined,
+          settingsButtonLabel: undefined,
+          showRecheck: false,
+          confirmButtonLabel: undefined,
+        };
+      }
+      return {
+        title,
+        ready: false,
+        checking: false,
+        statusLabel: "Required first",
+        detail: "This device doesn’t support third-party passkey providers (requires Android 14+, iOS 17+, or macOS 14+). Enable Jive as a passkey provider on another supported device to continue.",
+        settingsButtonLabel: undefined,
+        showRecheck: false,
+        confirmButtonLabel: "I've enabled it",
+      };
+    case "manual":
+      if (gate.confirmed) {
+        return {
+          title,
+          ready: true,
+          checking: false,
+          statusLabel: "✓ Enabled",
+          detail: undefined,
+          settingsButtonLabel: undefined,
+          showRecheck: false,
+          confirmButtonLabel: undefined,
+        };
+      }
+      return {
+        title,
+        ready: false,
+        checking: false,
+        statusLabel: "Required first",
+        detail: gate.platform === "web"
+          ? "Make sure the Jive app is installed and enabled as a passkey provider on your device."
+          : "Turn on Jive under your device’s Passwords & Passkeys settings, then confirm below.",
+        settingsButtonLabel: gate.platform === "native" && gate.canOpenSettings ? "Open Settings" : undefined,
+        showRecheck: false,
+        confirmButtonLabel: "I've enabled it",
+      };
+  }
+}
+
 export type PasskeySetupView =
   | {
       readonly mode: "verified";
@@ -96,18 +263,28 @@ export type PasskeySetupView =
   | {
       readonly mode: "setup";
       readonly title: "Register passkey for automated 2FA";
+      readonly prerequisite: PasskeyProviderStepView;
+      readonly actionsUnlocked: boolean;
       readonly setupUrl: string | undefined;
       readonly openLabel: string;
-      readonly steps: ReadonlyArray<string>;
+      readonly instructions: string | undefined;
       readonly signerWarning: string | undefined;
       readonly confirmLabel: "I've added the key";
     };
 
-/** Pure view-model for `ConnectorPasskeySetup`, driven strictly by `connectorName` and `passkeySetup`. */
+const DEFAULT_PROVIDER_GATE: PasskeyProviderGate = {
+  kind: "manual",
+  platform: "web",
+  confirmed: false,
+  canOpenSettings: false,
+};
+
+/** Pure view-model for `ConnectorPasskeySetup`, driven strictly by `connectorName`, `passkeySetup`, and `providerGate`. */
 export function passkeySetupView(input: {
   readonly connectorName: string;
   readonly passkeySetup: PasskeySetup;
   readonly canConnect: boolean;
+  readonly providerGate?: PasskeyProviderGate;
 }): PasskeySetupView {
   const { connectorName, passkeySetup, canConnect } = input;
   if (passkeySetup.verified) {
@@ -124,20 +301,19 @@ export function passkeySetupView(input: {
       detail: "Owners only",
     };
   }
+  const prerequisite = passkeyProviderStepView(input.providerGate ?? DEFAULT_PROVIDER_GATE);
   const trimmedName = connectorName.trim();
   const openLabel = trimmedName === "" ? "Open 2FA settings" : `Open ${trimmedName} 2FA settings`;
   const setupUrl = passkeySetupUrl({ rpId: passkeySetup.rpId, tfaSetupUrl: passkeySetup.tfaSetupUrl });
-  const instructions = passkeySetup.instructions.trim();
-  const steps: string[] = [];
-  if (setupUrl !== undefined) steps.push(`${openLabel}.`);
-  if (instructions !== "") steps.push(instructions);
-  steps.push("Return here and select \"I've added the key\".");
+  const trimmedInstructions = passkeySetup.instructions.trim();
   return {
     mode: "setup",
     title: "Register passkey for automated 2FA",
+    prerequisite,
+    actionsUnlocked: prerequisite.ready,
     setupUrl,
     openLabel,
-    steps,
+    instructions: trimmedInstructions === "" ? undefined : trimmedInstructions,
     signerWarning: passkeySetup.signerConfigured ? undefined : "Passkey signer isn’t configured on this organization’s server yet.",
     confirmLabel: "I've added the key",
   };
