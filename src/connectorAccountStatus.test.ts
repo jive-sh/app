@@ -4,7 +4,12 @@ import { accountStatusLabel, decodeAccountStatus } from "./connectorAccountStatu
 import { SetupCompletion, type PasskeySetup } from "./connectorPasskeySetup";
 
 const setup = (verified: boolean): PasskeySetup => ({
-  completion: SetupCompletion.MarkVerified(), rpId: "www.npmjs.com", maybeSetupUrl: Option.none(), instructions: "", signerConfigured: true, verified,
+  completion: SetupCompletion.MarkVerified(),
+  rpId: "www.npmjs.com",
+  maybeSetupUrl: Option.none(),
+  instructions: "",
+  signerConfigured: true,
+  verified,
 });
 
 describe("an account's status", () => {

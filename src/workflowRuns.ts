@@ -5,11 +5,13 @@ import { Array as Arr, Option, pipe, Schema } from "effect";
 export function queuedAgentSteps(graph: Pick<WorkflowGraph, "steps" | "lines">, counts: ReadonlyArray<{ readonly line: string; readonly tasks: number }>) {
   const byLine = new Map(counts.map(({ line, tasks }) => [line, tasks]));
   const queuedOn = (line: string) => Option.getOrElse(Option.fromUndefinedOr(byLine.get(line)), () => 0);
-  return graph.steps.filter(({ kind }) => kind === "agent").flatMap(({ id: step }) => {
-    const lines = graph.lines.filter(({ to }) => "step" in to && to.step === step);
-    const queued = lines.reduce((sum, { id }) => sum + queuedOn(id), 0);
-    return queued === 0 ? [] : [{ step, queued }];
-  });
+  return graph.steps
+    .filter(({ kind }) => kind === "agent")
+    .flatMap(({ id: step }) => {
+      const lines = graph.lines.filter(({ to }) => "step" in to && to.step === step);
+      const queued = lines.reduce((sum, { id }) => sum + queuedOn(id), 0);
+      return queued === 0 ? [] : [{ step, queued }];
+    });
 }
 
 /** One run of a step on one task, as `workflowView:stepRuns` gives it. */
@@ -36,7 +38,10 @@ export interface RecentRun extends StepRun {
 export const RECENT_RUNS = 3;
 
 /** The newest `count` runs of all of a workflow's steps, newest started first. */
-export const newestRuns = (input: { readonly byStep: ReadonlyArray<{ readonly step: string; readonly runs: ReadonlyArray<StepRun> }>; readonly count: number }): ReadonlyArray<RecentRun> =>
+export const newestRuns = (input: {
+  readonly byStep: ReadonlyArray<{ readonly step: string; readonly runs: ReadonlyArray<StepRun> }>;
+  readonly count: number;
+}): ReadonlyArray<RecentRun> =>
   input.byStep
     .flatMap(({ step, runs }) => runs.map((run) => ({ ...run, step })))
     .sort((a, b) => b.startedAt - a.startedAt)
@@ -113,23 +118,37 @@ export function whereRunsStopped(input: {
   readonly stats: ReadonlyArray<{ readonly step: string; readonly answer: StepRunStats }>;
 }): ReadonlyArray<StepStops> {
   const queues = new Set(input.lines.flatMap(({ from }) => ("end" in from ? [from.end] : [])));
-  const goesOn = (step: string, endState: string) => input.lines.some(({ from, to }) =>
-    "step" in from && from.step === step && from.endState === endState && ("step" in to || queues.has(to.end)));
-  return input.steps.flatMap((step) => Option.toArray(Option.map(Arr.findFirst(input.stats, (candidate) => candidate.step === step), ({ answer: stats }) => {
-    const ended = stats.endStates.reduce((sum, { runs }) => sum + runs, 0);
-    const wentOn = stats.endStates.filter(({ endState }) => goesOn(step, endState)).reduce((sum, { runs }) => sum + runs, 0);
-    const withoutEndState = Math.max(0, stats.calls - stats.running - stats.failed - ended);
-    const reasons: Array<{ reason: StopReason; runs: number }> = [
-      ...stats.endStates.filter(({ endState, runs }) => runs > 0 && !goesOn(step, endState)).map(({ endState, runs }) => ({ reason: { kind: "endState" as const, endState }, runs })),
-      ...(stats.failed > 0 ? [{ reason: { kind: "failed" as const }, runs: stats.failed }] : []),
-      ...(withoutEndState > 0 ? [{ reason: { kind: "noEndState" as const }, runs: withoutEndState }] : []),
-    ];
-    const stopped = reasons.reduce((sum, { runs }) => sum + runs, 0);
-    return {
-      step, runs: stats.running + wentOn + stopped, running: stats.running, wentOn, stopped, reasons,
-      maybeMedianSeconds: stats.tasks > 0 && stats.calls > stats.running ? Option.some(stats.perTask.wallSeconds.median) : Option.none(),
-    };
-  })));
+  const goesOn = (step: string, endState: string) =>
+    input.lines.some(({ from, to }) => "step" in from && from.step === step && from.endState === endState && ("step" in to || queues.has(to.end)));
+  return input.steps.flatMap((step) =>
+    Option.toArray(
+      Option.map(
+        Arr.findFirst(input.stats, (candidate) => candidate.step === step),
+        ({ answer: stats }) => {
+          const ended = stats.endStates.reduce((sum, { runs }) => sum + runs, 0);
+          const wentOn = stats.endStates.filter(({ endState }) => goesOn(step, endState)).reduce((sum, { runs }) => sum + runs, 0);
+          const withoutEndState = Math.max(0, stats.calls - stats.running - stats.failed - ended);
+          const reasons: Array<{ reason: StopReason; runs: number }> = [
+            ...stats.endStates
+              .filter(({ endState, runs }) => runs > 0 && !goesOn(step, endState))
+              .map(({ endState, runs }) => ({ reason: { kind: "endState" as const, endState }, runs })),
+            ...(stats.failed > 0 ? [{ reason: { kind: "failed" as const }, runs: stats.failed }] : []),
+            ...(withoutEndState > 0 ? [{ reason: { kind: "noEndState" as const }, runs: withoutEndState }] : []),
+          ];
+          const stopped = reasons.reduce((sum, { runs }) => sum + runs, 0);
+          return {
+            step,
+            runs: stats.running + wentOn + stopped,
+            running: stats.running,
+            wentOn,
+            stopped,
+            reasons,
+            maybeMedianSeconds: stats.tasks > 0 && stats.calls > stats.running ? Option.some(stats.perTask.wallSeconds.median) : Option.none(),
+          };
+        },
+      ),
+    ),
+  );
 }
 
 /** The step where the most runs stopped, or none when no run stopped. */

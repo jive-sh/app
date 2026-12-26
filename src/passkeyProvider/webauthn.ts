@@ -59,11 +59,16 @@ export function coseP256FromSpki(spki: Uint8Array): Uint8Array {
   const y = point.subarray(33, 65);
   return concatBytes([
     new Uint8Array([0xa5]),
-    cborHeader(0, 1), cborHeader(0, 2),
-    cborHeader(0, 3), cborNegative(-7),
-    cborNegative(-1), cborHeader(0, 1),
-    cborNegative(-2), cborBytes(x),
-    cborNegative(-3), cborBytes(y),
+    cborHeader(0, 1),
+    cborHeader(0, 2),
+    cborHeader(0, 3),
+    cborNegative(-7),
+    cborNegative(-1),
+    cborHeader(0, 1),
+    cborNegative(-2),
+    cborBytes(x),
+    cborNegative(-3),
+    cborBytes(y),
   ]);
 }
 
@@ -143,9 +148,12 @@ export function derEcdsaToRaw(der: Uint8Array): Uint8Array {
 export function buildAttestationObject(authenticatorData: Uint8Array): Uint8Array {
   return concatBytes([
     new Uint8Array([0xa3]),
-    cborText("fmt"), cborText("none"),
-    cborText("attStmt"), new Uint8Array([0xa0]),
-    cborText("authData"), cborBytes(authenticatorData),
+    cborText("fmt"),
+    cborText("none"),
+    cborText("attStmt"),
+    new Uint8Array([0xa0]),
+    cborText("authData"),
+    cborBytes(authenticatorData),
   ]);
 }
 
@@ -193,19 +201,18 @@ export function buildClientDataJSON(input: {
   /** The app that asks, for an app rather than a page. */
   readonly maybeAndroidPackageName: Option.Option<string>;
 }): Uint8Array {
-  return utf8ToBytes(JSON.stringify({
-    type: input.kind === "create" ? "webauthn.create" : "webauthn.get",
-    challenge: input.challengeBase64Url,
-    origin: input.origin,
-    crossOrigin: input.crossOrigin,
-    ...Option.match(input.maybeAndroidPackageName, { onNone: () => ({}), onSome: (androidPackageName) => ({ androidPackageName }) }),
-  }));
+  return utf8ToBytes(
+    JSON.stringify({
+      type: input.kind === "create" ? "webauthn.create" : "webauthn.get",
+      challenge: input.challengeBase64Url,
+      origin: input.origin,
+      crossOrigin: input.crossOrigin,
+      ...Option.match(input.maybeAndroidPackageName, { onNone: () => ({}), onSome: (androidPackageName) => ({ androidPackageName }) }),
+    }),
+  );
 }
 
-export function buildAssertionSignedBytes(input: {
-  readonly authenticatorData: Uint8Array;
-  readonly clientDataHash: Uint8Array;
-}): Uint8Array {
+export function buildAssertionSignedBytes(input: { readonly authenticatorData: Uint8Array; readonly clientDataHash: Uint8Array }): Uint8Array {
   if (input.clientDataHash.length !== 32) {
     throw new Error(`Expected 32-byte clientDataHash, got ${input.clientDataHash.length}`);
   }
@@ -274,8 +281,9 @@ export function convexEncodeBytes(bytes: Uint8Array): { readonly $bytes: string 
 const ConvexBytes = Schema.Struct({ $bytes: Schema.String });
 
 /** Decodes a Convex HTTP API (`convex_encoded_json`) `$bytes` wrapper back to `Uint8Array`. */
-export const convexDecodeBytes = (value: unknown): Uint8Array => pipe(
-  Schema.decodeUnknownOption(ConvexBytes)(value),
-  Option.map(({ $bytes }) => base64ToBytes($bytes)),
-  Option.getOrThrowWith(() => new Error("Expected Convex $bytes object")),
-);
+export const convexDecodeBytes = (value: unknown): Uint8Array =>
+  pipe(
+    Schema.decodeUnknownOption(ConvexBytes)(value),
+    Option.map(({ $bytes }) => base64ToBytes($bytes)),
+    Option.getOrThrowWith(() => new Error("Expected Convex $bytes object")),
+  );

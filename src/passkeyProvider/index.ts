@@ -8,8 +8,10 @@ type Added = "isProviderEnabled" | "openProviderSettings";
 type NativeFunction = (typeof REQUIRED)[number] | Added;
 
 /** A native object's property, read as plain JavaScript reads it: Expo's own objects don't list theirs. */
-const getProperty = (name: string) => (owner: unknown): Option.Option<unknown> =>
-  Predicate.isObject(owner) ? Option.fromNullishOr<unknown>(Reflect.get(owner, name)) : Option.none();
+const getProperty =
+  (name: string) =>
+  (owner: unknown): Option.Option<unknown> =>
+    Predicate.isObject(owner) ? Option.fromNullishOr<unknown>(Reflect.get(owner, name)) : Option.none();
 const getFunction = (native: object, name: NativeFunction) => Option.filter(getProperty(name)(native), Predicate.isFunction);
 const hasFunction = (native: object, name: NativeFunction): boolean => Option.isSome(getFunction(native, name));
 
@@ -18,22 +20,24 @@ const hasFunction = (native: object, name: NativeFunction): boolean => Option.is
  * registry (`globalThis.expo.modules`). None on older native builds that predate the module and in pure
  * Node/Bun test environments, so over-the-air updates never crash on older runtimes.
  */
-const getNativeModule = (): Option.Option<object> => pipe(
-  getProperty("expo")(globalThis),
-  Option.flatMap(getProperty("modules")),
-  Option.flatMap(getProperty("JivePasskeyProvider")),
-  Option.filter(Predicate.isObject),
-  Option.filter((native) => REQUIRED.every((name) => hasFunction(native, name))),
-);
+const getNativeModule = (): Option.Option<object> =>
+  pipe(
+    getProperty("expo")(globalThis),
+    Option.flatMap(getProperty("modules")),
+    Option.flatMap(getProperty("JivePasskeyProvider")),
+    Option.filter(Predicate.isObject),
+    Option.filter((native) => REQUIRED.every((name) => hasFunction(native, name))),
+  );
 
 /** The module, on a build whose module has `name`. */
 const getModuleWith = (name: Added) => Option.filter(getNativeModule(), (native) => hasFunction(native, name));
 
-const call = (native: object, name: NativeFunction, args: ReadonlyArray<string>): unknown => pipe(
-  getFunction(native, name),
-  Option.map((run): unknown => Reflect.apply(run, native, args)),
-  Option.getOrThrowWith(() => new Error(`This build's passkey provider has no ${name}`)),
-);
+const call = (native: object, name: NativeFunction, args: ReadonlyArray<string>): unknown =>
+  pipe(
+    getFunction(native, name),
+    Option.map((run): unknown => Reflect.apply(run, native, args)),
+    Option.getOrThrowWith(() => new Error(`This build's passkey provider has no ${name}`)),
+  );
 
 /** Runs `name`, and nothing on a build without the module. */
 const run = async (name: NativeFunction, args: ReadonlyArray<string>): Promise<void> => {

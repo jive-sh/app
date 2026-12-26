@@ -39,27 +39,30 @@ export const readOnce = Effect.fn(function* (server: LiveServer, call: LiveCall)
   return yield* Effect.fail(answer._tag === "Interrupted" ? new ConnectionLost() : answer.error);
 });
 
-export const toError = (cause: unknown): Error => cause instanceof Error ? cause : new Error(String(cause));
+export const toError = (cause: unknown): Error => (cause instanceof Error ? cause : new Error(String(cause)));
 
 /**
  * Follows a query on one of Convex's clients, which reconnects by itself. After a reconnect the client holds no answer
  * until the server sends one again. That is not an answer, so nothing is given.
  */
 export const clientAnswers = (client: ConvexReactClient, { query, args }: LiveCall): Stream.Stream<Answer> =>
-  Stream.callback((queue) => Effect.acquireRelease(
-    Effect.sync(() => {
-      const watch = client.watchQuery(query, args);
-      const give = () => pipe(
-        Result.try((): Option.Option<unknown> => Option.fromUndefinedOr<unknown>(watch.localQueryResult())),
-        Result.match({
-          onFailure: (cause): Option.Option<Answer> => Option.some(Answer.Failed({ error: toError(cause) })),
-          onSuccess: (maybeData): Option.Option<Answer> => Option.map(maybeData, (data) => Answer.Answered({ data })),
-        }),
-        Option.map((answer) => Queue.offerUnsafe(queue, answer)),
-      );
-      const stop = watch.onUpdate(give);
-      give();
-      return stop;
-    }),
-    (stop) => Effect.sync(stop),
-  ));
+  Stream.callback((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const watch = client.watchQuery(query, args);
+        const give = () =>
+          pipe(
+            Result.try((): Option.Option<unknown> => Option.fromUndefinedOr<unknown>(watch.localQueryResult())),
+            Result.match({
+              onFailure: (cause): Option.Option<Answer> => Option.some(Answer.Failed({ error: toError(cause) })),
+              onSuccess: (maybeData): Option.Option<Answer> => Option.map(maybeData, (data) => Answer.Answered({ data })),
+            }),
+            Option.map((answer) => Queue.offerUnsafe(queue, answer)),
+          );
+        const stop = watch.onUpdate(give);
+        give();
+        return stop;
+      }),
+      (stop) => Effect.sync(stop),
+    ),
+  );

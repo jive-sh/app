@@ -36,7 +36,10 @@ const box = (name: string) => {
 type BoxComponent = (props: Props) => ReactElement;
 /** As Tamagui does: a prop that is given as undefined leaves the default. */
 const styled = (Base: BoxComponent, defaults: Props) => (props: Props) =>
-  createElement(Base, { ...defaults, ...Object.fromEntries(Object.entries(props).filter(([name, value]) => !(name in defaults) || Option.isSome(Option.fromUndefinedOr(value)))) });
+  createElement(Base, {
+    ...defaults,
+    ...Object.fromEntries(Object.entries(props).filter(([name, value]) => !(name in defaults) || Option.isSome(Option.fromUndefinedOr(value)))),
+  });
 const provider = ({ children }: Props) => createElement("app-provider", { children });
 
 const Checkbox = Object.assign(box("checkbox"), { Indicator: box("indicator") });
@@ -78,16 +81,21 @@ const openURL = async (url: string) => {
 };
 const appStateListeners = new Set<(state: string) => void>();
 /** The person leaves the app and comes back to it. */
-export const returnToApp = (): Promise<void> => act(async () => {
-  for (const state of ["background", "active"]) for (const listener of appStateListeners) listener(state);
-});
+export const returnToApp = (): Promise<void> =>
+  act(async () => {
+    for (const state of ["background", "active"]) for (const listener of appStateListeners) listener(state);
+  });
 await mock.module("react-native", () => ({
   AccessibilityInfo: { addEventListener: () => nothingToRemove, isScreenReaderEnabled: async () => false },
   AppState: {
     currentState: "active",
     addEventListener(_: string, listener: (state: string) => void) {
       appStateListeners.add(listener);
-      return { remove: () => { appStateListeners.delete(listener); } };
+      return {
+        remove: () => {
+          appStateListeners.delete(listener);
+        },
+      };
     },
   },
   BackHandler: { addEventListener: () => nothingToRemove },
@@ -125,8 +133,12 @@ const DiagramBox = box("diagram");
 /** What the app called in the diagrams' webviews. */
 export const diagramCalls: Array<string> = [];
 const webview = {
-  dismiss: () => { diagramCalls.push("dismiss"); },
-  pan: (dx: number, dy: number) => { diagramCalls.push(`pan ${dx} ${dy}`); },
+  dismiss: () => {
+    diagramCalls.push("dismiss");
+  },
+  pan: (dx: number, dy: number) => {
+    diagramCalls.push(`pan ${dx} ${dy}`);
+  },
 };
 /**
  * The diagram, without what says that there is nothing: no other graphs, no diagram beside it, and no server to ask a
@@ -134,7 +146,9 @@ const webview = {
  */
 const Diagram = ({ ref, compare, isPanShared, onPan, getAccessToken, ...props }: Props) => {
   if (Predicate.hasProperty(ref, "current") && Option.isNone(Option.fromNullishOr(ref.current))) Reflect.set(ref, "current", webview);
-  const comparison = Predicate.isObject(compare) ? Object.entries(compare).filter(([name, value]) => name !== "otherGraphs" || JSON.stringify(value) !== "{}") : [];
+  const comparison = Predicate.isObject(compare)
+    ? Object.entries(compare).filter(([name, value]) => name !== "otherGraphs" || JSON.stringify(value) !== "{}")
+    : [];
   return createElement(DiagramBox, {
     ...props,
     ...(comparison.length === 0 ? {} : { compare: Object.fromEntries(comparison) }),
@@ -277,7 +291,7 @@ export const TOKEN = "first";
 const SESSION_MS = 60 * 60_000;
 
 /** What a component was given, as text: functions by their being there, and an element by what it was given itself. */
-const describeValue = (value: unknown): unknown => Predicate.isFunction(value) ? "ƒ" : isValidElement(value) ? { [String(value.type)]: value.props } : value;
+const describeValue = (value: unknown): unknown => (Predicate.isFunction(value) ? "ƒ" : isValidElement(value) ? { [String(value.type)]: value.props } : value);
 /** Every prop, in the order of their names. */
 const describeProps = (props: Props): string => {
   const shown = Object.entries(props)
@@ -343,7 +357,11 @@ export async function openApp({ signedIn }: { readonly signedIn: boolean } = { s
       .filter((element) => nameOf(element) === name)
       .flatMap((element) => Option.toArray(Option.liftPredicate(Predicate.isFunction)(element.props[handler])));
     if (handlers.length === 0) throw new Error(`Nothing named ${name} takes ${handler}. There is: ${pressable().join(", ")}`);
-    return handlers.map((run) => (...args: ReadonlyArray<unknown>): unknown => Reflect.apply(run, {}, args));
+    return handlers.map(
+      (run) =>
+        (...args: ReadonlyArray<unknown>): unknown =>
+          Reflect.apply(run, {}, args),
+    );
   };
   const actOn = async (handlers: ReadonlyArray<(...args: ReadonlyArray<unknown>) => unknown>, ...args: ReadonlyArray<unknown>) => {
     await act(async () => {
@@ -351,7 +369,10 @@ export async function openApp({ signedIn }: { readonly signedIn: boolean } = { s
     });
     await settle();
   };
-  const pressable = () => elementsIn(container).filter(({ props }) => Predicate.isFunction(props["onPress"])).map(nameOf);
+  const pressable = () =>
+    elementsIn(container)
+      .filter(({ props }) => Predicate.isFunction(props["onPress"]))
+      .map(nameOf);
   await act(async () => {
     root.render(createElement(App));
   });
@@ -362,19 +383,25 @@ export async function openApp({ signedIn }: { readonly signedIn: boolean } = { s
       const [page = container] = elementsIn(container).filter(({ nodeName }) => nodeName === "app-scroll");
       return describeNode(page, 0).join("\n");
     },
-    texts: () => elementsIn(container).flatMap((element) => element.childNodes.filter((child) => !(child instanceof FakeElement)).map(({ nodeValue }) => nodeValue)),
+    texts: () =>
+      elementsIn(container).flatMap((element) => element.childNodes.filter((child) => !(child instanceof FakeElement)).map(({ nodeValue }) => nodeValue)),
     pressable,
     press: (name) => actOn(handlersOf(name, "onPress").slice(0, 1)),
     pressLast: (name) => actOn(handlersOf(name, "onPress").slice(-1)),
     type: (field, text) => actOn(handlersOf(field, "onChangeText").slice(0, 1), text),
-    tell: (kind, handler, ...args) => actOn(
-      elementsIn(container)
-        .filter(({ nodeName }) => nodeName === "app-" + kind)
-        .flatMap((element) => Option.toArray(Option.liftPredicate(Predicate.isFunction)(element.props[handler])))
-        .slice(-1)
-        .map((run) => (...given: ReadonlyArray<unknown>): unknown => Reflect.apply(run, {}, given)),
-      ...args,
-    ),
+    tell: (kind, handler, ...args) =>
+      actOn(
+        elementsIn(container)
+          .filter(({ nodeName }) => nodeName === "app-" + kind)
+          .flatMap((element) => Option.toArray(Option.liftPredicate(Predicate.isFunction)(element.props[handler])))
+          .slice(-1)
+          .map(
+            (run) =>
+              (...given: ReadonlyArray<unknown>): unknown =>
+                Reflect.apply(run, {}, given),
+          ),
+        ...args,
+      ),
     tick: (name) => actOn(handlersOf(name, "onCheckedChange").slice(0, 1), true),
     settle,
     async close() {

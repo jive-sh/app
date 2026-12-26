@@ -19,7 +19,13 @@ test("only src/convex imports Convex, so every call to it has a valid token and 
 });
 
 test("the check sees every way to import Convex", () => {
-  for (const line of [`import { ConvexClient } from "convex/browser";`, `export * from "convex/values";`, `const a = await import("convex/react");`, `const a = require("convex/server");`, `import type { Value } from "convex/values";`]) {
+  for (const line of [
+    `import { ConvexClient } from "convex/browser";`,
+    `export * from "convex/values";`,
+    `const a = await import("convex/react");`,
+    `const a = require("convex/server");`,
+    `import type { Value } from "convex/values";`,
+  ]) {
     expect(importsOf(line).filter(isConvex)).toHaveLength(1);
   }
 });

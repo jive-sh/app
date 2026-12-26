@@ -9,9 +9,7 @@ import { drawSome } from "../theme/drawSome";
 import { Spinner } from "../theme/tamagui";
 import { InstallAppPanel } from "./InstallAppPanel";
 
-type State =
-  | { readonly status: "ready"; readonly maybeProblem: Option.Option<string> }
-  | { readonly status: "working"; readonly label: string };
+type State = { readonly status: "ready"; readonly maybeProblem: Option.Option<string> } | { readonly status: "working"; readonly label: string };
 
 /**
  * Signed out: create an account or sign in. There is no form: creating an account creates a passkey and nothing else,
@@ -21,15 +19,18 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
   const [state, setState] = useState<State>({ status: "ready", maybeProblem: Option.none() });
   useHoldRestart(state.status === "working");
 
-  const run = useCallback(async (label: string, action: () => Promise<unknown>) => {
-    setState({ status: "working", label });
-    try {
-      await action();
-      await onSignedIn();
-    } catch (cause) {
-      setState({ status: "ready", maybeProblem: getProblemLabel(cause) });
-    }
-  }, [onSignedIn]);
+  const run = useCallback(
+    async (label: string, action: () => Promise<unknown>) => {
+      setState({ status: "working", label });
+      try {
+        await action();
+        await onSignedIn();
+      } catch (cause) {
+        setState({ status: "ready", maybeProblem: getProblemLabel(cause) });
+      }
+    },
+    [onSignedIn],
+  );
 
   return (
     <PageContent>
@@ -40,9 +41,25 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
         </Panel>
       ) : (
         <Panel>
-          <PageButton emphasis="primary" onPress={() => { run("Creating passkey", createAccount); }}>Create an account</PageButton>
-          <PageButton emphasis="secondary" onPress={() => { run("Signing in", signIn); }}>Sign in</PageButton>
-          {drawSome(state.maybeProblem, (problem) => <ErrorText>{problem}</ErrorText>)}
+          <PageButton
+            emphasis="primary"
+            onPress={() => {
+              run("Creating passkey", createAccount);
+            }}
+          >
+            Create an account
+          </PageButton>
+          <PageButton
+            emphasis="secondary"
+            onPress={() => {
+              run("Signing in", signIn);
+            }}
+          >
+            Sign in
+          </PageButton>
+          {drawSome(state.maybeProblem, (problem) => (
+            <ErrorText>{problem}</ErrorText>
+          ))}
         </Panel>
       )}
       {Platform.OS === "web" && <InstallAppPanel />}

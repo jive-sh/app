@@ -22,7 +22,10 @@ class SignedInServersImpl implements ISignedInServers {
       yield* Effect.forkDetach(Effect.gen(() => maybeKnown.value.server.close()));
     }
     const server: SignedInServer = yield* makeSignedInServer({
-      name, url, requestToken: () => this.access.requestToken(address), refused: () => this.access.refused(name),
+      name,
+      url,
+      requestToken: () => this.access.requestToken(address),
+      refused: () => this.access.refused(name),
     });
     this.known.set(name, { url, server });
     return server;
@@ -40,6 +43,9 @@ class SignedInServersImpl implements ISignedInServers {
   }
 }
 
-export const SignedInServersLive = Layer.effect(SignedInServers, Effect.gen(function* () {
-  return new SignedInServersImpl(yield* ServerAccess);
-}));
+export const SignedInServersLive = Layer.effect(
+  SignedInServers,
+  Effect.gen(function* () {
+    return new SignedInServersImpl(yield* ServerAccess);
+  }),
+);

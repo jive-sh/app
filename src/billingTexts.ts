@@ -12,8 +12,11 @@ export type BillingCard = { readonly brand: string; readonly last4: string; read
  * What New organization's Billing field shows for a managed organization: the account's billing once billing details are
  * required, for an account that needs them or has them. None for a platform admin, whom Jive pays for, or while it isn't known.
  */
-export const getShownBilling = (maybeBilling: Option.Option<MyBilling>): Option.Option<MyBilling> => Option.filter(maybeBilling, (billing) =>
-  billing.required && (billing.managed.status !== "allowed" || Option.contains(Option.fromUndefinedOr(billing.status), "cardOnFile")));
+export const getShownBilling = (maybeBilling: Option.Option<MyBilling>): Option.Option<MyBilling> =>
+  Option.filter(
+    maybeBilling,
+    (billing) => billing.required && (billing.managed.status !== "allowed" || Option.contains(Option.fromUndefinedOr(billing.status), "cardOnFile")),
+  );
 
 /** How a card reads on screen: "Visa •••• 4242". */
 export const cardText = ({ brand, last4 }: BillingCard): string =>

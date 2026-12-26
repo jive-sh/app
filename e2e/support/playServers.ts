@@ -42,11 +42,17 @@ export const playServers = (page: Page, { origin, answer }: { readonly origin: s
     if (Option.isNone(maybeCall)) return await route.abort();
     const sent = request.headers();
     const reply: unknown = await answer({
-      ...maybeCall.value, url, subscription: "x-jive-fixture-subscription" in sent, maybeToken: Option.fromUndefinedOr(sent["x-jive-fixture-token"]),
+      ...maybeCall.value,
+      url,
+      subscription: "x-jive-fixture-subscription" in sent,
+      maybeToken: Option.fromUndefinedOr(sent["x-jive-fixture-token"]),
     });
     if (reply === UNREACHABLE) return await route.abort();
-    const json = reply instanceof Refusal ? { status: "error", errorData: reply.reason, errorMessage: reply.reason }
-      : reply instanceof Fault ? { status: "error", errorMessage: reply.message }
-        : { status: "success", value: reply };
+    const json =
+      reply instanceof Refusal
+        ? { status: "error", errorData: reply.reason, errorMessage: reply.reason }
+        : reply instanceof Fault
+          ? { status: "error", errorMessage: reply.message }
+          : { status: "success", value: reply };
     await route.fulfill({ status: 200, headers, json: { ...json, logLines: [] } });
   });

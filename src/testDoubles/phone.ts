@@ -7,7 +7,6 @@ import { orAbsent } from "./absent";
  * modules with `await import`.
  */
 
-
 /** What the platform's keystore holds. */
 export const keystore = new Map<string, string>();
 /** The keys whose reading waits, each until its promise is done. */

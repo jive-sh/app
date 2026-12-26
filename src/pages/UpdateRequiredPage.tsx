@@ -11,8 +11,12 @@ export function UpdateRequiredPage({ update }: { readonly update: Extract<BuildU
     <PageContent>
       <Heading text="center">Please update the app</Heading>
       <Panel>
-        <PageButton emphasis="primary" onPress={update.download}>Download the update</PageButton>
-        {drawSome(update.maybeDownloadProblem, (problem) => <ErrorText>{problem}</ErrorText>)}
+        <PageButton emphasis="primary" onPress={update.download}>
+          Download the update
+        </PageButton>
+        {drawSome(update.maybeDownloadProblem, (problem) => (
+          <ErrorText>{problem}</ErrorText>
+        ))}
       </Panel>
     </PageContent>
   );

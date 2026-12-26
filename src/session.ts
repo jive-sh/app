@@ -73,9 +73,12 @@ export async function turnOnSessionAdmin(): Promise<void> {
   const response = await askForPasskey(options);
   // Session admin works without notifications, so a phone that can't get a push token goes without one.
   const maybePushToken = await phoneApproval.askForPushToken().catch(() => Option.none<string>());
-  if (!await sessionIsCurrent(sessionToken)) throw new Problem("Sign in");
+  if (!(await sessionIsCurrent(sessionToken))) throw new Problem("Sign in");
   await server.action(api.linkedDevices.turnOnSessionAdmin, {
-    sessionToken, challenge: options.challenge, response, ...Option.match(maybePushToken, { onNone: () => ({}), onSome: (expoPushToken) => ({ expoPushToken }) }),
+    sessionToken,
+    challenge: options.challenge,
+    response,
+    ...Option.match(maybePushToken, { onNone: () => ({}), onSome: (expoPushToken) => ({ expoPushToken }) }),
   });
 }
 
@@ -113,10 +116,13 @@ export async function savedSession(): Promise<Option.Option<Session>> {
   const token = maybeToken.value;
   const maybeSaved = await runForSession({
     token,
-    run: () => Effect.runPromise(Effect.gen(function* () {
-      yield* liveData.resumeSession({ token });
-      return yield* liveData.getSavedAnswer({ server: JIVE, query: getFunctionName(api.accounts.me), args: {} });
-    })),
+    run: () =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          yield* liveData.resumeSession({ token });
+          return yield* liveData.getSavedAnswer({ server: JIVE, query: getFunctionName(api.accounts.me), args: {} });
+        }),
+      ),
   });
   return pipe(
     Option.flatten(maybeSaved),
@@ -136,7 +142,7 @@ export async function loadLiveSession(renewOnForeground = false): Promise<Option
     const token = maybeToken.value;
     if (renewOnForeground) {
       await sessionRenewal.renew(token, "foreground");
-      if (!await sessionIsCurrent(token)) continue;
+      if (!(await sessionIsCurrent(token))) continue;
     }
     const maybeAccount = await getSessionAccount(token);
     if (Option.isNone(maybeAccount)) {
@@ -185,9 +191,13 @@ export async function approveSignInRequest(approval: SignInRequestApproval): Pro
   const sessionToken = await signedInToken();
   const options = readRequestOptions((await serverWithoutRenewal.action(api.signInRequests.approveOptions, { sessionToken, requestId })).options);
   const response = await askForPasskey(options);
-  if (!await sessionIsCurrent(sessionToken)) throw new Problem("Sign in");
+  if (!(await sessionIsCurrent(sessionToken))) throw new Problem("Sign in");
   await serverWithoutRenewal.action(api.signInRequests.approve, {
-    sessionToken, requestId, challenge: options.challenge, response, ...trustArgumentsOf(approval),
+    sessionToken,
+    requestId,
+    challenge: options.challenge,
+    response,
+    ...trustArgumentsOf(approval),
   });
 }
 
@@ -285,7 +295,9 @@ export interface PasskeyRemoval {
 export async function askToRemovePasskey(passkeyId: string): Promise<PasskeyRemoval> {
   const asked = await server.action(api.keychain.removePasskeyChallenge, { sessionToken: await signedInToken(), passkeyId });
   const endsSessions = asked.endsSessions.map((device) => ({
-    deviceId: device.deviceId, maybeName: Option.fromUndefinedOr(device.name), thisDevice: device.thisDevice,
+    deviceId: device.deviceId,
+    maybeName: Option.fromUndefinedOr(device.name),
+    thisDevice: device.thisDevice,
   }));
   return { passkeyId, options: readRequestOptions(asked.options), endsSessions };
 }
@@ -293,7 +305,12 @@ export async function askToRemovePasskey(passkeyId: string): Promise<PasskeyRemo
 /** Removes the passkey once another of the account's passkeys says yes. */
 export async function removePasskey(removal: PasskeyRemoval): Promise<void> {
   const response = await askForPasskey(removal.options);
-  await server.action(api.keychain.removePasskey, { sessionToken: await signedInToken(), passkeyId: removal.passkeyId, challenge: removal.options.challenge, response });
+  await server.action(api.keychain.removePasskey, {
+    sessionToken: await signedInToken(),
+    passkeyId: removal.passkeyId,
+    challenge: removal.options.challenge,
+    response,
+  });
 }
 
 /** Adds a passkey to the account: one it already has says yes, then this device makes the new one. */
@@ -314,9 +331,7 @@ export type Organization = FunctionReturnType<typeof api.organizations.list>[num
  * What creating an organization asks for its Convex server: `managed`, a server Jive creates in its own Convex team, or
  * `selfHosted`, the person's own server at `url`, deployed to with `adminKey`.
  */
-export type ConvexServerChoice =
-  | { readonly hosting: "managed" }
-  | { readonly hosting: "selfHosted"; readonly url: string; readonly adminKey: string };
+export type ConvexServerChoice = { readonly hosting: "managed" } | { readonly hosting: "selfHosted"; readonly url: string; readonly adminKey: string };
 
 /** Creates an organization and its Convex server (`organizations:create`). */
 export async function createOrganization(input: { readonly name: string; readonly convexServer: ConvexServerChoice }) {

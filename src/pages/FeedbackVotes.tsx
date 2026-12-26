@@ -3,7 +3,12 @@ import { XStack } from "../theme/tamagui";
 
 export type FeedbackVote = 1 | 0 | -1;
 
-export function FeedbackVotes({ score, ownVote, pending, onVote }: {
+export function FeedbackVotes({
+  score,
+  ownVote,
+  pending,
+  onVote,
+}: {
   readonly score: number;
   readonly ownVote: FeedbackVote;
   readonly pending: boolean;
@@ -20,11 +25,26 @@ export function FeedbackVotes({ score, ownVote, pending, onVote }: {
         return (
           <XStack key={vote} items="center" gap="2">
             {index > 0 && <Text aria-label={"Score " + score}>{score}</Text>}
-            <XStack role="button" tabIndex={0} aria-label={label} aria-pressed={selected} aria-disabled={pending}
-              onPress={() => { if (!pending) onVote(selected ? 0 : vote); }}
-              minW={42} minH={42} items="center" justify="center" rounded={4} cursor="pointer"
-              bg={selected ? "primary-background" : "transparent"}>
-              <Text color={selected ? "primary-color" : "color"} fontSize={17}>{symbol}</Text>
+            <XStack
+              role="button"
+              tabIndex={0}
+              aria-label={label}
+              aria-pressed={selected}
+              aria-disabled={pending}
+              onPress={() => {
+                if (!pending) onVote(selected ? 0 : vote);
+              }}
+              minW={42}
+              minH={42}
+              items="center"
+              justify="center"
+              rounded={4}
+              cursor="pointer"
+              bg={selected ? "primary-background" : "transparent"}
+            >
+              <Text color={selected ? "primary-color" : "color"} fontSize={17}>
+                {symbol}
+              </Text>
             </XStack>
           </XStack>
         );

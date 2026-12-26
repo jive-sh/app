@@ -8,23 +8,51 @@ import { FeedbackPage } from "./FeedbackPage";
 import { PageUnder } from "./Screen";
 import type { Content } from "../theme/content";
 
-export function CommunityHome({ place, go, sections }: {
-  readonly place: CommunityPlace;
-  readonly go: (place: Place) => void;
-  readonly sections: Content;
-}) {
+export function CommunityHome({ place, go, sections }: { readonly place: CommunityPlace; readonly go: (place: Place) => void; readonly sections: Content }) {
   const feedback = place.page === "communityFeedback";
   const header = (
     <YStack>
       {sections}
-      <TabStrip label="Community" first={false} compact={false} tabs={[
-        plainTab({ key: "workflows", label: "Workflows", selected: !feedback, onPress: () => { if (feedback) go({ page: "communityWorkflows" }); } }),
-        plainTab({ key: "feedback", label: "Feedback", selected: feedback, onPress: () => { if (!feedback) go({ page: "communityFeedback", section: defaultFeedbackCategory }); } }),
-      ]} />
-      {feedback && <TabStrip label="Feedback" first={false} compact tabs={feedbackTabs.map(({ category, label }) => plainTab({
-        key: category, label, selected: place.section === category,
-        onPress: () => { if (place.section !== category) go({ page: "communityFeedback", section: category }); },
-      }))} />}
+      <TabStrip
+        label="Community"
+        first={false}
+        compact={false}
+        tabs={[
+          plainTab({
+            key: "workflows",
+            label: "Workflows",
+            selected: !feedback,
+            onPress: () => {
+              if (feedback) go({ page: "communityWorkflows" });
+            },
+          }),
+          plainTab({
+            key: "feedback",
+            label: "Feedback",
+            selected: feedback,
+            onPress: () => {
+              if (!feedback) go({ page: "communityFeedback", section: defaultFeedbackCategory });
+            },
+          }),
+        ]}
+      />
+      {feedback && (
+        <TabStrip
+          label="Feedback"
+          first={false}
+          compact
+          tabs={feedbackTabs.map(({ category, label }) =>
+            plainTab({
+              key: category,
+              label,
+              selected: place.section === category,
+              onPress: () => {
+                if (place.section !== category) go({ page: "communityFeedback", section: category });
+              },
+            }),
+          )}
+        />
+      )}
     </YStack>
   );
   return (

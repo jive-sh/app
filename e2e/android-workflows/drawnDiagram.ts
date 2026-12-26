@@ -61,7 +61,10 @@ const DrawnDiagram = Schema.Struct({
 export type DrawnDiagram = typeof DrawnDiagram.Type;
 
 /** What the WebView shows: the diagram, or a page on which none is drawn yet. */
-export const Frame = Schema.Union([DrawnDiagram, Schema.Struct({ kind: Schema.Literal("blank"), url: Schema.String, ready: Schema.String, rootChildren: Schema.Number })]);
+export const Frame = Schema.Union([
+  DrawnDiagram,
+  Schema.Struct({ kind: Schema.Literal("blank"), url: Schema.String, ready: Schema.String, rootChildren: Schema.Number }),
+]);
 export type Frame = typeof Frame.Type;
 
 /** Whether the document and the drawing are the ones that were marked. */

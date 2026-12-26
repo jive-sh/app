@@ -29,11 +29,14 @@ const getSessionTokenOf = (args: unknown): Option.Option<string> =>
 
 /** An answer that turns the call down in place of an error. */
 const Refusal = Schema.Struct({ status: Schema.Literal("refused"), reason: Schema.Unknown });
-const saysSessionEnded = (answer: unknown): boolean =>
-  Option.exists(Schema.decodeUnknownOption(Refusal)(answer), ({ reason }) => isSessionEndedReason(reason));
+const saysSessionEnded = (answer: unknown): boolean => Option.exists(Schema.decodeUnknownOption(Refusal)(answer), ({ reason }) => isSessionEndedReason(reason));
 
 /** Every authenticated function shares the same session boundary, including mutations and actions. */
-async function observe<A>({ args, renewOnActivity, call }: {
+async function observe<A>({
+  args,
+  renewOnActivity,
+  call,
+}: {
   readonly args: unknown;
   readonly renewOnActivity: boolean;
   readonly call: () => Promise<A>;
@@ -57,7 +60,9 @@ const QUEUED: MutationOptions = { skipQueue: false };
 
 const observedServer = (renewOnActivity: boolean) => ({
   mutation: <Mutation extends FunctionReference<"mutation">>(
-    mutation: Mutation, args: FunctionArgs<Mutation>, options: MutationOptions = QUEUED,
+    mutation: Mutation,
+    args: FunctionArgs<Mutation>,
+    options: MutationOptions = QUEUED,
   ): Promise<FunctionReturnType<Mutation>> => observe({ args, renewOnActivity, call: () => coreCalls.mutation(mutation, args, options) }),
   action: <Action extends FunctionReference<"action">>(action: Action, args: FunctionArgs<Action>): Promise<FunctionReturnType<Action>> =>
     observe({ args, renewOnActivity, call: () => coreCalls.action(action, args) }),

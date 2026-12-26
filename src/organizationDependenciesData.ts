@@ -41,7 +41,11 @@ const checkAvailability = async ({ name, maybeUrl }: { readonly name: string; re
 };
 
 /** Whether the organization's server can commit a package now, asked again whenever its git accounts change. */
-export function useCanInstall({ organization, maybeGroups, enabled }: {
+export function useCanInstall({
+  organization,
+  maybeGroups,
+  enabled,
+}: {
   readonly organization: Organization;
   readonly maybeGroups: Option.Option<ConnectorGroups>;
   readonly enabled: boolean;
@@ -58,39 +62,62 @@ export function useCanInstall({ organization, maybeGroups, enabled }: {
   const unavailable = pipe(
     maybeGroups,
     Option.flatMap(({ maybeInstallBlocked }) => maybeInstallBlocked),
-    Option.getOrElse(() => Option.match(Arr.head(gitHosts.flatMap(({ reached }) => reached)), {
-      onNone: () => "The organization’s deployment repository is unavailable.",
-      onSome: (repository) => `Needs a git-host account that can write to ${repository.name}`,
-    })),
+    Option.getOrElse(() =>
+      Option.match(Arr.head(gitHosts.flatMap(({ reached }) => reached)), {
+        onNone: () => "The organization’s deployment repository is unavailable.",
+        onSome: (repository) => `Needs a git-host account that can write to ${repository.name}`,
+      }),
+    ),
   );
   useEffect(() => {
     if (!enabled) return () => {};
     let active = true;
-    const settle = (answer: InstallAvailability) => { if (active) setResult(Option.some({ pins, answer })); };
+    const settle = (answer: InstallAvailability) => {
+      if (active) setResult(Option.some({ pins, answer }));
+    };
     setResult(Option.none());
     checkAvailability({ name, maybeUrl }).then(settle, () => settle({ available: false, reason: unavailable }));
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [name, maybeUrl, enabled, pins, unavailable]);
-  return pipe(maybeResult, Option.filter((result) => result.pins === pins), Option.match({
-    onNone: () => ({ available: false, reason: "Checking repository write access…" }),
-    onSome: ({ answer }) => answer,
-  }));
+  return pipe(
+    maybeResult,
+    Option.filter((result) => result.pins === pins),
+    Option.match({
+      onNone: () => ({ available: false, reason: "Checking repository write access…" }),
+      onSome: ({ answer }) => answer,
+    }),
+  );
 }
 
-
 const add = makeFunctionReference<"action", { package: string }, AddAnswer>("dependencies:add");
-const additions = makeFunctionReference<"query", Record<string, never>, { readonly status: "read"; readonly additions: ReadonlyArray<DependencyAddition> } | { readonly status: "refused"; readonly reason: string }>("dependencies:additions");
+const additions = makeFunctionReference<
+  "query",
+  Record<string, never>,
+  { readonly status: "read"; readonly additions: ReadonlyArray<DependencyAddition> } | { readonly status: "refused"; readonly reason: string }
+>("dependencies:additions");
 
 /** Commits `name` to the organization's repository; fails with a label when its server commits nothing. */
-export async function addDependency(input: { readonly organization: Pick<Organization, "name" | "convexServer">; readonly name: string }): Promise<DependencyCommit> {
+export async function addDependency(input: {
+  readonly organization: Pick<Organization, "name" | "convexServer">;
+  readonly name: string;
+}): Promise<DependencyCommit> {
   const answer = await organizationCalls(input.organization, CONNECTORS_UNAVAILABLE).action(add, { package: input.name });
-  if (answer.status === "needsGitHost") throw new Problem(answer.reason.startsWith("Needs a git-host account that can write to ") ? answer.reason : "Needs a git-host account that can write to the organization’s repository");
+  if (answer.status === "needsGitHost")
+    throw new Problem(
+      answer.reason.startsWith("Needs a git-host account that can write to ")
+        ? answer.reason
+        : "Needs a git-host account that can write to the organization’s repository",
+    );
   if (answer.status === "refused") {
     const reason = answer.reason;
     if (reason.startsWith("Only an owner")) throw new Problem("Owners only");
-    if (reason.startsWith("Choose one GitHub account") || reason.includes("more than one git host connection")) throw new Problem("Choose a GitHub account for this repository first");
+    if (reason.startsWith("Choose one GitHub account") || reason.includes("more than one git host connection"))
+      throw new Problem("Choose a GitHub account for this repository first");
     if (reason.includes("pipeline’s frozen install") || reason.includes("pipeline's frozen install")) throw new Problem("Lockfile preparation is unavailable");
-    if (reason.includes("workflow did not return a prepared lock") || reason.includes("workflow could not be dispatched")) throw new Problem("Couldn’t prepare the lockfile");
+    if (reason.includes("workflow did not return a prepared lock") || reason.includes("workflow could not be dispatched"))
+      throw new Problem("Couldn’t prepare the lockfile");
     throw new Problem("Couldn’t add the package");
   }
   return answer;
@@ -103,7 +130,10 @@ const newestOf = (additions: ReadonlyArray<DependencyAddition>): ReadonlyMap<str
 };
 
 /** The newest addition of each package, as the organization's server reads them. */
-export function useDependencyAdditions(input: { readonly organization: Pick<Organization, "name" | "convexServer">; readonly enabled: boolean }): LiveRead<ReadonlyMap<string, DependencyAddition>> {
+export function useDependencyAdditions(input: {
+  readonly organization: Pick<Organization, "name" | "convexServer">;
+  readonly enabled: boolean;
+}): LiveRead<ReadonlyMap<string, DependencyAddition>> {
   const read = useOrganizationQuery(input.organization, { query: additions, args: input.enabled ? {} : "skip", unavailable: CONNECTORS_UNAVAILABLE });
   if (hasData(read) && read.data.status === "refused") return LiveRead.Failed({ error: new Problem("Not allowed") });
   return mapRead(read, (answer) => newestOf(answer.status === "read" ? answer.additions : []));

@@ -31,24 +31,44 @@ const readDelta = Schema.decodeUnknownOption(Schema.Tuple([Schema.Number, Schema
  * calls back into the app. The webview holds no session: its client asks the app for each ten-minute token for the
  * organization's server, so the session token stays in the app's keystore.
  */
-export default function WorkflowDiagramDom({ ref, dom: _, getVisibleRange, onFullscreenChange, onPan, getAccessToken, onElement, onOpenSubWorkflow, ...sent }: AppCalls & typeof WebviewProps.Encoded & {
-  readonly ref: ReturnType<typeof createRef<DOMImperativeFactory>>;
-  readonly dom: DOMProps;
-}) {
+export default function WorkflowDiagramDom({
+  ref,
+  dom: _,
+  getVisibleRange,
+  onFullscreenChange,
+  onPan,
+  getAccessToken,
+  onElement,
+  onOpenSubWorkflow,
+  ...sent
+}: AppCalls &
+  typeof WebviewProps.Encoded & {
+    readonly ref: ReturnType<typeof createRef<DOMImperativeFactory>>;
+    readonly dom: DOMProps;
+  }) {
   const { workflow, source, maybeCompare, dark, colors, maybeServer, startFullscreen, maybeExpandedHeight, isPanShared } = readProps(sent);
   const [group] = useState<DiagramPanGroup>(() => new Set());
   const view = useRef(Option.none<ActivityView>());
   const maybePanGroup = useStableOption(isPanShared ? Option.some(group) : Option.none());
-  const receive = usePanRelay({ maybeGroup: maybePanGroup, send: delta => { onPan(delta); } });
-  useDOMImperativeHandle<DOMImperativeFactory>(ref, () => ({
-    dismiss() {
-      if (Option.isSome(view.current)) view.current.value.dismiss();
+  const receive = usePanRelay({
+    maybeGroup: maybePanGroup,
+    send: (delta) => {
+      onPan(delta);
     },
-    pan(...sentDelta) {
-      const maybeDelta = readDelta(sentDelta);
-      if (Option.isSome(maybeDelta)) receive({ dx: maybeDelta.value[0], dy: maybeDelta.value[1] });
-    },
-  }), [receive]);
+  });
+  useDOMImperativeHandle<DOMImperativeFactory>(
+    ref,
+    () => ({
+      dismiss() {
+        if (Option.isSome(view.current)) view.current.value.dismiss();
+      },
+      pan(...sentDelta) {
+        const maybeDelta = readDelta(sentDelta);
+        if (Option.isSome(maybeDelta)) receive({ dx: maybeDelta.value[0], dy: maybeDelta.value[1] });
+      },
+    }),
+    [receive],
+  );
   const counts = useMemo(() => new Map(Object.entries(sent.commentCounts)), [sent.commentCounts]);
   const maybeConnection = Option.map(maybeServer, ({ organization, url }) => ({
     key: `${organization} ${url}`,
@@ -62,16 +82,39 @@ export default function WorkflowDiagramDom({ ref, dom: _, getVisibleRange, onFul
   }, [colors.background, colors.text]);
 
   return (
-    <div className="jive-workflow-diagram" style={{ display: "flex", flexDirection: "column", width: "100%", gap: 12,
-      // The dialog is in the top layer. Keep Expo from measuring the taller, inactive page behind it.
-      ...Option.match(maybeExpandedHeight, { onNone: () => ({ padding: "8px 0" }), onSome: (height) => ({ height, overflow: "hidden" }) }),
-      fontFamily: "sans-serif" }}>
-      <DiagramCanvas maybePanGroup={maybePanGroup} workflow={workflow} source={source} maybeCompare={maybeCompare}
-        maybeGetVisibleRange={Option.some(getVisibleRange)} startFullscreen={startFullscreen} onFullscreenChange={onFullscreenChange} view={view}
-        path={<></>} maybePanel={Option.none()}
-        commentCounts={counts} onElement={(tapped) => { onElement(tapped); }}
-        maybeOnOpenSubWorkflow={Option.some((step: string) => { onOpenSubWorkflow(step); })}
-        dark={dark} maybeConnection={maybeConnection} />
+    <div
+      className="jive-workflow-diagram"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        width: "100%",
+        gap: 12,
+        // The dialog is in the top layer. Keep Expo from measuring the taller, inactive page behind it.
+        ...Option.match(maybeExpandedHeight, { onNone: () => ({ padding: "8px 0" }), onSome: (height) => ({ height, overflow: "hidden" }) }),
+        fontFamily: "sans-serif",
+      }}
+    >
+      <DiagramCanvas
+        maybePanGroup={maybePanGroup}
+        workflow={workflow}
+        source={source}
+        maybeCompare={maybeCompare}
+        maybeGetVisibleRange={Option.some(getVisibleRange)}
+        startFullscreen={startFullscreen}
+        onFullscreenChange={onFullscreenChange}
+        view={view}
+        path={<></>}
+        maybePanel={Option.none()}
+        commentCounts={counts}
+        onElement={(tapped) => {
+          onElement(tapped);
+        }}
+        maybeOnOpenSubWorkflow={Option.some((step: string) => {
+          onOpenSubWorkflow(step);
+        })}
+        dark={dark}
+        maybeConnection={maybeConnection}
+      />
     </div>
   );
 }

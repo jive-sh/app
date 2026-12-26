@@ -4,7 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import {
-  getAndroidInstallUrl, interpretPasskeyVerifyReply, passkeySetupView, resolvePasskeyProviderGate, webProvidersOf, type PasskeyPlatform, type PasskeySetup,
+  getAndroidInstallUrl,
+  interpretPasskeyVerifyReply,
+  passkeySetupView,
+  resolvePasskeyProviderGate,
+  webProvidersOf,
+  type PasskeyPlatform,
+  type PasskeySetup,
 } from "../connectorPasskeySetup";
 import { onForeground } from "../foreground";
 import { useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
@@ -50,8 +56,11 @@ interface ConnectorPasskeySetupProps {
 }
 
 /** An outside page, opened by the website in a tab of its own that can't reach back. */
-const WebLink = ({ href, children }: { readonly href: string; readonly children: string }) =>
-  <Value self="center" render={<a href={href} target="_blank" rel="noopener noreferrer" />} textDecorationLine="underline">{children}</Value>;
+const WebLink = ({ href, children }: { readonly href: string; readonly children: string }) => (
+  <Value self="center" render={<a href={href} target="_blank" rel="noopener noreferrer" />} textDecorationLine="underline">
+    {children}
+  </Value>
+);
 
 /** The passkey's state on one line, with nothing to do about it. */
 const PasskeyState = ({ state, detail }: { readonly state: Content; readonly detail: string }) => (
@@ -89,14 +98,19 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
   const inFlight = useRef(false);
   /** Counts the checks, so only the newest one's answer is taken. */
   const checkSeq = useRef(0);
-  const dropChecks = useCallback(() => { checkSeq.current++; }, []);
+  const dropChecks = useCallback(() => {
+    checkSeq.current++;
+  }, []);
   useHoldRestart(verifying);
 
   const verified = verifiedLocally || passkeySetup.verified;
   const asksForDevices = platform === "web" && canConnect && !verified;
   const webProviders = useLiveQuery(
     api.sessions.passkeyProviders,
-    whenSignedIn(Option.filter(maybeToken, () => asksForDevices), (sessionToken) => ({ sessionToken })),
+    whenSignedIn(
+      Option.filter(maybeToken, () => asksForDevices),
+      (sessionToken) => ({ sessionToken }),
+    ),
     { cache: false },
   );
   const providerGate = resolvePasskeyProviderGate({
@@ -129,7 +143,9 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
   useEffect(() => {
     if (!isSettingUp || !canCheckStatus) return () => {};
     refreshProviderStatus();
-    const stopForeground = onForeground(() => { refreshProviderStatus(); });
+    const stopForeground = onForeground(() => {
+      refreshProviderStatus();
+    });
     return () => {
       dropChecks();
       stopForeground();
@@ -140,8 +156,15 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
   useEffect(() => {
     if (!offersApp) return () => {};
     let active = true;
-    fetchAndroidInstallLink().then((maybeUrl) => { if (active && Option.isSome(maybeUrl)) setInstallUrl(maybeUrl); }, () => {});
-    return () => { active = false; };
+    fetchAndroidInstallLink().then(
+      (maybeUrl) => {
+        if (active && Option.isSome(maybeUrl)) setInstallUrl(maybeUrl);
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
   }, [offersApp]);
 
   if (view.mode === "verified") return <PasskeyState state={<TrustedLabel>{view.badge}</TrustedLabel>} detail={view.detail} />;
@@ -150,7 +173,7 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
   const openSettings = async () => {
     setProblem(Option.none());
     try {
-      if (passkeyProviderBridge.canOpenProviderSettings && await passkeyProviderBridge.openProviderSettings()) return;
+      if (passkeyProviderBridge.canOpenProviderSettings && (await passkeyProviderBridge.openProviderSettings())) return;
       await Linking.openSettings();
     } catch {
       setProblem(Option.some("Open failed"));
@@ -175,11 +198,27 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
   };
 
   const openPage = (href: string) => {
-    if (!view.actionsUnlocked) return <SmallButton emphasis="secondary" disabled onPress={() => {}}>{view.openLabel}</SmallButton>;
+    if (!view.actionsUnlocked)
+      return (
+        <SmallButton emphasis="secondary" disabled onPress={() => {}}>
+          {view.openLabel}
+        </SmallButton>
+      );
     if (Platform.OS === "web") return <WebLink href={href}>{view.openLabel}</WebLink>;
-    return <SmallButton emphasis="secondary" role="link" onPress={() => {
-      Linking.openURL(href).then(() => setProblem(Option.none()), () => setProblem(Option.some("Open failed")));
-    }}>{view.openLabel}</SmallButton>;
+    return (
+      <SmallButton
+        emphasis="secondary"
+        role="link"
+        onPress={() => {
+          Linking.openURL(href).then(
+            () => setProblem(Option.none()),
+            () => setProblem(Option.some("Open failed")),
+          );
+        }}
+      >
+        {view.openLabel}
+      </SmallButton>
+    );
   };
 
   const { prerequisite } = view;
@@ -190,46 +229,94 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
   return (
     <YStack borderBottomWidth={1} borderColor="line-color" px="4" py="3">
       <YStack {...OUTLINE} borderColor="border-color" rounded={RADIUS_CONTROL} p="3" gap="3">
-        <Text fontSize={15} fontWeight={WEIGHT_STRONG}>{view.title}</Text>
+        <Text fontSize={15} fontWeight={WEIGHT_STRONG}>
+          {view.title}
+        </Text>
 
         <YStack gap="1-5">
           <XStack items="center" justify="space-between" flexWrap="wrap" gap="2">
             <Text fontSize={14} fontWeight={WEIGHT_STRONG}>{`1. ${prerequisite.title}`}</Text>
             {prerequisite.ready ? <TrustedLabel>{prerequisite.statusLabel}</TrustedLabel> : <Dim>{prerequisite.statusLabel}</Dim>}
           </XStack>
-          {drawSome(prerequisite.maybeDetail, (detail) => <Dim>{detail}</Dim>)}
-          {!prerequisite.ready && !prerequisite.checking && hasPrerequisiteActions && <Actions>
-            {drawSome(maybeSettingsLabel, (label) => <SmallButton emphasis={Option.isNone(maybeConfirmLabel) ? "primary" : "secondary"} onPress={() => { openSettings(); }}>{label}</SmallButton>)}
-            {showRecheck && <SmallButton emphasis="secondary" disabled={checkingProvider} onPress={() => { refreshProviderStatus(); }}>
-              {checkingProvider ? "Checking…" : "Check again"}
-            </SmallButton>}
-            {drawSome(maybeInstallUrl, (href) => <WebLink href={href}>Install the Jive app</WebLink>)}
-            {drawSome(maybeConfirmLabel, (label) => <SmallButton emphasis="primary" onPress={() => {
-              setManuallyConfirmed(true);
-              setProblem(Option.none());
-            }}>{label}</SmallButton>)}
-          </Actions>}
+          {drawSome(prerequisite.maybeDetail, (detail) => (
+            <Dim>{detail}</Dim>
+          ))}
+          {!prerequisite.ready && !prerequisite.checking && hasPrerequisiteActions && (
+            <Actions>
+              {drawSome(maybeSettingsLabel, (label) => (
+                <SmallButton
+                  emphasis={Option.isNone(maybeConfirmLabel) ? "primary" : "secondary"}
+                  onPress={() => {
+                    openSettings();
+                  }}
+                >
+                  {label}
+                </SmallButton>
+              ))}
+              {showRecheck && (
+                <SmallButton
+                  emphasis="secondary"
+                  disabled={checkingProvider}
+                  onPress={() => {
+                    refreshProviderStatus();
+                  }}
+                >
+                  {checkingProvider ? "Checking…" : "Check again"}
+                </SmallButton>
+              )}
+              {drawSome(maybeInstallUrl, (href) => (
+                <WebLink href={href}>Install the Jive app</WebLink>
+              ))}
+              {drawSome(maybeConfirmLabel, (label) => (
+                <SmallButton
+                  emphasis="primary"
+                  onPress={() => {
+                    setManuallyConfirmed(true);
+                    setProblem(Option.none());
+                  }}
+                >
+                  {label}
+                </SmallButton>
+              ))}
+            </Actions>
+          )}
         </YStack>
 
         <YStack gap="1-5" opacity={opacity}>
           <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
             {Option.isNone(view.maybeSetupUrl) ? "2. Add a security key" : `2. ${view.openLabel}`}
           </Text>
-          {drawSome(view.maybeInstructions, (instructions) => <Value>{instructions}</Value>)}
-          {drawSome(view.maybeCrossDeviceHint, (hint) => <Dim>{hint}</Dim>)}
-          {drawSome(view.maybeSetupUrl, (href) => <Actions>{openPage(href)}</Actions>)}
+          {drawSome(view.maybeInstructions, (instructions) => (
+            <Value>{instructions}</Value>
+          ))}
+          {drawSome(view.maybeCrossDeviceHint, (hint) => (
+            <Dim>{hint}</Dim>
+          ))}
+          {drawSome(view.maybeSetupUrl, (href) => (
+            <Actions>{openPage(href)}</Actions>
+          ))}
         </YStack>
 
         <YStack gap="1-5" opacity={opacity}>
-          <Text fontSize={14} fontWeight={WEIGHT_STRONG}>3. Return here and verify</Text>
+          <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
+            3. Return here and verify
+          </Text>
           <Actions>
-            <SmallButton emphasis="primary" disabled={!view.actionsUnlocked || verifying} onPress={() => { verify(); }}>
+            <SmallButton
+              emphasis="primary"
+              disabled={!view.actionsUnlocked || verifying}
+              onPress={() => {
+                verify();
+              }}
+            >
               {verifying ? "Checking…" : view.confirmLabel}
             </SmallButton>
           </Actions>
         </YStack>
 
-        {drawSome(view.maybeSignerWarning, (warning) => <Dim>{warning}</Dim>)}
+        {drawSome(view.maybeSignerWarning, (warning) => (
+          <Dim>{warning}</Dim>
+        ))}
         <RowProblem maybeProblem={maybeProblem} />
       </YStack>
     </YStack>

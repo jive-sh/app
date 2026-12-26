@@ -19,7 +19,11 @@ const timing = { expiresAt: Schema.Number, pollAfterMs: Schema.Number };
 /** The person types a code on the outside system's page. Some systems give a link that fills it in. */
 const DeviceCodeStep = pipe(
   Schema.Struct({
-    ...timing, kind: Schema.Literal("device-code"), verificationUrl: Schema.String, maybeFilledUrl: Schema.OptionFromOptionalKey(Schema.String), userCode: Schema.String,
+    ...timing,
+    kind: Schema.Literal("device-code"),
+    verificationUrl: Schema.String,
+    maybeFilledUrl: Schema.OptionFromOptionalKey(Schema.String),
+    userCode: Schema.String,
   }),
   Schema.encodeKeys({ maybeFilledUrl: "verificationUrlComplete" }),
 );
@@ -49,7 +53,11 @@ export function connectorApprovalUrl(step: WaitingForConnector["step"]): string 
 const getInput = ({ input }: ConnectorInput, maybeTyped: Option.Option<string>): Option.Option<string> =>
   input._tag === "Choice"
     ? Option.filter(maybeTyped, (choice) => input.options.includes(choice))
-    : pipe(maybeTyped, Option.map((text) => text.trim()), Option.filter((text) => text !== ""));
+    : pipe(
+        maybeTyped,
+        Option.map((text) => text.trim()),
+        Option.filter((text) => text !== ""),
+      );
 
 /** Every field's value by its name, none while one is missing. */
 export const getConnectorInputs = (fields: ReadonlyArray<ConnectorInput>, values: ReadonlyMap<string, string>): Option.Option<Record<string, string>> =>

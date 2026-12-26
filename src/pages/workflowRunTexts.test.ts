@@ -29,7 +29,13 @@ test("task counts and end states read as one line each", () => {
   expect(taskTotalText(totals.total)).toBe("1,246 tasks");
   expect(taskTotalText(1)).toBe("1 task");
   expect(taskPartsText(totals)).toBe("10 ended · 2 running · 1,234 waiting");
-  expect(endedText([{ end: "installed", tasks: 8 }, { end: "rejected", tasks: 0 }, { end: "failed", tasks: 2 }])).toBe("installed 8 · failed 2");
+  expect(
+    endedText([
+      { end: "installed", tasks: 8 },
+      { end: "rejected", tasks: 0 },
+      { end: "failed", tasks: 2 },
+    ]),
+  ).toBe("installed 8 · failed 2");
   expect(endedText([{ end: "installed", tasks: 0 }])).toBe("None");
 });
 
@@ -37,8 +43,20 @@ test("the newest runs of all steps come first, cut to the count", () => {
   const runs = newestRuns({
     count: 3,
     byStep: [
-      { step: "a", runs: [{ ...run, startedAt: 5 }, { ...run, startedAt: 1 }] },
-      { step: "b", runs: [{ ...run, status: "running", startedAt: 9 }, { ...run, startedAt: 3 }] },
+      {
+        step: "a",
+        runs: [
+          { ...run, startedAt: 5 },
+          { ...run, startedAt: 1 },
+        ],
+      },
+      {
+        step: "b",
+        runs: [
+          { ...run, status: "running", startedAt: 9 },
+          { ...run, startedAt: 3 },
+        ],
+      },
       { step: "c", runs: [] },
     ],
   });

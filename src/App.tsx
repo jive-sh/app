@@ -47,7 +47,7 @@ export default function App() {
     const current = ++generation.current;
     // Returning to Jive leaves the open page on screen while its session is checked. A new sign-in may be another
     // account, so it always replaces the page.
-    setState((previous) => foreground && (previous.status === "signedIn" || previous.status === "signedOut") ? previous : { status: "starting" });
+    setState((previous) => (foreground && (previous.status === "signedIn" || previous.status === "signedOut") ? previous : { status: "starting" }));
     try {
       const maybeSession = await loadLiveSession(foreground);
       if (current === generation.current) setState(Option.match(maybeSession, { onNone: () => ({ status: "signedOut" }), onSome: signedInTo }));
@@ -56,7 +56,7 @@ export default function App() {
         if (isSessionEnded(cause)) setState({ status: "signedOut" });
         else {
           const message = failureOf(cause);
-          setState((previous) => previous.status === "signedIn" ? { ...previous, maybeProblem: Option.some(message) } : { status: "failed", message });
+          setState((previous) => (previous.status === "signedIn" ? { ...previous, maybeProblem: Option.some(message) } : { status: "failed", message }));
         }
       }
     } finally {
@@ -73,15 +73,23 @@ export default function App() {
     });
     let mounted = true;
     // The next launch opens on what the last one saved. The session is then checked as on every return to the app.
-    savedSession().catch(() => Option.none<Session>()).then((maybeSaved) => {
-      if (!mounted) return;
-      if (Option.isSome(maybeSaved)) {
-        setState((previous) => previous.status === "starting" ? signedInTo(maybeSaved.value) : previous);
-      }
+    savedSession()
+      .catch(() => Option.none<Session>())
+      .then((maybeSaved) => {
+        if (!mounted) return;
+        if (Option.isSome(maybeSaved)) {
+          setState((previous) => (previous.status === "starting" ? signedInTo(maybeSaved.value) : previous));
+        }
+        refresh();
+      });
+    const stopForeground = onForeground(() => {
       refresh();
     });
-    const stopForeground = onForeground(() => { refresh(); });
-    return () => { mounted = false; stop(); stopForeground(); };
+    return () => {
+      mounted = false;
+      stop();
+      stopForeground();
+    };
   }, [goHome, refresh]);
 
   const signedIn = useCallback(async () => {
@@ -89,10 +97,13 @@ export default function App() {
     await refresh("signedIn");
   }, [goHome, refresh]);
 
-  const approved = useCallback((keptSession: boolean) => {
-    if (keptSession) goHome();
-    else signedIn();
-  }, [goHome, signedIn]);
+  const approved = useCallback(
+    (keptSession: boolean) => {
+      if (keptSession) goHome();
+      else signedIn();
+    },
+    [goHome, signedIn],
+  );
 
   const leave = async (session: Session) => {
     const current = ++generation.current;
@@ -114,7 +125,10 @@ export default function App() {
 
   const maybeOpened = state.status === "signedIn" ? Option.some(state.session) : Option.none();
   const maybeToken = useStableOption(Option.map(maybeOpened, ({ token }) => token));
-  const account = useLiveQuery(api.accounts.me, whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken })));
+  const account = useLiveQuery(
+    api.accounts.me,
+    whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken })),
+  );
   /** The server's answer, none before there is one. The answer itself is none when the server has no such session. */
   const maybeAnswer = Option.map(dataOf(account), Option.fromNullOr);
   const isRefused = Option.exists(maybeAnswer, Option.isNone);
@@ -131,7 +145,9 @@ export default function App() {
   }, [maybeToken]);
   useEffect(() => {
     if (Platform.OS !== "web" || Option.isNone(maybeToken)) return () => {};
-    const record = (event: Event) => { if (event.isTrusted) activity(); };
+    const record = (event: Event) => {
+      if (event.isTrusted) activity();
+    };
     window.addEventListener("pointerdown", record, true);
     window.addEventListener("keydown", record, true);
     return () => {
@@ -144,29 +160,64 @@ export default function App() {
   usePasskeyProviderSync(useStableOption(Option.map(maybeSession, (session) => session.token)));
   const maybeReview = usePublicReview();
   const home = Option.match(maybeSession, {
-    onNone: () => <Page><SignInPage onSignedIn={signedIn} /></Page>,
-    onSome: (session) => <HomePage account={session.account} onLogOut={() => { leave(session); }} />,
+    onNone: () => (
+      <Page>
+        <SignInPage onSignedIn={signedIn} />
+      </Page>
+    ),
+    onSome: (session) => (
+      <HomePage
+        account={session.account}
+        onLogOut={() => {
+          leave(session);
+        }}
+      />
+    ),
   });
   const visited = Option.match(maybeVisit, {
     onNone: () => home,
-    onSome: (visit) => visit.kind === "approve"
-      ? <ApproveSignInRequestPage key={visit.requestId} visit={visit} maybeSessionToken={maybeToken} onApproved={approved} />
-      : <AddThisPhonePage key={visit.link.requestId} link={visit.link} onDone={signedIn} />,
+    onSome: (visit) =>
+      visit.kind === "approve" ? (
+        <ApproveSignInRequestPage key={visit.requestId} visit={visit} maybeSessionToken={maybeToken} onApproved={approved} />
+      ) : (
+        <AddThisPhonePage key={visit.link.requestId} link={visit.link} onDone={signedIn} />
+      ),
   });
   const page = Option.match(maybeReview, { onNone: () => visited, onSome: (review) => <Page>{review}</Page> });
 
   return (
     <ThemeProvider preferences={preferences}>
       <Screen maybeSessionProblem={state.status === "signedIn" ? state.maybeProblem : Option.none()}>
-        {state.status === "starting" || state.status === "signingOut" || !preferences.ready ? <Waiting />
-          : state.status === "failed" ? <Page><PageContent>
-            <ErrorText>{state.message}</ErrorText>
-            <PageButton emphasis="primary" onPress={() => { refresh(); }}>Retry</PageButton>
-          </PageContent></Page>
-            : <YStack flex={1} {...(Platform.OS === "web" ? {} : { onTouchStart: activity })}><LiveSession.Provider value={maybeToken}>{page}</LiveSession.Provider></YStack>}
+        {state.status === "starting" || state.status === "signingOut" || !preferences.ready ? (
+          <Waiting />
+        ) : state.status === "failed" ? (
+          <Page>
+            <PageContent>
+              <ErrorText>{state.message}</ErrorText>
+              <PageButton
+                emphasis="primary"
+                onPress={() => {
+                  refresh();
+                }}
+              >
+                Retry
+              </PageButton>
+            </PageContent>
+          </Page>
+        ) : (
+          <YStack flex={1} {...(Platform.OS === "web" ? {} : { onTouchStart: activity })}>
+            <LiveSession.Provider value={maybeToken}>{page}</LiveSession.Provider>
+          </YStack>
+        )}
       </Screen>
     </ThemeProvider>
   );
 }
 
-const Waiting = () => <Page><PageContent><Spinner color="color" /></PageContent></Page>;
+const Waiting = () => (
+  <Page>
+    <PageContent>
+      <Spinner color="color" />
+    </PageContent>
+  </Page>
+);

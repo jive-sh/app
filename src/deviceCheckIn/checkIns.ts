@@ -29,7 +29,11 @@ export const checkIns = createCheckIns({
   getSessionToken,
   running: runningReport,
   async post(body) {
-    const response = await fetch(`${convexSiteUrl}/device-check-in`, { method: "POST", headers: { "content-type": "application/json" }, body: writeCheckIn(body) });
+    const response = await fetch(`${convexSiteUrl}/device-check-in`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: writeCheckIn(body),
+    });
     if (response.ok) flushCrashReports(body.sessionToken, body.deviceSecret);
     if (response.status !== 403) return;
     const maybeRefusal = Schema.decodeUnknownOption(Refusal)(await response.json());
@@ -46,8 +50,15 @@ export const checkIns = createCheckIns({
 export function useDeviceCheckIn(): void {
   useEffect(() => {
     checkIns.seen();
-    const stopForeground = onForeground(() => { checkIns.seen(); });
-    const stopChecks = finishedChecks.onFinished(() => { checkIns.updateChecked(); });
-    return () => { stopForeground(); stopChecks(); };
+    const stopForeground = onForeground(() => {
+      checkIns.seen();
+    });
+    const stopChecks = finishedChecks.onFinished(() => {
+      checkIns.updateChecked();
+    });
+    return () => {
+      stopForeground();
+      stopChecks();
+    };
   }, []);
 }

@@ -57,7 +57,12 @@ describe("the stored session", () => {
 describe("what a session left on the device", () => {
   const hearChanges = () => {
     const heard = { times: 0 };
-    return { heard, stop: state.onSessionChanged(() => { heard.times++; }) };
+    return {
+      heard,
+      stop: state.onSessionChanged(() => {
+        heard.times++;
+      }),
+    };
   };
 
   test("is deleted when another session replaces it, and stays when the same one is stored again", async () => {

@@ -18,9 +18,10 @@ interface LiveReadDefinition extends Data.TaggedEnum.WithGenerics<1> {
 }
 export const LiveRead = Data.taggedEnum<LiveReadDefinition>();
 
-export const hasData = <Read extends LiveRead<unknown>>(read: Read): read is Extract<Read, { readonly data: unknown }> => read._tag === "Live" || read._tag === "Saved";
+export const hasData = <Read extends LiveRead<unknown>>(read: Read): read is Extract<Read, { readonly data: unknown }> =>
+  read._tag === "Live" || read._tag === "Saved";
 
-export const dataOf = <T>(read: LiveRead<T>): Option.Option<T> => hasData(read) ? Option.some(read.data) : Option.none();
+export const dataOf = <T>(read: LiveRead<T>): Option.Option<T> => (hasData(read) ? Option.some(read.data) : Option.none());
 
 /** The same read of what `change` makes of its data. */
 export const mapRead = <T, U>(read: LiveRead<T>, change: (data: T) => U): LiveRead<U> => {

@@ -15,7 +15,8 @@ describe("the version line", () => {
       running: {
         release: "0.10.0",
         maybeApp: Option.some({
-          runtime: "0.5.0", maybeChannel: Option.some("production"),
+          runtime: "0.5.0",
+          maybeChannel: Option.some("production"),
           update: { kind: "update" as const, updateId: "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", publishedAt: new Date(2026, 10, 29, 10, 41) },
         }),
       },
@@ -23,7 +24,10 @@ describe("the version line", () => {
     },
     {
       name: "the app running its built-in code",
-      running: { release: "0.9.0", maybeApp: Option.some({ runtime: "0.5.0", maybeChannel: Option.some("production"), update: { kind: "built-in" as const } }) },
+      running: {
+        release: "0.9.0",
+        maybeApp: Option.some({ runtime: "0.5.0", maybeChannel: Option.some("production"), update: { kind: "built-in" as const } }),
+      },
       text: "0.9.0",
     },
   ])("for $name", ({ running, text }) => {

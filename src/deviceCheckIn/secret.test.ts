@@ -18,7 +18,10 @@ describe("a device secret", () => {
 
   test("takes only the random digits of three UUIDs", () => {
     const uuids = ["00112233-4455-4667-8899-aabbccddeeff", "ffeeddcc-bbaa-4998-b877-665544332211", "01234567-89ab-4cde-af01-23456789abcd"];
-    const digits = uuids.map((uuid) => uuid.replaceAll("-", "")).map((hex) => hex.slice(0, 12) + hex.slice(13, 16) + hex.slice(17)).join("");
+    const digits = uuids
+      .map((uuid) => uuid.replaceAll("-", ""))
+      .map((hex) => hex.slice(0, 12) + hex.slice(13, 16) + hex.slice(17))
+      .join("");
     const left = [...uuids];
     expect(Buffer.from(bytesOfUuids(() => left.splice(0, 1).join())).toString("hex")).toBe(digits.slice(0, 64));
     expect(left).toEqual([]);

@@ -3,8 +3,7 @@ import { getNewerBuild, type NewerBuild } from "./newerBuild";
 
 /** What the update page shows: no newer build, or the build to download and why opening it last failed. */
 export type RequiredBuild =
-  | { readonly kind: "none" }
-  | { readonly kind: "required"; readonly build: NewerBuild; readonly maybeDownloadProblem: Option.Option<string> };
+  { readonly kind: "none" } | { readonly kind: "required"; readonly build: NewerBuild; readonly maybeDownloadProblem: Option.Option<string> };
 
 /** What reading install links came to. One that can't be read says nothing about which build is newest. */
 type Reading = Data.TaggedEnum<{

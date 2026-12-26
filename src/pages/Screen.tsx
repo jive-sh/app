@@ -24,8 +24,10 @@ import type { Content } from "../theme/content";
  * and display cutout from WindowInsets, including the smaller gesture bar. Keep the old padding only for
  * runtimes without that view. Adding it on top of the system's insets leaves bands around a fullscreen diagram.
  */
-const maybeAndroidSafeArea = Platform.OS === "android" && UIManager.hasViewManagerConfig("RCTSafeAreaView")
-  ? Option.some(requireNativeComponent<ViewProps>("RCTSafeAreaView")) : Option.none();
+const maybeAndroidSafeArea =
+  Platform.OS === "android" && UIManager.hasViewManagerConfig("RCTSafeAreaView")
+    ? Option.some(requireNativeComponent<ViewProps>("RCTSafeAreaView"))
+    : Option.none();
 const needsPadding = Platform.OS === "android" && Option.isNone(maybeAndroidSafeArea);
 const TOP_INSET = needsPadding ? topInset({ maybeFromWindow: Option.fromNullishOr(StatusBar.currentHeight), fromResources: Constants.statusBarHeight }) : 0;
 const BOTTOM_INSET = needsPadding ? 48 : 0;
@@ -54,7 +56,10 @@ function useKeyboardTop(): Option.Option<number> {
     if (Platform.OS === "web") return () => {};
     const shown = Keyboard.addListener("keyboardDidShow", ({ endCoordinates }) => setTop(Option.some(endCoordinates.screenY)));
     const hidden = Keyboard.addListener("keyboardDidHide", () => setTop(Option.none()));
-    return () => { shown.remove(); hidden.remove(); };
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
   }, []);
   return useStableOption(maybeTop);
 }
@@ -74,14 +79,25 @@ export function Screen({ children, maybeSessionProblem }: { readonly children: C
   const covered = coveredBy({ appBottom, maybeKeyboardTop });
   const content = (
     <KeyboardTopContext.Provider value={maybeKeyboardTop}>
-    <VersionTextContext.Provider value={Option.match(getUpdateText(appUpdate), { onNone: () => version, onSome: (updateText) => `${version} · ${updateText}` })}>
-      <YStack flex={1} bg="background" pb={Math.max(BOTTOM_INSET, covered)} onLayout={({ nativeEvent }) => setAppBottom(nativeEvent.layout.y + nativeEvent.layout.height)}>
-        <StatusBar barStyle={STATUS_BAR_STYLES[scheme]} />
-        {buildUpdate.kind === "required"
-          ? <YStack flex={1} pt={TOP_INSET}><UpdateRequiredPage update={buildUpdate} /></YStack>
-          : <SessionProblemContext.Provider value={maybeSessionProblem}>{children}</SessionProblemContext.Provider>}
-      </YStack>
-    </VersionTextContext.Provider>
+      <VersionTextContext.Provider
+        value={Option.match(getUpdateText(appUpdate), { onNone: () => version, onSome: (updateText) => `${version} · ${updateText}` })}
+      >
+        <YStack
+          flex={1}
+          bg="background"
+          pb={Math.max(BOTTOM_INSET, covered)}
+          onLayout={({ nativeEvent }) => setAppBottom(nativeEvent.layout.y + nativeEvent.layout.height)}
+        >
+          <StatusBar barStyle={STATUS_BAR_STYLES[scheme]} />
+          {buildUpdate.kind === "required" ? (
+            <YStack flex={1} pt={TOP_INSET}>
+              <UpdateRequiredPage update={buildUpdate} />
+            </YStack>
+          ) : (
+            <SessionProblemContext.Provider value={maybeSessionProblem}>{children}</SessionProblemContext.Provider>
+          )}
+        </YStack>
+      </VersionTextContext.Provider>
     </KeyboardTopContext.Provider>
   );
   return Option.match(maybeAndroidSafeArea, {
@@ -91,14 +107,22 @@ export function Screen({ children, maybeSessionProblem }: { readonly children: C
 }
 
 /** A page with nothing above its content but the website's header. */
-export const Page = ({ children }: { readonly children: Content }) => <PageUnder maybeHeader={Option.none()} keepDiagramInPlace={false}>{children}</PageUnder>;
+export const Page = ({ children }: { readonly children: Content }) => (
+  <PageUnder maybeHeader={Option.none()} keepDiagramInPlace={false}>
+    {children}
+  </PageUnder>
+);
 
 /**
  * A page: the website's header (`siteHeader`) and an optional header of its own, which stay at the top, under
  * Android's status bar, and content that scrolls below them. The page ends with the line naming the code that runs
  * (`runningVersion`) and, in the app, what it is doing about a newer version.
  */
-export function PageUnder({ maybeHeader, children, keepDiagramInPlace }: {
+export function PageUnder({
+  maybeHeader,
+  children,
+  keepDiagramInPlace,
+}: {
   readonly maybeHeader: Option.Option<Content>;
   readonly children: Content;
   readonly keepDiagramInPlace: boolean;
@@ -115,10 +139,13 @@ export function PageUnder({ maybeHeader, children, keepDiagramInPlace }: {
   const isFilled = Option.isSome(maybeFilling);
   const [height, setHeight] = useState(0);
   const maybePreviousOffset = useRef(Option.none<number>());
-  const scrollTo = useCallback((y: number) => {
-    const maybeScroller = scroller.getElement();
-    if (Option.isSome(maybeScroller)) maybeScroller.value.scrollTo({ y, animated: false });
-  }, [scroller]);
+  const scrollTo = useCallback(
+    (y: number) => {
+      const maybeScroller = scroller.getElement();
+      if (Option.isSome(maybeScroller)) maybeScroller.value.scrollTo({ y, animated: false });
+    },
+    [scroller],
+  );
   const resizePage = (nextHeight: number) => {
     setHeight(nextHeight);
     // Android scrolls the focused WebView into view when the header returns. Restore after that layout.
@@ -130,7 +157,10 @@ export function PageUnder({ maybeHeader, children, keepDiagramInPlace }: {
   // Keep the same WebView and its gesture state in the page while it fills the scroll area.
   useLayoutEffect(() => {
     if (Option.isNone(maybeFilling)) return;
-    const maybeContent = pipe(scroller.getElement(), Option.flatMap((drawn) => Option.fromNullishOr(drawn.getInnerViewRef())));
+    const maybeContent = pipe(
+      scroller.getElement(),
+      Option.flatMap((drawn) => Option.fromNullishOr(drawn.getInnerViewRef())),
+    );
     const maybeFrame = maybeFilling.value.frame.getElement();
     if (Option.isNone(maybeContent) || Option.isNone(maybeFrame)) return;
     if (Option.isNone(maybePreviousOffset.current)) maybePreviousOffset.current = Option.some(offset.current);
@@ -144,14 +174,17 @@ export function PageUnder({ maybeHeader, children, keepDiagramInPlace }: {
   useEffect(() => {
     if (!diagram) return () => {};
     let awaitingInitialValue = true;
-    const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", enabled => {
+    const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", (enabled) => {
       awaitingInitialValue = false;
       setScreenReader(enabled);
     });
-    AccessibilityInfo.isScreenReaderEnabled().then(enabled => {
+    AccessibilityInfo.isScreenReaderEnabled().then((enabled) => {
       if (awaitingInitialValue) setScreenReader(enabled);
     });
-    return () => { awaitingInitialValue = false; subscription.remove(); };
+    return () => {
+      awaitingInitialValue = false;
+      subscription.remove();
+    };
   }, [diagram]);
 
   // A panel over a fullscreen diagram scrolls its own fields into view.
@@ -159,20 +192,44 @@ export function PageUnder({ maybeHeader, children, keepDiagramInPlace }: {
   return (
     <>
       <YStack pt={TOP_INSET} bg={Option.isNone(maybeHeader) ? "background" : "strip-background"}>
-        {!isFilled && <><SiteHeader />{Option.getOrElse(maybeHeader, () => <></>)}</>}
+        {!isFilled && (
+          <>
+            <SiteHeader />
+            {Option.getOrElse(maybeHeader, () => (
+              <></>
+            ))}
+          </>
+        )}
       </YStack>
       <View ref={area.attach} style={{ flex: 1 }} onLayout={({ nativeEvent }) => resizePage(nativeEvent.layout.height)}>
-      <ScrollView ref={scroller.attach} flex={1} keyboardShouldPersistTaps="handled" scrollEnabled={!isFilled}
-        {...(isFilled || (diagram && !screenReader && Option.isNone(maybeKeyboardTop)) ? { scrollsChildToFocus: false } : {})}
-        contentContainerStyle={{ flexGrow: 1 }} scrollEventThrottle={16} onScroll={({ nativeEvent }) => { offset.current = nativeEvent.contentOffset.y; }}>
-        <PageViewportContext.Provider value={Option.some({ area, maybeFullscreen, height, setFullscreen })}>
-          <RevealContext.Provider value={reveal}><YStack grow={1} shrink={0}>
-            {drawSome(maybeSessionProblem, (problem) => <ErrorText px="4" self="center">{problem}</ErrorText>)}
-            {children}
-          </YStack></RevealContext.Provider>
-        </PageViewportContext.Provider>
-        <Text aria-label="Version" select="text" color="muted-color" fontSize={12} pb="6" px="6" pt="4" text="center">{versionText}</Text>
-      </ScrollView>
+        <ScrollView
+          ref={scroller.attach}
+          flex={1}
+          keyboardShouldPersistTaps="handled"
+          scrollEnabled={!isFilled}
+          {...(isFilled || (diagram && !screenReader && Option.isNone(maybeKeyboardTop)) ? { scrollsChildToFocus: false } : {})}
+          contentContainerStyle={{ flexGrow: 1 }}
+          scrollEventThrottle={16}
+          onScroll={({ nativeEvent }) => {
+            offset.current = nativeEvent.contentOffset.y;
+          }}
+        >
+          <PageViewportContext.Provider value={Option.some({ area, maybeFullscreen, height, setFullscreen })}>
+            <RevealContext.Provider value={reveal}>
+              <YStack grow={1} shrink={0}>
+                {drawSome(maybeSessionProblem, (problem) => (
+                  <ErrorText px="4" self="center">
+                    {problem}
+                  </ErrorText>
+                ))}
+                {children}
+              </YStack>
+            </RevealContext.Provider>
+          </PageViewportContext.Provider>
+          <Text aria-label="Version" select="text" color="muted-color" fontSize={12} pb="6" px="6" pt="4" text="center">
+            {versionText}
+          </Text>
+        </ScrollView>
       </View>
     </>
   );

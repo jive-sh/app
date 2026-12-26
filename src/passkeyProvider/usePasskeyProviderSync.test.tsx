@@ -10,16 +10,34 @@ const synced = { organizations: "", passkeys: "" };
 const NAMES = ["owned", "member-of", "left"];
 
 beforeEach(async () => {
-  Object.assign(globalThis, { expo: { ...Option.getOrElse(maybeExpo, () => ({})), modules: { JivePasskeyProvider: {
-    async syncSession() {},
-    async syncOrganizations(json: string) { synced.organizations = json; },
-    async syncPasskeys(json: string) { synced.passkeys = json; },
-    async clearAll() { Object.assign(synced, { organizations: "", passkeys: "" }); },
-    async getProviderState() { return { enabled: true, supportsIncrementalUpdates: true, supported: true }; },
-  } } } });
+  Object.assign(globalThis, {
+    expo: {
+      ...Option.getOrElse(maybeExpo, () => ({})),
+      modules: {
+        JivePasskeyProvider: {
+          async syncSession() {},
+          async syncOrganizations(json: string) {
+            synced.organizations = json;
+          },
+          async syncPasskeys(json: string) {
+            synced.passkeys = json;
+          },
+          async clearAll() {
+            Object.assign(synced, { organizations: "", passkeys: "" });
+          },
+          async getProviderState() {
+            return { enabled: true, supportsIncrementalUpdates: true, supported: true };
+          },
+        },
+      },
+    },
+  });
   await resetApp();
   servers.answer("linkedDevices:list", { activeWithinMs: 60_000, devices: [] });
-  servers.answer("organizations:list", NAMES.map((name) => ({ name, codeRepositories: [], convexServer: { hosting: "managed", url: `https://${name}.convex.cloud` } })));
+  servers.answer(
+    "organizations:list",
+    NAMES.map((name) => ({ name, codeRepositories: [], convexServer: { hosting: "managed", url: `https://${name}.convex.cloud` } })),
+  );
   servers.answerWith("organizationMemberships:list", ({ name }) => ({ role: name === "owned" ? "owner" : "member", users: [] }));
 });
 afterEach(() => {

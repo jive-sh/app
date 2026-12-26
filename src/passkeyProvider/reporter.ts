@@ -11,8 +11,7 @@ import { createPasskeyProviderReporter } from "./sync";
 export const passkeyProviderReporter = createPasskeyProviderReporter({
   bridge: passkeyProviderBridge,
   isCurrentSession: sessionIsCurrent,
-  report: ({ sessionToken, enabled }) =>
-    serverWithoutRenewal.mutation(api.sessions.reportPasskeyProvider, { sessionToken, enabled }),
+  report: ({ sessionToken, enabled }) => serverWithoutRenewal.mutation(api.sessions.reportPasskeyProvider, { sessionToken, enabled }),
 });
 
 onSessionChanged(() => {

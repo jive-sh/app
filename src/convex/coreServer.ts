@@ -26,7 +26,9 @@ export const coreCalls = {
   query: <Query extends FunctionReference<"query">>(query: Query, args: FunctionArgs<Query>): Promise<FunctionReturnType<Query>> =>
     http.query<FunctionReference<"query">>(query, args),
   mutation: <Mutation extends FunctionReference<"mutation">>(
-    mutation: Mutation, args: FunctionArgs<Mutation>, options: MutationOptions,
+    mutation: Mutation,
+    args: FunctionArgs<Mutation>,
+    options: MutationOptions,
   ): Promise<FunctionReturnType<Mutation>> => http.mutation<FunctionReference<"mutation">>(mutation, args, options),
   action: <Action extends FunctionReference<"action">>(action: Action, args: FunctionArgs<Action>): Promise<FunctionReturnType<Action>> =>
     http.action<FunctionReference<"action">>(action, args),
@@ -39,11 +41,12 @@ export const mutateShowing = <Mutation extends FunctionReference<"mutation">, Qu
   readonly query: Query;
   readonly queryArgs: FunctionArgs<Query>;
   readonly change: (shown: FunctionReturnType<Query>) => FunctionReturnType<Query>;
-}): Promise<FunctionReturnType<Mutation>> => live.mutation<FunctionReference<"mutation">>(input.mutation, input.args, {
-  optimisticUpdate(store) {
-    pipe(
-      Option.fromUndefinedOr(store.getQuery<FunctionReference<"query">>(input.query, input.queryArgs)),
-      Option.map((shown: FunctionReturnType<Query>) => store.setQuery<FunctionReference<"query">>(input.query, input.queryArgs, input.change(shown))),
-    );
-  },
-});
+}): Promise<FunctionReturnType<Mutation>> =>
+  live.mutation<FunctionReference<"mutation">>(input.mutation, input.args, {
+    optimisticUpdate(store) {
+      pipe(
+        Option.fromUndefinedOr(store.getQuery<FunctionReference<"query">>(input.query, input.queryArgs)),
+        Option.map((shown: FunctionReturnType<Query>) => store.setQuery<FunctionReference<"query">>(input.query, input.queryArgs, input.change(shown))),
+      );
+    },
+  });

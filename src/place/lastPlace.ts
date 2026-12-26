@@ -3,11 +3,13 @@ import type { Account } from "../session";
 import { pathOfPlace, placeOfUrl, type Place } from "./parse";
 
 type Owner = Pick<Account, "username" | "createdAt">;
-const LastPlace = Schema.fromJsonString(Schema.Struct({
-  username: Schema.String,
-  createdAt: Schema.Number,
-  path: Schema.String.check(Schema.isPattern(/^\/[!-~]*$/)),
-}));
+const LastPlace = Schema.fromJsonString(
+  Schema.Struct({
+    username: Schema.String,
+    createdAt: Schema.Number,
+    path: Schema.String.check(Schema.isPattern(/^\/[!-~]*$/)),
+  }),
+);
 
 const sessions: Place = { page: "linkedDevices" };
 

@@ -42,7 +42,10 @@ export function useBuildUpdate(): BuildUpdate {
 
   useEffect(() => {
     const settling = createTimer();
-    const cameToFront = () => settling.start(() => { updater.check(); }, SETTLE_MS);
+    const cameToFront = () =>
+      settling.start(() => {
+        updater.check();
+      }, SETTLE_MS);
     if (isAppActive()) cameToFront();
     const listening = AppState.addEventListener("change", (next) => {
       if (next === "active") cameToFront();
@@ -56,5 +59,12 @@ export function useBuildUpdate(): BuildUpdate {
 
   if (state.kind === "none") return { kind: "none" };
   const { build, maybeDownloadProblem } = state;
-  return { kind: "required", runtimeVersion: build.runtimeVersion, maybeDownloadProblem, download: () => { updater.download(build); } };
+  return {
+    kind: "required",
+    runtimeVersion: build.runtimeVersion,
+    maybeDownloadProblem,
+    download: () => {
+      updater.download(build);
+    },
+  };
 }

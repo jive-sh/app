@@ -12,8 +12,27 @@ export function FullscreenPending(_props: { readonly address: string }) {
     const maybeDialog = dialog.getElement();
     if (Option.isSome(maybeDialog)) maybeDialog.value.showModal();
   }, [dialog]);
-  return <dialog ref={dialog.attach} aria-label="Loading workflow" onCancel={(event) => event.preventDefault()} style={{
-    position: "fixed", inset: 0, margin: 0, padding: 0, border: 0, width: "100%", maxWidth: "none", height: "100dvh", maxHeight: "none",
-    display: "grid", placeItems: "center", background: palette.background,
-  }}><Spinner color="color" /></dialog>;
+  return (
+    <dialog
+      ref={dialog.attach}
+      aria-label="Loading workflow"
+      onCancel={(event) => event.preventDefault()}
+      style={{
+        position: "fixed",
+        inset: 0,
+        margin: 0,
+        padding: 0,
+        border: 0,
+        width: "100%",
+        maxWidth: "none",
+        height: "100dvh",
+        maxHeight: "none",
+        display: "grid",
+        placeItems: "center",
+        background: palette.background,
+      }}
+    >
+      <Spinner color="color" />
+    </dialog>
+  );
 }

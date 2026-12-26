@@ -21,7 +21,9 @@ export function QrCode({ text, label }: { readonly text: string; readonly label:
     QRCode.toString(text, { type: "svg", margin: 1 }).then((svg) => {
       if (current) setUri(Option.some(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`));
     });
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   }, [text]);
   return Option.match(maybeUri, {
     onNone: () => <Spinner color="color" />,

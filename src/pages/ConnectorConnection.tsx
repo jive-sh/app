@@ -4,7 +4,15 @@ import { Linking } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
 import type { RequestedResource } from "../connectorResources";
-import { connectorApprovalUrl, connectorLabel, getConnectorInputs, readSignInReply, type ConnectorConnectDeclaration, type ConnectorSignInReply, type WaitingForConnector } from "../connectorSignIn";
+import {
+  connectorApprovalUrl,
+  connectorLabel,
+  getConnectorInputs,
+  readSignInReply,
+  type ConnectorConnectDeclaration,
+  type ConnectorSignInReply,
+  type WaitingForConnector,
+} from "../connectorSignIn";
 import { connectorSignIn } from "../organizationConnectorsData";
 import { onForeground } from "../foreground";
 import type { Organization } from "../session";
@@ -18,10 +26,7 @@ import { Spinner, YStack } from "../theme/tamagui";
 import { createTimer } from "../timer";
 import { ChoiceField } from "./ConnectorField";
 
-type State =
-  | { readonly status: "form" }
-  | { readonly status: "starting" }
-  | { readonly status: "waiting"; readonly request: WaitingForConnector };
+type State = { readonly status: "form" } | { readonly status: "starting" } | { readonly status: "waiting"; readonly request: WaitingForConnector };
 
 interface ConnectorSignInProps {
   readonly organization: Pick<Organization, "name" | "convexServer">;
@@ -48,7 +53,19 @@ function refusalText(reason: string, name: string): string {
   return reason.includes("couldn't start authorization") ? `Couldn’t start ${name} sign-in. Try again.` : "Not allowed";
 }
 
-export function ConnectorSignIn({ organization, mount, name, declaration, requested, fields, cancelLabel, onConnected, onProgress, onCancel, startAtOnce }: ConnectorSignInProps) {
+export function ConnectorSignIn({
+  organization,
+  mount,
+  name,
+  declaration,
+  requested,
+  fields,
+  cancelLabel,
+  onConnected,
+  onProgress,
+  onCancel,
+  startAtOnce,
+}: ConnectorSignInProps) {
   const [state, setState] = useState<State>({ status: "form" });
   const [values, setValues] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [copied, setCopied] = useState(false);
@@ -77,7 +94,11 @@ export function ConnectorSignIn({ organization, mount, name, declaration, reques
     }
   };
   const applyPoll = useEffectEvent((answer: unknown) => {
-    try { applyReply(readSignInReply(answer)); } catch (cause) { fail(failureOf(cause)); }
+    try {
+      applyReply(readSignInReply(answer));
+    } catch (cause) {
+      fail(failureOf(cause));
+    }
   });
   const expire = useEffectEvent(() => fail("Expired"));
 
@@ -109,8 +130,15 @@ export function ConnectorSignIn({ organization, mount, name, declaration, reques
     const wait = () => next.start(check, Math.max(0, Math.min(request.step.pollAfterMs, request.step.expiresAt - Date.now())));
     wait();
     const deadline = setTimeout(end, Math.max(0, request.step.expiresAt - Date.now()));
-    const stopForeground = onForeground(() => { check(); });
-    return () => { active = false; next.stop(); clearTimeout(deadline); stopForeground(); };
+    const stopForeground = onForeground(() => {
+      check();
+    });
+    return () => {
+      active = false;
+      next.stop();
+      clearTimeout(deadline);
+      stopForeground();
+    };
   }, [state, signIn]);
 
   const updateInput = (name: string, value: string) => {
@@ -119,55 +147,122 @@ export function ConnectorSignIn({ organization, mount, name, declaration, reques
   };
   const connect = async () => {
     const maybeInputs = getConnectorInputs(declaration.inputs, values);
-    if (Option.isNone(maybeInputs)) { setProblem(Option.some("Required")); return; }
+    if (Option.isNone(maybeInputs)) {
+      setProblem(Option.some("Required"));
+      return;
+    }
     setProblem(Option.none());
     setCopied(false);
     setState({ status: "starting" });
     onProgress(true);
-    try { applyReply(readSignInReply(await signIn.start({ inputs: maybeInputs.value, requested }))); } catch (cause) { fail(failureOf(cause)); }
+    try {
+      applyReply(readSignInReply(await signIn.start({ inputs: maybeInputs.value, requested })));
+    } catch (cause) {
+      fail(failureOf(cause));
+    }
   };
   const startWhenShown = useEffectEvent(() => {
     if (startAtOnce && declaration.inputs.length === 0) connect();
   });
-  useEffect(() => { startWhenShown(); }, []);
+  useEffect(() => {
+    startWhenShown();
+  }, []);
 
   const error = <RowProblem maybeProblem={maybeProblem} />;
-  const cancel = <SmallButton emphasis="secondary" onPress={onCancel}>{cancelLabel}</SmallButton>;
+  const cancel = (
+    <SmallButton emphasis="secondary" onPress={onCancel}>
+      {cancelLabel}
+    </SmallButton>
+  );
   const title = `Connect ${name}`;
-  if (state.status === "starting") return <><RowName>{title}</RowName><Spinner color="color" self="flex-start" /></>;
+  if (state.status === "starting")
+    return (
+      <>
+        <RowName>{title}</RowName>
+        <Spinner color="color" self="flex-start" />
+      </>
+    );
   if (state.status === "waiting") {
     const { step } = state.request;
     const maybeCode = step.kind === "device-code" && step.userCode !== "" ? Option.some(step.userCode) : Option.none();
     const succeed = () => setProblem(Option.none());
-    return <>
-      <RowName>{title}</RowName>
-      {drawSome(maybeCode, (code) => <YStack {...OUTLINE} rounded={RADIUS_CONTROL} borderStyle="dashed" borderColor="border-color" items="center" p="3">
-        <Value fontSize={24} letterSpacing={3}>{code}</Value>
-      </YStack>)}
-      <Actions>
-        <SmallButton emphasis="primary" onPress={() => {
-          Linking.openURL(connectorApprovalUrl(step)).then(succeed, () => setProblem(Option.some("Open failed")));
-        }}>{`Open ${name}`}</SmallButton>
-        {drawSome(maybeCode, (code) => <SmallButton emphasis="secondary" onPress={() => {
-          clipboard.write(code).then(() => { setCopied(true); succeed(); }, () => setProblem(Option.some("Copy failed")));
-        }}>{copied ? "Copied" : "Copy code"}</SmallButton>)}
-      </Actions>
-      <YStack gap="1"><Dim>Status</Dim><Value>Waiting for you to approve…</Value></YStack>
-      <Actions>{cancel}</Actions>
-      {error}
-    </>;
+    return (
+      <>
+        <RowName>{title}</RowName>
+        {drawSome(maybeCode, (code) => (
+          <YStack {...OUTLINE} rounded={RADIUS_CONTROL} borderStyle="dashed" borderColor="border-color" items="center" p="3">
+            <Value fontSize={24} letterSpacing={3}>
+              {code}
+            </Value>
+          </YStack>
+        ))}
+        <Actions>
+          <SmallButton
+            emphasis="primary"
+            onPress={() => {
+              Linking.openURL(connectorApprovalUrl(step)).then(succeed, () => setProblem(Option.some("Open failed")));
+            }}
+          >{`Open ${name}`}</SmallButton>
+          {drawSome(maybeCode, (code) => (
+            <SmallButton
+              emphasis="secondary"
+              onPress={() => {
+                clipboard.write(code).then(
+                  () => {
+                    setCopied(true);
+                    succeed();
+                  },
+                  () => setProblem(Option.some("Copy failed")),
+                );
+              }}
+            >
+              {copied ? "Copied" : "Copy code"}
+            </SmallButton>
+          ))}
+        </Actions>
+        <YStack gap="1">
+          <Dim>Status</Dim>
+          <Value>Waiting for you to approve…</Value>
+        </YStack>
+        <Actions>{cancel}</Actions>
+        {error}
+      </>
+    );
   }
-  return <>
-    {fields}
-    {declaration.inputs.map(({ name, input }) => {
-      const label = connectorLabel(name);
-      const maybeValue = Option.fromUndefinedOr(values.get(name));
-      return input._tag === "Choice" ? <ChoiceField key={name} name={label} value={Option.getOrElse(maybeValue, () => `Choose ${label.toLowerCase()}`)} maybeSelected={maybeValue}
-        options={input.options.map((option) => ({ key: option, label: option }))} onChoose={(value) => updateInput(name, value)} />
-        : <YStack key={name} gap="1"><Dim>{label}</Dim><TextField aria-label={label} value={Option.getOrElse(maybeValue, () => "")} onChangeText={(value: string) => updateInput(name, value)} /></YStack>;
-    })}
-    <Actions><SmallButton emphasis="primary" onPress={() => { connect(); }}>{title}</SmallButton>{cancel}</Actions>
-    {error}
-  </>;
+  return (
+    <>
+      {fields}
+      {declaration.inputs.map(({ name, input }) => {
+        const label = connectorLabel(name);
+        const maybeValue = Option.fromUndefinedOr(values.get(name));
+        return input._tag === "Choice" ? (
+          <ChoiceField
+            key={name}
+            name={label}
+            value={Option.getOrElse(maybeValue, () => `Choose ${label.toLowerCase()}`)}
+            maybeSelected={maybeValue}
+            options={input.options.map((option) => ({ key: option, label: option }))}
+            onChoose={(value) => updateInput(name, value)}
+          />
+        ) : (
+          <YStack key={name} gap="1">
+            <Dim>{label}</Dim>
+            <TextField aria-label={label} value={Option.getOrElse(maybeValue, () => "")} onChangeText={(value: string) => updateInput(name, value)} />
+          </YStack>
+        );
+      })}
+      <Actions>
+        <SmallButton
+          emphasis="primary"
+          onPress={() => {
+            connect();
+          }}
+        >
+          {title}
+        </SmallButton>
+        {cancel}
+      </Actions>
+      {error}
+    </>
+  );
 }
-

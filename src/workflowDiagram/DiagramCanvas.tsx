@@ -1,8 +1,15 @@
 import "@jive-sh/workflow-platform/dashboard/dashboard.css";
 import { activityOfGraph, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import {
-  graphDifferences, mountActivity, mountWorkflowInspection, workflowWords,
-  type ActivityData, type ActivityOptions, type ActivitySelection, type ActivityView, type WorkforceQueries,
+  graphDifferences,
+  mountActivity,
+  mountWorkflowInspection,
+  workflowWords,
+  type ActivityData,
+  type ActivityOptions,
+  type ActivitySelection,
+  type ActivityView,
+  type WorkforceQueries,
 } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { Array as Arr, Option } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
@@ -52,9 +59,9 @@ interface Child {
 
 /** What `trail` compares: the given versions at its start, and further in the same workflow of the other version. */
 function comparisonAt({ side, otherGraphs }: WorkflowComparison, name: string, graph: WorkflowGraph): Option.Option<WorkflowComparison> {
-  return Option.map(Option.fromUndefinedOr(otherGraphs[name]), (other) => side === "current"
-    ? { side, current: graph, proposed: other, otherGraphs }
-    : { side, current: other, proposed: graph, otherGraphs });
+  return Option.map(Option.fromUndefinedOr(otherGraphs[name]), (other) =>
+    side === "current" ? { side, current: graph, proposed: other, otherGraphs } : { side, current: other, proposed: graph, otherGraphs },
+  );
 }
 
 /** An organization routes child workflows by address. A signed-out review stays inside its published graphs. */
@@ -70,37 +77,80 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
   const scope = props.source.kind === "live" ? Option.match(props.maybeConnection, { onNone: () => "", onSome: ({ key }) => key }) : "";
   const isAtStart = trail.length === 0;
   const isNew = Option.exists(props.maybeCompare, ({ side, otherGraphs }) => side === "proposed" && !(name in otherGraphs));
-  const comparisonOf = (graph: WorkflowGraph) => isAtStart ? props.maybeCompare : Option.flatMap(props.maybeCompare, (compare) => comparisonAt(compare, name, graph));
+  const comparisonOf = (graph: WorkflowGraph) =>
+    isAtStart ? props.maybeCompare : Option.flatMap(props.maybeCompare, (compare) => comparisonAt(compare, name, graph));
 
-  const path = isAtStart ? <></> : <nav aria-label="Workflows shown" style={fullscreen ? { ...FULLSCREEN_PATH, colorScheme: props.dark ? "dark" : "light" } : { margin: "0 16px" }}>
-    <button type="button" onClick={() => setTrail(trail.slice(0, -1))}>Back to {workflowWords(Option.getOrElse(Arr.get(names, names.length - 2), () => props.workflow))}</button>
-    {" "}{names.map(workflowWords).join(" › ")}
-    {isNew && " · New workflow"}
-  </nav>;
+  const path = isAtStart ? (
+    <></>
+  ) : (
+    <nav aria-label="Workflows shown" style={fullscreen ? { ...FULLSCREEN_PATH, colorScheme: props.dark ? "dark" : "light" } : { margin: "0 16px" }}>
+      <button type="button" onClick={() => setTrail(trail.slice(0, -1))}>
+        Back to {workflowWords(Option.getOrElse(Arr.get(names, names.length - 2), () => props.workflow))}
+      </button>{" "}
+      {names.map(workflowWords).join(" › ")}
+      {isNew && " · New workflow"}
+    </nav>
+  );
 
-  return <>
-    {fullscreen ? <FullscreenOverlay overlay={overlay} path={<>{path}{props.path}</>} maybePanel={props.maybePanel} /> : path}
-    {Option.match(maybeGraph, {
-      onNone: () => <p>Sub-workflow unavailable</p>,
-      onSome: (graph) => <ActivityDiagram key={JSON.stringify([name, props.source.kind, scope])} {...props} graph={graph} maybeCompare={comparisonOf(graph)}
-        fullscreen={fullscreen} overlay={overlay} onFullscreenChange={async (open) => { setFullscreen(open); await props.onFullscreenChange(open); }}
-        onElement={(element) => props.onElement({ ...element, subSteps: trail.map((child) => child.step) })}
-        onNavigate={(child) => setTrail([...trail, child])} />,
-    })}
-  </>;
+  return (
+    <>
+      {fullscreen ? (
+        <FullscreenOverlay
+          overlay={overlay}
+          path={
+            <>
+              {path}
+              {props.path}
+            </>
+          }
+          maybePanel={props.maybePanel}
+        />
+      ) : (
+        path
+      )}
+      {Option.match(maybeGraph, {
+        onNone: () => <p>Sub-workflow unavailable</p>,
+        onSome: (graph) => (
+          <ActivityDiagram
+            key={JSON.stringify([name, props.source.kind, scope])}
+            {...props}
+            graph={graph}
+            maybeCompare={comparisonOf(graph)}
+            fullscreen={fullscreen}
+            overlay={overlay}
+            onFullscreenChange={async (open) => {
+              setFullscreen(open);
+              await props.onFullscreenChange(open);
+            }}
+            onElement={(element) => props.onElement({ ...element, subSteps: trail.map((child) => child.step) })}
+            onNavigate={(child) => setTrail([...trail, child])}
+          />
+        ),
+      })}
+    </>
+  );
 }
 
 /** At the foot of a fullscreen diagram, clear of its toolbar. */
 const FULLSCREEN_PATH: CSSProperties = {
-  position: "fixed", left: 0, right: 0, bottom: 0, padding: "12px 16px", borderTop: "1px solid GrayText", background: "Canvas", color: "CanvasText",
+  position: "fixed",
+  left: 0,
+  right: 0,
+  bottom: 0,
+  padding: "12px 16px",
+  borderTop: "1px solid GrayText",
+  background: "Canvas",
+  color: "CanvasText",
 };
 
-function ActivityDiagram(props: DiagramCanvasProps & {
-  readonly graph: WorkflowGraph;
-  readonly onNavigate: (child: Child) => void;
-  readonly fullscreen: boolean;
-  readonly overlay: HTMLElement;
-}) {
+function ActivityDiagram(
+  props: DiagramCanvasProps & {
+    readonly graph: WorkflowGraph;
+    readonly onNavigate: (child: Child) => void;
+    readonly fullscreen: boolean;
+    readonly overlay: HTMLElement;
+  },
+) {
   const host = useElementRef<HTMLDivElement>();
   const panel = useElementRef<HTMLDivElement>();
   const picker = useElementRef<HTMLSelectElement>();
@@ -121,10 +171,19 @@ function ActivityDiagram(props: DiagramCanvasProps & {
     if (Option.isNone(maybeElements)) return () => {};
     const { host: element, ...elements } = maybeElements.value;
     const { graph, maybeCompare, maybeConnection, maybeGetVisibleRange } = latest.current;
-    const compare = Option.match(maybeCompare, { onNone: () => ({}), onSome: (versions) => ({ compare: { differences: graphDifferences(versions), side: versions.side } }) });
-    const maybeClient = Option.map(Option.filter(maybeConnection, () => live), ({ open }) => open());
+    const compare = Option.match(maybeCompare, {
+      onNone: () => ({}),
+      onSome: (versions) => ({ compare: { differences: graphDifferences(versions), side: versions.side } }),
+    });
+    const maybeClient = Option.map(
+      Option.filter(maybeConnection, () => live),
+      ({ open }) => open(),
+    );
     const inspection = mountWorkflowInspection({
-      graph, dark, elements, ...compare,
+      graph,
+      dark,
+      elements,
+      ...compare,
       ...Option.match(maybeClient, { onNone: () => ({}), onSome: (client) => ({ client, queries: QUERIES }) }),
     });
     const onComment = (selection: ActivitySelection) => {
@@ -132,10 +191,12 @@ function ActivityDiagram(props: DiagramCanvasProps & {
       latest.current.onElement({ ...selection, subSteps: [] });
     };
     const onSelect = (selection: ActivitySelection) => {
-      const maybeStep = Arr.findFirst(graph.steps, (candidate) => Option.map(
-        Option.filter(Option.fromUndefinedOr(candidate.workflow), () => selection.key === `step:${candidate.id}`),
-        ({ name }) => ({ step: candidate.id, name }),
-      ));
+      const maybeStep = Arr.findFirst(graph.steps, (candidate) =>
+        Option.map(
+          Option.filter(Option.fromUndefinedOr(candidate.workflow), () => selection.key === `step:${candidate.id}`),
+          ({ name }) => ({ step: candidate.id, name }),
+        ),
+      );
       if (Option.isNone(maybeStep)) return onComment(selection);
       const child = maybeStep.value;
       Option.match(latest.current.maybeOnOpenSubWorkflow, { onNone: () => latest.current.onNavigate(child), onSome: (open) => open(child.step) });
@@ -143,19 +204,28 @@ function ActivityDiagram(props: DiagramCanvasProps & {
     const data: ActivityData = { workflow: activityOfGraph(graph), dark, onComment, onSelect, ...compare };
     renderedCounts.current = latest.current.commentCounts;
     const mounted = mountActivity({
-      ...data, element, fullscreen: latest.current.fullscreen, overlay: latest.current.overlay,
+      ...data,
+      element,
+      fullscreen: latest.current.fullscreen,
+      overlay: latest.current.overlay,
       ...Option.match(maybePanGroup, { onNone: () => ({}), onSome: (panGroup) => ({ panGroup }) }),
       ...Option.match(maybeGetVisibleRange, { onNone: () => ({}), onSome: (getVisibleRange) => ({ getVisibleRange }) }),
-      onFullscreenChange: async (open) => { await latest.current.onFullscreenChange(open); }, commentCounts: renderedCounts.current,
+      onFullscreenChange: async (open) => {
+        await latest.current.onFullscreenChange(open);
+      },
+      commentCounts: renderedCounts.current,
     });
     // The Expo WebView grows with its contents. Limit the canvas independently of that measurement.
     mounted.scroller.style.maxHeight = "min(640px, 75svh)";
     view.current = Option.some(mounted);
-    const maybeStop = Option.map(maybeClient, (client) => followActivity({
-      client, workflow: graph.name,
-      onSnapshot: (runtime) => mounted.update({ ...data, runtime, commentCounts: latest.current.commentCounts }),
-      onError: () => mounted.update({ ...data, commentCounts: latest.current.commentCounts }),
-    }));
+    const maybeStop = Option.map(maybeClient, (client) =>
+      followActivity({
+        client,
+        workflow: graph.name,
+        onSnapshot: (runtime) => mounted.update({ ...data, runtime, commentCounts: latest.current.commentCounts }),
+        onError: () => mounted.update({ ...data, commentCounts: latest.current.commentCounts }),
+      }),
+    );
     return () => {
       if (Option.isSome(maybeStop)) maybeStop.value();
       inspection.destroy();
@@ -170,10 +240,12 @@ function ActivityDiagram(props: DiagramCanvasProps & {
     renderedCounts.current = commentCounts;
     if (Option.isSome(view.current)) view.current.value.setCommentCounts(commentCounts);
   }, [commentCounts, view]);
-  return <>
-    <div ref={host.attach} className="jive-activity" style={{ minWidth: 0, width: "100%" }} />
-    <div ref={panel.attach} aria-live="polite" style={{ margin: "0 16px", overflowWrap: "anywhere" }} />
-    <select ref={picker.attach} aria-label="Figure" hidden={!live} style={{ alignSelf: "flex-start", margin: "0 16px", fontSize: 15, padding: "6px 8px" }} />
-    <div ref={pie.attach} style={{ padding: "0 16px" }} />
-  </>;
+  return (
+    <>
+      <div ref={host.attach} className="jive-activity" style={{ minWidth: 0, width: "100%" }} />
+      <div ref={panel.attach} aria-live="polite" style={{ margin: "0 16px", overflowWrap: "anywhere" }} />
+      <select ref={picker.attach} aria-label="Figure" hidden={!live} style={{ alignSelf: "flex-start", margin: "0 16px", fontSize: 15, padding: "6px 8px" }} />
+      <div ref={pie.attach} style={{ padding: "0 16px" }} />
+    </>
+  );
 }

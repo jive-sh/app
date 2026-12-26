@@ -6,7 +6,11 @@ import { PageViewportContext } from "../pages/Screen";
 import { useSetFullscreen } from "./fullscreen";
 
 /** In the app, a view that fills the page while its diagram is fullscreen. Back runs `onBack` and never leaves fullscreen. */
-export function useFullscreenFrame({ address, start, onBack }: {
+export function useFullscreenFrame({
+  address,
+  start,
+  onBack,
+}: {
   readonly address: string;
   /** Take over from the fullscreen diagram this one replaces. Read once. */
   readonly start: boolean;

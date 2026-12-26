@@ -22,10 +22,12 @@ export function createSessionRenewal(input: {
   readonly now: () => number;
 }) {
   let maybeLatest = Option.none<Attempt>();
-  const opened = (token: string) => { maybeLatest = Option.some({ token, startedAt: input.now(), maybePending: Option.none() }); };
+  const opened = (token: string) => {
+    maybeLatest = Option.some({ token, startedAt: input.now(), maybePending: Option.none() });
+  };
 
   async function renew(token: string, trigger: RenewalTrigger): Promise<void> {
-    if (!input.isVisible() || !await input.isCurrent(token) || !input.isVisible()) return;
+    if (!input.isVisible() || !(await input.isCurrent(token)) || !input.isVisible()) return;
     const now = input.now();
     const maybeEarlier = Option.filter(maybeLatest, (attempt) => attempt.token === token);
     if (Option.isSome(maybeEarlier)) {
@@ -34,17 +36,23 @@ export function createSessionRenewal(input: {
       if (trigger === "activity" && now < startedAt + RENEWAL_INTERVAL_MS) return;
     }
 
-    const pending = input.requestRenewal(token).then(Option.match({
-      onNone: () => input.end(token),
-      onSome: ({ sessionExpiresAt }) => input.storeExpiry(token, sessionExpiresAt),
-    }));
+    const pending = input.requestRenewal(token).then(
+      Option.match({
+        onNone: () => input.end(token),
+        onSome: ({ sessionExpiresAt }) => input.storeExpiry(token, sessionExpiresAt),
+      }),
+    );
     maybeLatest = Option.some({ token, startedAt: now, maybePending: Option.some(pending) });
     try {
       await pending;
     } catch (cause) {
       if (await input.isCurrent(token)) throw cause;
     } finally {
-      const isLatest = pipe(maybeLatest, Option.flatMap(({ maybePending }) => maybePending), Option.exists((latest) => latest === pending));
+      const isLatest = pipe(
+        maybeLatest,
+        Option.flatMap(({ maybePending }) => maybePending),
+        Option.exists((latest) => latest === pending),
+      );
       if (isLatest) maybeLatest = Option.some({ token, startedAt: now, maybePending: Option.none() });
     }
   }

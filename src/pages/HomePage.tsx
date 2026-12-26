@@ -1,6 +1,17 @@
 import { Option } from "effect";
 import { useEffect, useRef, useState } from "react";
-import { currentWorkflow, isAccountPlace, isCommunityPlace, usePlace, type AccountPlace, type CommunityPlace, type CurrentPlace, type OrganizationsPlace, type OrganizationTab, type Place } from "../place";
+import {
+  currentWorkflow,
+  isAccountPlace,
+  isCommunityPlace,
+  usePlace,
+  type AccountPlace,
+  type CommunityPlace,
+  type CurrentPlace,
+  type OrganizationsPlace,
+  type OrganizationTab,
+  type Place,
+} from "../place";
 import { type Account } from "../session";
 import { plainTab, TabStrip } from "../theme/TabStrip";
 import { KeychainPage } from "./KeychainPage";
@@ -14,16 +25,20 @@ import type { ConnectorSelection } from "./OrganizationConnectors";
 import { Page, PageUnder } from "./Screen";
 import type { Content } from "../theme/content";
 
-
 interface HomeProps {
   readonly account: Account;
   readonly onLogOut: () => void;
 }
 
-export const HomePage = (props: HomeProps) => Option.match(usePlace(props.account), {
-  onNone: () => <Page><Spinner color="color" /></Page>,
-  onSome: (current) => <HomeTabs {...props} {...current} />,
-});
+export const HomePage = (props: HomeProps) =>
+  Option.match(usePlace(props.account), {
+    onNone: () => (
+      <Page>
+        <Spinner color="color" />
+      </Page>
+    ),
+    onSome: (current) => <HomeTabs {...props} {...current} />,
+  });
 
 function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & CurrentPlace) {
   const accountPlace = isAccountPlace(place);
@@ -50,24 +65,53 @@ function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & Curren
     const maybeWorkflow = tab === "workflows" ? Option.fromUndefinedOr(workflowSelections.current.get(name)) : Option.none();
     go({ page: "organization", name, tab, maybeWorkflow: Option.map(maybeWorkflow, currentWorkflow) });
   };
-  const rememberConnector = (name: string, selection: ConnectorSelection) =>
-    setConnectorSelections((previous) => new Map(previous).set(name, selection));
+  const rememberConnector = (name: string, selection: ConnectorSelection) => setConnectorSelections((previous) => new Map(previous).set(name, selection));
   const sections = (
     <TabStrip
       label="Sections"
       first
       compact={false}
       tabs={[
-        plainTab({ key: "account", label: "Account", selected: accountPlace, onPress: () => { if (!accountPlace) go(lastPlace.current.account); } }),
-        plainTab({ key: "organizations", label: "Organizations", selected: !accountPlace && !communityPlace,
-          onPress: () => { if (accountPlace || communityPlace) go(lastPlace.current.organizations); } }),
-        plainTab({ key: "community", label: "Community", selected: communityPlace, onPress: () => { if (!communityPlace) go(lastPlace.current.community); } }),
+        plainTab({
+          key: "account",
+          label: "Account",
+          selected: accountPlace,
+          onPress: () => {
+            if (!accountPlace) go(lastPlace.current.account);
+          },
+        }),
+        plainTab({
+          key: "organizations",
+          label: "Organizations",
+          selected: !accountPlace && !communityPlace,
+          onPress: () => {
+            if (accountPlace || communityPlace) go(lastPlace.current.organizations);
+          },
+        }),
+        plainTab({
+          key: "community",
+          label: "Community",
+          selected: communityPlace,
+          onPress: () => {
+            if (!communityPlace) go(lastPlace.current.community);
+          },
+        }),
       ]}
     />
   );
   if (communityPlace) return <CommunityHome place={place} go={go} sections={sections} />;
-  if (!accountPlace) return <OrganizationsHome place={place} restored={restored} go={go} openOrganization={openOrganization} sections={sections}
-    connectorSelections={connectorSelections} onConnectorSelectionChange={rememberConnector} />;
+  if (!accountPlace)
+    return (
+      <OrganizationsHome
+        place={place}
+        restored={restored}
+        go={go}
+        openOrganization={openOrganization}
+        sections={sections}
+        connectorSelections={connectorSelections}
+        onConnectorSelectionChange={rememberConnector}
+      />
+    );
   const header = (
     <YStack>
       {sections}
@@ -87,16 +131,29 @@ function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & Curren
 
   return (
     <PageUnder maybeHeader={Option.some(header)} keepDiagramInPlace={false}>
-      {place.page === "linkedDevices" ? <SessionsPage onLogOut={onLogOut} />
-        : place.page === "keychain" ? <KeychainPage />
-          : place.page === "profile" ? <ProfilePage account={account} />
-            : <PreferencesPage />}
+      {place.page === "linkedDevices" ? (
+        <SessionsPage onLogOut={onLogOut} />
+      ) : place.page === "keychain" ? (
+        <KeychainPage />
+      ) : place.page === "profile" ? (
+        <ProfilePage account={account} />
+      ) : (
+        <PreferencesPage />
+      )}
     </PageUnder>
   );
 }
 
 /** Leaving Organizations discards its snapshot. Reopening the section reads the current memberships. */
-function OrganizationsHome({ place, restored, go, openOrganization, sections, connectorSelections, onConnectorSelectionChange }: {
+function OrganizationsHome({
+  place,
+  restored,
+  go,
+  openOrganization,
+  sections,
+  connectorSelections,
+  onConnectorSelectionChange,
+}: {
   readonly place: OrganizationsPlace;
   readonly restored: boolean;
   readonly go: (place: Place) => void;
@@ -108,11 +165,18 @@ function OrganizationsHome({ place, restored, go, openOrganization, sections, co
   const organizations = useOrganizations({ go });
   const { state } = organizations;
   useEffect(() => {
-    if (restored && place.page === "organization" && state.status === "shown" &&
-      !state.organizations.some(({ name }) => name === place.name)) go({ page: "organizations" });
+    if (restored && place.page === "organization" && state.status === "shown" && !state.organizations.some(({ name }) => name === place.name))
+      go({ page: "organizations" });
   }, [restored, place, state, go]);
   return (
-    <OrganizationsPage place={place} go={go} openOrganization={openOrganization} organizations={organizations} sections={sections}
-      connectorSelections={connectorSelections} onConnectorSelectionChange={onConnectorSelectionChange} />
+    <OrganizationsPage
+      place={place}
+      go={go}
+      openOrganization={openOrganization}
+      organizations={organizations}
+      sections={sections}
+      connectorSelections={connectorSelections}
+      onConnectorSelectionChange={onConnectorSelectionChange}
+    />
   );
 }

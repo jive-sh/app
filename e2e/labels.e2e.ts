@@ -23,7 +23,11 @@ async function auditText(page: Page, label: string) {
     const { all } = window.inPage;
     const labels: string[] = [];
     /** Every text of the page with the element that holds it. */
-    const texts = all(Element, "*").flatMap((parent) => Array.from(parent.childNodes).filter((child) => child instanceof Text).map((node) => ({ node, parent, text: node.data.trim() })));
+    const texts = all(Element, "*").flatMap((parent) =>
+      Array.from(parent.childNodes)
+        .filter((child) => child instanceof Text)
+        .map((node) => ({ node, parent, text: node.data.trim() })),
+    );
     for (const { node, parent, text } of texts) {
       if (text === "" || parent.matches(":is(script, style, [hidden], [aria-hidden=true]), :is(script, style, [hidden], [aria-hidden=true]) *")) continue;
       if (getComputedStyle(parent).visibility !== "visible") continue;
@@ -58,116 +62,192 @@ async function auditText(page: Page, label: string) {
   expect(cropped, label).toEqual([]);
 }
 
-test.each(widths)("every screen fits its labels at %i px", async (width) => {
-  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const { origin } = yield* serveWebsite();
-    const engine = process.env.JIVE_LABEL_WEBKIT === "1" ? webkit : chromium;
-    const browser = yield* Effect.acquireRelease(inBrowser("launch the browser", () => engine.launch({ headless: true })),
-      (browser) => Effect.promise(() => browser.close()));
+test.each(widths)(
+  "every screen fits its labels at %i px",
+  async (width) => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { origin } = yield* serveWebsite();
+          const engine = process.env.JIVE_LABEL_WEBKIT === "1" ? webkit : chromium;
+          const browser = yield* Effect.acquireRelease(
+            inBrowser("launch the browser", () => engine.launch({ headless: true })),
+            (browser) => Effect.promise(() => browser.close()),
+          );
 
-    yield* inBrowser("read the text on all app screens with a phone viewport", async () => {
-      const context = await browser.newContext({ ...devices["iPhone 15"], viewport: { width, height: 915 }, deviceScaleFactor: 1 });
-      const page = await context.newPage();
-      await page.addInitScript({ content: `${await pageTools()}\nwindow.inPage.installFixtureSocket(${JSON.stringify({ origin: convexUrl })});` });
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      mkdirSync(".e2e/layout", { recursive: true });
-      let tabStyle = "flat";
-      let offline = false;
-      const device = { deviceId: "browser", name: "This browser", kind: "browser", thisDevice: true, signedIn: true, activeNow: true, lastActiveAt: now, sessionStartedAt: now, sessionAdmin: true };
-      const repository = { owner: "jive-sh", name: "sample-repository" };
-      const capture = async (label: string) => {
-        await page.screenshot({ path: ".e2e/layout/labels-" + engine.name() + "-" + width + "-" + tabStyle + "-" + label + ".png", fullPage: true });
-        await auditText(page, label + " at " + width + " px");
-      };
-      const text = (label: string) => page.getByText(label, { exact: true }).first();
-      const button = (label: string) => page.getByRole("button", { name: label, exact: true });
+          yield* inBrowser("read the text on all app screens with a phone viewport", async () => {
+            const context = await browser.newContext({ ...devices["iPhone 15"], viewport: { width, height: 915 }, deviceScaleFactor: 1 });
+            const page = await context.newPage();
+            await page.addInitScript({ content: `${await pageTools()}\nwindow.inPage.installFixtureSocket(${JSON.stringify({ origin: convexUrl })});` });
+            const errors: string[] = [];
+            page.on("pageerror", (error) => errors.push(error.message));
+            mkdirSync(".e2e/layout", { recursive: true });
+            let tabStyle = "flat";
+            let offline = false;
+            const device = {
+              deviceId: "browser",
+              name: "This browser",
+              kind: "browser",
+              thisDevice: true,
+              signedIn: true,
+              activeNow: true,
+              lastActiveAt: now,
+              sessionStartedAt: now,
+              sessionAdmin: true,
+            };
+            const repository = { owner: "jive-sh", name: "sample-repository" };
+            const capture = async (label: string) => {
+              await page.screenshot({ path: ".e2e/layout/labels-" + engine.name() + "-" + width + "-" + tabStyle + "-" + label + ".png", fullPage: true });
+              await auditText(page, label + " at " + width + " px");
+            };
+            const text = (label: string) => page.getByText(label, { exact: true }).first();
+            const button = (label: string) => page.getByRole("button", { name: label, exact: true });
 
-      await playServers(page, { origin, answer: async ({ name: called, args }) => {
-        if (offline && called === "accounts:me") return UNREACHABLE;
-        const answers: Record<string, unknown> = {
-          "sessions:renew": { username: "test-account", sessionExpiresAt: now + 120_000 },
-          "accounts:me": { username: "test-account", createdAt: 0, passkeys: [] },
-          "accounts:gitIdentity": { gitUsername: "git-username-for-testing", gitEmail: "longer-username-with-hyphens@example.org" },
-          "accounts:preferences": { tabStyle, appearance: "dark", theme: "slate" },
-          "linkedDevices:list": { activeWithinMs: 300_000, devices: [device, { ...device, thisDevice: false, deviceId: "other", name: "A device with a longer name", kind: "computer", trusted: true, activeNow: false }] },
-          "linkedDevices:history": [{ at: now, event: "request", outcome: "approved", programs: [["jive login"]], approvedBy: { deviceId: "browser", name: "This browser" } }],
-          "keychain:list": { sshPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestingKeyTextForLabelLayout example", passkeys: [passkey, { ...passkey, passkeyId: "second", name: "A second passkey", usedByThisDevice: false }] },
-          "organizations:list": [{ name: organization, codeRepositories: [repository], convexServer: { hosting: "managed", url: convexUrl } }],
-          "organizations:accessToken": { token: "fixture-org-access", expiresAt: now + 120_000 },
-          "connectors:groups": fixtureGitHubGroup({ maybeConnected: Option.some({ account: "test-account", repositories: ["jive-sh/sample-repository"] }), owner: true }),
-          "packageIndex:list": args.kind === "workflow" ? [{ name: workflow, kind: "workflow", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + workflow }] : publicIndex(args.kind),
-          "connections:connectable": { organizations: [organization] },
-          "workflowView:list": [{ name: "An installed workflow", usesAgents: false, usesCode: true, registered: ABSENT }],
-          "workflowView:workflowPause": false,
-          "workflowView:spendingLimit": ABSENT,
-          "organizations:billingSnapshot": { hosting: "managed", usage: { status: "measured", complete: true, monthEndsAt: now, lines: [{ label: "Query and mutation compute", unit: "GB-hours", value: 123456 }, { label: "Data egress", unit: "GB", value: 0 }], prices: { plan: "Professional", readOn: "2026-12-02", url: "https://www.convex.dev/pricing" } } },
-          "organizationMemberships:list": { role: "owner", users: [{ username: "test-account", role: "owner", you: true }, { username: longMember, role: "member", you: false }] },
-          "workflows:list": [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }],
-          "feedback:listPosts": { page: [], isDone: true, continueCursor: "" },
-          "signInRequests:describe": args.requestId === "expired" ? ABSENT : { status: "pending", expiresAt: now + 60_000, callers: [{ programs: ["jive login"] }], machine: { name: "Layout laptop", keyName: "fixture-machine-key", trusted: false } },
-          "signInRequests:refuse": ABSENT,
-        };
-        return called in answers ? answers[called] : UNREACHABLE;
-      } });
+            await playServers(page, {
+              origin,
+              answer: async ({ name: called, args }) => {
+                if (offline && called === "accounts:me") return UNREACHABLE;
+                const answers: Record<string, unknown> = {
+                  "sessions:renew": { username: "test-account", sessionExpiresAt: now + 120_000 },
+                  "accounts:me": { username: "test-account", createdAt: 0, passkeys: [] },
+                  "accounts:gitIdentity": { gitUsername: "git-username-for-testing", gitEmail: "longer-username-with-hyphens@example.org" },
+                  "accounts:preferences": { tabStyle, appearance: "dark", theme: "slate" },
+                  "linkedDevices:list": {
+                    activeWithinMs: 300_000,
+                    devices: [
+                      device,
+                      {
+                        ...device,
+                        thisDevice: false,
+                        deviceId: "other",
+                        name: "A device with a longer name",
+                        kind: "computer",
+                        trusted: true,
+                        activeNow: false,
+                      },
+                    ],
+                  },
+                  "linkedDevices:history": [
+                    { at: now, event: "request", outcome: "approved", programs: [["jive login"]], approvedBy: { deviceId: "browser", name: "This browser" } },
+                  ],
+                  "keychain:list": {
+                    sshPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestingKeyTextForLabelLayout example",
+                    passkeys: [passkey, { ...passkey, passkeyId: "second", name: "A second passkey", usedByThisDevice: false }],
+                  },
+                  "organizations:list": [{ name: organization, codeRepositories: [repository], convexServer: { hosting: "managed", url: convexUrl } }],
+                  "organizations:accessToken": { token: "fixture-org-access", expiresAt: now + 120_000 },
+                  "connectors:groups": fixtureGitHubGroup({
+                    maybeConnected: Option.some({ account: "test-account", repositories: ["jive-sh/sample-repository"] }),
+                    owner: true,
+                  }),
+                  "packageIndex:list":
+                    args.kind === "workflow"
+                      ? [{ name: workflow, kind: "workflow", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + workflow }]
+                      : publicIndex(args.kind),
+                  "connections:connectable": { organizations: [organization] },
+                  "workflowView:list": [{ name: "An installed workflow", usesAgents: false, usesCode: true, registered: ABSENT }],
+                  "workflowView:workflowPause": false,
+                  "workflowView:spendingLimit": ABSENT,
+                  "organizations:billingSnapshot": {
+                    hosting: "managed",
+                    usage: {
+                      status: "measured",
+                      complete: true,
+                      monthEndsAt: now,
+                      lines: [
+                        { label: "Query and mutation compute", unit: "GB-hours", value: 123456 },
+                        { label: "Data egress", unit: "GB", value: 0 },
+                      ],
+                      prices: { plan: "Professional", readOn: "2026-12-02", url: "https://www.convex.dev/pricing" },
+                    },
+                  },
+                  "organizationMemberships:list": {
+                    role: "owner",
+                    users: [
+                      { username: "test-account", role: "owner", you: true },
+                      { username: longMember, role: "member", you: false },
+                    ],
+                  },
+                  "workflows:list": [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }],
+                  "feedback:listPosts": { page: [], isDone: true, continueCursor: "" },
+                  "signInRequests:describe":
+                    args.requestId === "expired"
+                      ? ABSENT
+                      : {
+                          status: "pending",
+                          expiresAt: now + 60_000,
+                          callers: [{ programs: ["jive login"] }],
+                          machine: { name: "Layout laptop", keyName: "fixture-machine-key", trusted: false },
+                        },
+                  "signInRequests:refuse": ABSENT,
+                };
+                return called in answers ? answers[called] : UNREACHABLE;
+              },
+            });
 
-      await page.goto(origin);
-      await button("Create an account").waitFor();
-      await button("Sign in").waitFor();
-      await capture("signed-out");
-      await page.goto(origin + requestPath + "&approval=layout-fixture");
-      await button("Approve").waitFor();
-      await capture("requester");
-      await page.evaluate(() => sessionStorage.setItem("jive.session.token", "label-layout-fixture"));
-      const orgPath = "/organizations?name=" + organization;
-      const pages = [
-        { path: "/", shown: "This device", label: "sessions" },
-        { path: "/keychain", shown: "Add a passkey", label: "keychain" },
-        { path: "/preferences", shown: "Appearance", label: "preferences" },
-        { path: "/profile", shown: "Git email", label: "profile" },
-        { path: orgPath, shown: "Disconnect", label: "connectors" },
-        { path: orgPath + "&tab=workflows", shown: "An installed workflow", label: "workflows" },
-        { path: orgPath + "&tab=billing", shown: "Query and mutation compute", label: "billing" },
-        { path: orgPath + "&tab=users", shown: "Add", label: "users" },
-        { path: "/organizations/new", shown: "Create", label: "new-organization" },
-        { path: "/community", shown: workflow, label: "community" },
-        { path: "/community/feedback", shown: "New post", label: "feedback" },
-        { path: requestPath, shown: "Refuse", label: "approval" },
-        { path: "/login?request=expired", shown: "Expired", label: "expired" },
-      ];
-      for (const style of ["flat", "boxed"]) {
-        tabStyle = style;
-        for (const { path, shown, label } of pages) {
-          await page.goto(origin + path);
-          if (label === "connectors") await chooseGitHub(page);
-          await text(shown).waitFor();
-          await capture(label);
-          if (label === "keychain") {
-            await button("Add a passkey").screenshot({ path: ".e2e/layout/labels-" + engine.name() + "-" + width + "-" + style + "-add-a-passkey.png" });
-            await button("Rename Google Password Manager").click();
-            await page.getByRole("textbox", { name: "Name for Google Password Manager" }).waitFor();
-            await capture("rename-passkey");
-          } else if (label === "new-organization") {
-            await page.getByRole("radio", { name: "Self-hosted" }).click();
-            await text("Server address").waitFor();
-            await capture("self-hosted-organization");
-          } else if (label === "approval") {
-            await page.getByRole("checkbox", { name: "Trust this machine" }).click();
-            await page.getByRole("textbox", { name: "Nickname" }).waitFor();
-            await capture("trust-machine");
-          }
-        }
-      }
+            await page.goto(origin);
+            await button("Create an account").waitFor();
+            await button("Sign in").waitFor();
+            await capture("signed-out");
+            await page.goto(origin + requestPath + "&approval=layout-fixture");
+            await button("Approve").waitFor();
+            await capture("requester");
+            await page.evaluate(() => sessionStorage.setItem("jive.session.token", "label-layout-fixture"));
+            const orgPath = "/organizations?name=" + organization;
+            const pages = [
+              { path: "/", shown: "This device", label: "sessions" },
+              { path: "/keychain", shown: "Add a passkey", label: "keychain" },
+              { path: "/preferences", shown: "Appearance", label: "preferences" },
+              { path: "/profile", shown: "Git email", label: "profile" },
+              { path: orgPath, shown: "Disconnect", label: "connectors" },
+              { path: orgPath + "&tab=workflows", shown: "An installed workflow", label: "workflows" },
+              { path: orgPath + "&tab=billing", shown: "Query and mutation compute", label: "billing" },
+              { path: orgPath + "&tab=users", shown: "Add", label: "users" },
+              { path: "/organizations/new", shown: "Create", label: "new-organization" },
+              { path: "/community", shown: workflow, label: "community" },
+              { path: "/community/feedback", shown: "New post", label: "feedback" },
+              { path: requestPath, shown: "Refuse", label: "approval" },
+              { path: "/login?request=expired", shown: "Expired", label: "expired" },
+            ];
+            for (const style of ["flat", "boxed"]) {
+              tabStyle = style;
+              for (const { path, shown, label } of pages) {
+                await page.goto(origin + path);
+                if (label === "connectors") await chooseGitHub(page);
+                await text(shown).waitFor();
+                await capture(label);
+                if (label === "keychain") {
+                  await button("Add a passkey").screenshot({ path: ".e2e/layout/labels-" + engine.name() + "-" + width + "-" + style + "-add-a-passkey.png" });
+                  await button("Rename Google Password Manager").click();
+                  await page.getByRole("textbox", { name: "Name for Google Password Manager" }).waitFor();
+                  await capture("rename-passkey");
+                } else if (label === "new-organization") {
+                  await page.getByRole("radio", { name: "Self-hosted" }).click();
+                  await text("Server address").waitFor();
+                  await capture("self-hosted-organization");
+                } else if (label === "approval") {
+                  await page.getByRole("checkbox", { name: "Trust this machine" }).click();
+                  await page.getByRole("textbox", { name: "Nickname" }).waitFor();
+                  await capture("trust-machine");
+                }
+              }
+            }
 
-      offline = true;
-      await page.goto(origin + "/keychain");
-      // Offline, a launch opens on what the last one saved. With nothing saved there is only Retry.
-      await button("Add a passkey").waitFor();
-      await page.evaluate(() => { for (const key of Object.keys(sessionStorage)) if (key.startsWith("live-data/")) sessionStorage.removeItem(key); });
-      await page.goto(origin + "/keychain");
-      await button("Retry").waitFor();
-      await capture("retry");
-      expect(errors).toEqual([]);
-    });
-  })));
-}, 95_000);
+            offline = true;
+            await page.goto(origin + "/keychain");
+            // Offline, a launch opens on what the last one saved. With nothing saved there is only Retry.
+            await button("Add a passkey").waitFor();
+            await page.evaluate(() => {
+              for (const key of Object.keys(sessionStorage)) if (key.startsWith("live-data/")) sessionStorage.removeItem(key);
+            });
+            await page.goto(origin + "/keychain");
+            await button("Retry").waitFor();
+            await capture("retry");
+            expect(errors).toEqual([]);
+          });
+        }),
+      ),
+    );
+  },
+  95_000,
+);

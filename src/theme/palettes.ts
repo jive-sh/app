@@ -286,12 +286,36 @@ export interface Shape {
 
 /** The themes a person chooses from in Preferences, by name. */
 export const LOOKS = {
-  ink: { label: "Ink", palettes: INK, shape: { "radius-control": 8, "radius-small": 4, "weight-text": "400", "weight-strong": "700", family: "system", "border-width": 1 } },
-  slate: { label: "Slate", palettes: SLATE, shape: { "radius-control": 12, "radius-small": 6, "weight-text": "400", "weight-strong": "600", family: "system", "border-width": 1 } },
-  paper: { label: "Paper", palettes: PAPER, shape: { "radius-control": 2, "radius-small": 2, "weight-text": "400", "weight-strong": "700", family: "serif", "border-width": 1 } },
-  terminal: { label: "Terminal", palettes: TERMINAL, shape: { "radius-control": 0, "radius-small": 0, "weight-text": "400", "weight-strong": "700", family: "monospace", "border-width": 1 } },
-  bloom: { label: "Bloom", palettes: BLOOM, shape: { "radius-control": 20, "radius-small": 12, "weight-text": "500", "weight-strong": "800", family: "system", "border-width": 1 } },
-  bold: { label: "Bold", palettes: BOLD, shape: { "radius-control": 4, "radius-small": 0, "weight-text": "500", "weight-strong": "900", family: "system", "border-width": 2 } },
+  ink: {
+    label: "Ink",
+    palettes: INK,
+    shape: { "radius-control": 8, "radius-small": 4, "weight-text": "400", "weight-strong": "700", family: "system", "border-width": 1 },
+  },
+  slate: {
+    label: "Slate",
+    palettes: SLATE,
+    shape: { "radius-control": 12, "radius-small": 6, "weight-text": "400", "weight-strong": "600", family: "system", "border-width": 1 },
+  },
+  paper: {
+    label: "Paper",
+    palettes: PAPER,
+    shape: { "radius-control": 2, "radius-small": 2, "weight-text": "400", "weight-strong": "700", family: "serif", "border-width": 1 },
+  },
+  terminal: {
+    label: "Terminal",
+    palettes: TERMINAL,
+    shape: { "radius-control": 0, "radius-small": 0, "weight-text": "400", "weight-strong": "700", family: "monospace", "border-width": 1 },
+  },
+  bloom: {
+    label: "Bloom",
+    palettes: BLOOM,
+    shape: { "radius-control": 20, "radius-small": 12, "weight-text": "500", "weight-strong": "800", family: "system", "border-width": 1 },
+  },
+  bold: {
+    label: "Bold",
+    palettes: BOLD,
+    shape: { "radius-control": 4, "radius-small": 0, "weight-text": "500", "weight-strong": "900", family: "system", "border-width": 2 },
+  },
 } as const satisfies Readonly<Record<string, { readonly label: string; readonly palettes: Readonly<Record<Scheme, Palette>>; readonly shape: Shape }>>;
 
 export { LOOK_NAMES } from "../preferences";

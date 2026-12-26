@@ -4,14 +4,15 @@ import { Platform } from "react-native";
 import { PageViewportContext } from "../pages/Screen";
 
 /** Where something drawn over a fullscreen diagram is placed from: the browser's window, or the diagram's own frame in the app. */
-export const OVER_DIAGRAM = { position: Platform.OS === "web" ? "fixed" as const : "absolute" as const, zIndex: 20 };
+export const OVER_DIAGRAM = { position: Platform.OS === "web" ? ("fixed" as const) : ("absolute" as const), zIndex: 20 };
 
 /** The page's fullscreen diagram, if any. It outlasts the diagram, so the one that replaces it can start in fullscreen. */
 export const useFullscreenDiagram = () => Option.flatMap(useContext(PageViewportContext), ({ maybeFullscreen }) => maybeFullscreen);
 
 const outsideAPage = () => {};
 /** Tells the page which diagram fills it. The same function each time, so an effect may depend on it. */
-export const useSetFullscreen = () => Option.match(useContext(PageViewportContext), { onNone: () => outsideAPage, onSome: ({ setFullscreen }) => setFullscreen });
+export const useSetFullscreen = () =>
+  Option.match(useContext(PageViewportContext), { onNone: () => outsideAPage, onSome: ({ setFullscreen }) => setFullscreen });
 
 /** Ends fullscreen when there is no diagram left to show, and the page's own controls are needed again. */
 export function useEndFullscreen({ unavailable }: { readonly unavailable: boolean }): void {

@@ -5,4 +5,7 @@ import { Option } from "effect";
  * asks before its window has insets, which happens on some cold starts; Android's own resources always know the height.
  */
 export const topInset = ({ maybeFromWindow, fromResources }: { readonly maybeFromWindow: Option.Option<number>; readonly fromResources: number }): number =>
-  Option.getOrElse(Option.filter(maybeFromWindow, (height) => height > 0), () => fromResources);
+  Option.getOrElse(
+    Option.filter(maybeFromWindow, (height) => height > 0),
+    () => fromResources,
+  );

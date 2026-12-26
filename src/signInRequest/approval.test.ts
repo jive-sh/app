@@ -13,7 +13,11 @@ test.each([
   // The server trims the name and falls back to the operating system's name, so the page sends the field as typed.
   { name: "trusted with an empty name", maybeTrustedMachineName: Option.some(""), trust: { trustedMachineName: "" } },
 ])("a ceremony approving a request, $name, sends exactly those arguments", ({ maybeTrustedMachineName, trust }) => {
-  expect<unknown>(approvalArgumentsOf({ ...direct, maybeTrustedMachineName })).toStrictEqual({ signInRequestId: "k57abc", approvalLinkSecret: "fixture-secret", ...trust });
+  expect<unknown>(approvalArgumentsOf({ ...direct, maybeTrustedMachineName })).toStrictEqual({
+    signInRequestId: "k57abc",
+    approvalLinkSecret: "fixture-secret",
+    ...trust,
+  });
   expect<unknown>(trustArgumentsOf({ requestId, maybeTrustedMachineName })).toStrictEqual(trust);
 });
 

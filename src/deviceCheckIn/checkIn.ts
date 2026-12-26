@@ -106,7 +106,12 @@ export function createCheckIns(input: {
     },
     async settled() {
       if (Option.isNone(maybeMaking)) return;
-      await Promise.race([maybeMaking.value, new Promise<void>((resolve) => { setTimeout(resolve, WAIT_AT_MOST_MS); })]);
+      await Promise.race([
+        maybeMaking.value,
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, WAIT_AT_MOST_MS);
+        }),
+      ]);
     },
   };
 }

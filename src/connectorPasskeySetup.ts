@@ -81,19 +81,13 @@ export type MarkPasskeyVerifiedResult =
       readonly reason: string;
     };
 
-export const markPasskeyVerifiedRef = makeFunctionReference<
-  "mutation",
-  { connectionId: string },
-  MarkPasskeyVerifiedResult
->("connectors:markPasskeyVerified");
+export const markPasskeyVerifiedRef = makeFunctionReference<"mutation", { connectionId: string }, MarkPasskeyVerifiedResult>("connectors:markPasskeyVerified");
 
 export type CompleteSetupStepResult = { readonly status: "completed" } | { readonly status: "refused"; readonly reason: string };
 
-export const completeSetupStepRef = makeFunctionReference<
-  "action",
-  { connectionId: string; step: string },
-  CompleteSetupStepResult
->("connectors:completeSetupStep");
+export const completeSetupStepRef = makeFunctionReference<"action", { connectionId: string; step: string }, CompleteSetupStepResult>(
+  "connectors:completeSetupStep",
+);
 
 const VALID_RP_ID = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 
@@ -103,46 +97,58 @@ const DELETE = 127;
 const isControl = (character: string): boolean => character.charCodeAt(0) <= LAST_CONTROL || character.charCodeAt(0) === DELETE;
 
 /** An `https:` address written cleanly, with no user in it. None for any other text. */
-const getCleanUrl = (text: string): Option.Option<URL> => pipe(
-  text,
-  Option.liftPredicate((address) => address !== "" && address.trim() === address && !Array.from(address).some(isControl)),
-  Option.flatMap(Option.liftThrowable((address) => new URL(address))),
-  Option.filter((url) => url.protocol === "https:" && url.username === "" && url.password === ""),
-);
+const getCleanUrl = (text: string): Option.Option<URL> =>
+  pipe(
+    text,
+    Option.liftPredicate((address) => address !== "" && address.trim() === address && !Array.from(address).some(isControl)),
+    Option.flatMap(Option.liftThrowable((address) => new URL(address))),
+    Option.filter((url) => url.protocol === "https:" && url.username === "" && url.password === ""),
+  );
 
 /**
  * A connector's 2FA setup deep link: an `https:` URL with no embedded credentials or non-default port whose origin
  * matches `https://${rpId}` exactly. None for any other, which is never opened.
  */
-export const getPasskeySetupUrl = ({ rpId, maybeSetupUrl }: Pick<PasskeySetup, "rpId" | "maybeSetupUrl">): Option.Option<string> => pipe(
-  maybeSetupUrl,
-  Option.filter(() => VALID_RP_ID.test(rpId)),
-  Option.flatMap(getCleanUrl),
-  Option.filter((url) => url.origin === `https://${rpId.toLowerCase()}` && url.port === ""),
-  Option.map((url) => url.href),
-);
+export const getPasskeySetupUrl = ({ rpId, maybeSetupUrl }: Pick<PasskeySetup, "rpId" | "maybeSetupUrl">): Option.Option<string> =>
+  pipe(
+    maybeSetupUrl,
+    Option.filter(() => VALID_RP_ID.test(rpId)),
+    Option.flatMap(getCleanUrl),
+    Option.filter((url) => url.origin === `https://${rpId.toLowerCase()}` && url.port === ""),
+    Option.map((url) => url.href),
+  );
 
 /** The Android app's address from `/install-links.json`. None for anything but a clean `https:` URL. */
-export const getAndroidInstallUrl = (raw: unknown): Option.Option<string> => pipe(
-  raw,
-  Option.liftPredicate(Predicate.isString),
-  Option.flatMap(getCleanUrl),
-  Option.map((url) => url.href),
-);
+export const getAndroidInstallUrl = (raw: unknown): Option.Option<string> =>
+  pipe(
+    raw,
+    Option.liftPredicate(Predicate.isString),
+    Option.flatMap(getCleanUrl),
+    Option.map((url) => url.href),
+  );
 
 /** An older server's one `passkeySetup`. */
 const OlderSetup = pipe(
   Schema.Struct({
-    rpId: Schema.String, maybeSetupUrl: Schema.OptionFromNullOr(Schema.String), instructions: Schema.String,
-    signerConfigured: Schema.Boolean, verified: Schema.Boolean, maybeVerifiedAt: Schema.OptionFromNullOr(Schema.Number),
+    rpId: Schema.String,
+    maybeSetupUrl: Schema.OptionFromNullOr(Schema.String),
+    instructions: Schema.String,
+    signerConfigured: Schema.Boolean,
+    verified: Schema.Boolean,
+    maybeVerifiedAt: Schema.OptionFromNullOr(Schema.Number),
   }),
   Schema.encodeKeys({ maybeSetupUrl: "tfaSetupUrl", maybeVerifiedAt: "verifiedAt" }),
 );
 /** One of an account's setup steps (`setup`). It is done once it says when. */
 const SetupStep = pipe(
   Schema.Struct({
-    _tag: Schema.Literal("OrganizationPasskey"), step: Schema.String, rpId: Schema.String, instructions: Schema.String, signerConfigured: Schema.Boolean,
-    maybeUrl: Schema.OptionFromOptionalKey(Schema.Unknown), maybeCompletedAt: Schema.OptionFromOptionalKey(Schema.Unknown),
+    _tag: Schema.Literal("OrganizationPasskey"),
+    step: Schema.String,
+    rpId: Schema.String,
+    instructions: Schema.String,
+    signerConfigured: Schema.Boolean,
+    maybeUrl: Schema.OptionFromOptionalKey(Schema.Unknown),
+    maybeCompletedAt: Schema.OptionFromOptionalKey(Schema.Unknown),
   }),
   Schema.encodeKeys({ maybeUrl: "url", maybeCompletedAt: "completedAt" }),
 );
@@ -151,25 +157,44 @@ const readStep = Schema.decodeUnknownOption(SetupStep);
 const readList = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown));
 
 const toSetup = ({ step, rpId, instructions, signerConfigured, maybeUrl, maybeCompletedAt }: typeof SetupStep.Type): PasskeySetup => ({
-  completion: SetupCompletion.CompleteStep({ step }), rpId, maybeSetupUrl: Option.filter(maybeUrl, Predicate.isString), instructions, signerConfigured,
+  completion: SetupCompletion.CompleteStep({ step }),
+  rpId,
+  maybeSetupUrl: Option.filter(maybeUrl, Predicate.isString),
+  instructions,
+  signerConfigured,
   verified: Option.exists(maybeCompletedAt, Predicate.isNumber),
 });
-const toOlderSetup = ({ rpId, maybeSetupUrl, instructions, signerConfigured, verified }: typeof OlderSetup.Type): PasskeySetup =>
-  ({ completion: SetupCompletion.MarkVerified(), rpId, maybeSetupUrl, instructions, signerConfigured, verified });
+const toOlderSetup = ({ rpId, maybeSetupUrl, instructions, signerConfigured, verified }: typeof OlderSetup.Type): PasskeySetup => ({
+  completion: SetupCompletion.MarkVerified(),
+  rpId,
+  maybeSetupUrl,
+  instructions,
+  signerConfigured,
+  verified,
+});
 
 /**
  * The passkey steps of an account, from the server's `setup`, or from an older server's one `passkeySetup`. A kind of
  * step this app doesn't know is left out.
  */
-export const decodeAccountSetup = ({ maybeSetup, maybePasskeySetup }: {
+export const decodeAccountSetup = ({
+  maybeSetup,
+  maybePasskeySetup,
+}: {
   readonly maybeSetup: Option.Option<unknown>;
   readonly maybePasskeySetup: Option.Option<unknown>;
-}): ReadonlyArray<PasskeySetup> => Option.match(Option.flatMap(maybeSetup, readList), {
-  onNone: () => Option.toArray(Option.map(Option.flatMap(maybePasskeySetup, readOlderSetup), toOlderSetup)),
-  onSome: (steps) => Arr.getSomes(steps.map((step) => readStep(step))).map(toSetup),
-});
+}): ReadonlyArray<PasskeySetup> =>
+  Option.match(Option.flatMap(maybeSetup, readList), {
+    onNone: () => Option.toArray(Option.map(Option.flatMap(maybePasskeySetup, readOlderSetup), toOlderSetup)),
+    onSome: (steps) => Arr.getSomes(steps.map((step) => readStep(step))).map(toSetup),
+  });
 
-const getText = (maybeText: Option.Option<string>) => pipe(maybeText, Option.map((text) => text.trim()), Option.filter((text) => text !== ""));
+const getText = (maybeText: Option.Option<string>) =>
+  pipe(
+    maybeText,
+    Option.map((text) => text.trim()),
+    Option.filter((text) => text !== ""),
+  );
 
 /** What to call the first ready device that has a name: its own, or else its system's. */
 export const getReadyDeviceName = (devices: ReadonlyArray<ReadyPasskeyProviderDevice>): Option.Option<string> =>
@@ -196,9 +221,12 @@ export function resolvePasskeyProviderGate(input: {
   if (input.platform === "web") {
     const { webProviders } = input;
     switch (webProviders.status) {
-      case "loading": return { kind: "checking", scope: "account" };
-      case "live": return webProviders.devices.length === 0 ? { kind: "web-blocked" } : { kind: "web-ready", maybeDeviceName: getReadyDeviceName(webProviders.devices) };
-      case "unavailable": return { kind: "manual", platform: "web", confirmed: input.manuallyConfirmed, canOpenSettings: false };
+      case "loading":
+        return { kind: "checking", scope: "account" };
+      case "live":
+        return webProviders.devices.length === 0 ? { kind: "web-blocked" } : { kind: "web-ready", maybeDeviceName: getReadyDeviceName(webProviders.devices) };
+      case "unavailable":
+        return { kind: "manual", platform: "web", confirmed: input.manuallyConfirmed, canOpenSettings: false };
     }
   }
   if (!input.canCheckProviderStatus) {
@@ -233,7 +261,10 @@ function nativeDisabledDetail(platform: Exclude<PasskeyPlatform, "web">): string
 
 /** A step that offers nothing to press. */
 const PLAIN = {
-  title: "Enable Jive as a passkey provider", maybeSettingsLabel: Option.none(), showRecheck: false, maybeConfirmLabel: Option.none(),
+  title: "Enable Jive as a passkey provider",
+  maybeSettingsLabel: Option.none(),
+  showRecheck: false,
+  maybeConfirmLabel: Option.none(),
 } as const;
 const CHECKING = { ...PLAIN, ready: false, checking: true, statusLabel: "Checking…" } as const;
 const REQUIRED = { ...PLAIN, ready: false, checking: false, statusLabel: "Required first" } as const;
@@ -242,7 +273,10 @@ const ENABLED = { ...PLAIN, ready: true, checking: false, statusLabel: "✓ Enab
 export function passkeyProviderStepView(gate: PasskeyProviderGate): PasskeyProviderStepView {
   switch (gate.kind) {
     case "checking":
-      return { ...CHECKING, maybeDetail: Option.some(`Checking whether Jive is enabled as a passkey provider on ${gate.scope === "account" ? "your devices" : "this device"}…`) };
+      return {
+        ...CHECKING,
+        maybeDetail: Option.some(`Checking whether Jive is enabled as a passkey provider on ${gate.scope === "account" ? "your devices" : "this device"}…`),
+      };
     case "enabled":
       return { ...ENABLED, maybeDetail: Option.none() };
     case "web-ready":
@@ -250,26 +284,36 @@ export function passkeyProviderStepView(gate: PasskeyProviderGate): PasskeyProvi
     case "web-blocked":
       return {
         ...REQUIRED,
-        maybeDetail: Option.some("Install and open the Jive app on a signed-in device, then enable Jive as a passkey provider in its system settings. This step unlocks automatically once enabled."),
+        maybeDetail: Option.some(
+          "Install and open the Jive app on a signed-in device, then enable Jive as a passkey provider in its system settings. This step unlocks automatically once enabled.",
+        ),
       };
     case "disabled":
       return {
-        ...REQUIRED, maybeDetail: Option.some(nativeDisabledDetail(gate.platform)), showRecheck: true,
+        ...REQUIRED,
+        maybeDetail: Option.some(nativeDisabledDetail(gate.platform)),
+        showRecheck: true,
         maybeSettingsLabel: gate.canOpenSettings ? Option.some("Open Passkey Settings") : Option.none(),
       };
     case "unsupported-os":
       if (gate.confirmed) return { ...ENABLED, maybeDetail: Option.none() };
       return {
-        ...REQUIRED, maybeConfirmLabel: Option.some("I've enabled it"),
-        maybeDetail: Option.some("This device doesn’t support third-party passkey providers (requires Android 14+, iOS 17+, or macOS 14+). Enable Jive as a passkey provider on another supported device to continue."),
+        ...REQUIRED,
+        maybeConfirmLabel: Option.some("I've enabled it"),
+        maybeDetail: Option.some(
+          "This device doesn’t support third-party passkey providers (requires Android 14+, iOS 17+, or macOS 14+). Enable Jive as a passkey provider on another supported device to continue.",
+        ),
       };
     case "manual":
       if (gate.confirmed) return { ...ENABLED, maybeDetail: Option.none() };
       return {
-        ...REQUIRED, maybeConfirmLabel: Option.some("I've enabled it"),
-        maybeDetail: Option.some(gate.platform === "web"
-          ? "Make sure the Jive app is installed and enabled as a passkey provider on your device."
-          : "Turn on Jive under your device’s Passwords & Passkeys settings, then confirm below."),
+        ...REQUIRED,
+        maybeConfirmLabel: Option.some("I've enabled it"),
+        maybeDetail: Option.some(
+          gate.platform === "web"
+            ? "Make sure the Jive app is installed and enabled as a passkey provider on your device."
+            : "Turn on Jive under your device’s Passwords & Passkeys settings, then confirm below.",
+        ),
         maybeSettingsLabel: gate.platform === "native" && gate.canOpenSettings ? Option.some("Open Settings") : Option.none(),
       };
   }
@@ -300,7 +344,12 @@ export type PasskeySetupView =
     };
 
 /** Pure view-model for `ConnectorPasskeySetup`, driven strictly by `connectorName`, `passkeySetup`, and `providerGate`. */
-export function passkeySetupView({ connectorName, passkeySetup, canConnect, providerGate }: {
+export function passkeySetupView({
+  connectorName,
+  passkeySetup,
+  canConnect,
+  providerGate,
+}: {
   readonly connectorName: string;
   readonly passkeySetup: PasskeySetup;
   readonly canConnect: boolean;
@@ -318,23 +367,20 @@ export function passkeySetupView({ connectorName, passkeySetup, canConnect, prov
     maybeSetupUrl: getPasskeySetupUrl(passkeySetup),
     openLabel: trimmedName === "" ? "Open 2FA settings" : `Open ${trimmedName} 2FA settings`,
     maybeInstructions: getText(Option.some(passkeySetup.instructions)),
-    maybeCrossDeviceHint: providerGate.kind === "web-ready"
-      ? Option.some(`Pick Jive on ${Option.getOrElse(providerGate.maybeDeviceName, () => "your device")}, or choose “Use a phone or tablet” and scan the QR code from a computer.`)
-      : Option.none(),
+    maybeCrossDeviceHint:
+      providerGate.kind === "web-ready"
+        ? Option.some(
+            `Pick Jive on ${Option.getOrElse(providerGate.maybeDeviceName, () => "your device")}, or choose “Use a phone or tablet” and scan the QR code from a computer.`,
+          )
+        : Option.none(),
     maybeSignerWarning: passkeySetup.signerConfigured ? Option.none() : Option.some("Passkey signer isn’t configured on this organization’s server yet."),
     confirmLabel: "I've added the key",
   };
 }
 
 export interface PasskeyMutationClient {
-  action(
-    action: typeof completeSetupStepRef,
-    args: { connectionId: string; step: string },
-  ): Promise<CompleteSetupStepResult>;
-  mutation(
-    mutation: typeof markPasskeyVerifiedRef,
-    args: { connectionId: string },
-  ): Promise<MarkPasskeyVerifiedResult>;
+  action(action: typeof completeSetupStepRef, args: { connectionId: string; step: string }): Promise<CompleteSetupStepResult>;
+  mutation(mutation: typeof markPasskeyVerifiedRef, args: { connectionId: string }): Promise<MarkPasskeyVerifiedResult>;
 }
 
 /** What either server answers "I've added the key" with. */
@@ -351,9 +397,7 @@ export async function completePasskeySetupOnClient(
 }
 
 /** Interprets the server's reply for UI state updates. */
-export function interpretPasskeyVerifyReply(
-  reply: PasskeyVerifyReply,
-): { readonly verified: true } | { readonly verified: false; readonly error: string } {
+export function interpretPasskeyVerifyReply(reply: PasskeyVerifyReply): { readonly verified: true } | { readonly verified: false; readonly error: string } {
   if (reply.status !== "refused") return { verified: true };
   const reason = reply.reason.trim();
   return { verified: false, error: reason === "" ? "Passkey not verified" : reason };

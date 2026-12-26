@@ -18,8 +18,15 @@ function fixture() {
       replies.push(reply);
       return reply.promise;
     },
-    async storeExpiry(candidate, expiry) { if (candidate === token) expiresAt = expiry; },
-    async end(candidate) { if (candidate === token) { token = ""; expiresAt = 0; } },
+    async storeExpiry(candidate, expiry) {
+      if (candidate === token) expiresAt = expiry;
+    },
+    async end(candidate) {
+      if (candidate === token) {
+        token = "";
+        expiresAt = 0;
+      }
+    },
     now: () => time,
   });
   const begin = async (trigger: "activity" | "foreground", current = token) => {
@@ -28,12 +35,21 @@ function fixture() {
     return { finished };
   };
   return {
-    renewal, calls, begin,
+    renewal,
+    calls,
+    begin,
     /** The reply to the request made `index` requests after the first. */
     reply: (index: number) => Arr.getUnsafe(replies, index),
-    setTime: (now: number) => { time = now; },
-    setVisible: (value: boolean) => { visible = value; },
-    select: (nextToken: string, expiry: number) => { token = nextToken; expiresAt = expiry; },
+    setTime: (now: number) => {
+      time = now;
+    },
+    setVisible: (value: boolean) => {
+      visible = value;
+    },
+    select: (nextToken: string, expiry: number) => {
+      token = nextToken;
+      expiresAt = expiry;
+    },
     stored: () => ({ token, expiresAt }),
   };
 }

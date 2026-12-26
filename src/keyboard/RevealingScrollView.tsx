@@ -14,8 +14,14 @@ export function RevealingScrollView({ children }: { readonly children: Content }
   const reveal = useRevealField({ scroller, area, offset, enabled: true });
   return (
     <View ref={area.attach} style={{ flexShrink: 1 }}>
-      <ScrollView ref={scroller.attach} keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
-        onScroll={({ nativeEvent }) => { offset.current = nativeEvent.contentOffset.y; }}>
+      <ScrollView
+        ref={scroller.attach}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={({ nativeEvent }) => {
+          offset.current = nativeEvent.contentOffset.y;
+        }}
+      >
         <RevealContext.Provider value={reveal}>{children}</RevealContext.Provider>
       </ScrollView>
     </View>

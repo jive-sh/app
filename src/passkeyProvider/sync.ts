@@ -1,11 +1,6 @@
 import { Option, pipe } from "effect";
 import { bytesToBase64Url, utf8ToBytes } from "./bytes";
-import type {
-  CachedOrganization,
-  PasskeyProviderBridge,
-  PasskeyProviderStatus,
-  ProviderPasskeyIdentity,
-} from "./interface";
+import type { CachedOrganization, PasskeyProviderBridge, PasskeyProviderStatus, ProviderPasskeyIdentity } from "./interface";
 
 /** Passkey record returned by an organization server's `keys:listPasskeys` query. */
 export interface OrgServerPasskey {
@@ -53,7 +48,11 @@ export function readRecordIdentifier(recordIdentifier: string): Option.Option<Pa
 export function extractCachedOrganizations(organizations: ReadonlyArray<OrganizationLike>): ReadonlyArray<CachedOrganization> {
   const byName = new Map<string, CachedOrganization>();
   for (const { name, maybeServerUrl } of organizations) {
-    const maybeUrl = pipe(maybeServerUrl, Option.map((url) => url.trim()), Option.filter((url) => url !== ""));
+    const maybeUrl = pipe(
+      maybeServerUrl,
+      Option.map((url) => url.trim()),
+      Option.filter((url) => url !== ""),
+    );
     if (Option.isNone(maybeUrl) || name.trim() === "") continue;
     byName.set(name, { name, convexUrl: maybeUrl.value.replace(/\/+$/, "") });
   }
@@ -85,10 +84,8 @@ export function buildPasskeyIdentities(
       });
     }
   }
-  return Array.from(seen.values()).sort((a, b) =>
-    a.organization.localeCompare(b.organization)
-    || a.rpId.localeCompare(b.rpId)
-    || a.credentialId.localeCompare(b.credentialId),
+  return Array.from(seen.values()).sort(
+    (a, b) => a.organization.localeCompare(b.organization) || a.rpId.localeCompare(b.rpId) || a.credentialId.localeCompare(b.credentialId),
   );
 }
 
@@ -99,10 +96,7 @@ export interface IdentityDiff {
 }
 
 /** Computes incremental additions/removals between two snapshots of provider passkey identities. */
-export function diffPasskeyIdentities(
-  previous: ReadonlyArray<ProviderPasskeyIdentity>,
-  next: ReadonlyArray<ProviderPasskeyIdentity>,
-): IdentityDiff {
+export function diffPasskeyIdentities(previous: ReadonlyArray<ProviderPasskeyIdentity>, next: ReadonlyArray<ProviderPasskeyIdentity>): IdentityDiff {
   const prevMap = new Map(previous.map((item) => [item.recordIdentifier, item]));
   const nextMap = new Map(next.map((item) => [item.recordIdentifier, item]));
   const toSave: ProviderPasskeyIdentity[] = [];
@@ -111,8 +105,10 @@ export function diffPasskeyIdentities(
 
   for (const item of next) {
     const maybePrior = Option.fromUndefinedOr(prevMap.get(item.recordIdentifier));
-    const isUnchanged = Option.exists(maybePrior, (prior) =>
-      prior.rpId === item.rpId && prior.displayName === item.displayName && prior.userHandle === item.userHandle);
+    const isUnchanged = Option.exists(
+      maybePrior,
+      (prior) => prior.rpId === item.rpId && prior.displayName === item.displayName && prior.userHandle === item.userHandle,
+    );
     (isUnchanged ? unchanged : toSave).push(item);
   }
   for (const item of previous) {
@@ -160,25 +156,34 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
   let maybeLastSync = Option.none<SyncedPasskeys>();
 
   return {
-    async syncAll(input: {
-      readonly sessionToken: string;
-      readonly organizations: ReadonlyArray<OrganizationLike>;
-    }): Promise<PasskeySyncResult> {
+    async syncAll(input: { readonly sessionToken: string; readonly organizations: ReadonlyArray<OrganizationLike> }): Promise<PasskeySyncResult> {
       const { sessionToken } = input;
       const failed = new Set<string>();
-      const resultOf = (counts: Partial<PasskeySyncResult>): PasskeySyncResult =>
-        ({ syncedOrganizations: 0, syncedIdentities: 0, failedOrganizations: [...failed], aborted: false, ...counts });
+      const resultOf = (counts: Partial<PasskeySyncResult>): PasskeySyncResult => ({
+        syncedOrganizations: 0,
+        syncedIdentities: 0,
+        failedOrganizations: [...failed],
+        aborted: false,
+        ...counts,
+      });
       if (!deps.bridge.isSupported) return resultOf({});
 
       const thisSync = ++latestSync;
-      const mayWrite = async () => await deps.isCurrentSession(sessionToken) && thisSync === latestSync;
-      const lastPasskeysOf = (organization: string) => pipe(
-        maybeLastSync,
-        Option.filter((last) => last.sessionToken === sessionToken),
-        Option.flatMapNullishOr(({ byOrganization }) => byOrganization.get(organization)),
-      );
-      const readOrLast = async <A>({ organization, read, last }: {
-        readonly organization: string; readonly read: () => Promise<A>; readonly last: () => A;
+      const mayWrite = async () => (await deps.isCurrentSession(sessionToken)) && thisSync === latestSync;
+      const lastPasskeysOf = (organization: string) =>
+        pipe(
+          maybeLastSync,
+          Option.filter((last) => last.sessionToken === sessionToken),
+          Option.flatMapNullishOr(({ byOrganization }) => byOrganization.get(organization)),
+        );
+      const readOrLast = async <A>({
+        organization,
+        read,
+        last,
+      }: {
+        readonly organization: string;
+        readonly read: () => Promise<A>;
+        readonly last: () => A;
       }): Promise<A> => {
         try {
           return await read();
@@ -188,30 +193,34 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
         }
       };
 
-      if (!await mayWrite()) return resultOf({ aborted: true });
+      if (!(await mayWrite())) return resultOf({ aborted: true });
       await deps.bridge.syncSession({ sessionToken, serverUrl: deps.serverUrl });
 
-      const reachable = await Promise.all(extractCachedOrganizations(input.organizations).map(async (org) => ({
-        org,
-        isOwned: await readOrLast({
-          organization: org.name,
-          read: () => deps.isOwner({ sessionToken, organization: org.name }),
-          last: () => Option.isSome(lastPasskeysOf(org.name)),
-        }),
-      })));
+      const reachable = await Promise.all(
+        extractCachedOrganizations(input.organizations).map(async (org) => ({
+          org,
+          isOwned: await readOrLast({
+            organization: org.name,
+            read: () => deps.isOwner({ sessionToken, organization: org.name }),
+            last: () => Option.isSome(lastPasskeysOf(org.name)),
+          }),
+        })),
+      );
       const owned = reachable.filter(({ isOwned }) => isOwned).map(({ org }) => org);
-      if (!await mayWrite()) return resultOf({ aborted: true });
+      if (!(await mayWrite())) return resultOf({ aborted: true });
       await deps.bridge.syncOrganizations(owned);
 
-      const fetched = await Promise.all(owned.map(async (org) => ({
-        organization: org.name,
-        passkeys: await readOrLast({
+      const fetched = await Promise.all(
+        owned.map(async (org) => ({
           organization: org.name,
-          read: () => deps.listOrgPasskeys(org),
-          last: () => Option.getOrElse(lastPasskeysOf(org.name), () => []),
-        }),
-      })));
-      if (!await mayWrite()) return resultOf({ syncedOrganizations: owned.length, aborted: true });
+          passkeys: await readOrLast({
+            organization: org.name,
+            read: () => deps.listOrgPasskeys(org),
+            last: () => Option.getOrElse(lastPasskeysOf(org.name), () => []),
+          }),
+        })),
+      );
+      if (!(await mayWrite())) return resultOf({ syncedOrganizations: owned.length, aborted: true });
 
       const identities = buildPasskeyIdentities(fetched);
       await deps.bridge.syncPasskeys(identities);
@@ -259,7 +268,7 @@ export function createPasskeyProviderReporter(deps: PasskeyProviderReporterDeps)
       try {
         if (callEpoch !== epoch) return false;
         if (Option.exists(maybeLastReported, (last) => last.sessionToken === sessionToken && last.enabled === enabled)) return false;
-        if (!await deps.isCurrentSession(sessionToken)) return false;
+        if (!(await deps.isCurrentSession(sessionToken))) return false;
         if (callEpoch !== epoch) return false;
         await deps.report({ sessionToken, enabled });
         if (callEpoch === epoch) maybeLastReported = Option.some({ sessionToken, enabled });
@@ -273,7 +282,7 @@ export function createPasskeyProviderReporter(deps: PasskeyProviderReporterDeps)
   const checkAndReport = async (sessionToken: string): Promise<boolean> => {
     if (!deps.bridge.canCheckProviderStatus) return false;
     try {
-      if (!await deps.isCurrentSession(sessionToken)) return false;
+      if (!(await deps.isCurrentSession(sessionToken))) return false;
       const status = await deps.bridge.getProviderStatus();
       return await reportStatus(sessionToken, status);
     } catch {

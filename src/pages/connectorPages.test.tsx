@@ -17,9 +17,22 @@ const REPOSITORIES = { provider: "git-host", resourceType: "repository", label: 
 const SITES = { provider: "static-site-host", resourceType: "site", label: "Sites", description: "Its sites", permissions: [] };
 const CONNECT = { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] };
 const GITHUB = {
-  mount: "github", system: "github", name: "GitHub", connectHosts: ["app"], connect: CONNECT, resourceTypes: ["repository"], offers: [REPOSITORIES, SITES], connections: [],
+  mount: "github",
+  system: "github",
+  name: "GitHub",
+  connectHosts: ["app"],
+  connect: CONNECT,
+  resourceTypes: ["repository"],
+  offers: [REPOSITORIES, SITES],
+  connections: [],
 };
-const account = (connectionId: string, accountName: unknown, more: object = {}) => ({ connectionId, accountName, resources: ABSENT, enabled: [REPOSITORIES], ...more });
+const account = (connectionId: string, accountName: unknown, more: object = {}) => ({
+  connectionId,
+  accountName,
+  resources: ABSENT,
+  enabled: [REPOSITORIES],
+  ...more,
+});
 /** A connector that offers no resources to choose. */
 const JIRA = { mount: "jira", system: "jira", name: "Jira", connectHosts: ["app"], connect: CONNECT, resourceTypes: [], offers: [], connections: [] };
 const listed = (connectors: ReadonlyArray<object>, more: object = {}) =>
@@ -27,7 +40,8 @@ const listed = (connectors: ReadonlyArray<object>, more: object = {}) =>
 const packageNamed = (name: string, kind: string) => ({ name, kind, firstSeenAt: 1, npmUrl: "https://example.com" });
 
 const WAITING = {
-  status: "waiting", requestId: "r1",
+  status: "waiting",
+  requestId: "r1",
   step: { kind: "device-code", verificationUrl: "https://example.com/device", userCode: "ABCD-1234", expiresAt: NOW + 10 * MINUTE, pollAfterMs: 5 * MINUTE },
 };
 const signedInTo = (connectionId: string) => async () => ({ status: "completed", step: { kind: "done", connectionId } });
@@ -55,16 +69,32 @@ describe("the connectors", () => {
     servers.answer("connectors:groups", {
       canConnect: true,
       categories: [
-        { kind: "git-host", name: "Git host", connectors: [
-          { ...GITHUB, connections: [account("github:one", "first"), account("github:two", ABSENT, { status: { _tag: "SignInExpired" } })] },
-          JIRA, { ...JIRA, mount: "jira2" },
-        ] },
+        {
+          kind: "git-host",
+          name: "Git host",
+          connectors: [
+            { ...GITHUB, connections: [account("github:one", "first"), account("github:two", ABSENT, { status: { _tag: "SignInExpired" } })] },
+            JIRA,
+            { ...JIRA, mount: "jira2" },
+          ],
+        },
         { kind: "static-site-host", name: "Static site host", connectors: [GITHUB] },
       ],
     });
-    servers.answerWith("packageIndex:list", ({ kind }) => kind === "resource-provider" ? [packageNamed("jive-resource-provider-git-host", "resource-provider")]
-      : kind === "abstraction" ? [packageNamed("jive-abstract-connector-static-site-host", "abstraction")]
-        : ["jive-connector-gitea", "jive-connector-github", "jive-connector-git-host-gitlab", "jive-connector-static-site-host-pages", "jive-connector-", "elsewhere"].map((name) => packageNamed(name, "connector")));
+    servers.answerWith("packageIndex:list", ({ kind }) =>
+      kind === "resource-provider"
+        ? [packageNamed("jive-resource-provider-git-host", "resource-provider")]
+        : kind === "abstraction"
+          ? [packageNamed("jive-abstract-connector-static-site-host", "abstraction")]
+          : [
+              "jive-connector-gitea",
+              "jive-connector-github",
+              "jive-connector-git-host-gitlab",
+              "jive-connector-static-site-host-pages",
+              "jive-connector-",
+              "elsewhere",
+            ].map((name) => packageNamed(name, "connector")),
+    );
     const app = await openConnectors();
     await walk(app, [
       ["the list", nothing],
@@ -72,14 +102,20 @@ describe("the connectors", () => {
       ["its other account", () => app.press("Account, Sign-in expired")],
       ["back", () => app.press("Back to Connectors")],
       ["that account from the list", () => app.press("Open GitHub Account, Sign-in expired")],
-      ["one of the same name", async () => {
-        await app.press("Back to Connectors");
-        await app.press("Open Jira (jira2), Not connected");
-      }],
-      ["one that isn't installed", async () => {
-        await app.press("Back to Connectors");
-        await app.press("Open gitea, Not installed");
-      }],
+      [
+        "one of the same name",
+        async () => {
+          await app.press("Back to Connectors");
+          await app.press("Open Jira (jira2), Not connected");
+        },
+      ],
+      [
+        "one that isn't installed",
+        async () => {
+          await app.press("Back to Connectors");
+          await app.press("Open gitea, Not installed");
+        },
+      ],
     ]);
   });
 
@@ -87,10 +123,16 @@ describe("the connectors", () => {
     listed([]);
     servers.forget("packageIndex:list");
     const app = await openConnectors();
-    await walk(app, [["waiting", nothing], ["none", async () => {
-      servers.answer("packageIndex:list", []);
-      await app.settle();
-    }]]);
+    await walk(app, [
+      ["waiting", nothing],
+      [
+        "none",
+        async () => {
+          servers.answer("packageIndex:list", []);
+          await app.settle();
+        },
+      ],
+    ]);
   });
 
   test.each([
@@ -109,14 +151,20 @@ describe("the connectors", () => {
     const app = await openConnectors();
     await walk(app, [
       ["not installed", () => app.press("Open github, Not installed")],
-      ["installed", async () => {
-        listed([GITHUB, JIRA]);
-        await app.settle();
-      }],
-      ["installed twice, so nobody knows which", async () => {
-        listed([GITHUB, { ...GITHUB, mount: "github2" }, JIRA]);
-        await app.settle();
-      }],
+      [
+        "installed",
+        async () => {
+          listed([GITHUB, JIRA]);
+          await app.settle();
+        },
+      ],
+      [
+        "installed twice, so nobody knows which",
+        async () => {
+          listed([GITHUB, { ...GITHUB, mount: "github2" }, JIRA]);
+          await app.settle();
+        },
+      ],
     ]);
   });
 });
@@ -156,53 +204,99 @@ describe("a connector's resources", () => {
     await walk(app, [
       ["none ticked", () => app.press("Open GitHub, Not connected")],
       ["one ticked, its warning not read yet", () => app.tick("Repositories")],
-      ["its warning can't be read", async () => {
-        servers.fail("connectors:request", new TypeError("Network request failed"));
-        await app.settle();
-      }],
-      ["its warning", async () => {
-        servers.answer("connectors:request", { warning: "It can read and write repositories." });
-        await app.settle();
-      }],
+      [
+        "its warning can't be read",
+        async () => {
+          servers.fail("connectors:request", new TypeError("Network request failed"));
+          await app.settle();
+        },
+      ],
+      [
+        "its warning",
+        async () => {
+          servers.answer("connectors:request", { warning: "It can read and write repositories." });
+          await app.settle();
+        },
+      ],
       ["both ticked", () => app.tick("Sites")],
       ["one unticked", () => app.tick("Sites")],
       ["signing in", () => app.press("Sign in to GitHub")],
       ["given up", () => app.press("Cancel")],
       ["none ticked again", () => app.tick("Repositories")],
     ]);
-    expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "github", inputs: {}, requested: [{ provider: "git-host", resourceType: "repository" }] }]);
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([
+      { mount: "github", inputs: {}, requested: [{ provider: "git-host", resourceType: "repository" }] },
+    ]);
     expect(servers.asked.filter(({ name }) => name === "connectors:request").map(({ args }) => args)).toContainEqual({
-      mount: "github", requested: [{ provider: "git-host", resourceType: "repository" }, { provider: "static-site-host", resourceType: "site" }],
+      mount: "github",
+      requested: [
+        { provider: "git-host", resourceType: "repository" },
+        { provider: "static-site-host", resourceType: "site" },
+      ],
     });
   });
 
   test("say what a new sign-in stops, and show what the account reaches", async () => {
-    listed([{ ...GITHUB, connections: [
-      account("github:one", "first", { enabled: [REPOSITORIES, SITES], resources: [{ type: "repository", id: "7", name: "studio/infra" }, { provider: "git-host", resourceType: "repository" }] }),
-    ] }]);
+    listed([
+      {
+        ...GITHUB,
+        connections: [
+          account("github:one", "first", {
+            enabled: [REPOSITORIES, SITES],
+            resources: [
+              { type: "repository", id: "7", name: "studio/infra" },
+              { provider: "git-host", resourceType: "repository" },
+            ],
+          }),
+        ],
+      },
+    ]);
     servers.reply("connectors:startSignIn", signedInTo("github:two"));
     const app = await openConnectors();
     await walk(app, [
       ["the account", () => app.press("Open GitHub first, Connected")],
       ["one of its two ticked", () => app.tick("Sites")],
-      ["signed in to another account", async () => {
-        listed([{ ...GITHUB, connections: [account("github:one", "first"), account("github:two", "second", { enabled: [SITES] })] }]);
-        await app.press("Create new token");
-      }],
+      [
+        "signed in to another account",
+        async () => {
+          listed([{ ...GITHUB, connections: [account("github:one", "first"), account("github:two", "second", { enabled: [SITES] })] }]);
+          await app.press("Create new token");
+        },
+      ],
     ]);
   });
 
   test("of an account an older server lists are what it reaches", async () => {
     const { offers: _, ...older } = GITHUB;
-    listed([{ ...older, connections: [{ connectionId: "github:one", accountName: "first", resources: [REPOSITORIES, { type: "repository", id: "7", name: "studio/infra" }] }] }]);
+    listed([
+      {
+        ...older,
+        connections: [{ connectionId: "github:one", accountName: "first", resources: [REPOSITORIES, { type: "repository", id: "7", name: "studio/infra" }] }],
+      },
+    ]);
     const app = await openConnectors();
     await walk(app, [["the account", () => app.press("Open GitHub first, Connected")]]);
   });
 
   test("can't be ticked by a member, who signs in to nothing", async () => {
-    listed([{ ...GITHUB, connections: [account("github:one", "first")], repositories: [{ id: "7", name: "studio/infra", connectionId: "github:one" }, { id: "8", name: "studio/site", connectionId: ABSENT }] }], { canConnect: false });
+    listed(
+      [
+        {
+          ...GITHUB,
+          connections: [account("github:one", "first")],
+          repositories: [
+            { id: "7", name: "studio/infra", connectionId: "github:one" },
+            { id: "8", name: "studio/site", connectionId: ABSENT },
+          ],
+        },
+      ],
+      { canConnect: false },
+    );
     const app = await openConnectors();
-    await walk(app, [["a member", () => app.press("Open GitHub first, Connected")], ["a tick that does nothing", () => app.tick("Sites").catch(nothing)]]);
+    await walk(app, [
+      ["a member", () => app.press("Open GitHub first, Connected")],
+      ["a tick that does nothing", () => app.tick("Sites").catch(nothing)],
+    ]);
     expect(servers.asked.some(({ name }) => name === "connectors:request")).toBe(false);
   });
 
@@ -211,13 +305,22 @@ describe("a connector's resources", () => {
     { name: "its sign-in in the extension only", more: { connectHosts: ["extension"] } },
     { name: "a sign-in that comes back to a page", more: { connect: { inputs: [], steps: [{ kind: "oauth-pkce" }, { kind: "done" }] } } },
   ])("can't be signed in for with $name", async ({ name, more }) => {
-    listed([{ ...GITHUB, ...more }, { ...JIRA, ...more }]);
+    listed([
+      { ...GITHUB, ...more },
+      { ...JIRA, ...more },
+    ]);
     const app = await openConnectors();
     await app.press("Open GitHub, Not connected");
-    await walk(app, [[name, () => app.tick("Repositories")], [name + ", without resources", async () => {
-      await app.press("Back to Connectors");
-      await app.press("Open Jira, Not connected");
-    }]]);
+    await walk(app, [
+      [name, () => app.tick("Repositories")],
+      [
+        name + ", without resources",
+        async () => {
+          await app.press("Back to Connectors");
+          await app.press("Open Jira, Not connected");
+        },
+      ],
+    ]);
   });
 });
 
@@ -230,19 +333,28 @@ describe("a connector without resources to choose", () => {
       ["no account", () => app.press("Open Jira, Not connected")],
       ["refused", () => app.press("Sign in to Jira")],
       ["given up", () => app.press("Cancel")],
-      ["signed in", async () => {
-        servers.reply("connectors:startSignIn", async () => {
-          listed([{ ...JIRA, connections: [account("jira:one", "first", { enabled: [] })] }]);
-          return await signedInTo("jira:one")();
-        });
-        await app.press("Sign in to Jira");
-      }],
-      ["its sign-in expired", async () => {
-        listed([{ ...JIRA, connections: [account("jira:one", "first", { enabled: [], status: { _tag: "SignInExpired" } })] }]);
-        await app.settle();
-      }],
+      [
+        "signed in",
+        async () => {
+          servers.reply("connectors:startSignIn", async () => {
+            listed([{ ...JIRA, connections: [account("jira:one", "first", { enabled: [] })] }]);
+            return await signedInTo("jira:one")();
+          });
+          await app.press("Sign in to Jira");
+        },
+      ],
+      [
+        "its sign-in expired",
+        async () => {
+          listed([{ ...JIRA, connections: [account("jira:one", "first", { enabled: [], status: { _tag: "SignInExpired" } })] }]);
+          await app.settle();
+        },
+      ],
     ]);
-    expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "jira", inputs: {}, requested: [] }, { mount: "jira", inputs: {}, requested: [] }]);
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([
+      { mount: "jira", inputs: {}, requested: [] },
+      { mount: "jira", inputs: {}, requested: [] },
+    ]);
   });
 
   test("offers a member nothing", async () => {
@@ -253,9 +365,15 @@ describe("a connector without resources to choose", () => {
 });
 
 describe("an account", () => {
-  const CONNECTED = { ...GITHUB, connections: [account("github:one", "first"), account("github:two", "second")], repositories: [
-    { id: "7", name: "studio/infra", connectionId: "github:one" }, { id: "8", name: "studio/site", connectionId: "github:two" }, { id: "9", name: "studio/new", connectionId: ABSENT },
-  ] };
+  const CONNECTED = {
+    ...GITHUB,
+    connections: [account("github:one", "first"), account("github:two", "second")],
+    repositories: [
+      { id: "7", name: "studio/infra", connectionId: "github:one" },
+      { id: "8", name: "studio/site", connectionId: "github:two" },
+      { id: "9", name: "studio/new", connectionId: ABSENT },
+    ],
+  };
 
   test("is disconnected only once that is confirmed", async () => {
     listed([CONNECTED]);
@@ -265,23 +383,32 @@ describe("an account", () => {
       ["the account", () => app.press("Open GitHub first, Connected")],
       ["asked first", () => app.press("Disconnect GitHub")],
       ["kept", () => app.press("Cancel")],
-      ["refused", async () => {
-        await app.press("Disconnect GitHub");
-        await app.press("Confirm disconnect GitHub");
-      }],
-      ["out of reach", async () => {
-        servers.reply("connectors:disconnect", unreachable);
-        await app.press("Disconnect GitHub");
-        await app.press("Confirm disconnect GitHub");
-      }],
-      ["disconnected", async () => {
-        servers.reply("connectors:disconnect", async () => {
-          listed([{ ...CONNECTED, connections: [account("github:two", "second")] }]);
-          return { status: "disconnected" };
-        });
-        await app.press("Disconnect GitHub");
-        await app.press("Confirm disconnect GitHub");
-      }],
+      [
+        "refused",
+        async () => {
+          await app.press("Disconnect GitHub");
+          await app.press("Confirm disconnect GitHub");
+        },
+      ],
+      [
+        "out of reach",
+        async () => {
+          servers.reply("connectors:disconnect", unreachable);
+          await app.press("Disconnect GitHub");
+          await app.press("Confirm disconnect GitHub");
+        },
+      ],
+      [
+        "disconnected",
+        async () => {
+          servers.reply("connectors:disconnect", async () => {
+            listed([{ ...CONNECTED, connections: [account("github:two", "second")] }]);
+            return { status: "disconnected" };
+          });
+          await app.press("Disconnect GitHub");
+          await app.press("Confirm disconnect GitHub");
+        },
+      ],
     ]);
     expect(servers.callsOf("connectors:disconnect")).toEqual([{ connectionId: "github:one" }, { connectionId: "github:one" }, { connectionId: "github:one" }]);
   });
@@ -295,14 +422,20 @@ describe("an account", () => {
       ["the other repositories", () => app.press("Use this account for")],
       ["one chosen", () => app.press("studio/infra")],
       ["not changed", () => app.press("Use this account")],
-      ["out of reach", async () => {
-        servers.reply("repositoryAccounts:reassign", unreachable);
-        await app.press("Use this account");
-      }],
-      ["changed", async () => {
-        servers.reply("repositoryAccounts:reassign", async () => true);
-        await app.press("Use this account");
-      }],
+      [
+        "out of reach",
+        async () => {
+          servers.reply("repositoryAccounts:reassign", unreachable);
+          await app.press("Use this account");
+        },
+      ],
+      [
+        "changed",
+        async () => {
+          servers.reply("repositoryAccounts:reassign", async () => true);
+          await app.press("Use this account");
+        },
+      ],
     ]);
     const asked = { mount: "github", repositoryId: "7", connectionId: "github:two" };
     expect(servers.callsOf("repositoryAccounts:reassign")).toEqual([asked, asked, asked]);
@@ -331,7 +464,13 @@ describe("npm's trusted publishing", () => {
   const PACKAGES = {
     "npm:one": [
       { packageName: "jive-connector-npm", repository: "jive-sh/jive-connector-npm", workflowFile: "pipeline.yml", environment: "latest", verified: true },
-      { packageName: "jive-connector-github", repository: "jive-sh/jive-connector-github", workflowFile: "pipeline.yml", environment: "latest", verified: false },
+      {
+        packageName: "jive-connector-github",
+        repository: "jive-sh/jive-connector-github",
+        workflowFile: "pipeline.yml",
+        environment: "latest",
+        verified: false,
+      },
     ],
     "npm:two": [{ packageName: "of-another-account", repository: "jive-sh/other", workflowFile: "pipeline.yml", environment: "latest", verified: true }],
   };
@@ -342,13 +481,23 @@ describe("npm's trusted publishing", () => {
     listed([NPM]);
     servers.answer("npmTrust:list", PACKAGES);
     const app = await openConnectors();
-    await walk(app, [["the packages", () => app.press("Open npm publisher, Connected")], ["none for this account", async () => {
-      servers.answer("npmTrust:list", { "npm:two": PACKAGES["npm:two"] });
-      await app.settle();
-    }], ["out of reach", async () => {
-      servers.fail("npmTrust:list", new TypeError("Network request failed"));
-      await app.settle();
-    }]]);
+    await walk(app, [
+      ["the packages", () => app.press("Open npm publisher, Connected")],
+      [
+        "none for this account",
+        async () => {
+          servers.answer("npmTrust:list", { "npm:two": PACKAGES["npm:two"] });
+          await app.settle();
+        },
+      ],
+      [
+        "out of reach",
+        async () => {
+          servers.fail("npmTrust:list", new TypeError("Network request failed"));
+          await app.settle();
+        },
+      ],
+    ]);
   });
 
   test.each([
@@ -369,9 +518,17 @@ describe("npm's trusted publishing", () => {
 
 describe("a connector's passkey", () => {
   const SITE = "https://registry.example.org/settings/bot/tfa";
-  const STEP = { _tag: "OrganizationPasskey", step: "passkey", rpId: "registry.example.org", instructions: "Click Add Security Key and choose Jive (studio)", url: SITE, signerConfigured: true };
+  const STEP = {
+    _tag: "OrganizationPasskey",
+    step: "passkey",
+    rpId: "registry.example.org",
+    instructions: "Click Add Security Key and choose Jive (studio)",
+    url: SITE,
+    signerConfigured: true,
+  };
   const REGISTRY = { ...JIRA, mount: "registry", system: "registry", name: "Registry" };
-  const withSetup = (more: object, groupsToo: object = {}) => listed([{ ...REGISTRY, connections: [account("registry:one", "bot", { enabled: [], ...more })] }], groupsToo);
+  const withSetup = (more: object, groupsToo: object = {}) =>
+    listed([{ ...REGISTRY, connections: [account("registry:one", "bot", { enabled: [], ...more })] }], groupsToo);
   const OPEN = "Open Registry bot, Setup incomplete";
   const ENABLED = "I've enabled it";
   const ADDED = "I've added the key";
@@ -380,7 +537,13 @@ describe("a connector's passkey", () => {
 
   /** The phone's own passkey provider, as the native module answers for it. */
   const provider = { isEnabled: async (): Promise<boolean> => false, supported: true, opensSettings: async (): Promise<boolean> => true };
-  const base = { async syncSession() {}, async syncOrganizations() {}, async syncPasskeys() {}, async clearAll() {}, getProviderState: async () => ({ enabled: false, supportsIncrementalUpdates: true, supported: provider.supported }) };
+  const base = {
+    async syncSession() {},
+    async syncOrganizations() {},
+    async syncPasskeys() {},
+    async clearAll() {},
+    getProviderState: async () => ({ enabled: false, supportsIncrementalUpdates: true, supported: provider.supported }),
+  };
   const install = (module: object) => Reflect.set(globalThis, "expo", { modules: { JivePasskeyProvider: module } });
   const current = { ...base, isProviderEnabled: () => provider.isEnabled(), openProviderSettings: () => provider.opensSettings() };
   const expoBefore: unknown = Reflect.get(globalThis, "expo");
@@ -395,7 +558,8 @@ describe("a connector's passkey", () => {
   });
   const reported = () => servers.callsOf("sessions:reportPasskeyProvider");
   /** What can be pressed among the setup's own buttons. */
-  const offered = (app: DrawnApp) => [ENABLED, ADDED, OPEN_SITE, "Open Passkey Settings", "Open Settings", "Check again"].filter((name) => app.pressable().includes(name));
+  const offered = (app: DrawnApp) =>
+    [ENABLED, ADDED, OPEN_SITE, "Open Passkey Settings", "Open Settings", "Check again"].filter((name) => app.pressable().includes(name));
 
   test("is registered once the phone's provider is on, and the registry has checked it", async () => {
     install(current);
@@ -405,40 +569,63 @@ describe("a connector's passkey", () => {
       ["the provider is off", () => app.press(OPEN)],
       ["its settings opened", () => app.press("Open Passkey Settings")],
       ["still off", () => app.press("Check again")],
-      ["on", async () => {
-        provider.isEnabled = async () => true;
-        await returnToApp();
-        await app.settle();
-      }],
+      [
+        "on",
+        async () => {
+          provider.isEnabled = async () => true;
+          await returnToApp();
+          await app.settle();
+        },
+      ],
       ["the registry's page opened", () => app.press(OPEN_SITE)],
       ["not added yet", () => app.press(ADDED)],
-      ["refused without a reason", async () => {
-        servers.reply("connectors:completeSetupStep", async () => ({ status: "refused", reason: "  " }));
-        await app.press(ADDED);
-      }],
-      ["out of reach", async () => {
-        servers.reply("connectors:completeSetupStep", unreachable);
-        await app.press(ADDED);
-      }],
-      ["the registry's page can't be opened", async () => {
-        links.canOpen = false;
-        await app.press(OPEN_SITE);
-      }],
-      ["registered", async () => {
-        servers.reply("connectors:completeSetupStep", async () => ({ status: "completed" }));
-        await app.press(ADDED);
-      }],
+      [
+        "refused without a reason",
+        async () => {
+          servers.reply("connectors:completeSetupStep", async () => ({ status: "refused", reason: "  " }));
+          await app.press(ADDED);
+        },
+      ],
+      [
+        "out of reach",
+        async () => {
+          servers.reply("connectors:completeSetupStep", unreachable);
+          await app.press(ADDED);
+        },
+      ],
+      [
+        "the registry's page can't be opened",
+        async () => {
+          links.canOpen = false;
+          await app.press(OPEN_SITE);
+        },
+      ],
+      [
+        "registered",
+        async () => {
+          servers.reply("connectors:completeSetupStep", async () => ({ status: "completed" }));
+          await app.press(ADDED);
+        },
+      ],
     ]);
     expect(opened).toEqual([SITE]);
-    expect(new Set(servers.callsOf("connectors:completeSetupStep").map((args) => JSON.stringify(args)))).toEqual(new Set([JSON.stringify({ connectionId: "registry:one", step: "passkey" })]));
-    expect(reported()).toEqual([{ sessionToken: TOKEN, enabled: false }, { sessionToken: TOKEN, enabled: true }]);
+    expect(new Set(servers.callsOf("connectors:completeSetupStep").map((args) => JSON.stringify(args)))).toEqual(
+      new Set([JSON.stringify({ connectionId: "registry:one", step: "passkey" })]),
+    );
+    expect(reported()).toEqual([
+      { sessionToken: TOKEN, enabled: false },
+      { sessionToken: TOKEN, enabled: true },
+    ]);
   });
 
   test("goes by the newest check of the phone's provider, not by the last to answer", async () => {
     const answers: Array<(enabled: boolean) => void> = [];
     install(current);
     const app = await openConnectors();
-    provider.isEnabled = () => new Promise((resolve) => { answers.push(resolve); });
+    provider.isEnabled = () =>
+      new Promise((resolve) => {
+        answers.push(resolve);
+      });
     await app.press(OPEN);
     await returnToApp();
     // The page's own check and the app's report ask, each twice.
@@ -453,24 +640,39 @@ describe("a connector's passkey", () => {
   });
 
   test.each([
-    { name: "iOS", OS: "ios" }, { name: "macOS", OS: "macos" }, { name: "another system", OS: "windows" },
+    { name: "iOS", OS: "ios" },
+    { name: "macOS", OS: "macos" },
+    { name: "another system", OS: "windows" },
   ])("waits for the provider to be turned on, and then opens the registry's page: $name", async ({ name, OS }) => {
     install(current);
     const app = await openConnectors();
     platform.OS = OS;
-    await walk(app, [[name, () => app.press(OPEN)], [name + ", turned on", async () => {
-      provider.isEnabled = async () => true;
-      await app.press("Check again");
-    }], [name + ", the page opened", () => app.press(OPEN_SITE)]]);
+    await walk(app, [
+      [name, () => app.press(OPEN)],
+      [
+        name + ", turned on",
+        async () => {
+          provider.isEnabled = async () => true;
+          await app.press("Check again");
+        },
+      ],
+      [name + ", the page opened", () => app.press(OPEN_SITE)],
+    ]);
     expect(opened).toEqual([SITE]);
-    expect(reported()).toEqual([{ sessionToken: TOKEN, enabled: false }, { sessionToken: TOKEN, enabled: true }]);
+    expect(reported()).toEqual([
+      { sessionToken: TOKEN, enabled: false },
+      { sessionToken: TOKEN, enabled: true },
+    ]);
   });
 
   test("can't be registered from a phone too old for it before the person says another device is ready", async () => {
     provider.supported = false;
     install(current);
     const app = await openConnectors();
-    await walk(app, [["too old", () => app.press(OPEN)], ["another device is ready", () => app.press(ENABLED)]]);
+    await walk(app, [
+      ["too old", () => app.press(OPEN)],
+      ["another device is ready", () => app.press(ENABLED)],
+    ]);
     expect(reported()).toEqual([]);
   });
 
@@ -480,10 +682,13 @@ describe("a connector's passkey", () => {
     await walk(app, [
       ["the build can't tell", () => app.press(OPEN)],
       ["the app's settings opened", () => app.press("Open Settings")],
-      ["they can't be opened", async () => {
-        links.canOpen = false;
-        await app.press("Open Settings");
-      }],
+      [
+        "they can't be opened",
+        async () => {
+          links.canOpen = false;
+          await app.press("Open Settings");
+        },
+      ],
       ["the person says so", () => app.press(ENABLED)],
     ]);
     expect(opened).toEqual(["the app's settings"]);
@@ -506,27 +711,42 @@ describe("a connector's passkey", () => {
     servers.forget("sessions:passkeyProviders");
     await walk(app, [
       ["not read yet", () => app.press(OPEN)],
-      ["no device", async () => {
-        servers.answer("sessions:passkeyProviders", []);
-        await app.settle();
-      }],
-      ["one without a name", async () => {
-        servers.answer("sessions:passkeyProviders", [DEVICE]);
-        await app.settle();
-      }],
-      ["one with its system's name", async () => {
-        servers.answer("sessions:passkeyProviders", [{ ...DEVICE, name: "  ", osName: " Android " }]);
-        await app.settle();
-      }],
-      ["one with a name", async () => {
-        servers.answer("sessions:passkeyProviders", [{ ...DEVICE, name: "Pocket phone", osName: "Android" }]);
-        await app.settle();
-      }],
+      [
+        "no device",
+        async () => {
+          servers.answer("sessions:passkeyProviders", []);
+          await app.settle();
+        },
+      ],
+      [
+        "one without a name",
+        async () => {
+          servers.answer("sessions:passkeyProviders", [DEVICE]);
+          await app.settle();
+        },
+      ],
+      [
+        "one with its system's name",
+        async () => {
+          servers.answer("sessions:passkeyProviders", [{ ...DEVICE, name: "  ", osName: " Android " }]);
+          await app.settle();
+        },
+      ],
+      [
+        "one with a name",
+        async () => {
+          servers.answer("sessions:passkeyProviders", [{ ...DEVICE, name: "Pocket phone", osName: "Android" }]);
+          await app.settle();
+        },
+      ],
 
-      ["a server that can't tell", async () => {
-        servers.fail("sessions:passkeyProviders", new Error("Could not find public function"));
-        await app.settle();
-      }],
+      [
+        "a server that can't tell",
+        async () => {
+          servers.fail("sessions:passkeyProviders", new Error("Could not find public function"));
+          await app.settle();
+        },
+      ],
       ["the person says so", () => app.press(ENABLED)],
     ]);
     expect(servers.asked.filter(({ name }) => name === "sessions:passkeyProviders").map(({ args }) => args)).toContainEqual({ sessionToken: TOKEN });
@@ -561,7 +781,10 @@ describe("a connector's passkey", () => {
     { name: "an error", answer: () => Response.json({ android: { url: "https://expo.dev/artifacts/app.apk" } }, { status: 500 }), shown: false },
     { name: "no JSON", answer: () => new Response("<html>"), shown: false },
   ])("offers the app to a phone's browser from $name", async ({ answer, shown }) => {
-    const agent = Option.getOrElse(Option.fromUndefinedOr(Object.getOwnPropertyDescriptor(navigator, "userAgent")), () => ({ configurable: true, get: () => "Bun" }));
+    const agent = Option.getOrElse(Option.fromUndefinedOr(Object.getOwnPropertyDescriptor(navigator, "userAgent")), () => ({
+      configurable: true,
+      get: () => "Bun",
+    }));
     Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => "Mozilla/5.0 (Linux; Android 16)" });
     sites.set("/install-links.json", answer);
     servers.answer("sessions:passkeyProviders", []);
@@ -603,25 +826,49 @@ describe("a connector's passkey", () => {
   });
 
   test("shows each step it knows", async () => {
-    withSetup({ setup: [{ ...STEP, completedAt: NOW }, { ...STEP, step: "second", rpId: "www.example.org", url: "https://www.example.org/keys" }, { ...STEP, _tag: "SomethingNewer" }] });
+    withSetup({
+      setup: [
+        { ...STEP, completedAt: NOW },
+        { ...STEP, step: "second", rpId: "www.example.org", url: "https://www.example.org/keys" },
+        { ...STEP, _tag: "SomethingNewer" },
+      ],
+    });
     provider.isEnabled = async () => true;
     install(current);
     servers.reply("connectors:completeSetupStep", async () => ({ status: "completed" }));
     const app = await openConnectors();
-    await walk(app, [["both", () => app.press(OPEN)], ["the second done", () => app.press(ADDED)]]);
+    await walk(app, [
+      ["both", () => app.press(OPEN)],
+      ["the second done", () => app.press(ADDED)],
+    ]);
     expect(servers.callsOf("connectors:completeSetupStep")).toEqual([{ connectionId: "registry:one", step: "second" }]);
   });
 
   test("is marked on a server older than the steps", async () => {
-    withSetup({ passkeySetup: { rpId: "registry.example.org", tfaSetupUrl: SITE, instructions: "Add it", signerConfigured: true, verified: false, verifiedAt: ABSENT } });
+    withSetup({
+      passkeySetup: { rpId: "registry.example.org", tfaSetupUrl: SITE, instructions: "Add it", signerConfigured: true, verified: false, verifiedAt: ABSENT },
+    });
     provider.isEnabled = async () => true;
     install(current);
     servers.reply("connectors:markPasskeyVerified", refusing("Only an owner of this organization can do that."));
     const app = await openConnectors();
-    await walk(app, [["to do", () => app.press(OPEN)], ["refused", () => app.press(ADDED)], ["done", async () => {
-      servers.reply("connectors:markPasskeyVerified", async () => ({ status: "verified", connectionId: "registry:one", account: "bot", passkeyId: "p", verifiedAt: NOW }));
-      await app.press(ADDED);
-    }]]);
+    await walk(app, [
+      ["to do", () => app.press(OPEN)],
+      ["refused", () => app.press(ADDED)],
+      [
+        "done",
+        async () => {
+          servers.reply("connectors:markPasskeyVerified", async () => ({
+            status: "verified",
+            connectionId: "registry:one",
+            account: "bot",
+            passkeyId: "p",
+            verifiedAt: NOW,
+          }));
+          await app.press(ADDED);
+        },
+      ],
+    ]);
     expect(servers.callsOf("connectors:markPasskeyVerified")).toEqual([{ connectionId: "registry:one" }, { connectionId: "registry:one" }]);
   });
 
@@ -629,7 +876,13 @@ describe("a connector's passkey", () => {
     provider.isEnabled = async () => true;
     install(current);
     const waiting: Array<() => void> = [];
-    servers.reply("connectors:completeSetupStep", () => new Promise((resolve) => { waiting.push(() => resolve({ status: "completed" })); }));
+    servers.reply(
+      "connectors:completeSetupStep",
+      () =>
+        new Promise((resolve) => {
+          waiting.push(() => resolve({ status: "completed" }));
+        }),
+    );
     const app = await openConnectors();
     await app.press(OPEN);
     await app.press(ADDED);

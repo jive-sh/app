@@ -19,10 +19,14 @@ const passkeySync = createPasskeyProviderSync({
   serverUrl: convexUrl,
   isCurrentSession: sessionIsCurrent,
   // The list of organizations names no role. An account removed from one is refused, and owns it no more.
-  isOwner: (asked) => getOrganizationRole(asked).then((role) => role === "owner", (cause) => {
-    if (isOrganizationRefused(cause)) return false;
-    throw cause;
-  }),
+  isOwner: (asked) =>
+    getOrganizationRole(asked).then(
+      (role) => role === "owner",
+      (cause) => {
+        if (isOrganizationRefused(cause)) return false;
+        throw cause;
+      },
+    ),
   listOrgPasskeys: ({ name, convexUrl: url }) => callsTo(organizationServerAt({ organization: name, url })).query(listPasskeysRef, {}),
 });
 
@@ -40,23 +44,31 @@ export function usePasskeyProviderSync(maybeToken: Option.Option<string>): void 
   const isSupported = passkeyProviderBridge.isSupported;
   const organizations = useLiveQuery(
     api.organizations.list,
-    Option.match(Option.filter(maybeToken, () => isSupported), { onNone: () => "skip" as const, onSome: (sessionToken) => ({ sessionToken }) }),
+    Option.match(
+      Option.filter(maybeToken, () => isSupported),
+      { onNone: () => "skip" as const, onSome: (sessionToken) => ({ sessionToken }) },
+    ),
   );
 
   useEffect(() => {
     // The system's own passkey list follows what the server says now, never a saved list.
     if (!isSupported || Option.isNone(maybeToken) || organizations._tag !== "Live") return ignore;
     const listed = organizations.data.map((organization) => ({
-      name: organization.name, maybeServerUrl: Option.map(Option.fromUndefinedOr(organization.convexServer), ({ url }) => url),
+      name: organization.name,
+      maybeServerUrl: Option.map(Option.fromUndefinedOr(organization.convexServer), ({ url }) => url),
     }));
-    const sync = () => { passkeySync.syncAll({ sessionToken: maybeToken.value, organizations: listed }).catch(ignore); };
+    const sync = () => {
+      passkeySync.syncAll({ sessionToken: maybeToken.value, organizations: listed }).catch(ignore);
+    };
     sync();
     return onForeground(sync);
   }, [isSupported, maybeToken, organizations]);
 
   useEffect(() => {
     if (Option.isNone(maybeToken) || !passkeyProviderBridge.canCheckProviderStatus) return ignore;
-    const report = () => { passkeyProviderReporter.checkAndReport(maybeToken.value); };
+    const report = () => {
+      passkeyProviderReporter.checkAndReport(maybeToken.value);
+    };
     report();
     return onForeground(report);
   }, [maybeToken]);

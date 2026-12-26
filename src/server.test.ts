@@ -28,7 +28,8 @@ beforeEach(async () => {
   await rememberSession(current, 5);
 });
 
-const rename = (sessionToken: string): Promise<unknown> => serverWithoutRenewal.mutation(api.linkedDevices.rename, { sessionToken, deviceId: "d1", name: "Laptop" });
+const rename = (sessionToken: string): Promise<unknown> =>
+  serverWithoutRenewal.mutation(api.linkedDevices.rename, { sessionToken, deviceId: "d1", name: "Laptop" });
 
 describe("a call the server answers", () => {
   test.each([ENDED, EXPIRED])("with %s ends the session, and still fails", async (reason) => {
@@ -37,14 +38,15 @@ describe("a call the server answers", () => {
     expect(storedToken()).toEqual(Option.none());
   });
 
-  test.each([{ reply: Reply.Refuses({ reason: "That device is not one of this account's devices." }) }, { reply: Reply.Breaks() }, { reply: Reply.Unreachable() }])(
-    "$reply._tag for another reason keeps the session",
-    async ({ reply }) => {
-      jive.reply("linkedDevices:rename", () => reply);
-      await expect(rename(current)).rejects.toThrow();
-      expect(storedToken()).toEqual(Option.some(current));
-    },
-  );
+  test.each([
+    { reply: Reply.Refuses({ reason: "That device is not one of this account's devices." }) },
+    { reply: Reply.Breaks() },
+    { reply: Reply.Unreachable() },
+  ])("$reply._tag for another reason keeps the session", async ({ reply }) => {
+    jive.reply("linkedDevices:rename", () => reply);
+    await expect(rename(current)).rejects.toThrow();
+    expect(storedToken()).toEqual(Option.some(current));
+  });
 
   test("for a session that was replaced since leaves the new one alone", async () => {
     jive.reply("linkedDevices:rename", () => Reply.Refuses({ reason: ENDED }));

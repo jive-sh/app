@@ -15,23 +15,53 @@ const stepOf = (step: object): WaitingForConnector["step"] => {
 };
 
 test("collect only the declaration's required inputs and choices", () => {
-  expect(getConnectorInputs(fields, new Map([["Account", "  Studio  "], ["Region", "Toronto"], ["Unlisted", "ignored"]])))
-    .toEqual(Option.some({ Account: "Studio", Region: "Toronto" }));
-  expect(getConnectorInputs(fields, new Map([["Account", "Studio"], ["Region", "Paris"]]))).toEqual(Option.none());
-  expect(getConnectorInputs(fields, new Map([["Account", "  "], ["Region", "Toronto"]]))).toEqual(Option.none());
+  expect(
+    getConnectorInputs(
+      fields,
+      new Map([
+        ["Account", "  Studio  "],
+        ["Region", "Toronto"],
+        ["Unlisted", "ignored"],
+      ]),
+    ),
+  ).toEqual(Option.some({ Account: "Studio", Region: "Toronto" }));
+  expect(
+    getConnectorInputs(
+      fields,
+      new Map([
+        ["Account", "Studio"],
+        ["Region", "Paris"],
+      ]),
+    ),
+  ).toEqual(Option.none());
+  expect(
+    getConnectorInputs(
+      fields,
+      new Map([
+        ["Account", "  "],
+        ["Region", "Toronto"],
+      ]),
+    ),
+  ).toEqual(Option.none());
   expect(getConnectorInputs([], new Map())).toEqual(Option.some({}));
 });
 
 test("prefer a prefilled device link and accept a server-issued OAuth link", () => {
   const device = { kind: "device-code", verificationUrl: "https://example.com/device", userCode: "TEST-CODE" };
   expect(connectorApprovalUrl(stepOf(device))).toBe(device.verificationUrl);
-  expect(connectorApprovalUrl(stepOf({ ...device, verificationUrlComplete: "https://example.com/device?code=TEST-CODE" })))
-    .toBe("https://example.com/device?code=TEST-CODE");
-  expect(connectorApprovalUrl(stepOf({ kind: "oauth-pkce", authorizationUrl: "https://example.com/approve" })))
-    .toBe("https://example.com/approve");
+  expect(connectorApprovalUrl(stepOf({ ...device, verificationUrlComplete: "https://example.com/device?code=TEST-CODE" }))).toBe(
+    "https://example.com/device?code=TEST-CODE",
+  );
+  expect(connectorApprovalUrl(stepOf({ kind: "oauth-pkce", authorizationUrl: "https://example.com/approve" }))).toBe("https://example.com/approve");
 });
 
-test.each(["http://example.com/approve", "javascript:void(0)", "https://somebody@example.com/approve", "https://:secret@example.com/approve", "not an address"])("reject an invalid approval URL %s", (authorizationUrl) => {
+test.each([
+  "http://example.com/approve",
+  "javascript:void(0)",
+  "https://somebody@example.com/approve",
+  "https://:secret@example.com/approve",
+  "not an address",
+])("reject an invalid approval URL %s", (authorizationUrl) => {
   expect(() => connectorApprovalUrl(stepOf({ kind: "oauth-pkce", authorizationUrl }))).toThrow("Invalid address");
 });
 

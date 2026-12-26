@@ -37,7 +37,10 @@ export interface StoredPreferences {
 
 export const DEFAULT_PREFERENCES = { appearance: "system", theme: "ink", tabStyle: "flat" } as const satisfies Preferences;
 
-const findAmong = <Choice extends string>(choices: ReadonlyArray<Choice>) => (text: string) => Arr.findFirst(choices, (choice) => choice === text);
+const findAmong =
+  <Choice extends string>(choices: ReadonlyArray<Choice>) =>
+  (text: string) =>
+    Arr.findFirst(choices, (choice) => choice === text);
 
 /** A text that is no choice of this version counts as none. */
 export const readPreferences = ({ maybeAppearance, maybeTheme, maybeTabStyle }: StoredPreferences): SavedPreferences => ({

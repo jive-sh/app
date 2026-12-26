@@ -15,19 +15,35 @@ declare global {
 
 const graph = withAgentModels({
   ...today,
-  steps: today.steps.map(step => step.id !== "judge" ? step : {
-    ...step, activity: { title: "Judge", description: "", effects: [{ op: "action" as const, resource: "worker", name: "archiveResult" }] },
-  }),
+  steps: today.steps.map((step) =>
+    step.id !== "judge"
+      ? step
+      : {
+          ...step,
+          activity: { title: "Judge", description: "", effects: [{ op: "action" as const, resource: "worker", name: "archiveResult" }] },
+        },
+  ),
 });
 const workflow = activityOfGraph(graph);
 const asOf = Date.now();
-const snapshot = (running: number) => activityRuntime({
-  workflow, asOf, modelGroups: memberModels(graph), queued: [], attempts: [], completions: [],
-  running: Array.from({ length: running }, (_, index) => ({ id: "task-" + index, step: "judge", title: "Task " + index, since: asOf - 1000 })),
-}, { metrics: "finished" });
+const snapshot = (running: number) =>
+  activityRuntime(
+    {
+      workflow,
+      asOf,
+      modelGroups: memberModels(graph),
+      queued: [],
+      attempts: [],
+      completions: [],
+      running: Array.from({ length: running }, (_, index) => ({ id: "task-" + index, step: "judge", title: "Task " + index, since: asOf - 1000 })),
+    },
+    { metrics: "finished" },
+  );
 
 const opened: string[] = [];
-const onComment = ({ key }: { readonly key: string }) => { opened.push(key); };
+const onComment = ({ key }: { readonly key: string }) => {
+  opened.push(key);
+};
 const view: ActivityView = mountActivity({ element: window.inPage.pick(HTMLElement, "main"), workflow, dark: true, runtime: snapshot(1), onComment });
 Object.assign(window, {
   opened,

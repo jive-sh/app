@@ -19,8 +19,17 @@ export interface OrganizationTabProps {
 }
 
 const Workflows = ({ organization, maybeWorkflowFocus, onWorkflowFocusChange }: OrganizationTabProps) => (
-  <OrganizationWorkflows organization={organization} maybeFocus={maybeWorkflowFocus} onFocusChange={onWorkflowFocusChange}
-    layout={(selector, content) => <>{selector}{content}</>} />
+  <OrganizationWorkflows
+    organization={organization}
+    maybeFocus={maybeWorkflowFocus}
+    onFocusChange={onWorkflowFocusChange}
+    layout={(selector, content) => (
+      <>
+        {selector}
+        {content}
+      </>
+    )}
+  />
 );
 
 /** What each tab under an organization is called and shows. A tab is added here and to `ORGANIZATION_TABS`, once the server has its call. */

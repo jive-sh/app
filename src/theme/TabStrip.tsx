@@ -25,7 +25,12 @@ export const plainTab = (tab: PlainTab): StripTab => ({ ...tab, maybeDetail: Opt
  * text's colour and bold. Either way it differs from the others in shape or filling and in weight, never in colour alone.
  * This is the only place the look of a tab is written.
  */
-export function TabStrip({ label, tabs, first, compact }: {
+export function TabStrip({
+  label,
+  tabs,
+  first,
+  compact,
+}: {
   readonly label: string;
   readonly tabs: ReadonlyArray<StripTab>;
   /** Whether this is the strip at the top, which the boxed style gives room above its boxes. */
@@ -59,15 +64,20 @@ export function TabStrip({ label, tabs, first, compact }: {
             text="center"
             fontSize={compact ? 13 : 14}
             fontWeight={tab.selected ? WEIGHT_STRONG : WEIGHT_TEXT}
-            color={boxed ? (tab.selected ? "primary-color" : "color") : (tab.selected ? "color" : "muted-color")}
+            color={boxed ? (tab.selected ? "primary-color" : "color") : tab.selected ? "color" : "muted-color"}
           >
             {tab.label}
             {Option.match(tab.maybeDetail, {
               onNone: () => <></>,
-              onSome: (detail) => <Text color={boxed && tab.selected ? "primary-color" : "muted-color"}
-                opacity={boxed && tab.selected ? 0.72 : 1} fontWeight={WEIGHT_TEXT}>{` ${detail}`}</Text>,
+              onSome: (detail) => (
+                <Text
+                  color={boxed && tab.selected ? "primary-color" : "muted-color"}
+                  opacity={boxed && tab.selected ? 0.72 : 1}
+                  fontWeight={WEIGHT_TEXT}
+                >{` ${detail}`}</Text>
+              ),
             })}
-            {Option.match(tab.maybeOpen, { onNone: () => "", onSome: (open) => open ? " ▴" : " ▾" })}
+            {Option.match(tab.maybeOpen, { onNone: () => "", onSome: (open) => (open ? " ▴" : " ▾") })}
           </Text>
         </XStack>
       ))}

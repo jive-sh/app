@@ -14,27 +14,38 @@ const attempt = <A>(method: string, run: () => A) =>
   Effect.try({ try: run, catch: (cause) => new KeyValueStoreError({ method, message: "The device's storage failed", cause }) });
 
 const filesIn = (folder: Directory): ReadonlyArray<File> =>
-  folder.exists ? folder.list().flatMap((entry) => entry instanceof Directory ? filesIn(entry) : [entry]) : [];
+  folder.exists ? folder.list().flatMap((entry) => (entry instanceof Directory ? filesIn(entry) : [entry])) : [];
 
-const removeFolder = (folder: Directory) => { if (folder.exists) folder.delete(); };
+const removeFolder = (folder: Directory) => {
+  if (folder.exists) folder.delete();
+};
 
-export const deviceStore = Layer.succeed(KeyValueStore, makeStringOnly({
-  get: (key) => Effect.flatMap(attempt("get", () => {
-    const file = new File(getFolder(), key);
-    return file.exists ? Option.some(file.textSync()) : Option.none();
-  }), storedText),
-  set: (key, value) => attempt("set", () => {
-    const file = new File(getFolder(), key);
-    file.create({ intermediates: true, overwrite: true });
-    file.writeSync(value);
+export const deviceStore = Layer.succeed(
+  KeyValueStore,
+  makeStringOnly({
+    get: (key) =>
+      Effect.flatMap(
+        attempt("get", () => {
+          const file = new File(getFolder(), key);
+          return file.exists ? Option.some(file.textSync()) : Option.none();
+        }),
+        storedText,
+      ),
+    set: (key, value) =>
+      attempt("set", () => {
+        const file = new File(getFolder(), key);
+        file.create({ intermediates: true, overwrite: true });
+        file.writeSync(value);
+      }),
+    remove: (key) =>
+      attempt("remove", () => {
+        const file = new File(getFolder(), key);
+        if (file.exists) file.delete();
+      }),
+    clearPrefix: (prefix) => attempt("clearPrefix", () => removeFolder(new Directory(getFolder(), prefix))),
+    clear: attempt("clear", () => removeFolder(getFolder())),
+    // A folder's address ends in a slash, and an address escapes characters a key has as they are.
+    keys: attempt("keys", () => filesIn(getFolder()).map(({ uri }) => decodeURIComponent(uri.slice(getFolder().uri.length)))),
+    size: attempt("size", () => filesIn(getFolder()).length),
   }),
-  remove: (key) => attempt("remove", () => {
-    const file = new File(getFolder(), key);
-    if (file.exists) file.delete();
-  }),
-  clearPrefix: (prefix) => attempt("clearPrefix", () => removeFolder(new Directory(getFolder(), prefix))),
-  clear: attempt("clear", () => removeFolder(getFolder())),
-  // A folder's address ends in a slash, and an address escapes characters a key has as they are.
-  keys: attempt("keys", () => filesIn(getFolder()).map(({ uri }) => decodeURIComponent(uri.slice(getFolder().uri.length)))),
-  size: attempt("size", () => filesIn(getFolder()).length),
-}));
+);

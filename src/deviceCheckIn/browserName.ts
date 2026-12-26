@@ -25,7 +25,11 @@ const SYSTEMS: ReadonlyArray<Named> = [
 
 /** The browser and the system it runs on, `Chrome on macOS`, out of its user agent; what it doesn't say is left out. */
 export function browserName(userAgent: string): string {
-  const getName = (candidates: ReadonlyArray<Named>) => pipe(Arr.findFirst(candidates, ({ says }) => says.test(userAgent)), Option.map(({ name }) => name));
+  const getName = (candidates: ReadonlyArray<Named>) =>
+    pipe(
+      Arr.findFirst(candidates, ({ says }) => says.test(userAgent)),
+      Option.map(({ name }) => name),
+    );
   const browser = Option.getOrElse(getName(BROWSERS), () => "A browser");
   return Option.match(getName(SYSTEMS), { onNone: () => browser, onSome: (system) => `${browser} on ${system}` });
 }

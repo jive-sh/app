@@ -12,6 +12,12 @@ const storage = pipe(
 );
 
 /** Everything here has a name of its own beside what else the tab keeps. */
-export const deviceStore = Layer.provide(Layer.effect(KeyValueStore, Effect.gen(function* () {
-  return prefix(yield* KeyValueStore, "live-data/");
-})), storage);
+export const deviceStore = Layer.provide(
+  Layer.effect(
+    KeyValueStore,
+    Effect.gen(function* () {
+      return prefix(yield* KeyValueStore, "live-data/");
+    }),
+  ),
+  storage,
+);

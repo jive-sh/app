@@ -29,12 +29,23 @@ function describe(checker: ts.TypeChecker, type: ts.Type, open: ReadonlyArray<ts
   const depth = open.indexOf(type);
   if (depth >= 0) return `^${open.length - depth}`;
   const inside = [...open, type];
-  if (type.isUnion()) return type.types.map((member) => describe(checker, member, inside)).sort().join(" | ");
+  if (type.isUnion())
+    return type.types
+      .map((member) => describe(checker, member, inside))
+      .sort()
+      .join(" | ");
   // By its parts: a document id is a string and a tag, and a string's own methods come from whichever libraries are loaded.
-  if (type.isIntersection()) return type.types.map((part) => describe(checker, part, inside)).sort().join(" & ");
+  if (type.isIntersection())
+    return type.types
+      .map((part) => describe(checker, part, inside))
+      .sort()
+      .join(" & ");
   if ((type.flags & ts.TypeFlags.Object) === 0) return checker.typeToString(type);
   if (isReference(checker, type)) {
-    const items = checker.getTypeArguments(type).map((item) => describe(checker, item, inside)).join(", ");
+    const items = checker
+      .getTypeArguments(type)
+      .map((item) => describe(checker, item, inside))
+      .join(", ");
     return checker.isTupleType(type) ? `[${items}]` : `Array<${items}>`;
   }
   const fields = checker.getPropertiesOfType(type).map((property) => {
@@ -65,7 +76,9 @@ function readShapes(): Record<string, string> {
       pipe(
         Option.fromUndefinedOr(node.arguments[0]),
         Option.map((name) => checker.getTypeAtLocation(name)),
-        Option.map((name) => { if (name.isStringLiteral()) add(name.value, checker.getTypeAtLocation(node)); }),
+        Option.map((name) => {
+          if (name.isStringLiteral()) add(name.value, checker.getTypeAtLocation(node));
+        }),
       );
     }
     ts.forEachChild(node, visit);

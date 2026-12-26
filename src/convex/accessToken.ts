@@ -22,11 +22,12 @@ const EXPIRY_MARGIN_MS = 10_000;
 /** The middle part of a JWT. */
 const Claims = pipe(Schema.StringFromBase64Url, Schema.decodeTo(Schema.fromJsonString(Schema.Struct({ iat: Schema.Number }))));
 
-const getIssuedAt = (token: string): Option.Option<number> => pipe(
-  Option.fromUndefinedOr(token.split(".")[1]),
-  Option.flatMap(Schema.decodeUnknownOption(Claims)),
-  Option.map(({ iat }) => iat * 1000),
-);
+const getIssuedAt = (token: string): Option.Option<number> =>
+  pipe(
+    Option.fromUndefinedOr(token.split(".")[1]),
+    Option.flatMap(Schema.decodeUnknownOption(Claims)),
+    Option.map(({ iat }) => iat * 1000),
+  );
 
 /**
  * Counts a token's life from when it was asked for, so a device whose clock is wrong never trusts it too long. Whatever
@@ -53,22 +54,25 @@ export type AccessTokenAnswer = Data.TaggedEnum<{
 }>;
 export const AccessTokenAnswer = Data.taggedEnum<AccessTokenAnswer>();
 
-export const toAccessTokenAnswer = (request: Effect.Effect<AccessToken, TokenDenied | AccessTokenUnreachable>): Effect.Effect<AccessTokenAnswer> => Effect.match(request, {
-  onSuccess: (accessToken) => AccessTokenAnswer.Granted({ accessToken }),
-  onFailure: (error): AccessTokenAnswer => pipe(
-    Match.value(error),
-    Match.tag("NoSession", () => AccessTokenAnswer.NoSession()),
-    Match.tag("AccessTokenRefused", () => AccessTokenAnswer.Refused()),
-    Match.tag("AccessTokenUnreachable", () => AccessTokenAnswer.Unreachable()),
-    Match.exhaustive,
-  ),
-});
+export const toAccessTokenAnswer = (request: Effect.Effect<AccessToken, TokenDenied | AccessTokenUnreachable>): Effect.Effect<AccessTokenAnswer> =>
+  Effect.match(request, {
+    onSuccess: (accessToken) => AccessTokenAnswer.Granted({ accessToken }),
+    onFailure: (error): AccessTokenAnswer =>
+      pipe(
+        Match.value(error),
+        Match.tag("NoSession", () => AccessTokenAnswer.NoSession()),
+        Match.tag("AccessTokenRefused", () => AccessTokenAnswer.Refused()),
+        Match.tag("AccessTokenUnreachable", () => AccessTokenAnswer.Unreachable()),
+        Match.exhaustive,
+      ),
+  });
 
-export const fromAccessTokenAnswer = (answer: AccessTokenAnswer): Effect.Effect<AccessToken, TokenDenied | AccessTokenUnreachable> => pipe(
-  Match.value(answer),
-  Match.tag("Granted", ({ accessToken }) => Effect.succeed(accessToken)),
-  Match.tag("NoSession", () => Effect.fail(new NoSession())),
-  Match.tag("Refused", (cause) => Effect.fail(new AccessTokenRefused({ cause }))),
-  Match.tag("Unreachable", (cause) => Effect.fail(new AccessTokenUnreachable({ cause }))),
-  Match.exhaustive,
-);
+export const fromAccessTokenAnswer = (answer: AccessTokenAnswer): Effect.Effect<AccessToken, TokenDenied | AccessTokenUnreachable> =>
+  pipe(
+    Match.value(answer),
+    Match.tag("Granted", ({ accessToken }) => Effect.succeed(accessToken)),
+    Match.tag("NoSession", () => Effect.fail(new NoSession())),
+    Match.tag("Refused", (cause) => Effect.fail(new AccessTokenRefused({ cause }))),
+    Match.tag("Unreachable", (cause) => Effect.fail(new AccessTokenUnreachable({ cause }))),
+    Match.exhaustive,
+  );

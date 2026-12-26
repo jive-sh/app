@@ -28,25 +28,28 @@ export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; r
   const [state, setState] = useState<State>({ status: "working", step: "claim" });
   useHoldRestart(state.status !== "done");
 
-  const runFrom = useCallback(async (first: Step) => {
-    let maybePasskeyRefusal = Option.none<string>();
-    const steps: ReadonlyArray<Step> = ["claim", "passkey"];
-    for (const step of steps.slice(steps.indexOf(first))) {
-      setState({ status: "working", step });
-      try {
-        if (step === "claim") await claimPhoneLink(link);
-        if (step === "passkey") {
-          const passkey = await addPasskeyHere();
-          if (passkey.kind === "refused") maybePasskeyRefusal = Option.some(passkey.problem);
+  const runFrom = useCallback(
+    async (first: Step) => {
+      let maybePasskeyRefusal = Option.none<string>();
+      const steps: ReadonlyArray<Step> = ["claim", "passkey"];
+      for (const step of steps.slice(steps.indexOf(first))) {
+        setState({ status: "working", step });
+        try {
+          if (step === "claim") await claimPhoneLink(link);
+          if (step === "passkey") {
+            const passkey = await addPasskeyHere();
+            if (passkey.kind === "refused") maybePasskeyRefusal = Option.some(passkey.problem);
+          }
+        } catch (cause) {
+          setState({ status: "stuck", step, maybeProblem: getProblemLabel(cause) });
+          return;
         }
-      } catch (cause) {
-        setState({ status: "stuck", step, maybeProblem: getProblemLabel(cause) });
-        return;
       }
-    }
-    const username = Option.match(await loadSignedInAccount(), { onNone: () => "unknown", onSome: (account) => account.username });
-    setState({ status: "done", username, maybePasskeyRefusal });
-  }, [link]);
+      const username = Option.match(await loadSignedInAccount(), { onNone: () => "unknown", onSome: (account) => account.username });
+      setState({ status: "done", username, maybePasskeyRefusal });
+    },
+    [link],
+  );
 
   useEffect(() => {
     if (Platform.OS !== "web") runFrom("claim");
@@ -54,34 +57,47 @@ export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; r
 
   if (Platform.OS === "web") {
     return (
-      <Page><PageContent>
-        <Note>Phones only</Note>
-      </PageContent></Page>
+      <Page>
+        <PageContent>
+          <Note>Phones only</Note>
+        </PageContent>
+      </Page>
     );
   }
 
   return (
-    <Page><PageContent>
-      <Subtitle>Add this phone</Subtitle>
-      {state.status === "working" && (
-        <Panel>
-          <Spinner color="color" />
-          <Note>{LABELS[state.step]}</Note>
-        </Panel>
-      )}
-      {state.status === "stuck" && (
-        <Panel>
-          {showProblem(state.maybeProblem)}
-          <PageButton emphasis="primary" onPress={() => { runFrom(state.step); }}>Try again</PageButton>
-        </Panel>
-      )}
-      {state.status === "done" && (
-        <Panel>
-          <Heading>{state.username}</Heading>
-          <PageButton emphasis="primary" onPress={onDone}>Done</PageButton>
-          {showProblem(state.maybePasskeyRefusal)}
-        </Panel>
-      )}
-    </PageContent></Page>
+    <Page>
+      <PageContent>
+        <Subtitle>Add this phone</Subtitle>
+        {state.status === "working" && (
+          <Panel>
+            <Spinner color="color" />
+            <Note>{LABELS[state.step]}</Note>
+          </Panel>
+        )}
+        {state.status === "stuck" && (
+          <Panel>
+            {showProblem(state.maybeProblem)}
+            <PageButton
+              emphasis="primary"
+              onPress={() => {
+                runFrom(state.step);
+              }}
+            >
+              Try again
+            </PageButton>
+          </Panel>
+        )}
+        {state.status === "done" && (
+          <Panel>
+            <Heading>{state.username}</Heading>
+            <PageButton emphasis="primary" onPress={onDone}>
+              Done
+            </PageButton>
+            {showProblem(state.maybePasskeyRefusal)}
+          </Panel>
+        )}
+      </PageContent>
+    </Page>
   );
 }

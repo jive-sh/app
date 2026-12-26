@@ -22,15 +22,21 @@ interface OpenPlace {
 export function usePlace({ username, createdAt }: Account): Option.Option<CurrentPlace> {
   const maybeToken = useSessionToken();
   const [maybeOpen, setOpen] = useState(Option.none<OpenPlace>());
-  const go = useCallback((place: Place) => {
-    if (Option.isNone(maybeToken)) return;
-    const token = maybeToken.value;
-    setOpen(Option.some({ token, place, restored: false }));
-    // Android can kill the process without a background event. Save on navigation and let an OTA restart wait.
-    withoutRestart(() => runForSession({
-      token, run: () => saveLastPlace(encodeLastPlace({ account: { username, createdAt }, place })),
-    })).catch(() => {});
-  }, [maybeToken, username, createdAt]);
+  const go = useCallback(
+    (place: Place) => {
+      if (Option.isNone(maybeToken)) return;
+      const token = maybeToken.value;
+      setOpen(Option.some({ token, place, restored: false }));
+      // Android can kill the process without a background event. Save on navigation and let an OTA restart wait.
+      withoutRestart(() =>
+        runForSession({
+          token,
+          run: () => saveLastPlace(encodeLastPlace({ account: { username, createdAt }, place })),
+        }),
+      ).catch(() => {});
+    },
+    [maybeToken, username, createdAt],
+  );
 
   const maybeShown = Option.filter(maybeOpen, ({ token }) => Option.contains(maybeToken, token));
   const isOpen = Option.isSome(maybeShown);
@@ -49,13 +55,19 @@ export function usePlace({ username, createdAt }: Account): Option.Option<Curren
     const maybeUrl = Option.fromNullishOr(Linking.getLinkingURL());
     if (Option.isSome(maybeUrl)) openLink(maybeUrl.value);
     if (restoring && !isOpen) {
-      runForSession({ token, run: getLastPlace }).then(Option.flatten).catch(() => Option.none<string>()).then((maybeSaved) => {
-        if (!restoring) return;
-        const place = restoreLastPlace({ account: { username, createdAt }, maybeSaved });
-        setOpen(Option.some({ token, place, restored: true }));
-      });
+      runForSession({ token, run: getLastPlace })
+        .then(Option.flatten)
+        .catch(() => Option.none<string>())
+        .then((maybeSaved) => {
+          if (!restoring) return;
+          const place = restoreLastPlace({ account: { username, createdAt }, maybeSaved });
+          setOpen(Option.some({ token, place, restored: true }));
+        });
     }
-    return () => { restoring = false; subscription.remove(); };
+    return () => {
+      restoring = false;
+      subscription.remove();
+    };
   }, [maybeToken, username, createdAt, isOpen, go]);
 
   return Option.map(maybeShown, ({ place, restored }) => ({ place, restored, go }));

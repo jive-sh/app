@@ -77,10 +77,7 @@ export class FakeJiveServer {
   async hear(body: string): Promise<Response> {
     const { path: name, args } = Schema.decodeUnknownSync(CalledFunction)(body);
     this.calls.push({ name, args: args[0] });
-    const reply = pipe(
-      Option.fromUndefinedOr(this.replies.get(name)),
-      Option.match({ onNone: () => Reply.Breaks(), onSome: (answer) => answer(args[0]) }),
-    );
+    const reply = pipe(Option.fromUndefinedOr(this.replies.get(name)), Option.match({ onNone: () => Reply.Breaks(), onSome: (answer) => answer(args[0]) }));
     return answerOf(await reply);
   }
 }

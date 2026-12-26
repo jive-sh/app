@@ -5,12 +5,19 @@ import { ABSENT } from "../testDoubles/absent";
 import { getPhoneLinkOfUrl, getSignInRequestOfNotificationData, getSignInRequestOfUrl, phoneLinkUrl, SignInRequestId } from "./parse";
 import { getVisitOfUrl } from "./visitOfUrl";
 
-const linked = (requestId: string, maybeApprovalLinkSecret = Option.none<string>()) => Option.some({ requestId: SignInRequestId.make(requestId), maybeApprovalLinkSecret });
+const linked = (requestId: string, maybeApprovalLinkSecret = Option.none<string>()) =>
+  Option.some({ requestId: SignInRequestId.make(requestId), maybeApprovalLinkSecret });
 
 test("a login link names its request; any other link names none", () => {
   expect(getSignInRequestOfUrl("https://jive.sh/login?request=k57abc")).toEqual(linked("k57abc"));
   expect(getSignInRequestOfUrl("https://jive.sh/login?x=1&request=k57%2Dabc#top")).toEqual(linked("k57-abc"));
-  for (const href of ["https://jive.sh/login", "https://jive.sh/login?request=", "https://jive.sh/login?request", "https://jive.sh/?request=k57abc", "not a url"]) {
+  for (const href of [
+    "https://jive.sh/login",
+    "https://jive.sh/login?request=",
+    "https://jive.sh/login?request",
+    "https://jive.sh/?request=k57abc",
+    "not a url",
+  ]) {
     expect(getSignInRequestOfUrl(href)).toEqual(Option.none());
   }
 });
@@ -20,7 +27,9 @@ test("only the login link supplies a direct approval secret", () => {
   expect(getSignInRequestOfUrl("https://jive.sh/login?request=abc&approval=")).toEqual(linked("abc"));
   expect(getSignInRequestOfUrl("https://jive.sh/login?approval=secret")).toEqual(Option.none());
   expect(getSignInRequestOfUrl("https://jive.sh/login?request=abc&approval=%")).toEqual(Option.none());
-  expect(getSignInRequestOfNotificationData({ kind: "signInRequest", requestId: "abc", approval: "ignored" })).toEqual(Option.some(SignInRequestId.make("abc")));
+  expect(getSignInRequestOfNotificationData({ kind: "signInRequest", requestId: "abc", approval: "ignored" })).toEqual(
+    Option.some(SignInRequestId.make("abc")),
+  );
 });
 
 test.each([

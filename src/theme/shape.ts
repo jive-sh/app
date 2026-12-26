@@ -10,4 +10,3 @@ export const WEIGHT_STRONG = "strong";
 export const FAMILY = "body";
 /** The outline of a control or a tag, as wide as the look draws it. */
 export const OUTLINE: Readonly<Record<string, string>> = { borderWidth: "border-width" };
-

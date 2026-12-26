@@ -12,7 +12,12 @@ const FIELD_ROOM = 16;
 const REVEAL_AFTER_MS = 120;
 
 /** Scrolls `scroller`, drawn in `area`, until the field being typed into is above the keyboard. */
-export function useRevealField({ scroller, area, offset, enabled }: {
+export function useRevealField({
+  scroller,
+  area,
+  offset,
+  enabled,
+}: {
   readonly scroller: ElementRef<ComponentRef<typeof ScrollView>>;
   readonly area: ElementRef<ComponentRef<typeof View>>;
   /** How far `scroller` is scrolled now. */
@@ -26,12 +31,14 @@ export function useRevealField({ scroller, area, offset, enabled }: {
     const maybeField = Option.fromNullishOr(TextInput.State.currentlyFocusedInput());
     const maybeArea = area.getElement();
     if (Option.isNone(maybeField) || Option.isNone(maybeArea)) return;
-    maybeArea.value.measureInWindow((_x, top, _width, height) => maybeField.value.measureInWindow((_fx, fieldTop, _fw, fieldHeight) => {
-      const bottom = Option.match(maybeKeyboardTop, { onNone: () => top + height, onSome: (keyboardTop) => Math.min(top + height, keyboardTop) });
-      const by = revealBy({ field: { top: fieldTop, bottom: fieldTop + fieldHeight }, visible: { top, bottom }, room: FIELD_ROOM });
-      const maybeScroller = scroller.getElement();
-      if (by !== 0 && Option.isSome(maybeScroller)) maybeScroller.value.scrollTo({ y: Math.max(0, offset.current + by), animated: false });
-    }));
+    maybeArea.value.measureInWindow((_x, top, _width, height) =>
+      maybeField.value.measureInWindow((_fx, fieldTop, _fw, fieldHeight) => {
+        const bottom = Option.match(maybeKeyboardTop, { onNone: () => top + height, onSome: (keyboardTop) => Math.min(top + height, keyboardTop) });
+        const by = revealBy({ field: { top: fieldTop, bottom: fieldTop + fieldHeight }, visible: { top, bottom }, room: FIELD_ROOM });
+        const maybeScroller = scroller.getElement();
+        if (by !== 0 && Option.isSome(maybeScroller)) maybeScroller.value.scrollTo({ y: Math.max(0, offset.current + by), animated: false });
+      }),
+    );
   }, [area, enabled, maybeKeyboardTop, offset, scroller]);
 
   // Once the page is drawn shorter for a keyboard that just opened.

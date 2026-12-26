@@ -18,7 +18,15 @@ export interface FeedbackEntryData extends FeedbackOriginal {
   readonly ownVote: FeedbackVote;
 }
 
-export function FeedbackEntry({ entry, kind, packageField, maybeEdit, maybeRemove, vote, children }: {
+export function FeedbackEntry({
+  entry,
+  kind,
+  packageField,
+  maybeEdit,
+  maybeRemove,
+  vote,
+  children,
+}: {
   readonly entry: FeedbackEntryData;
   readonly kind: FeedbackKind;
   readonly packageField: PackageField;
@@ -51,40 +59,82 @@ export function FeedbackEntry({ entry, kind, packageField, maybeEdit, maybeRemov
 
   const actions = (
     <RowActions>
-      {Option.isSome(maybeEdit) && <RowAction aria-label={"Edit " + kind} onPress={() => setMode("edit")}>Edit</RowAction>}
-      {Option.isSome(maybeRemove) && <RowAction aria-label={"Delete " + kind} onPress={() => setMode("delete")}>Delete</RowAction>}
+      {Option.isSome(maybeEdit) && (
+        <RowAction aria-label={"Edit " + kind} onPress={() => setMode("edit")}>
+          Edit
+        </RowAction>
+      )}
+      {Option.isSome(maybeRemove) && (
+        <RowAction aria-label={"Delete " + kind} onPress={() => setMode("delete")}>
+          Delete
+        </RowAction>
+      )}
     </RowActions>
   );
   const shown = (
     <>
       {kind === "post" && <RowName>{entry.title}</RowName>}
       <FeedbackText text={entry.text} />
-      <FeedbackVotes score={entry.score} ownVote={entry.ownVote} pending={pending} onVote={(value) => { run(() => vote(value)); }} />
-      {Option.match(Option.filter(maybeRemove, () => mode === "delete"), {
-        onNone: () => actions,
-        onSome: (remove) => (
-          <>
-            <Text>{kind === "post" ? "Delete post?" : "Delete comment?"}</Text>
-            <RowActions>
-              <RowAction aria-label={"Confirm delete " + kind} onPress={() => { run(remove); }}>Delete</RowAction>
-              <RowAction onPress={read}>Cancel</RowAction>
-            </RowActions>
-          </>
-        ),
-      })}
+      <FeedbackVotes
+        score={entry.score}
+        ownVote={entry.ownVote}
+        pending={pending}
+        onVote={(value) => {
+          run(() => vote(value));
+        }}
+      />
+      {Option.match(
+        Option.filter(maybeRemove, () => mode === "delete"),
+        {
+          onNone: () => actions,
+          onSome: (remove) => (
+            <>
+              <Text>{kind === "post" ? "Delete post?" : "Delete comment?"}</Text>
+              <RowActions>
+                <RowAction
+                  aria-label={"Confirm delete " + kind}
+                  onPress={() => {
+                    run(remove);
+                  }}
+                >
+                  Delete
+                </RowAction>
+                <RowAction onPress={read}>Cancel</RowAction>
+              </RowActions>
+            </>
+          ),
+        },
+      )}
     </>
   );
   return (
     <Row role={kind === "post" ? "article" : "group"} aria-label={entry.author}>
-      <RowTop><RowName>{entry.author}</RowName><Dim>{momentText(entry.postedAt)}</Dim></RowTop>
-      {drawSome(entry.maybePackageName, (packageName) => <Dim>{packageName}</Dim>)}
-      {Option.match(Option.filter(maybeEdit, () => mode === "edit"), {
-        onNone: () => shown,
-        onSome: (edit) => (
-          <FeedbackComposer original={entry} kind={kind} packageField={packageField} submitLabel="Save"
-            onCancel={read} onSubmit={async (draft) => { await edit(draft); read(); }} />
-        ),
-      })}
+      <RowTop>
+        <RowName>{entry.author}</RowName>
+        <Dim>{momentText(entry.postedAt)}</Dim>
+      </RowTop>
+      {drawSome(entry.maybePackageName, (packageName) => (
+        <Dim>{packageName}</Dim>
+      ))}
+      {Option.match(
+        Option.filter(maybeEdit, () => mode === "edit"),
+        {
+          onNone: () => shown,
+          onSome: (edit) => (
+            <FeedbackComposer
+              original={entry}
+              kind={kind}
+              packageField={packageField}
+              submitLabel="Save"
+              onCancel={read}
+              onSubmit={async (draft) => {
+                await edit(draft);
+                read();
+              }}
+            />
+          ),
+        },
+      )}
       <RowProblem maybeProblem={maybeProblem} />
       {children}
     </Row>

@@ -19,30 +19,52 @@ export function withAgentModels(graph: WorkflowGraph): WorkflowGraph {
     ...graph,
     resources: { ...Option.getOrElse(Option.fromUndefinedOr(graph.resources), () => ({})), primaryInference: inference, backupInference: inference },
     modelGroups: { writing: { kind: "agent", title: "Writing", choices } },
-    steps: graph.steps.map(step => step.kind !== "agent" ? step : {
-      ...step, modelGroup: "writing",
-      access: accessTo({ maybeAccess: Option.fromUndefinedOr(step.access), resources: choices.map(choice => choice.resource) }),
-    }),
+    steps: graph.steps.map((step) =>
+      step.kind !== "agent"
+        ? step
+        : {
+            ...step,
+            modelGroup: "writing",
+            access: accessTo({ maybeAccess: Option.fromUndefinedOr(step.access), resources: choices.map((choice) => choice.resource) }),
+          },
+    ),
   };
 }
 
 /** A window whose use nobody has measured, as the platform takes it. */
-const unmeasured = (window: string) => Schema.encodeSync(Schema.Struct({ window: Schema.String, maybeRemaining: Schema.OptionFromNullOr(Schema.Number) })
-  .pipe(Schema.encodeKeys({ maybeRemaining: "remainingPercent" })))({ window, maybeRemaining: Option.none() });
+const unmeasured = (window: string) =>
+  Schema.encodeSync(
+    Schema.Struct({ window: Schema.String, maybeRemaining: Schema.OptionFromNullOr(Schema.Number) }).pipe(
+      Schema.encodeKeys({ maybeRemaining: "remainingPercent" }),
+    ),
+  )({ window, maybeRemaining: Option.none() });
 
-export const memberModels = (graph: WorkflowGraph) => activityModelGroups({
-  graph,
-  resolve: ({ resource }) => {
-    switch (resource) {
-      case "primaryInference": return {
-        icon: "anthropic", connector: "First account", plan: "Claude Max", available: false,
-        windows: [{ window: "5h", remainingPercent: 0 }, unmeasured("7d")],
-      };
-      case "backupInference": return {
-        icon: "", connector: "Second account", plan: "Claude Max", available: true,
-        windows: [{ window: "5h", remainingPercent: 62.5 }, { window: "7d", remainingPercent: 80, resetsAt: Date.now() + 78 * 60 * 60_000 }],
-      };
-      case "classifier": return { icon: "typesafe", connector: "Review account", available: true, windows: [] };
-    }
-  },
-});
+export const memberModels = (graph: WorkflowGraph) =>
+  activityModelGroups({
+    graph,
+    resolve: ({ resource }) => {
+      switch (resource) {
+        case "primaryInference":
+          return {
+            icon: "anthropic",
+            connector: "First account",
+            plan: "Claude Max",
+            available: false,
+            windows: [{ window: "5h", remainingPercent: 0 }, unmeasured("7d")],
+          };
+        case "backupInference":
+          return {
+            icon: "",
+            connector: "Second account",
+            plan: "Claude Max",
+            available: true,
+            windows: [
+              { window: "5h", remainingPercent: 62.5 },
+              { window: "7d", remainingPercent: 80, resetsAt: Date.now() + 78 * 60 * 60_000 },
+            ],
+          };
+        case "classifier":
+          return { icon: "typesafe", connector: "Review account", available: true, windows: [] };
+      }
+    },
+  });

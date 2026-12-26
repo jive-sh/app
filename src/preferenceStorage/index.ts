@@ -10,7 +10,9 @@ export const preferenceStorage: PreferenceStorage = {
   forgetOldCache: () => SecureStore.deleteItemAsync(OLD_CACHE_KEY),
   async getLegacy() {
     const [maybeAppearance, maybeTheme, maybeTabStyle] = await Promise.all([
-      getItem(LEGACY_KEYS.appearance), getItem(LEGACY_KEYS.theme), getItem(LEGACY_KEYS.tabStyle),
+      getItem(LEGACY_KEYS.appearance),
+      getItem(LEGACY_KEYS.theme),
+      getItem(LEGACY_KEYS.tabStyle),
     ]);
     return { maybeAppearance, maybeTheme, maybeTabStyle };
   },

@@ -12,148 +12,234 @@ const textIn = (root: ParentNode, selector: string): string => Option.match(firs
 const middleOf = ({ x, y, width, height }: DOMRect): Point => ({ x: x + width / 2, y: y + height / 2 });
 const edgesOf = ({ left, top, right, bottom, width, height }: DOMRect) => ({ left, top, right, bottom, width, height });
 
-const getRoot = (): Option.Option<ShadowRoot> => pipe(first(Element, ".jive-activity > div", document), Option.flatMap(host => Option.fromNullOr(host.shadowRoot)));
+const getRoot = (): Option.Option<ShadowRoot> =>
+  pipe(
+    first(Element, ".jive-activity > div", document),
+    Option.flatMap((host) => Option.fromNullOr(host.shadowRoot)),
+  );
 const FLOW = ".flow:not(.measuring)";
 const getStack = (flow: Element) => first(HTMLElement, "[data-step=answer] .badges > button.model-stack", flow);
 
 /** Whether the answer step shows both accounts' models, with the second one active, and the panels say the same. */
-const isGrouped = (root: ShadowRoot, flow: Element): boolean => Option.getOrElse(Option.gen(function* () {
-  const stack = yield* getStack(flow);
-  const panels = yield* first(Element, ".canvas + .model-panels", root);
-  const badges = all(Element, ".model", stack);
-  const resting = yield* Arr.get(badges, 0);
-  const active = yield* Arr.get(badges, 1);
-  const glyph = ".glyph[data-symbol=anthropic] > svg > path";
-  const restingGlyph = yield* first(Element, glyph, resting);
-  const activeGlyph = yield* first(Element, glyph, active);
-  const label = attribute(stack, "aria-label");
-  const chosen = ".model-choice[aria-current=true]";
-  return badges.length === 2 && attribute(active, "data-active") === "true" && attribute(resting, "data-active") === ""
-    && activeGlyph.getBoundingClientRect().width > 0 && attribute(restingGlyph, "d") !== "" && attribute(activeGlyph, "d") === attribute(restingGlyph, "d")
-    && resting.getBoundingClientRect().bottom <= active.getBoundingClientRect().top
-    && label.includes("Writing") && label.includes("Second account")
-    && textIn(panels, `${chosen} .model-connector`) === "Second account"
-    && textIn(panels, `${chosen} .model-allowance`).includes("62.5% remaining")
-    && textIn(panels, "#step-assignments .model-connector") === "Second account"
-    && !has(panels, "input, select, button, [contenteditable], [tabindex]") && panels.scrollWidth <= panels.clientWidth + 1;
-}), () => false);
+const isGrouped = (root: ShadowRoot, flow: Element): boolean =>
+  Option.getOrElse(
+    Option.gen(function* () {
+      const stack = yield* getStack(flow);
+      const panels = yield* first(Element, ".canvas + .model-panels", root);
+      const badges = all(Element, ".model", stack);
+      const resting = yield* Arr.get(badges, 0);
+      const active = yield* Arr.get(badges, 1);
+      const glyph = ".glyph[data-symbol=anthropic] > svg > path";
+      const restingGlyph = yield* first(Element, glyph, resting);
+      const activeGlyph = yield* first(Element, glyph, active);
+      const label = attribute(stack, "aria-label");
+      const chosen = ".model-choice[aria-current=true]";
+      return (
+        badges.length === 2 &&
+        attribute(active, "data-active") === "true" &&
+        attribute(resting, "data-active") === "" &&
+        activeGlyph.getBoundingClientRect().width > 0 &&
+        attribute(restingGlyph, "d") !== "" &&
+        attribute(activeGlyph, "d") === attribute(restingGlyph, "d") &&
+        resting.getBoundingClientRect().bottom <= active.getBoundingClientRect().top &&
+        label.includes("Writing") &&
+        label.includes("Second account") &&
+        textIn(panels, `${chosen} .model-connector`) === "Second account" &&
+        textIn(panels, `${chosen} .model-allowance`).includes("62.5% remaining") &&
+        textIn(panels, "#step-assignments .model-connector") === "Second account" &&
+        !has(panels, "input, select, button, [contenteditable], [tabindex]") &&
+        panels.scrollWidth <= panels.clientWidth + 1
+      );
+    }),
+    () => false,
+  );
 
 /** Whether each of the first step's four ends has its button on its wire, named as the queue it leads to. */
-const hasOutcomes = (flow: Element, wires: ReadonlyArray<SVGPathElement>): boolean => Option.exists(first(Element, "[data-step=decide]", flow), (step) => {
-  const outcomes = all(Element, ":scope > .outcomes > button.outcome[data-outcome]", step);
-  return outcomes.length === 4 && has(step, ":scope > button.comment svg") && has(step, ".task-outline") && !has(flow, ".decision, [marker-end]")
-    && outcomes.every(button => Option.getOrElse(Option.gen(function* () {
-      const id = attribute(button, "data-outcome");
-      const wire = yield* Arr.findFirst(wires, wire => attribute(wire, "data-from") === "node:decide" && attribute(wire, "data-to") === "line:" + id);
-      const queue = yield* Arr.findFirst(all(Element, ".count[data-edge]", flow), label => attribute(label, "data-edge") === id);
-      const guard = yield* first(Element, ".guard", queue);
-      const icon = yield* first(Element, "svg", button);
-      const tip = icon.getBoundingClientRect();
-      const start = along(wire, 0);
-      return Math.hypot(start.x - tip.left - tip.width / 2, start.y - tip.bottom) < 1 && wholeText(button) === wholeText(guard);
-    }), () => false));
-});
+const hasOutcomes = (flow: Element, wires: ReadonlyArray<SVGPathElement>): boolean =>
+  Option.exists(first(Element, "[data-step=decide]", flow), (step) => {
+    const outcomes = all(Element, ":scope > .outcomes > button.outcome[data-outcome]", step);
+    return (
+      outcomes.length === 4 &&
+      has(step, ":scope > button.comment svg") &&
+      has(step, ".task-outline") &&
+      !has(flow, ".decision, [marker-end]") &&
+      outcomes.every((button) =>
+        Option.getOrElse(
+          Option.gen(function* () {
+            const id = attribute(button, "data-outcome");
+            const wire = yield* Arr.findFirst(wires, (wire) => attribute(wire, "data-from") === "node:decide" && attribute(wire, "data-to") === "line:" + id);
+            const queue = yield* Arr.findFirst(all(Element, ".count[data-edge]", flow), (label) => attribute(label, "data-edge") === id);
+            const guard = yield* first(Element, ".guard", queue);
+            const icon = yield* first(Element, "svg", button);
+            const tip = icon.getBoundingClientRect();
+            const start = along(wire, 0);
+            return Math.hypot(start.x - tip.left - tip.width / 2, start.y - tip.bottom) < 1 && wholeText(button) === wholeText(guard);
+          }),
+          () => false,
+        ),
+      )
+    );
+  });
 
 /** Whether the drawing shows what the server counted, in the view that is chosen. */
-const hasRuntime = ({ root, flow, mode, statistic }: { readonly root: ShadowRoot; readonly flow: Element; readonly mode: string; readonly statistic: string }): boolean => {
+const hasRuntime = ({
+  root,
+  flow,
+  mode,
+  statistic,
+}: {
+  readonly root: ShadowRoot;
+  readonly flow: Element;
+  readonly mode: string;
+  readonly statistic: string;
+}): boolean => {
   const totals = textIn(root, ".workflow-summary .totals");
-  const controls = Option.match(first(Element, ".settings", root), { onNone: () => 0, onSome: settings => settings.getBoundingClientRect().height });
-  const inStep = (selector: string) => Option.match(first(Element, "[data-step=decide]", flow), { onNone: () => "", onSome: step => textIn(step, selector) });
-  const live = mode === "In progress" && controls === 0 && totals.includes("0 waiting") && totals.includes("0 running")
-    && inStep(".running") === "0 running" && !has(flow, ".step-metric, .wait");
-  const finished = mode === "Finished" && controls > 0 && totals === "1 finished"
-    && inStep(".step-count.finished > .visits") === "1 ran · 100%"
-    && inStep(".step-count.finished > .step-metric") === statistic + ": 2s"
-    && textIn(flow, ".wait") === statistic + ": 1s" && !has(flow, ".running, .queued");
+  const controls = Option.match(first(Element, ".settings", root), { onNone: () => 0, onSome: (settings) => settings.getBoundingClientRect().height });
+  const inStep = (selector: string) => Option.match(first(Element, "[data-step=decide]", flow), { onNone: () => "", onSome: (step) => textIn(step, selector) });
+  const live =
+    mode === "In progress" &&
+    controls === 0 &&
+    totals.includes("0 waiting") &&
+    totals.includes("0 running") &&
+    inStep(".running") === "0 running" &&
+    !has(flow, ".step-metric, .wait");
+  const finished =
+    mode === "Finished" &&
+    controls > 0 &&
+    totals === "1 finished" &&
+    inStep(".step-count.finished > .visits") === "1 ran · 100%" &&
+    inStep(".step-count.finished > .step-metric") === statistic + ": 2s" &&
+    textIn(flow, ".wait") === statistic + ": 1s" &&
+    !has(flow, ".running, .queued");
   return (live || finished) && !has(root, ".flow.measuring");
 };
 
-const getDrawnDiagram = (): Option.Option<DrawnDiagram> => Option.gen(function* () {
-  const root = yield* getRoot();
-  const scroller = yield* first(HTMLElement, ".canvas", root);
-  const flow = yield* first(Element, FLOW, scroller);
-  const stage = yield* Option.fromNullOr(flow.parentElement);
-  const canvas = scroller.getBoundingClientRect();
-  const boxOf = (selector: string, within: ParentNode) => Option.map(first(Element, selector, within), element => element.getBoundingClientRect());
-  const center = (selector: string) => pipe(boxOf(selector, root), Option.filter(({ width, height }) => width > 0 && height > 0), Option.map(middleOf));
-  /** The first of these whose middle is well inside the canvas. */
-  const inView = (selector: string) => Arr.findFirst(
-    all(Element, selector, flow).map(element => middleOf(element.getBoundingClientRect())),
-    ({ x, y }) => x > canvas.left + 8 && x < canvas.right - 8 && y > canvas.top + 8 && y < canvas.bottom - 8,
-  );
-  const maybeKey = first(Element, "#key:not([hidden])", root);
-  const maybeEntry = boxOf(`${FLOW} [data-step=decide]`, root);
-  const statistic = textIn(root, "[data-control=stat] [aria-pressed=true]");
-  const mode = textIn(root, "[data-control=mode] [aria-pressed=true]");
-  const rows = all(Element, "#hint table tbody tr", root).map(wholeText);
-  const wires = all(SVGPathElement, ".wires > path", flow);
-  const maybeInput = Arr.findFirst(wires, wire => attribute(wire, "data-from") === "node:task");
-  // Tap the segment below the trigger. Its upper segment shares the waiting badge's touch target.
-  const maybeSegment = Option.flatMap(maybeInput, input => Arr.findFirst(wires, wire => attribute(wire, "data-from") === attribute(input, "data-to")));
-  const isTraced = (wire: Element) => wire.classList.contains("traced");
-  const shapes = all(Element, `${FLOW} > :not(.wires)`, root);
-  const style = getComputedStyle(scroller);
-  const frame: DrawnDiagram = {
-    kind: "drawn", url: location.href, ready: document.readyState,
-    maybeHostOS: Schema.decodeUnknownOption(Schema.String)(Reflect.get(window, "$$EXPO_DOM_HOST_OS")),
-    width: innerWidth, height: innerHeight, bodyHeight: document.body.clientHeight,
-    canvas: edgesOf(canvas),
-    scale: new DOMMatrixReadOnly(getComputedStyle(stage).transform).a,
-    shapes: shapes.length,
-    visibleShapes: shapes.map(shape => shape.getBoundingClientRect()).filter(({ width, height, left, top, right, bottom }) => width > 0 && height > 0
-      && bottom > Math.max(0, canvas.top) && top < Math.min(innerHeight, canvas.bottom)
-      && right > Math.max(0, canvas.left) && left < Math.min(innerWidth, canvas.right)).length,
-    steps: all(Element, "[data-step]", flow).map(step => attribute(step, "data-step")),
-    text: Option.match(first(HTMLElement, ".editor", root), { onNone: () => "", onSome: editor => editor.innerText.slice(0, 1500) }),
-    maybeEntry: Option.map(maybeEntry, ({ left, top }) => ({ x: left - canvas.left, y: top - canvas.top })),
-    entryVisible: Option.exists(maybeEntry, ({ left, top, right, bottom }) => left >= canvas.left && right <= canvas.right && top >= canvas.top && bottom <= canvas.bottom),
-    maybeStartOffset: Option.map(boxOf(".start", flow), start => start.left + start.width / 2 - canvas.left - canvas.width / 2),
-    maybeStartCenter: center(".stage > .flow .start"),
-    maybeEndCenter: center(".stage > .flow .end"),
-    hasRuntime: hasRuntime({ root, flow, mode, statistic }),
-    hasOutcomes: hasOutcomes(flow, wires),
-    hasPanels: has(root, ".canvas + .model-panels :is(#model-groups, #step-assignments)"),
-    grouped: isGrouped(root, flow),
-    groupOpen: rows.length === 4 && Option.contains(Arr.get(rows, 2), "Claude Max (Second account)5 hr37.5%Unknown")
-      && Option.exists(Arr.get(rows, 3), row => row.startsWith("1 week20%")),
-    nativeScroll: scroller.scrollLeft !== 0 || scroller.scrollTop !== 0 || [style.overflowX, style.overflowY].some(value => value === "auto" || value === "scroll"),
-    light: has(root, ".editor.light"),
-    fullscreen: Option.isSome(Option.fromNullOr(scroller.closest("dialog.fullscreen[open]"))),
-    maybeExpand: center("button.expand[aria-label=\"Expand workflow\"]"),
-    maybeExitFullscreen: center("button.exit-fullscreen[aria-label=\"Exit fullscreen\"]"),
-    maybeZoomIn: center("button[aria-label=\"Zoom in\"]"),
-    maybeResetZoom: center("button[aria-label=\"Reset zoom\"]"),
-    maybeNextStart: center("button.next-start"),
-    maybeNextEnd: center("button.next-end"),
-    maybeKey: center("button.key-toggle"),
-    keyOpen: has(root, "button.key-toggle[aria-expanded=true]") && Option.isSome(maybeKey),
-    maybeKeyBottom: pipe(maybeKey, Option.filter(({ scrollHeight, clientHeight }) => scrollHeight > clientHeight), Option.map(key => key.getBoundingClientRect().bottom)),
-    statistic, mode,
-    maybeAverage: center("button[data-stat=average]"),
-    maybeOtherMode: center("[data-control=mode] [aria-pressed=false]"),
-    maybeInputWire: Option.map(maybeSegment, segment => along(segment, 0.5)),
-    inputTraced: Option.exists(maybeInput, isTraced) && Option.exists(maybeSegment, isTraced),
-    maybeTask: inView("[data-step=decide] .copy .name"),
-    maybeLabel: inView("[data-step=decide] > .outcomes > button.outcome"),
-    // It runs past the right edge of a phone. Tap the part in view.
-    maybeSubWorkflow: pipe(
-      boxOf("[data-step=acknowledge] .copy", flow),
-      Option.map(({ left, right, y, height }) => ({ left, right: Math.min(right, canvas.right), y: y + height / 2 })),
-      Option.filter(({ left, right }) => right - left > 40),
-      Option.map(({ left, right, y }) => ({ x: (left + right) / 2, y })),
-    ),
-    maybeTooltip: Option.map(first(Element, "#hint:not([hidden])", root), hint => ({ side: attribute(hint, "data-side"), ...edgesOf(hint.getBoundingClientRect()) })),
-  };
-  return frame;
-});
+const getDrawnDiagram = (): Option.Option<DrawnDiagram> =>
+  Option.gen(function* () {
+    const root = yield* getRoot();
+    const scroller = yield* first(HTMLElement, ".canvas", root);
+    const flow = yield* first(Element, FLOW, scroller);
+    const stage = yield* Option.fromNullOr(flow.parentElement);
+    const canvas = scroller.getBoundingClientRect();
+    const boxOf = (selector: string, within: ParentNode) => Option.map(first(Element, selector, within), (element) => element.getBoundingClientRect());
+    const center = (selector: string) =>
+      pipe(
+        boxOf(selector, root),
+        Option.filter(({ width, height }) => width > 0 && height > 0),
+        Option.map(middleOf),
+      );
+    /** The first of these whose middle is well inside the canvas. */
+    const inView = (selector: string) =>
+      Arr.findFirst(
+        all(Element, selector, flow).map((element) => middleOf(element.getBoundingClientRect())),
+        ({ x, y }) => x > canvas.left + 8 && x < canvas.right - 8 && y > canvas.top + 8 && y < canvas.bottom - 8,
+      );
+    const maybeKey = first(Element, "#key:not([hidden])", root);
+    const maybeEntry = boxOf(`${FLOW} [data-step=decide]`, root);
+    const statistic = textIn(root, "[data-control=stat] [aria-pressed=true]");
+    const mode = textIn(root, "[data-control=mode] [aria-pressed=true]");
+    const rows = all(Element, "#hint table tbody tr", root).map(wholeText);
+    const wires = all(SVGPathElement, ".wires > path", flow);
+    const maybeInput = Arr.findFirst(wires, (wire) => attribute(wire, "data-from") === "node:task");
+    // Tap the segment below the trigger. Its upper segment shares the waiting badge's touch target.
+    const maybeSegment = Option.flatMap(maybeInput, (input) => Arr.findFirst(wires, (wire) => attribute(wire, "data-from") === attribute(input, "data-to")));
+    const isTraced = (wire: Element) => wire.classList.contains("traced");
+    const shapes = all(Element, `${FLOW} > :not(.wires)`, root);
+    const style = getComputedStyle(scroller);
+    const frame: DrawnDiagram = {
+      kind: "drawn",
+      url: location.href,
+      ready: document.readyState,
+      maybeHostOS: Schema.decodeUnknownOption(Schema.String)(Reflect.get(window, "$$EXPO_DOM_HOST_OS")),
+      width: innerWidth,
+      height: innerHeight,
+      bodyHeight: document.body.clientHeight,
+      canvas: edgesOf(canvas),
+      scale: new DOMMatrixReadOnly(getComputedStyle(stage).transform).a,
+      shapes: shapes.length,
+      visibleShapes: shapes
+        .map((shape) => shape.getBoundingClientRect())
+        .filter(
+          ({ width, height, left, top, right, bottom }) =>
+            width > 0 &&
+            height > 0 &&
+            bottom > Math.max(0, canvas.top) &&
+            top < Math.min(innerHeight, canvas.bottom) &&
+            right > Math.max(0, canvas.left) &&
+            left < Math.min(innerWidth, canvas.right),
+        ).length,
+      steps: all(Element, "[data-step]", flow).map((step) => attribute(step, "data-step")),
+      text: Option.match(first(HTMLElement, ".editor", root), { onNone: () => "", onSome: (editor) => editor.innerText.slice(0, 1500) }),
+      maybeEntry: Option.map(maybeEntry, ({ left, top }) => ({ x: left - canvas.left, y: top - canvas.top })),
+      entryVisible: Option.exists(
+        maybeEntry,
+        ({ left, top, right, bottom }) => left >= canvas.left && right <= canvas.right && top >= canvas.top && bottom <= canvas.bottom,
+      ),
+      maybeStartOffset: Option.map(boxOf(".start", flow), (start) => start.left + start.width / 2 - canvas.left - canvas.width / 2),
+      maybeStartCenter: center(".stage > .flow .start"),
+      maybeEndCenter: center(".stage > .flow .end"),
+      hasRuntime: hasRuntime({ root, flow, mode, statistic }),
+      hasOutcomes: hasOutcomes(flow, wires),
+      hasPanels: has(root, ".canvas + .model-panels :is(#model-groups, #step-assignments)"),
+      grouped: isGrouped(root, flow),
+      groupOpen:
+        rows.length === 4 &&
+        Option.contains(Arr.get(rows, 2), "Claude Max (Second account)5 hr37.5%Unknown") &&
+        Option.exists(Arr.get(rows, 3), (row) => row.startsWith("1 week20%")),
+      nativeScroll:
+        scroller.scrollLeft !== 0 || scroller.scrollTop !== 0 || [style.overflowX, style.overflowY].some((value) => value === "auto" || value === "scroll"),
+      light: has(root, ".editor.light"),
+      fullscreen: Option.isSome(Option.fromNullOr(scroller.closest("dialog.fullscreen[open]"))),
+      maybeExpand: center('button.expand[aria-label="Expand workflow"]'),
+      maybeExitFullscreen: center('button.exit-fullscreen[aria-label="Exit fullscreen"]'),
+      maybeZoomIn: center('button[aria-label="Zoom in"]'),
+      maybeResetZoom: center('button[aria-label="Reset zoom"]'),
+      maybeNextStart: center("button.next-start"),
+      maybeNextEnd: center("button.next-end"),
+      maybeKey: center("button.key-toggle"),
+      keyOpen: has(root, "button.key-toggle[aria-expanded=true]") && Option.isSome(maybeKey),
+      maybeKeyBottom: pipe(
+        maybeKey,
+        Option.filter(({ scrollHeight, clientHeight }) => scrollHeight > clientHeight),
+        Option.map((key) => key.getBoundingClientRect().bottom),
+      ),
+      statistic,
+      mode,
+      maybeAverage: center("button[data-stat=average]"),
+      maybeOtherMode: center("[data-control=mode] [aria-pressed=false]"),
+      maybeInputWire: Option.map(maybeSegment, (segment) => along(segment, 0.5)),
+      inputTraced: Option.exists(maybeInput, isTraced) && Option.exists(maybeSegment, isTraced),
+      maybeTask: inView("[data-step=decide] .copy .name"),
+      maybeLabel: inView("[data-step=decide] > .outcomes > button.outcome"),
+      // It runs past the right edge of a phone. Tap the part in view.
+      maybeSubWorkflow: pipe(
+        boxOf("[data-step=acknowledge] .copy", flow),
+        Option.map(({ left, right, y, height }) => ({ left, right: Math.min(right, canvas.right), y: y + height / 2 })),
+        Option.filter(({ left, right }) => right - left > 40),
+        Option.map(({ left, right, y }) => ({ x: (left + right) / 2, y })),
+      ),
+      maybeTooltip: Option.map(first(Element, "#hint:not([hidden])", root), (hint) => ({
+        side: attribute(hint, "data-side"),
+        ...edgesOf(hint.getBoundingClientRect()),
+      })),
+    };
+    return frame;
+  });
 
 let maybeMarked = Option.none<Element>();
-const getFlow = () => Option.flatMap(getRoot(), root => first(Element, FLOW, root));
+const getFlow = () => Option.flatMap(getRoot(), (root) => first(Element, FLOW, root));
 
 /** What `run.ts` asks of the page over Android's WebView DevTools, which gets this file as one script. */
 const jiveDiagram = {
-  read: () => Schema.encodeSync(Frame)(Option.getOrElse(getDrawnDiagram(), (): Frame =>
-    ({ kind: "blank", url: location.href, ready: document.readyState, rootChildren: all(Element, "#root > *").length }))),
+  read: () =>
+    Schema.encodeSync(Frame)(
+      Option.getOrElse(getDrawnDiagram(), (): Frame => ({
+        kind: "blank",
+        url: location.href,
+        ready: document.readyState,
+        rootChildren: all(Element, "#root > *").length,
+      })),
+    ),
   /** Opens the table of the models the answer step can use. */
   openModels() {
     const stack = Option.getOrThrowWith(Option.flatMap(getFlow(), getStack), () => new Error("The answer step shows no models"));
@@ -164,6 +250,9 @@ const jiveDiagram = {
   mark() {
     maybeMarked = Option.some(Option.getOrThrowWith(getFlow(), () => new Error("No diagram to mark")));
   },
-  marks: (): Marks => ({ document: Option.isSome(maybeMarked), drawing: Option.exists(getFlow(), flow => Option.exists(maybeMarked, marked => marked === flow)) }),
+  marks: (): Marks => ({
+    document: Option.isSome(maybeMarked),
+    drawing: Option.exists(getFlow(), (flow) => Option.exists(maybeMarked, (marked) => marked === flow)),
+  }),
 };
 Object.assign(window, { jiveDiagram });

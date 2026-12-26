@@ -15,4 +15,7 @@ export const defaultFeedbackCategory: FeedbackCategory = "platform";
 
 /** The category a path names, the default one for any other text. */
 export const feedbackCategoryOf = (text: string): FeedbackCategory =>
-  Option.getOrElse(Arr.findFirst(categories, (category) => category === text), () => defaultFeedbackCategory);
+  Option.getOrElse(
+    Arr.findFirst(categories, (category) => category === text),
+    () => defaultFeedbackCategory,
+  );

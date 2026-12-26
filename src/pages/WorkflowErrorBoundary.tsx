@@ -21,18 +21,36 @@ export const inPlace = (retry: Content): Content => retry;
 
 export class WorkflowErrorBoundary extends Component<Props, { readonly failed: boolean }> {
   override state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
 
   override componentDidCatch(cause: Error, info: ErrorInfo) {
-    reportWorkflowRenderError(cause, Option.getOrElse(Option.fromNullishOr(info.componentStack), () => ""));
+    reportWorkflowRenderError(
+      cause,
+      Option.getOrElse(Option.fromNullishOr(info.componentStack), () => ""),
+    );
   }
 
   override render() {
     if (!this.state.failed) return this.props.children;
     const { message, retryLabel, layout } = this.props;
-    return layout(<Row>
-      <ErrorText mt="0" text="left">{message}</ErrorText>
-      <SmallButton emphasis="secondary" aria-label={retryLabel} onPress={() => { forgetUnreadAnswers(); this.setState({ failed: false }); }}>Retry</SmallButton>
-    </Row>);
+    return layout(
+      <Row>
+        <ErrorText mt="0" text="left">
+          {message}
+        </ErrorText>
+        <SmallButton
+          emphasis="secondary"
+          aria-label={retryLabel}
+          onPress={() => {
+            forgetUnreadAnswers();
+            this.setState({ failed: false });
+          }}
+        >
+          Retry
+        </SmallButton>
+      </Row>,
+    );
   }
 }

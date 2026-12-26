@@ -11,7 +11,13 @@ import { YStack } from "../theme/tamagui";
 
 /** The signed-in account's billing (`billing:mine`), live, or none until it loads or when signed out. */
 export const useMyBilling = (): Option.Option<MyBilling> =>
-  dataOf(useLiveQuery(api.billing.mine, whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken })), { cache: false }));
+  dataOf(
+    useLiveQuery(
+      api.billing.mine,
+      whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken })),
+      { cache: false },
+    ),
+  );
 
 type Opening = { readonly status: "idle" } | { readonly status: "waiting" } | { readonly status: "failed"; readonly problem: string };
 
@@ -45,10 +51,14 @@ export function BillingField({ billing }: { readonly billing: MyBilling }) {
   const waiting = opening.status === "waiting";
   return (
     <Field name="Billing">
-      {waiting ? <Text fontSize={15}>Waiting for Stripe…</Text>
-        : <NotTrustedLabel>{failed ? "⚠ Payment failed" : "⚠ No card"}</NotTrustedLabel>}
+      {waiting ? <Text fontSize={15}>Waiting for Stripe…</Text> : <NotTrustedLabel>{failed ? "⚠ Payment failed" : "⚠ No card"}</NotTrustedLabel>}
       <YStack mt="3" items="stretch">
-        <PageButton emphasis={waiting ? "secondary" : "primary"} onPress={() => { open(failed ? openCardManagement : openCardSetup); }}>
+        <PageButton
+          emphasis={waiting ? "secondary" : "primary"}
+          onPress={() => {
+            open(failed ? openCardManagement : openCardSetup);
+          }}
+        >
           {waiting ? "Open Stripe again" : failed ? "Update card" : "Add card"}
         </PageButton>
         {opening.status === "failed" && <ErrorText text="left">{opening.problem}</ErrorText>}

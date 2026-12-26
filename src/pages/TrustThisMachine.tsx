@@ -28,10 +28,14 @@ export function TrustThisMachine({ choice, onChange }: { readonly choice: TrustC
           bg={choice.trusted ? "primary-background" : "background"}
         >
           <Checkbox.Indicator>
-            <Text color="primary-color" fontSize={14}>✓</Text>
+            <Text color="primary-color" fontSize={14}>
+              ✓
+            </Text>
           </Checkbox.Indicator>
         </Checkbox>
-        <Label htmlFor={CHECKBOX_ID} color="color" fontSize={16}>Trust this machine</Label>
+        <Label htmlFor={CHECKBOX_ID} color="color" fontSize={16}>
+          Trust this machine
+        </Label>
       </XStack>
       <TextField
         aria-label="Nickname"

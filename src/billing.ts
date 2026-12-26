@@ -29,7 +29,7 @@ export const useBillingCard = (maybeUrl: Option.Option<string>): Option.Option<B
   Option.flatMap(dataOf(useServerQuery(Option.map(maybeUrl, billingServerAt), { query: card, args: {}, cache: false })), Option.fromNullOr);
 
 /** Where the provider sends the person back to: this page on the web, jive.sh's home in the app. */
-const returnUrl = (): string => Platform.OS === "web" && "window" in globalThis ? window.location.href : "https://jive.sh/";
+const returnUrl = (): string => (Platform.OS === "web" && "window" in globalThis ? window.location.href : "https://jive.sh/");
 
 const openProviderPage = async (url: string, action: typeof setupCard | typeof manageCard): Promise<void> => {
   const page = await callsTo(billingServerAt(url)).action(action, { returnUrl: returnUrl() });
@@ -41,4 +41,3 @@ export const openCardSetup = (url: string): Promise<void> => openProviderPage(ur
 
 /** Opens the provider's page to change the signed-in account's saved card. */
 export const openCardManagement = (url: string): Promise<void> => openProviderPage(url, manageCard);
-

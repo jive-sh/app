@@ -9,19 +9,35 @@ export function FeedbackText({ text }: { readonly text: string }) {
   return (
     <>
       <Text>
-        {feedbackText(text).map(({ text, maybeHref }, index) => Option.match(maybeHref, {
-          onNone: () => text,
-          onSome: (href) => Platform.OS === "web" ? (
-            <Text key={index} render={<a href={href} target="_blank" rel="noopener noreferrer" />} textDecorationLine="underline">{text}</Text>
-          ) : (
-            <Text key={index} role="link" textDecorationLine="underline" onPress={() => {
-              setFailed(false);
-              Linking.openURL(href).catch(() => setFailed(true));
-            }}>{text}</Text>
-          ),
-        }))}
+        {feedbackText(text).map(({ text, maybeHref }, index) =>
+          Option.match(maybeHref, {
+            onNone: () => text,
+            onSome: (href) =>
+              Platform.OS === "web" ? (
+                <Text key={index} render={<a href={href} target="_blank" rel="noopener noreferrer" />} textDecorationLine="underline">
+                  {text}
+                </Text>
+              ) : (
+                <Text
+                  key={index}
+                  role="link"
+                  textDecorationLine="underline"
+                  onPress={() => {
+                    setFailed(false);
+                    Linking.openURL(href).catch(() => setFailed(true));
+                  }}
+                >
+                  {text}
+                </Text>
+              ),
+          }),
+        )}
       </Text>
-      {failed && <ErrorText mt="0" text="left">Open failed</ErrorText>}
+      {failed && (
+        <ErrorText mt="0" text="left">
+          Open failed
+        </ErrorText>
+      )}
     </>
   );
 }

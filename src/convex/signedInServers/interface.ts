@@ -30,7 +30,10 @@ export type CallFailed = TokenDenied | AccessTokenUnreachable | ConnectionLost |
  * once there is a token, and closes when the token can't be trusted. A new one then opens with a new token.
  */
 export interface SignedInServer extends LiveServer {
-  mutation<Mutation extends FunctionReference<"mutation">>(mutation: Mutation, args: FunctionArgs<Mutation>): Effect.fn.Return<FunctionReturnType<Mutation>, CallFailed>;
+  mutation<Mutation extends FunctionReference<"mutation">>(
+    mutation: Mutation,
+    args: FunctionArgs<Mutation>,
+  ): Effect.fn.Return<FunctionReturnType<Mutation>, CallFailed>;
   action<Action extends FunctionReference<"action">>(action: Action, args: FunctionArgs<Action>): Effect.fn.Return<FunctionReturnType<Action>, CallFailed>;
   /** Replaces the connection, for a server that has just begun to accept tokens. */
   reconnect(): Effect.fn.Return<void>;

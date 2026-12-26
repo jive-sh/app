@@ -39,7 +39,12 @@ const ListedAccount = pipe(
     maybePasskeySetup: Schema.OptionFromOptionalKey(Schema.Unknown),
   }),
   Schema.encodeKeys({
-    maybeAccountName: "accountName", maybeResources: "resources", maybeEnabled: "enabled", maybeStatus: "status", maybeSetup: "setup", maybePasskeySetup: "passkeySetup",
+    maybeAccountName: "accountName",
+    maybeResources: "resources",
+    maybeEnabled: "enabled",
+    maybeStatus: "status",
+    maybeSetup: "setup",
+    maybePasskeySetup: "passkeySetup",
   }),
 );
 /** A connector as a server lists it. A way to connect or a host this app doesn't know costs only that connector's sign-in. */
@@ -51,9 +56,16 @@ const ListedConnector = pipe(
     connectHosts: Schema.Array(Schema.String),
     connect: Schema.Unknown,
     resourceTypes: Schema.Array(Schema.String),
-    maybeOffers: Schema.OptionFromOptionalKey(Schema.Array(Schema.Struct({
-      ...Requested.fields, label: Schema.String, description: Schema.String, permissions: Schema.Array(Schema.String),
-    }))),
+    maybeOffers: Schema.OptionFromOptionalKey(
+      Schema.Array(
+        Schema.Struct({
+          ...Requested.fields,
+          label: Schema.String,
+          description: Schema.String,
+          permissions: Schema.Array(Schema.String),
+        }),
+      ),
+    ),
     connections: Schema.Array(ListedAccount),
     maybeRepositories: Schema.OptionFromOptionalKey(Schema.Array(RepositoryAccount)),
   }),
@@ -72,11 +84,15 @@ const ListedGroups = pipe(
 type Retyped<T, Fields> = { [Key in keyof T]: Key extends keyof Fields ? Fields[Key] : T[Key] };
 /** What the server answers, written in the parts that the names of saved copies are made from. */
 type AccountAnswer = Pick<typeof ListedAccount.Encoded, "connectionId" | "accountName"> & Omit<typeof ListedAccount.Encoded, "connectionId" | "accountName">;
-type ConnectorAnswer =
-  & Retyped<Omit<typeof ListedConnector.Encoded, "offers" | "connections">, { connectHosts: ReadonlyArray<"app" | "extension">; connect: OrNothing<ConnectorConnectDeclaration> }>
-  & Retyped<Pick<typeof ListedConnector.Encoded, "offers" | "connections">, { offers: ReadonlyArray<ConnectorOffer>; connections: ReadonlyArray<AccountAnswer> }>;
+type ConnectorAnswer = Retyped<
+  Omit<typeof ListedConnector.Encoded, "offers" | "connections">,
+  { connectHosts: ReadonlyArray<"app" | "extension">; connect: OrNothing<ConnectorConnectDeclaration> }
+> &
+  Retyped<Pick<typeof ListedConnector.Encoded, "offers" | "connections">, { offers: ReadonlyArray<ConnectorOffer>; connections: ReadonlyArray<AccountAnswer> }>;
 type GroupsAnswer = Omit<typeof ListedGroups.Encoded, "categories"> & {
-  readonly categories: ReadonlyArray<Omit<(typeof ListedGroups.Encoded)["categories"][number], "connectors"> & { readonly connectors: ReadonlyArray<ConnectorAnswer> }>;
+  readonly categories: ReadonlyArray<
+    Omit<(typeof ListedGroups.Encoded)["categories"][number], "connectors"> & { readonly connectors: ReadonlyArray<ConnectorAnswer> }
+  >;
 };
 
 export type ConnectorResource = typeof Resource.Type;
@@ -115,33 +131,59 @@ export const getSignInHere = ({ maybeConnect, connectHosts }: Connector): Option
 
 const isResource = (listed: ConnectorResource | RequestedResource): listed is ConnectorResource => "id" in listed;
 const isRequested = (listed: ConnectorResource | RequestedResource): listed is RequestedResource => "provider" in listed;
-function toAccount({ connectionId, maybeAccountName, maybeResources, maybeEnabled, maybeStatus, maybeSetup, maybePasskeySetup }: typeof ListedAccount.Type): ConnectorAccount {
+function toAccount({
+  connectionId,
+  maybeAccountName,
+  maybeResources,
+  maybeEnabled,
+  maybeStatus,
+  maybeSetup,
+  maybePasskeySetup,
+}: typeof ListedAccount.Type): ConnectorAccount {
   const setup = decodeAccountSetup({ maybeSetup, maybePasskeySetup });
   return {
-    connectionId, maybeAccountName, setup,
+    connectionId,
+    maybeAccountName,
+    setup,
     maybeResources: Option.map(maybeResources, (listed) => listed.filter(isResource)),
     enabled: Option.getOrElse(maybeEnabled, () => Option.match(maybeResources, { onNone: () => [], onSome: (listed) => listed.filter(isRequested) })),
     status: decodeAccountStatus({ maybeStatus, setup }),
   };
 }
 const readDeclaration = Schema.decodeUnknownOption(ConnectorConnectDeclaration);
-const toConnector = ({ connect, maybeOffers, connections, ...connector }: typeof ListedConnector.Type): Connector =>
-  ({ ...connector, maybeConnect: readDeclaration(connect), offers: Option.getOrElse(maybeOffers, () => []), connections: connections.map(toAccount) });
-const readGroups = (answer: GroupsAnswer): Result.Result<ConnectorGroups, Error> => Result.map(Schema.decodeUnknownResult(ListedGroups)(answer), (groups) => ({
-  ...groups, categories: groups.categories.map((category) => ({ ...category, connectors: category.connectors.map(toConnector) })),
-}));
+const toConnector = ({ connect, maybeOffers, connections, ...connector }: typeof ListedConnector.Type): Connector => ({
+  ...connector,
+  maybeConnect: readDeclaration(connect),
+  offers: Option.getOrElse(maybeOffers, () => []),
+  connections: connections.map(toAccount),
+});
+const readGroups = (answer: GroupsAnswer): Result.Result<ConnectorGroups, Error> =>
+  Result.map(Schema.decodeUnknownResult(ListedGroups)(answer), (groups) => ({
+    ...groups,
+    categories: groups.categories.map((category) => ({ ...category, connectors: category.connectors.map(toConnector) })),
+  }));
 
 const groups = makeFunctionReference<"query", Record<string, never>, GroupsAnswer>("connectors:groups");
-const startSignIn = makeFunctionReference<"action", { mount: string; inputs: Record<string, string>; requested: ReadonlyArray<RequestedResource> }, unknown>("connectors:startSignIn");
+const startSignIn = makeFunctionReference<"action", { mount: string; inputs: Record<string, string>; requested: ReadonlyArray<RequestedResource> }, unknown>(
+  "connectors:startSignIn",
+);
 const request = makeFunctionReference<"query", { mount: string; requested: ReadonlyArray<RequestedResource> }, { warning: string }>("connectors:request");
 const pollSignIn = makeFunctionReference<"action", { mount: string; requestId: string }, unknown>("connectors:pollSignIn");
 const reassign = makeFunctionReference<"mutation", { mount: string; repositoryId: string; connectionId: string }, boolean>("repositoryAccounts:reassign");
-const disconnect = makeFunctionReference<"action", { connectionId: string }, { status: "disconnected" } | { status: "refused"; reason: string }>("connectors:disconnect");
+const disconnect = makeFunctionReference<"action", { connectionId: string }, { status: "disconnected" } | { status: "refused"; reason: string }>(
+  "connectors:disconnect",
+);
 
 /** What is shown when Jive records no server for the organization. */
 export const CONNECTORS_UNAVAILABLE = "Connectors unavailable";
 
-export const useOrganizationConnectorGroups = ({ organization, enabled }: { readonly organization: OrganizationServer; readonly enabled: boolean }): LiveRead<ConnectorGroups> =>
+export const useOrganizationConnectorGroups = ({
+  organization,
+  enabled,
+}: {
+  readonly organization: OrganizationServer;
+  readonly enabled: boolean;
+}): LiveRead<ConnectorGroups> =>
   useDecodedRead(useOrganizationQuery(organization, { query: groups, args: enabled ? {} : "skip", unavailable: CONNECTORS_UNAVAILABLE }), readGroups);
 
 export interface IndexedPackage {
@@ -151,11 +193,7 @@ export interface IndexedPackage {
   readonly npmUrl: string;
 }
 
-const packageIndexList = makeFunctionReference<
-  "query",
-  { kind: IndexedPackage["kind"] },
-  ReadonlyArray<IndexedPackage>
->("packageIndex:list");
+const packageIndexList = makeFunctionReference<"query", { kind: IndexedPackage["kind"] }, ReadonlyArray<IndexedPackage>>("packageIndex:list");
 
 /**
  * Each connector the organization installed, once: `connectors:groups` lists a connector under every provider it
@@ -163,19 +201,30 @@ const packageIndexList = makeFunctionReference<
  */
 export function installedConnectors(groups: ConnectorGroups): ReadonlyArray<Connector> {
   const byMount = new Map<string, Connector>();
-  for (const { connectors } of groups.categories) for (const connector of connectors) if (!byMount.has(connector.mount)) byMount.set(connector.mount, connector);
+  for (const { connectors } of groups.categories)
+    for (const connector of connectors) if (!byMount.has(connector.mount)) byMount.set(connector.mount, connector);
   return [...byMount.values()];
 }
 
 /** What a sign-in asking for some resources lets the new credential do, in the outside system's terms, before it starts. Not asked while there are none. */
-export const useConnectorRequestWarning = ({ organization, mount, maybeRequested }: {
+export const useConnectorRequestWarning = ({
+  organization,
+  mount,
+  maybeRequested,
+}: {
   readonly organization: OrganizationServer;
   readonly mount: string;
   readonly maybeRequested: Option.Option<ReadonlyArray<RequestedResource>>;
-}): LiveRead<{ warning: string }> => useOrganizationQuery(organization, {
-  query: request, args: Option.match(maybeRequested, { onNone: () => "skip" as const, onSome: (requested) => ({ mount, requested }) }),
-  unavailable: CONNECTORS_UNAVAILABLE,
-}, { cache: false });
+}): LiveRead<{ warning: string }> =>
+  useOrganizationQuery(
+    organization,
+    {
+      query: request,
+      args: Option.match(maybeRequested, { onNone: () => "skip" as const, onSome: (requested) => ({ mount, requested }) }),
+      unavailable: CONNECTORS_UNAVAILABLE,
+    },
+    { cache: false },
+  );
 
 export function useConnectorKinds(): LiveRead<ReadonlyArray<{ readonly name: string }>> {
   const providers = useLiveQuery(packageIndexList, { kind: "resource-provider" });
@@ -199,7 +248,8 @@ export function connectorSignIn(input: { readonly organization: OrganizationServ
   return {
     start: (asked: { readonly inputs: Record<string, string>; readonly requested: ReadonlyArray<RequestedResource> }) =>
       calls().action(startSignIn, {
-        mount: input.mount, inputs: asked.inputs,
+        mount: input.mount,
+        inputs: asked.inputs,
         requested: asked.requested.map(({ provider, resourceType }) => ({ provider, resourceType })),
       }),
     poll: ({ requestId }: WaitingForConnector) => calls().action(pollSignIn, { mount: input.mount, requestId }),
@@ -218,7 +268,7 @@ export async function reassignRepositoryAccount(input: {
   readonly connectionId: string;
 }): Promise<void> {
   const { organization, ...args } = input;
-  if (!await organizationCalls(organization, CONNECTORS_UNAVAILABLE).mutation(reassign, args)) throw new Problem("Couldn’t change the repository’s account");
+  if (!(await organizationCalls(organization, CONNECTORS_UNAVAILABLE).mutation(reassign, args))) throw new Problem("Couldn’t change the repository’s account");
 }
 
 /** Has the organization's server check that the organization's passkey was added to this account. */

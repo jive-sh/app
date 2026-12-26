@@ -22,7 +22,11 @@ function sharedFrom(before: ReadonlyArray<string>, after: ReadonlyArray<string>)
 export function changesBetween(before: string, after: string): string {
   const [old, now] = [before.split("\n"), after.split("\n")];
   const shared = sharedFrom(old, now);
-  const sharedAt = (left: number, right: number) => at(Option.getOrElse(Arr.get(shared, left), () => []), right);
+  const sharedAt = (left: number, right: number) =>
+    at(
+      Option.getOrElse(Arr.get(shared, left), () => []),
+      right,
+    );
   const lineAt = (lines: ReadonlyArray<string>, index: number) => Option.getOrElse(Arr.get(lines, index), () => "");
   const changes: Array<string> = [];
   let [left, right, isInRun] = [0, 0, false];

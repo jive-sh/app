@@ -7,7 +7,9 @@ import { useFullscreenFrame } from "./useFullscreenFrame";
 export function FullscreenPending({ address }: { readonly address: string }) {
   const { frame, maybeExpandedHeight } = useFullscreenFrame({ address, start: true, onBack: () => {} });
   const height = Option.match(maybeExpandedHeight, { onNone: () => ({}), onSome: (height) => ({ height }) });
-  return <View ref={frame.attach} accessibilityLabel="Loading workflow" style={{ ...height, alignItems: "center", justifyContent: "center" }}>
-    <Spinner color="color" />
-  </View>;
+  return (
+    <View ref={frame.attach} accessibilityLabel="Loading workflow" style={{ ...height, alignItems: "center", justifyContent: "center" }}>
+      <Spinner color="color" />
+    </View>
+  );
 }

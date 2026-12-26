@@ -38,7 +38,10 @@ export interface Organizations {
 }
 
 export function useOrganizations({ go }: { readonly go: (place: Place) => void }): Organizations {
-  const query = useLiveQuery(api.organizations.list, whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken })));
+  const query = useLiveQuery(
+    api.organizations.list,
+    whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken })),
+  );
   const [selecting, select] = useState(false);
   const [maybeCreated, setCreated] = useState(Option.none<string>());
   const isListed = hasData(query) && query.data.some(({ name }) => Option.contains(maybeCreated, name));
@@ -49,28 +52,44 @@ export function useOrganizations({ go }: { readonly go: (place: Place) => void }
     go({ page: "organization", name: maybeCreated.value, tab: FIRST_ORGANIZATION_TAB, maybeWorkflow: Option.none() });
   }, [maybeCreated, go, isListed]);
 
-  const state: State = hasData(query) ? { status: "shown", organizations: query.data }
-    : query._tag === "Failed" ? { status: "failed", message: failureOf(query.error) } : { status: "loading" };
+  const state: State = hasData(query)
+    ? { status: "shown", organizations: query.data }
+    : query._tag === "Failed"
+      ? { status: "failed", message: failureOf(query.error) }
+      : { status: "loading" };
   return {
-    state, selecting, select,
-    onCreated: async (name) => { setCreated(Option.some(name)); },
-    onLeft: async () => { go({ page: "organizations" }); },
+    state,
+    selecting,
+    select,
+    onCreated: async (name) => {
+      setCreated(Option.some(name));
+    },
+    onLeft: async () => {
+      go({ page: "organizations" });
+    },
   };
 }
 
 /** What the Organizations tab shows: with nothing chosen, the first organization, or the new-organization form when there is none. */
 const chosenOf = (place: OrganizationsPlace, state: State): OrganizationsPlace =>
-  place.page !== "organizations" || state.status !== "shown" ? place : Option.match(Arr.head(state.organizations), {
-    onNone: () => ({ page: "newOrganization" }),
-    onSome: ({ name }) => ({ page: "organization", name, tab: FIRST_ORGANIZATION_TAB, maybeWorkflow: Option.none() }),
-  });
+  place.page !== "organizations" || state.status !== "shown"
+    ? place
+    : Option.match(Arr.head(state.organizations), {
+        onNone: () => ({ page: "newOrganization" }),
+        onSome: ({ name }) => ({ page: "organization", name, tab: FIRST_ORGANIZATION_TAB, maybeWorkflow: Option.none() }),
+      });
 
 /**
  * The second level under Organizations: one tab naming the chosen organization, with ▾. Pressing it drops the list of
  * organizations from the strip, the chosen one marked ✓ and "+ New" last. The third level, under it, is the chosen
  * organization's tabs; it isn't drawn while the list is, nor for a new organization or one that isn't there.
  */
-function OrganizationsStrip({ place: opened, go, openOrganization, organizations }: {
+function OrganizationsStrip({
+  place: opened,
+  go,
+  openOrganization,
+  organizations,
+}: {
   readonly place: OrganizationsPlace;
   readonly go: (place: Place) => void;
   readonly openOrganization: (name: string, tab: OrganizationTab) => void;
@@ -93,22 +112,39 @@ function OrganizationsStrip({ place: opened, go, openOrganization, organizations
     },
   });
   const options = [
-    ...names.map((name) => optionOf(
-      { key: "organization:" + name, label: name, selected: place.page === "organization" && place.name === name },
-      () => openOrganization(name, place.page === "organization" ? place.tab : FIRST_ORGANIZATION_TAB),
-    )),
+    ...names.map((name) =>
+      optionOf({ key: "organization:" + name, label: name, selected: place.page === "organization" && place.name === name }, () =>
+        openOrganization(name, place.page === "organization" ? place.tab : FIRST_ORGANIZATION_TAB),
+      ),
+    ),
     optionOf({ key: "new", label: "+ New", selected: false }, () => go({ page: "newOrganization" })),
   ];
   return (
     <YStack>
-      <Dropdown label="Organization" listLabel="Organizations" shown={label} maybeShownDetail={Option.none()} open={open} onToggle={() => organizations.select(!open)} options={options} />
+      <Dropdown
+        label="Organization"
+        listLabel="Organizations"
+        shown={label}
+        maybeShownDetail={Option.none()}
+        open={open}
+        onToggle={() => organizations.select(!open)}
+        options={options}
+      />
       {place.page === "organization" && !open && listed && (
         <TabStrip
           label={`Organization ${place.name}`}
           first={false}
           compact={false}
-          tabs={ORGANIZATION_TABS.map((tab) => plainTab({ key: tab, label: ORGANIZATION_TAB_PAGES[tab].label, selected: place.tab === tab,
-            onPress: () => { if (place.tab !== tab) openOrganization(place.name, tab); } }))}
+          tabs={ORGANIZATION_TABS.map((tab) =>
+            plainTab({
+              key: tab,
+              label: ORGANIZATION_TAB_PAGES[tab].label,
+              selected: place.tab === tab,
+              onPress: () => {
+                if (place.tab !== tab) openOrganization(place.name, tab);
+              },
+            }),
+          )}
         />
       )}
     </YStack>
@@ -116,7 +152,15 @@ function OrganizationsStrip({ place: opened, go, openOrganization, organizations
 }
 
 /** What is chosen in the selector: one organization, or the form that creates one. */
-export function OrganizationsPage({ place: opened, go, openOrganization, organizations, sections, connectorSelections, onConnectorSelectionChange }: {
+export function OrganizationsPage({
+  place: opened,
+  go,
+  openOrganization,
+  organizations,
+  sections,
+  connectorSelections,
+  onConnectorSelectionChange,
+}: {
   readonly place: OrganizationsPlace;
   readonly go: (place: Place) => void;
   readonly openOrganization: (name: string, tab: OrganizationTab) => void;
@@ -127,41 +171,91 @@ export function OrganizationsPage({ place: opened, go, openOrganization, organiz
 }) {
   const { state, onCreated, onLeft, selecting } = organizations;
   const place = chosenOf(opened, state);
-  const header = <YStack>{sections}<OrganizationsStrip place={opened} go={go} openOrganization={openOrganization} organizations={organizations} /></YStack>;
+  const header = (
+    <YStack>
+      {sections}
+      <OrganizationsStrip place={opened} go={go} openOrganization={openOrganization} organizations={organizations} />
+    </YStack>
+  );
   if (place.page === "organization" && place.tab === "workflows" && state.status === "shown") {
     const maybeOrganization = Arr.findFirst(state.organizations, ({ name }) => name === place.name);
     if (Option.isSome(maybeOrganization)) {
       const organization = maybeOrganization.value;
       return (
-        <WorkflowErrorBoundary key={place.name} {...WORKFLOWS_PROBLEM}
-          layout={(retry) => <PageUnder maybeHeader={Option.some(header)} keepDiagramInPlace={false}><PageColumn wide>{retry}</PageColumn></PageUnder>}>
-          <OrganizationWorkflows organization={organization} maybeFocus={place.maybeWorkflow}
+        <WorkflowErrorBoundary
+          key={place.name}
+          {...WORKFLOWS_PROBLEM}
+          layout={(retry) => (
+            <PageUnder maybeHeader={Option.some(header)} keepDiagramInPlace={false}>
+              <PageColumn wide>{retry}</PageColumn>
+            </PageUnder>
+          )}
+        >
+          <OrganizationWorkflows
+            organization={organization}
+            maybeFocus={place.maybeWorkflow}
             onFocusChange={(maybeWorkflow) => go({ ...place, maybeWorkflow })}
-            layout={(selector, content, showingDiagram) => <PageUnder keepDiagramInPlace={showingDiagram && !selecting}
-              key={Option.match(place.maybeWorkflow, { onNone: () => "all", onSome: ({ workflow }) => "workflow:" + workflow })}
-              maybeHeader={Option.some(<YStack>{header}{selecting ? <></> : selector}</YStack>)}>
-              <PageColumn dimmed={selecting} wide>
-                <YStack role="group" aria-label={`Organization ${place.name}`}><RequiredResourcesAsk organization={organization} />{content}</YStack>
-              </PageColumn>
-            </PageUnder>} />
+            layout={(selector, content, showingDiagram) => (
+              <PageUnder
+                keepDiagramInPlace={showingDiagram && !selecting}
+                key={Option.match(place.maybeWorkflow, { onNone: () => "all", onSome: ({ workflow }) => "workflow:" + workflow })}
+                maybeHeader={Option.some(
+                  <YStack>
+                    {header}
+                    {selecting ? <></> : selector}
+                  </YStack>,
+                )}
+              >
+                <PageColumn dimmed={selecting} wide>
+                  <YStack role="group" aria-label={`Organization ${place.name}`}>
+                    <RequiredResourcesAsk organization={organization} />
+                    {content}
+                  </YStack>
+                </PageColumn>
+              </PageUnder>
+            )}
+          />
         </WorkflowErrorBoundary>
       );
     }
   }
-  return <PageUnder maybeHeader={Option.some(header)} keepDiagramInPlace={false}>
-    <PageColumn dimmed={selecting} wide={place.page === "organization" && place.tab === "workflows"}>
-      {state.status === "loading" && <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>}
-      {state.status === "failed" && <Row><ErrorText mt="0">{state.message}</ErrorText></Row>}
-      {state.status === "shown" && place.page === "organization" && <OrganizationDetails place={place}
-        organizations={state.organizations} onLeft={onLeft} maybeConnectorSelection={Option.fromUndefinedOr(connectorSelections.get(place.name))}
-        onConnectorSelectionChange={(selection) => onConnectorSelectionChange(place.name, selection)}
-        onWorkflowFocusChange={(maybeWorkflow) => go({ page: "organization", name: place.name, tab: place.tab, maybeWorkflow })} />}
-      {place.page === "newOrganization" && <NewOrganizationForm onCreated={onCreated} />}
-    </PageColumn>
-  </PageUnder>;
+  return (
+    <PageUnder maybeHeader={Option.some(header)} keepDiagramInPlace={false}>
+      <PageColumn dimmed={selecting} wide={place.page === "organization" && place.tab === "workflows"}>
+        {state.status === "loading" && (
+          <Row items="center" borderBottomWidth={0}>
+            <Spinner color="color" />
+          </Row>
+        )}
+        {state.status === "failed" && (
+          <Row>
+            <ErrorText mt="0">{state.message}</ErrorText>
+          </Row>
+        )}
+        {state.status === "shown" && place.page === "organization" && (
+          <OrganizationDetails
+            place={place}
+            organizations={state.organizations}
+            onLeft={onLeft}
+            maybeConnectorSelection={Option.fromUndefinedOr(connectorSelections.get(place.name))}
+            onConnectorSelectionChange={(selection) => onConnectorSelectionChange(place.name, selection)}
+            onWorkflowFocusChange={(maybeWorkflow) => go({ page: "organization", name: place.name, tab: place.tab, maybeWorkflow })}
+          />
+        )}
+        {place.page === "newOrganization" && <NewOrganizationForm onCreated={onCreated} />}
+      </PageColumn>
+    </PageUnder>
+  );
 }
 
-function OrganizationDetails({ place, organizations, onLeft, maybeConnectorSelection, onConnectorSelectionChange, onWorkflowFocusChange }: {
+function OrganizationDetails({
+  place,
+  organizations,
+  onLeft,
+  maybeConnectorSelection,
+  onConnectorSelectionChange,
+  onWorkflowFocusChange,
+}: {
   readonly place: Extract<OrganizationsPlace, { page: "organization" }>;
   readonly organizations: ReadonlyArray<Organization>;
   readonly onLeft: () => Promise<void>;
@@ -171,15 +265,28 @@ function OrganizationDetails({ place, organizations, onLeft, maybeConnectorSelec
 }) {
   const { name, tab } = place;
   const { Page } = ORGANIZATION_TAB_PAGES[tab];
-  return pipe(Arr.findFirst(organizations, (listed) => listed.name === name), Option.match({
-    onNone: () => <Row><Dim>Not found</Dim></Row>,
-    onSome: (organization) => (
-      <YStack role="group" aria-label={`Organization ${name}`}>
-        <RequiredResourcesAsk organization={organization} />
-        <Page key={`${tab} ${name}`} organization={organization} onLeft={onLeft}
-          maybeConnectorSelection={maybeConnectorSelection} onConnectorSelectionChange={onConnectorSelectionChange}
-          maybeWorkflowFocus={place.maybeWorkflow} onWorkflowFocusChange={onWorkflowFocusChange} />
-      </YStack>
-    ),
-  }));
+  return pipe(
+    Arr.findFirst(organizations, (listed) => listed.name === name),
+    Option.match({
+      onNone: () => (
+        <Row>
+          <Dim>Not found</Dim>
+        </Row>
+      ),
+      onSome: (organization) => (
+        <YStack role="group" aria-label={`Organization ${name}`}>
+          <RequiredResourcesAsk organization={organization} />
+          <Page
+            key={`${tab} ${name}`}
+            organization={organization}
+            onLeft={onLeft}
+            maybeConnectorSelection={maybeConnectorSelection}
+            onConnectorSelectionChange={onConnectorSelectionChange}
+            maybeWorkflowFocus={place.maybeWorkflow}
+            onWorkflowFocusChange={onWorkflowFocusChange}
+          />
+        </YStack>
+      ),
+    }),
+  );
 }

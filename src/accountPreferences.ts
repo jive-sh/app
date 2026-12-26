@@ -22,7 +22,7 @@ const readAnswer = (answer: FunctionReturnType<typeof api.accounts.preferences>)
 });
 
 /** What an earlier version kept, for a preference the account has none of. */
-const missing = <Choice>(maybeSaved: Option.Option<string>, maybeLegacy: Option.Option<Choice>) => Option.isSome(maybeSaved) ? Option.none() : maybeLegacy;
+const missing = <Choice>(maybeSaved: Option.Option<string>, maybeLegacy: Option.Option<Choice>) => (Option.isSome(maybeSaved) ? Option.none() : maybeLegacy);
 
 async function carryOver(sessionToken: string, saved: StoredPreferences): Promise<void> {
   const kept = await preferenceStorage.getLegacy();
@@ -33,7 +33,7 @@ async function carryOver(sessionToken: string, saved: StoredPreferences): Promis
     ...Option.match(missing(saved.maybeTheme, legacy.maybeTheme), { onNone: () => ({}), onSome: (theme) => ({ theme }) }),
     ...Option.match(missing(saved.maybeTabStyle, legacy.maybeTabStyle), { onNone: () => ({}), onSome: (tabStyle) => ({ tabStyle }) }),
   };
-  if (!await sessionIsCurrent(sessionToken)) return;
+  if (!(await sessionIsCurrent(sessionToken))) return;
   if (Object.keys(changes).length !== 0) await server.mutation(api.accounts.setPreferences, { sessionToken, ...changes });
   await preferenceStorage.forgetLegacy();
 }
@@ -54,11 +54,12 @@ interface Pending {
   readonly token: string;
   readonly count: number;
 }
-const countFor = (maybePending: Option.Option<Pending>, token: string) => pipe(
-  maybePending,
-  Option.filter((pending) => pending.token === token),
-  Option.match({ onNone: () => 0, onSome: ({ count }) => count }),
-);
+const countFor = (maybePending: Option.Option<Pending>, token: string) =>
+  pipe(
+    maybePending,
+    Option.filter((pending) => pending.token === token),
+    Option.match({ onNone: () => 0, onSome: ({ count }) => count }),
+  );
 
 export interface AccountPreferences {
   /** False while a signed-in account's own preferences aren't known. */
@@ -71,7 +72,10 @@ export interface AccountPreferences {
 export function useAccountPreferences(maybeSession: Option.Option<Session>): AccountPreferences {
   const maybeToken = useStableOption(Option.map(maybeSession, ({ token }) => token));
   const maybeOwner = useStableOption(Option.map(maybeSession, ({ account }) => JSON.stringify([account.createdAt, account.username])));
-  const query = useLiveQuery(api.accounts.preferences, whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken })));
+  const query = useLiveQuery(
+    api.accounts.preferences,
+    whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken })),
+  );
   const maybeAnswer = useStableOption(dataOf(query));
   const maybeSaved = useMemo(() => Option.map(maybeAnswer, readAnswer), [maybeAnswer]);
   const [maybeConfirmed, setConfirmed] = useState(Option.none<Confirmed>());
@@ -98,21 +102,30 @@ export function useAccountPreferences(maybeSession: Option.Option<Session>): Acc
     }
   }, [maybeToken, maybeOwner, maybeSaved, hasPendingWrites]);
 
-  const choose = useMemo(() => Option.match(maybeToken, {
-    onNone: () => ignore,
-    onSome: (token) => (change: PreferenceChange) => {
-      setUnsaved(Option.none());
-      setPending((maybeCurrent) => Option.some({ token, count: countFor(maybeCurrent, token) + 1 }));
-      const input = { sessionToken: token };
-      mutateShowing({
-        mutation: api.accounts.setPreferences, args: { ...input, ...change },
-        query: api.accounts.preferences, queryArgs: input, change: (shown) => ({ ...shown, ...change }),
-      }).catch((cause) => {
-        if (isSessionEnded(cause)) endSession(token);
-        else setUnsaved(Option.some({ token, message: "Preferences not saved" }));
-      }).finally(() => setPending(Option.map((pending) => pending.token === token ? { token, count: pending.count - 1 } : pending)));
-    },
-  }), [maybeToken]);
+  const choose = useMemo(
+    () =>
+      Option.match(maybeToken, {
+        onNone: () => ignore,
+        onSome: (token) => (change: PreferenceChange) => {
+          setUnsaved(Option.none());
+          setPending((maybeCurrent) => Option.some({ token, count: countFor(maybeCurrent, token) + 1 }));
+          const input = { sessionToken: token };
+          mutateShowing({
+            mutation: api.accounts.setPreferences,
+            args: { ...input, ...change },
+            query: api.accounts.preferences,
+            queryArgs: input,
+            change: (shown) => ({ ...shown, ...change }),
+          })
+            .catch((cause) => {
+              if (isSessionEnded(cause)) endSession(token);
+              else setUnsaved(Option.some({ token, message: "Preferences not saved" }));
+            })
+            .finally(() => setPending(Option.map((pending) => (pending.token === token ? { token, count: pending.count - 1 } : pending))));
+        },
+      }),
+    [maybeToken],
+  );
 
   const maybePrevious = pipe(
     maybeConfirmed,
@@ -120,12 +133,14 @@ export function useAccountPreferences(maybeSession: Option.Option<Session>): Acc
     Option.map(({ saved }) => saved),
   );
   const maybeShown = Option.orElse(maybeSaved, () => maybePrevious);
-  const maybeProblem = useStableOption(pipe(
-    maybeUnsaved,
-    Option.filter(({ token }) => Option.contains(maybeToken, token)),
-    Option.map(({ message }) => message),
-    Option.orElse(() => query._tag === "Failed" && !isSessionEnded(query.error) ? Option.some(failureOf(query.error)) : Option.none()),
-  ));
+  const maybeProblem = useStableOption(
+    pipe(
+      maybeUnsaved,
+      Option.filter(({ token }) => Option.contains(maybeToken, token)),
+      Option.map(({ message }) => message),
+      Option.orElse(() => (query._tag === "Failed" && !isSessionEnded(query.error) ? Option.some(failureOf(query.error)) : Option.none())),
+    ),
+  );
   return {
     ready: Option.isNone(maybeToken) || Option.isSome(maybeShown) || query._tag === "Failed",
     values: Option.match(maybeShown, { onNone: () => DEFAULT_PREFERENCES, onSome: (saved) => withDefaults(readPreferences(saved)) }),

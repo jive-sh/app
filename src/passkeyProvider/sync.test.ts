@@ -1,12 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
 import { base64UrlToBytes } from "./bytes";
-import type {
-  CachedOrganization,
-  PasskeyProviderBridge,
-  PasskeyProviderStatus,
-  ProviderPasskeyIdentity,
-} from "./interface";
+import type { CachedOrganization, PasskeyProviderBridge, PasskeyProviderStatus, ProviderPasskeyIdentity } from "./interface";
 import {
   buildOrganizationUserHandle,
   buildPasskeyIdentities,
@@ -30,9 +25,15 @@ function makeMemoryBridge(supported = true) {
     isSupported: supported,
     canCheckProviderStatus: supported,
     canOpenProviderSettings: supported,
-    async syncSession(input) { maybeSession = Option.some(input); },
-    async syncOrganizations(orgs) { organizations = orgs; },
-    async syncPasskeys(ids) { passkeys = ids; },
+    async syncSession(input) {
+      maybeSession = Option.some(input);
+    },
+    async syncOrganizations(orgs) {
+      organizations = orgs;
+    },
+    async syncPasskeys(ids) {
+      passkeys = ids;
+    },
     async clearAll() {
       clearCount++;
       maybeSession = Option.none();
@@ -288,7 +289,10 @@ describe("createPasskeyProviderSync", () => {
       listOrgPasskeys: async () => answering(ids.map(passkeyOf)),
     });
     const syncAs = (sessionToken: string) => sync.syncAll({ sessionToken, organizations: listed("alpha", "beta") });
-    const offered = () => ({ organizations: mem.snapshot().organizations.map(({ name }) => name), passkeys: mem.snapshot().passkeys.map(({ recordIdentifier }) => recordIdentifier) });
+    const offered = () => ({
+      organizations: mem.snapshot().organizations.map(({ name }) => name),
+      passkeys: mem.snapshot().passkeys.map(({ recordIdentifier }) => recordIdentifier),
+    });
 
     await syncAs("sess-1");
     expect(offered()).toEqual({ organizations: ["alpha", "beta"], passkeys: ["alpha:cred-first", "beta:cred-first"] });

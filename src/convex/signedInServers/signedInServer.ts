@@ -25,12 +25,13 @@ const UNTIL_REACHED = Schedule.jittered(Schedule.min([Schedule.exponential("500 
 
 const isUnreachable = (error: unknown) => error instanceof AccessTokenUnreachable;
 
-const untilReached = <A, E, R>(attempt: Effect.Effect<A, E | AccessTokenUnreachable, R>) => pipe(
-  attempt,
-  Effect.retry({ while: isUnreachable, schedule: UNTIL_REACHED }),
-  // The schedule never ends, so nothing is left unreachable.
-  Effect.catchIf(isUnreachable, Effect.die),
-);
+const untilReached = <A, E, R>(attempt: Effect.Effect<A, E | AccessTokenUnreachable, R>) =>
+  pipe(
+    attempt,
+    Effect.retry({ while: isUnreachable, schedule: UNTIL_REACHED }),
+    // The schedule never ends, so nothing is left unreachable.
+    Effect.catchIf(isUnreachable, Effect.die),
+  );
 
 class SignedInServerImpl implements SignedInServer {
   private maybeHolding = Option.none<Fiber.Fiber<void>>();
@@ -44,19 +45,29 @@ class SignedInServerImpl implements SignedInServer {
   ) {}
 
   answers(call: LiveCall): Stream.Stream<Answer> {
-    return Stream.unwrap(Effect.as(Effect.gen(() => this.connect()), pipe(
-      SubscriptionRef.changes(this.connection),
-      Stream.switchMap(Connection.$match({
-        Closed: () => Stream.make(Answer.Interrupted()),
-        Connecting: () => Stream.make(Answer.Interrupted()),
-        Open: ({ client }) => clientAnswers(client, call),
-        Unreachable: ({ cause }) => Stream.make(Answer.Unavailable({ error: cause })),
-        Denied: ({ cause }) => Stream.make(Answer.Failed({ error: cause })),
-      })),
-    )));
+    return Stream.unwrap(
+      Effect.as(
+        Effect.gen(() => this.connect()),
+        pipe(
+          SubscriptionRef.changes(this.connection),
+          Stream.switchMap(
+            Connection.$match({
+              Closed: () => Stream.make(Answer.Interrupted()),
+              Connecting: () => Stream.make(Answer.Interrupted()),
+              Open: ({ client }) => clientAnswers(client, call),
+              Unreachable: ({ cause }) => Stream.make(Answer.Unavailable({ error: cause })),
+              Denied: ({ cause }) => Stream.make(Answer.Failed({ error: cause })),
+            }),
+          ),
+        ),
+      ),
+    );
   }
 
-  *mutation<Mutation extends FunctionReference<"mutation">>(mutation: Mutation, args: FunctionArgs<Mutation>): Effect.fn.Return<FunctionReturnType<Mutation>, CallFailed> {
+  *mutation<Mutation extends FunctionReference<"mutation">>(
+    mutation: Mutation,
+    args: FunctionArgs<Mutation>,
+  ): Effect.fn.Return<FunctionReturnType<Mutation>, CallFailed> {
     return yield* this.call((client) => client.mutation(mutation, args));
   }
 
@@ -103,7 +114,12 @@ class SignedInServerImpl implements SignedInServer {
     if (Option.isSome(this.maybeHolding)) return;
     // Set before anything else can run, so two first uses share one connection.
     const started = yield* Deferred.make<void>();
-    const holding = yield* Effect.forkDetach(Effect.andThen(Deferred.await(started), Effect.gen(() => this.hold())));
+    const holding = yield* Effect.forkDetach(
+      Effect.andThen(
+        Deferred.await(started),
+        Effect.gen(() => this.hold()),
+      ),
+    );
     this.maybeHolding = Option.some(holding);
     yield* SubscriptionRef.set(this.connection, Connection.Connecting());
     yield* Deferred.done(started, Exit.void);
@@ -118,7 +134,12 @@ class SignedInServerImpl implements SignedInServer {
       Effect.tapErrorTag("AccessTokenUnreachable", (cause) => SubscriptionRef.set(this.connection, Connection.Unreachable({ cause }))),
       untilReached,
       Effect.forever,
-      Effect.catchTag("AccessTokenRefused", (cause) => Effect.andThen(Effect.gen(() => this.refused()), Effect.fail(cause))),
+      Effect.catchTag("AccessTokenRefused", (cause) =>
+        Effect.andThen(
+          Effect.gen(() => this.refused()),
+          Effect.fail(cause),
+        ),
+      ),
       Effect.catch((cause) => {
         this.maybeHolding = Option.none();
         return SubscriptionRef.set(this.connection, Connection.Denied({ cause }));
@@ -135,7 +156,12 @@ class SignedInServerImpl implements SignedInServer {
   }
 }
 
-export const makeSignedInServer = Effect.fn(function* ({ name, url, requestToken, refused }: {
+export const makeSignedInServer = Effect.fn(function* ({
+  name,
+  url,
+  requestToken,
+  refused,
+}: {
   readonly name: string;
   readonly url: string;
   readonly requestToken: RequestAccessToken;

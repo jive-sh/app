@@ -5,7 +5,12 @@ import { readMessage, type Message, type Query } from "./convexMessages";
 /** What a route of the test answers a function with. */
 const Answer = Schema.Union([
   Schema.Struct({ status: Schema.Literal("success"), value: Schema.Unknown, logLines: Schema.optionalKey(Schema.Unknown) }),
-  Schema.Struct({ status: Schema.Literal("error"), errorMessage: Schema.String, errorData: Schema.optionalKey(Schema.Unknown), logLines: Schema.optionalKey(Schema.Unknown) }),
+  Schema.Struct({
+    status: Schema.Literal("error"),
+    errorMessage: Schema.String,
+    errorData: Schema.optionalKey(Schema.Unknown),
+    logLines: Schema.optionalKey(Schema.Unknown),
+  }),
 ]);
 type Answer = typeof Answer.Type;
 
@@ -27,7 +32,9 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
   const NativeSocket = globalThis.WebSocket;
   const request = window.fetch.bind(window);
   const sockets = new Set<FixtureSocket>();
-  const refreshed = () => { for (const socket of sockets) socket.refresh(); };
+  const refreshed = () => {
+    for (const socket of sockets) socket.refresh();
+  };
   Object.assign(window, {
     fetch: async (...args: Parameters<typeof request>) => {
       const answer = await request(...args);
@@ -38,19 +45,31 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
     },
   });
   window.addEventListener("focus", refreshed);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshed(); });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshed();
+  });
   // A test drops the connections, or takes the page offline until it says otherwise. Convex's client reconnects by itself.
   let offline = false;
-  const dropAll = () => { for (const socket of [...sockets]) socket.drop(); };
+  const dropAll = () => {
+    for (const socket of [...sockets]) socket.drop();
+  };
   window.addEventListener("fixture-drop", dropAll);
-  window.addEventListener("fixture-offline", () => { offline = true; dropAll(); });
-  window.addEventListener("fixture-online", () => { offline = false; window.dispatchEvent(new Event("online")); });
+  window.addEventListener("fixture-offline", () => {
+    offline = true;
+    dropAll();
+  });
+  window.addEventListener("fixture-online", () => {
+    offline = false;
+    window.dispatchEvent(new Event("online"));
+  });
 
   // A suspended page's clock moves on while its timers stand still.
   const now = Date.now.bind(Date);
   let suspendedFor = 0;
   Date.now = () => now() + suspendedFor;
-  window.addEventListener("fixture-suspended", (event) => { if (event instanceof CustomEvent) suspendedFor += Number(event.detail); });
+  window.addEventListener("fixture-suspended", (event) => {
+    if (event instanceof CustomEvent) suspendedFor += Number(event.detail);
+  });
   const isExpired = (token: string): boolean => {
     const [, ...claims] = token.split(".");
     return Option.exists(Arr.head(claims), (text) => readExpiry(atob(text.replaceAll("-", "+").replaceAll("_", "/"))).exp * 1000 <= Date.now());
@@ -65,7 +84,11 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
     return btoa(String.fromCharCode(...bytes));
   }
 
-  async function call({ operation, query, maybeToken }: {
+  async function call({
+    operation,
+    query,
+    maybeToken,
+  }: {
     readonly operation: "query" | "mutation" | "action";
     readonly query: Pick<Query, "udfPath" | "args">;
     readonly maybeToken: Option.Option<string>;
@@ -88,7 +111,9 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
   }
 
   /** Calls what the client set on the socket, if it set anything. */
-  const tell = (handler: unknown, ...args: ReadonlyArray<unknown>) => { if (Predicate.isFunction(handler)) Reflect.apply(handler, globalThis, args); };
+  const tell = (handler: unknown, ...args: ReadonlyArray<unknown>) => {
+    if (Predicate.isFunction(handler)) Reflect.apply(handler, globalThis, args);
+  };
 
   class FixtureSocket extends EventTarget {
     onopen: unknown = () => {};
@@ -143,10 +168,16 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
       const result = await call({ operation: "query", query, maybeToken: this.maybeToken });
       if (!Option.contains(Option.fromUndefinedOr(this.reads.get(queryId)), read)) return Option.none();
       const metadata = { queryId, logLines: [], journal: ABSENT };
-      return Option.some(result.status === "success" ? { type: "QueryUpdated", ...metadata, value: result.value } : { type: "QueryFailed", ...metadata, ...failureOf(result) });
+      return Option.some(
+        result.status === "success" ? { type: "QueryUpdated", ...metadata, value: result.value } : { type: "QueryFailed", ...metadata, ...failureOf(result) },
+      );
     }
 
-    private transition({ modifications, change, before }: {
+    private transition({
+      modifications,
+      change,
+      before,
+    }: {
       readonly modifications: ReadonlyArray<object>;
       readonly change: { readonly querySet: number } | { readonly identity: number } | Record<string, never>;
       /** What is told just before, at the same time stamp. */
@@ -160,7 +191,9 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
     }
 
     private update(query: Query) {
-      this.read(query).then((maybeChange) => { if (Option.isSome(maybeChange)) this.transition({ modifications: [maybeChange.value], change: {}, before: () => {} }); });
+      this.read(query).then((maybeChange) => {
+        if (Option.isSome(maybeChange)) this.transition({ modifications: [maybeChange.value], change: {}, before: () => {} });
+      });
     }
 
     refresh() {
@@ -210,8 +243,12 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
       const message = readMessage(data);
       if (message.type === "Authenticate") this.maybePresented = message.maybeToken;
       if (Option.exists(this.maybePresented, isExpired)) untrusted.push(message.type + " with an expired token");
-      const paths = message.type === "Mutation" || message.type === "Action" ? [message.udfPath]
-        : message.type === "ModifyQuerySet" ? message.modifications.flatMap((change) => change.type === "Add" ? [change.udfPath] : []) : [];
+      const paths =
+        message.type === "Mutation" || message.type === "Action"
+          ? [message.udfPath]
+          : message.type === "ModifyQuerySet"
+            ? message.modifications.flatMap((change) => (change.type === "Add" ? [change.udfPath] : []))
+            : [];
       if (Option.isNone(this.maybePresented) && paths.some(needsToken)) untrusted.push(message.type + " with no token");
       if (message.type === "Authenticate") queueMicrotask(() => this.authenticate(message));
       if (message.type === "ModifyQuerySet") queueMicrotask(() => this.modify(message));
@@ -221,6 +258,11 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
 
   globalThis.WebSocket = new Proxy(NativeSocket, {
     construct: (target, args: ReadonlyArray<unknown>) =>
-      pipe(Arr.head(args), Option.exists((address) => new URL(String(address)).host === new URL(origin).host)) ? new FixtureSocket() : Reflect.construct(target, args),
+      pipe(
+        Arr.head(args),
+        Option.exists((address) => new URL(String(address)).host === new URL(origin).host),
+      )
+        ? new FixtureSocket()
+        : Reflect.construct(target, args),
   });
 }

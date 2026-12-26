@@ -14,16 +14,25 @@ const contrast = (a: string, b: string): number => {
 };
 
 const TEXTS: ReadonlyArray<{ readonly text: keyof Palette; readonly on: keyof Palette }> = [
-  { text: "color", on: "background" }, { text: "muted-color", on: "background" }, { text: "placeholder-color", on: "background" },
-  { text: "error-color", on: "background" }, { text: "trusted-color", on: "background" }, { text: "not-trusted-color", on: "not-trusted-background" },
-  { text: "color", on: "strip-background" }, { text: "muted-color", on: "strip-background" }, { text: "color", on: "tab-background" }, { text: "primary-color", on: "primary-background" },
+  { text: "color", on: "background" },
+  { text: "muted-color", on: "background" },
+  { text: "placeholder-color", on: "background" },
+  { text: "error-color", on: "background" },
+  { text: "trusted-color", on: "background" },
+  { text: "not-trusted-color", on: "not-trusted-background" },
+  { text: "color", on: "strip-background" },
+  { text: "muted-color", on: "strip-background" },
+  { text: "color", on: "tab-background" },
+  { text: "primary-color", on: "primary-background" },
 ];
 
 describe.each(LOOK_NAMES.flatMap((look) => (["light", "dark"] as const).map((scheme) => ({ look, scheme }))))("$look, $scheme", ({ look, scheme }) => {
   const palette: Palette = LOOKS[look].palettes[scheme];
 
   test("every text is at 4.5:1 or more on what it is drawn on", () => {
-    expect(TEXTS.map(({ text, on }) => ({ pair: `${text} on ${on}`, ratio: contrast(palette[text], palette[on]) })).filter(({ ratio }) => ratio < 4.5)).toEqual([]);
+    expect(TEXTS.map(({ text, on }) => ({ pair: `${text} on ${on}`, ratio: contrast(palette[text], palette[on]) })).filter(({ ratio }) => ratio < 4.5)).toEqual(
+      [],
+    );
   });
 
   test("a chosen thing and an unchosen one differ in lightness, not only in hue", () => {

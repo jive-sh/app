@@ -13,7 +13,7 @@ const InstallLinks = Schema.Struct({
 });
 
 /** A build that runs a newer runtime than the installed APK, so only installing it brings the app its native code. */
-export type NewerBuild = typeof InstallLinks.Type["android"];
+export type NewerBuild = (typeof InstallLinks.Type)["android"];
 
 /** Each dotted part as a number; none when a part isn't a whole number, so an unreadable version is never "newer". */
 const getParts = (version: string): Option.Option<ReadonlyArray<number>> => {
@@ -35,8 +35,15 @@ export function isNewerRuntime(input: { readonly offered: string; readonly runni
 }
 
 /** The build `/install-links.json` names, when it runs a newer runtime than `runningRuntime` and names its APK. */
-export const getNewerBuild = ({ installLinks, runningRuntime }: { readonly installLinks: unknown; readonly runningRuntime: string }): Option.Option<NewerBuild> => pipe(
-  Schema.decodeUnknownOption(InstallLinks)(installLinks),
-  Option.map(({ android }) => android),
-  Option.filter(({ runtimeVersion }) => isNewerRuntime({ offered: runtimeVersion, running: runningRuntime })),
-);
+export const getNewerBuild = ({
+  installLinks,
+  runningRuntime,
+}: {
+  readonly installLinks: unknown;
+  readonly runningRuntime: string;
+}): Option.Option<NewerBuild> =>
+  pipe(
+    Schema.decodeUnknownOption(InstallLinks)(installLinks),
+    Option.map(({ android }) => android),
+    Option.filter(({ runtimeVersion }) => isNewerRuntime({ offered: runtimeVersion, running: runningRuntime })),
+  );

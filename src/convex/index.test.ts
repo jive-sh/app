@@ -29,16 +29,30 @@ function play(name: string) {
   const followers = new Set<(answer: Answer) => void>();
   const server: LiveServer = {
     name,
-    answers: () => Stream.callback((queue) => Effect.acquireRelease(
-      Effect.sync(() => {
-        const give = (answer: Answer) => { Queue.offerUnsafe(queue, answer); };
-        followers.add(give);
-        return give;
-      }),
-      (give) => Effect.sync(() => { followers.delete(give); }),
-    )),
+    answers: () =>
+      Stream.callback((queue) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const give = (answer: Answer) => {
+              Queue.offerUnsafe(queue, answer);
+            };
+            followers.add(give);
+            return give;
+          }),
+          (give) =>
+            Effect.sync(() => {
+              followers.delete(give);
+            }),
+        ),
+      ),
   };
-  return { server, give: async (answer: Answer) => { for (const give of followers) give(answer); await Bun.sleep(10); } };
+  return {
+    server,
+    give: async (answer: Answer) => {
+      for (const give of followers) give(answer);
+      await Bun.sleep(10);
+    },
+  };
 }
 const follow = async (played: ReturnType<typeof play>, query: typeof workflows, data: unknown) => {
   const read = run(() => liveData.query({ server: played.server, query, args: { sessionToken: SESSION }, cache: true }));

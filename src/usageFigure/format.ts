@@ -22,7 +22,12 @@ const LABELS: Readonly<Record<string, string>> = {
 
 /** A field name this app doesn't know, as words without its unit: `fileStorageGb` is File storage. */
 const wordsOf = (metric: string): string => {
-  const words = metric.replace(/(GbHours|Gb|Dollars)$/, "").replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().trim();
+  const words = metric
+    .replace(/(GbHours|Gb|Dollars)$/, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
@@ -30,7 +35,10 @@ export const isCurrencyUnit = (unit: string): boolean => unit === "USD" || unit 
 
 /** A figure with its unit: an amount of money, a count, or so many of a unit. A figure too small for three decimals isn't shown as none. */
 export function usageFigure({ unit, currentMonth }: Pick<UsageMetric, "unit" | "currentMonth">): string {
-  if (isCurrencyUnit(unit)) return currentMonth > 0 && currentMonth < 0.01 ? "<$0.01" : `$${currentMonth.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (isCurrencyUnit(unit))
+    return currentMonth > 0 && currentMonth < 0.01
+      ? "<$0.01"
+      : `$${currentMonth.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (unit === "calls") return currentMonth.toLocaleString("en-US", { maximumFractionDigits: 0 });
   return currentMonth > 0 && currentMonth < 0.001 ? `<0.001 ${unit}` : `${currentMonth.toLocaleString("en-US", { maximumFractionDigits: 3 })} ${unit}`;
 }

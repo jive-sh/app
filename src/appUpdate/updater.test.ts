@@ -18,8 +18,15 @@ interface World {
   duringSave: () => void;
 }
 const NOTHING_NEWER: World = {
-  maybeOffered: Option.none(), refused: "nothingNewer", restarted: [], maybeCheckError: Option.none(), maybeFetchError: Option.none(),
-  saveFails: false, reloadFails: false, downloadsNothing: false, duringSave: () => {},
+  maybeOffered: Option.none(),
+  refused: "nothingNewer",
+  restarted: [],
+  maybeCheckError: Option.none(),
+  maybeFetchError: Option.none(),
+  saveFails: false,
+  reloadFails: false,
+  downloadsNothing: false,
+  duringSave: () => {},
 };
 const offering = (updateId: string): World => ({ ...NOTHING_NEWER, maybeOffered: Option.some(updateId) });
 
@@ -33,7 +40,10 @@ function phone(start: World) {
     maybeRunningUpdateId: Option.some("old"),
     async check() {
       failWith(world.maybeCheckError);
-      return Option.match(world.maybeOffered, { onNone: () => ({ available: false, why: world.refused }), onSome: (updateId) => ({ available: true, updateId }) });
+      return Option.match(world.maybeOffered, {
+        onNone: () => ({ available: false, why: world.refused }),
+        onSome: (updateId) => ({ available: true, updateId }),
+      });
     },
     async fetch() {
       failWith(world.maybeFetchError);
@@ -45,9 +55,20 @@ function phone(start: World) {
       if (world.reloadFails) throw new Error("Could not reload application");
     },
     readRestarted: async () => world.restarted,
-    async saveRestarted(ids) { if (world.saveFails) throw new Error("the keystore is locked"); world.duringSave(); world.restarted = ids; },
+    async saveRestarted(ids) {
+      if (world.saveFails) throw new Error("the keystore is locked");
+      world.duringSave();
+      world.restarted = ids;
+    },
   });
-  const boot = () => createUpdater({ source: source(), holds: world.holds, onStatus: (status) => { world.statuses.push(status); } });
+  const boot = () =>
+    createUpdater({
+      source: source(),
+      holds: world.holds,
+      onStatus: (status) => {
+        world.statuses.push(status);
+      },
+    });
   const last = () => Arr.last(world.statuses);
   return { world, boot, last, kinds: () => world.statuses.map(({ kind }) => kind), line: () => Option.flatMap(last(), getUpdateText) };
 }
@@ -100,7 +121,8 @@ describe("the app updates itself", () => {
 describe("it never restarts while something holds it", () => {
   test("it waits, says so, and restarts when the last hold is released", async () => {
     const { world, boot, kinds } = phone(offering("new"));
-    const request = world.holds.take(), form = world.holds.take();
+    const request = world.holds.take(),
+      form = world.holds.take();
     await boot().run();
     expect(kinds()).toEqual(["checking", "downloading", "waiting"]);
     request.release();
@@ -114,7 +136,9 @@ describe("it never restarts while something holds it", () => {
   test("a hold taken while the restart is being written down still stops it, and its release still lets it happen once", async () => {
     const { world, boot, last } = phone(offering("new"));
     const late: Array<{ release(): void }> = [];
-    world.duringSave = () => { late.push(world.holds.take()); };
+    world.duringSave = () => {
+      late.push(world.holds.take());
+    };
     await boot().run();
     expect({ reloads: world.reloads, last: last() }).toEqual({ reloads: [], last: Option.some({ kind: "waiting" }) });
     expect(late.length).toBe(1);
@@ -136,7 +160,8 @@ describe("it never restarts while something holds it", () => {
 
   test("releasing a hold twice, or one nobody waits for, restarts nothing", async () => {
     const { world, boot } = phone(NOTHING_NEWER);
-    const first = world.holds.take(), second = world.holds.take();
+    const first = world.holds.take(),
+      second = world.holds.take();
     await boot().run();
     first.release();
     first.release();
@@ -148,9 +173,15 @@ describe("it never restarts while something holds it", () => {
 
   test("a passkey prompt holds until it ends, however it ends", async () => {
     let during = false;
-    await withoutRestart(async () => { during = appHolds.held(); });
+    await withoutRestart(async () => {
+      during = appHolds.held();
+    });
     expect({ during, after: appHolds.held() }).toEqual({ during: true, after: false });
-    await expect(withoutRestart(async () => { throw new Error("closed"); })).rejects.toThrow("closed");
+    await expect(
+      withoutRestart(async () => {
+        throw new Error("closed");
+      }),
+    ).rejects.toThrow("closed");
     expect(appHolds.held()).toBe(false);
   });
 });
@@ -201,16 +232,40 @@ describe("it never loops", () => {
 
 describe("a failed check or download changes nothing but the line", () => {
   test.each([
-    { name: "offline", set: { maybeCheckError: Option.some("Unable to resolve host \"u.expo.dev\"") }, failed: { step: "check", noConnection: true }, line: "Offline" },
-    { name: "a check the server refuses", set: { maybeCheckError: Option.some("HTTP response error 503") }, failed: { step: "check", noConnection: false }, line: "Check failed" },
-    { name: "a download that breaks off", set: { maybeFetchError: Option.some("unexpected end of stream") }, failed: { step: "download", noConnection: false }, line: "Download failed" },
-    { name: "a download that loses the network", set: { maybeFetchError: Option.some("Network is unreachable") }, failed: { step: "download", noConnection: true }, line: "Offline" },
+    {
+      name: "offline",
+      set: { maybeCheckError: Option.some('Unable to resolve host "u.expo.dev"') },
+      failed: { step: "check", noConnection: true },
+      line: "Offline",
+    },
+    {
+      name: "a check the server refuses",
+      set: { maybeCheckError: Option.some("HTTP response error 503") },
+      failed: { step: "check", noConnection: false },
+      line: "Check failed",
+    },
+    {
+      name: "a download that breaks off",
+      set: { maybeFetchError: Option.some("unexpected end of stream") },
+      failed: { step: "download", noConnection: false },
+      line: "Download failed",
+    },
+    {
+      name: "a download that loses the network",
+      set: { maybeFetchError: Option.some("Network is unreachable") },
+      failed: { step: "download", noConnection: true },
+      line: "Offline",
+    },
     { name: "a download with nothing in it", set: { downloadsNothing: true }, failed: { step: "download", noConnection: false }, line: "Download failed" },
   ])("$name", async ({ set, failed, line }) => {
     const { world, boot, last, line: shown } = phone(offering("new"));
     Object.assign(world, set);
     await boot().run();
-    expect<unknown>({ last: last(), reloads: world.reloads, restarted: world.restarted }).toEqual({ last: Option.some({ kind: "failed", ...failed }), reloads: [], restarted: [] });
+    expect<unknown>({ last: last(), reloads: world.reloads, restarted: world.restarted }).toEqual({
+      last: Option.some({ kind: "failed", ...failed }),
+      reloads: [],
+      restarted: [],
+    });
     expect(shown()).toEqual(Option.some(line));
     Object.assign(world, { maybeCheckError: Option.none(), maybeFetchError: Option.none(), downloadsNothing: false });
     await boot().run();
@@ -220,7 +275,11 @@ describe("a failed check or download changes nothing but the line", () => {
 
 describe("whether a failure says there is no connection", () => {
   test.each([
-    { name: "airplane mode, as Android says it", said: "Call to function 'ExpoUpdates.checkForUpdateAsync' has been rejected.\n→ Caused by: Failed to check for update: Failed to download remote update: Unable to resolve host \"u.expo.dev\": No address associated with hostname: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)", noConnection: true },
+    {
+      name: "airplane mode, as Android says it",
+      said: "Call to function 'ExpoUpdates.checkForUpdateAsync' has been rejected.\n→ Caused by: Failed to check for update: Failed to download remote update: Unable to resolve host \"u.expo.dev\": No address associated with hostname: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)",
+      noConnection: true,
+    },
     { name: "a network that goes nowhere", said: "Failed to connect: connect failed: ENETUNREACH (Network is unreachable)", noConnection: true },
     { name: "a network that went away", said: "Software caused connection abort", noConnection: true },
     { name: "an iPhone offline", said: "The Internet connection appears to be offline.", noConnection: true },

@@ -12,7 +12,10 @@ import type { Content } from "./content";
  * page that draws a diagram, takes up to a large monitor's width, so two versions of a workflow fit side by side.
  */
 export const PageColumn = styled(YStack, {
-  self: "center", w: "100%", maxW: 640, shrink: 0,
+  self: "center",
+  w: "100%",
+  maxW: 640,
+  shrink: 0,
   variants: { dimmed: { true: { opacity: 0.25, pointerEvents: "none" } }, wide: { true: { maxW: 1600 } } } as const,
 });
 
@@ -59,9 +62,18 @@ interface RowActionProps extends Pick<XStackProps, "aria-label"> {
 /** Named by its own word. Give it an `aria-label` when the word alone would be ambiguous ("Rename agenticloud"). */
 export function RowAction(props: RowActionProps) {
   return (
-    <XStack role="button" tabIndex={0} aria-label={Option.getOrElse(Option.fromNullishOr(props["aria-label"]), () => props.children)}
-      onPress={props.onPress} cursor="pointer" minH={40} items="center">
-      <Text fontSize={15} textDecorationLine="underline">{props.children}</Text>
+    <XStack
+      role="button"
+      tabIndex={0}
+      aria-label={Option.getOrElse(Option.fromNullishOr(props["aria-label"]), () => props.children)}
+      onPress={props.onPress}
+      cursor="pointer"
+      minH={40}
+      items="center"
+    >
+      <Text fontSize={15} textDecorationLine="underline">
+        {props.children}
+      </Text>
     </XStack>
   );
 }
@@ -78,8 +90,22 @@ export function Segmented<Choice extends string>(props: {
       {props.options.map(({ option, label }) => {
         const chosen = option === props.chosen;
         return (
-          <XStack key={option} role="radio" tabIndex={0} aria-label={label} aria-checked={chosen} onPress={() => props.onChoose(option)} cursor="pointer" bg={chosen ? "primary-background" : "transparent"} px="3" minH={36} items="center">
-            <Text color={chosen ? "primary-color" : "color"} fontSize={14} fontWeight={chosen ? WEIGHT_STRONG : WEIGHT_TEXT}>{chosen ? `✓ ${label}` : label}</Text>
+          <XStack
+            key={option}
+            role="radio"
+            tabIndex={0}
+            aria-label={label}
+            aria-checked={chosen}
+            onPress={() => props.onChoose(option)}
+            cursor="pointer"
+            bg={chosen ? "primary-background" : "transparent"}
+            px="3"
+            minH={36}
+            items="center"
+          >
+            <Text color={chosen ? "primary-color" : "color"} fontSize={14} fontWeight={chosen ? WEIGHT_STRONG : WEIGHT_TEXT}>
+              {chosen ? `✓ ${label}` : label}
+            </Text>
           </XStack>
         );
       })}
@@ -92,7 +118,17 @@ export function Switch({ name, on, onPress }: { readonly name: string; readonly 
   return (
     <XStack role="switch" tabIndex={0} aria-label={name} aria-checked={on} onPress={onPress} cursor="pointer" items="center" gap="2" minH={40}>
       <Text fontSize={14}>{on ? "On" : "Off"}</Text>
-      <XStack w={42} h={24} rounded={12} borderWidth={2} borderColor={on ? "primary-background" : "border-color"} bg={on ? "primary-background" : "transparent"} px={3} items="center" justify={on ? "flex-end" : "flex-start"}>
+      <XStack
+        w={42}
+        h={24}
+        rounded={12}
+        borderWidth={2}
+        borderColor={on ? "primary-background" : "border-color"}
+        bg={on ? "primary-background" : "transparent"}
+        px={3}
+        items="center"
+        justify={on ? "flex-end" : "flex-start"}
+      >
         <XStack w={14} h={14} rounded={7} bg={on ? "primary-color" : "border-color"} />
       </XStack>
     </XStack>
@@ -109,15 +145,46 @@ export function CheckboxRow({ name, checked, onPress, ...state }: CheckboxRowPro
   const maybeDisabled = Option.fromNullishOr(state.disabled);
   const disabled = Option.contains(maybeDisabled, true);
   return (
-    <Checkbox aria-label={name} {...Option.match(maybeDisabled, { onNone: () => ({}), onSome: (given) => ({ disabled: given, "aria-disabled": given }) })}
-      checked={checked} onCheckedChange={onPress} cursor={disabled ? "default" : "pointer"} bg="transparent"
-      w="100%" maxW="100%" rounded={0} borderWidth={0} borderBottomWidth={1} borderColor="line-color"
-      px="4" minH={48} flexDirection="row" items="center" justify="flex-start" gap="3">
-      <XStack w={22} h={22} rounded={RADIUS_SMALL} borderWidth={2} borderColor={checked ? "primary-background" : "border-color"}
-        bg={checked ? "primary-background" : "transparent"} items="center" justify="center" opacity={disabled ? 0.55 : 1}>
-        {checked && <Text color="primary-color" fontSize={14} fontWeight={WEIGHT_STRONG}>✓</Text>}
+    <Checkbox
+      aria-label={name}
+      {...Option.match(maybeDisabled, { onNone: () => ({}), onSome: (given) => ({ disabled: given, "aria-disabled": given }) })}
+      checked={checked}
+      onCheckedChange={onPress}
+      cursor={disabled ? "default" : "pointer"}
+      bg="transparent"
+      w="100%"
+      maxW="100%"
+      rounded={0}
+      borderWidth={0}
+      borderBottomWidth={1}
+      borderColor="line-color"
+      px="4"
+      minH={48}
+      flexDirection="row"
+      items="center"
+      justify="flex-start"
+      gap="3"
+    >
+      <XStack
+        w={22}
+        h={22}
+        rounded={RADIUS_SMALL}
+        borderWidth={2}
+        borderColor={checked ? "primary-background" : "border-color"}
+        bg={checked ? "primary-background" : "transparent"}
+        items="center"
+        justify="center"
+        opacity={disabled ? 0.55 : 1}
+      >
+        {checked && (
+          <Text color="primary-color" fontSize={14} fontWeight={WEIGHT_STRONG}>
+            ✓
+          </Text>
+        )}
       </XStack>
-      <Text fontSize={16} flex={1} text="left">{name}</Text>
+      <Text fontSize={16} flex={1} text="left">
+        {name}
+      </Text>
     </Checkbox>
   );
 }
@@ -126,18 +193,21 @@ export function CheckboxRow({ name, checked, onPress, ...state }: CheckboxRowPro
 export function Fact({ name, children }: { readonly name: string; readonly children: Content }) {
   return (
     <XStack role="group" aria-label={name} borderBottomWidth={1} borderColor="line-color" px="4" py="3" gap="3">
-      <Text color="muted-color" fontSize={15} w={108}>{name}</Text>
+      <Text color="muted-color" fontSize={15} w={108}>
+        {name}
+      </Text>
       <YStack flex={1}>{children}</YStack>
     </XStack>
   );
 }
 
-
 /** One field of a form, under its name. */
 export function Field({ name, children }: { readonly name: string; readonly children: Content }) {
   return (
     <YStack gap="1-5" mt="3" mx="4">
-      <Text color="muted-color" fontSize={14}>{name}</Text>
+      <Text color="muted-color" fontSize={14}>
+        {name}
+      </Text>
       {children}
     </YStack>
   );

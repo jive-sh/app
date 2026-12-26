@@ -17,10 +17,11 @@ export const createMachineKey = Effect.fn(function* () {
   const publicKey = base64UrlOf(yield* Effect.promise(() => crypto.subtle.exportKey("raw", pair.publicKey)));
   return {
     publicKey,
-    sign: (message: string) => Effect.map(
-      Effect.promise(() => crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, new TextEncoder().encode(message))),
-      base64UrlOf,
-    ),
+    sign: (message: string) =>
+      Effect.map(
+        Effect.promise(() => crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, new TextEncoder().encode(message))),
+        base64UrlOf,
+      ),
   } satisfies MachineKey;
 });
 
@@ -47,31 +48,31 @@ export const openMachineSignInRequest = Effect.fn(function* (input: {
 }) {
   const signedAt = Date.now();
   const signature = yield* input.key.sign(`jive-sign-in-open\n${input.key.publicKey}\n${signedAt}`);
-  const response = yield* Effect.promise(() => fetch(`${input.siteUrl}/sign-in-requests`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-forwarded-for": MACHINE_IP_ADDRESS },
-    body: JSON.stringify({
-      previousSessionToken: input.previousSessionToken,
-      machine: { publicKey: input.key.publicKey, osName: input.osName, keyStorage: "file" },
-      signedAt,
-      signature,
-      // The server never shows `programs`, which older daemons filled from command lines, but still requires the field.
-      callers: [{ programs: [], executableNames: input.executableNames }],
+  const response = yield* Effect.promise(() =>
+    fetch(`${input.siteUrl}/sign-in-requests`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": MACHINE_IP_ADDRESS },
+      body: JSON.stringify({
+        previousSessionToken: input.previousSessionToken,
+        machine: { publicKey: input.key.publicKey, osName: input.osName, keyStorage: "file" },
+        signedAt,
+        signature,
+        // The server never shows `programs`, which older daemons filled from command lines, but still requires the field.
+        callers: [{ programs: [], executableNames: input.executableNames }],
+      }),
     }),
-  }));
-  const body: unknown = yield* Effect.promise(() => response.json());
-  const opened = yield* Effect.mapError(
-    decodeOpened(body),
-    () => `POST /sign-in-requests answered ${response.status}: ${JSON.stringify(body)}`,
   );
+  const body: unknown = yield* Effect.promise(() => response.json());
+  const opened = yield* Effect.mapError(decodeOpened(body), () => `POST /sign-in-requests answered ${response.status}: ${JSON.stringify(body)}`);
   return opened.request satisfies MachineSignInRequest;
 });
 
-const decodeOpened = Schema.decodeUnknownEffect(Schema.Struct({
-  status: Schema.Literal("opened"),
-  request: Schema.Struct({ requestId: Schema.String, claimSecret: Schema.String, loginUrl: Schema.String }),
-}));
+const decodeOpened = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    status: Schema.Literal("opened"),
+    request: Schema.Struct({ requestId: Schema.String, claimSecret: Schema.String, loginUrl: Schema.String }),
+  }),
+);
 
 /** The claim signature only the machine that opened the request can make. */
-export const claimSignatureOf = (input: { readonly key: MachineKey; readonly requestId: string }) =>
-  input.key.sign(`jive-sign-in-claim\n${input.requestId}`);
+export const claimSignatureOf = (input: { readonly key: MachineKey; readonly requestId: string }) => input.key.sign(`jive-sign-in-claim\n${input.requestId}`);

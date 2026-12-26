@@ -1,9 +1,16 @@
 import { expect, test } from "bun:test";
 import { Option } from "effect";
-import { asksForRequiredResource, enabledResources, getDroppedResourcesText, getRequestedResources, offerGroups, resourceKey, type ConnectorOffer } from "./connectorResources";
+import {
+  asksForRequiredResource,
+  enabledResources,
+  getDroppedResourcesText,
+  getRequestedResources,
+  offerGroups,
+  resourceKey,
+  type ConnectorOffer,
+} from "./connectorResources";
 
-const offer = (provider: string, resourceType: string, label: string): ConnectorOffer =>
-  ({ provider, resourceType, label, description: "", permissions: [] });
+const offer = (provider: string, resourceType: string, label: string): ConnectorOffer => ({ provider, resourceType, label, description: "", permissions: [] });
 const repositories = offer("git-host", "repository", "Repositories");
 const organizations = offer("git-host", "organization", "Organizations");
 const pages = offer("static-site-host", "site", "Pages sites");
@@ -19,7 +26,15 @@ test("group offers under their provider's name, in the server's order", () => {
 });
 
 test("label what a connection has as its connector offers it, and a type no longer offered by its own name", () => {
-  expect(enabledResources({ offers, enabled: [{ provider: "static-site-host", resourceType: "site" }, { provider: "compute", resourceType: "worker" }] })).toEqual([
+  expect(
+    enabledResources({
+      offers,
+      enabled: [
+        { provider: "static-site-host", resourceType: "site" },
+        { provider: "compute", resourceType: "worker" },
+      ],
+    }),
+  ).toEqual([
     { provider: "static-site-host", resourceType: "site", label: "Pages sites", providerName: "Static site host" },
     { provider: "compute", resourceType: "worker", label: "Worker", providerName: "Compute" },
   ]);
@@ -27,10 +42,12 @@ test("label what a connection has as its connector offers it, and a type no long
 
 test("request every checked offer in the server's order, and nothing when none is checked", () => {
   expect(getRequestedResources({ offers, checked: keys() })).toEqual(Option.none());
-  expect(getRequestedResources({ offers, checked: keys(pages, repositories) })).toEqual(Option.some([
-    { provider: "git-host", resourceType: "repository" },
-    { provider: "static-site-host", resourceType: "site" },
-  ]));
+  expect(getRequestedResources({ offers, checked: keys(pages, repositories) })).toEqual(
+    Option.some([
+      { provider: "git-host", resourceType: "repository" },
+      { provider: "static-site-host", resourceType: "site" },
+    ]),
+  );
   expect(getRequestedResources({ offers, checked: new Set(["compute/worker"]) })).toEqual(Option.none());
 });
 

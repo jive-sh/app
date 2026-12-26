@@ -38,17 +38,20 @@ const isExpired = (token: string) => {
 };
 
 /** What Convex's client sends, as far as this server answers it. */
-const Packet = Schema.fromJsonString(Schema.Union([
-  Schema.Struct({ type: Schema.Literal("Authenticate"), baseVersion: Schema.Number, maybeValue: Schema.OptionFromOptionalNullOr(Schema.String) })
-    .pipe(Schema.encodeKeys({ maybeValue: "value" })),
-  Schema.Struct({
-    type: Schema.Literal("ModifyQuerySet"),
-    newVersion: Schema.Number,
-    modifications: Schema.Array(Schema.Struct({ type: Schema.String, queryId: Schema.Number })),
-  }),
-  Schema.Struct({ type: Schema.Literals(["Mutation", "Action"]), requestId: Schema.Number }),
-  Schema.Struct({ type: Schema.Literals(["Connect", "Event"]) }),
-]));
+const Packet = Schema.fromJsonString(
+  Schema.Union([
+    Schema.Struct({ type: Schema.Literal("Authenticate"), baseVersion: Schema.Number, maybeValue: Schema.OptionFromOptionalNullOr(Schema.String) }).pipe(
+      Schema.encodeKeys({ maybeValue: "value" }),
+    ),
+    Schema.Struct({
+      type: Schema.Literal("ModifyQuerySet"),
+      newVersion: Schema.Number,
+      modifications: Schema.Array(Schema.Struct({ type: Schema.String, queryId: Schema.Number })),
+    }),
+    Schema.Struct({ type: Schema.Literals(["Mutation", "Action"]), requestId: Schema.Number }),
+    Schema.Struct({ type: Schema.Literals(["Connect", "Event"]) }),
+  ]),
+);
 
 interface Session {
   counter: number;
@@ -70,12 +73,18 @@ function startServer() {
       return isSocket ? Function.constVoid() : new Response("", { status: 404 });
     },
     websocket: {
-      open: (socket) => { sockets.add(socket); },
-      close: (socket) => { sockets.delete(socket); },
+      open: (socket) => {
+        sockets.add(socket);
+      },
+      close: (socket) => {
+        sockets.delete(socket);
+      },
       message(socket, raw) {
         const packet = Schema.decodeUnknownSync(Packet)(String(raw));
         const session = socket.data;
-        const send = (value: object) => { socket.send(JSON.stringify(value)); };
+        const send = (value: object) => {
+          socket.send(JSON.stringify(value));
+        };
         const transition = (change: object, modifications: ReadonlyArray<object>) => {
           const startVersion = session.version;
           session.version = { ...startVersion, ...change, ts: timestamp(++session.counter) };
@@ -91,8 +100,13 @@ function startServer() {
               if (state.rejectsTokens) send({ type: "AuthError", error: "No auth provider", baseVersion, authUpdateAttempted: true });
               else transition({ identity: baseVersion + 1 }, []);
             },
-            ModifyQuerySet: ({ newVersion, modifications }) => transition({ querySet: newVersion }, modifications.map(({ type, queryId }) => type === "Remove"
-              ? { type: "QueryRemoved", queryId } : { type: "QueryUpdated", queryId, value: "answer", journal: ABSENT, logLines: [] })),
+            ModifyQuerySet: ({ newVersion, modifications }) =>
+              transition(
+                { querySet: newVersion },
+                modifications.map(({ type, queryId }) =>
+                  type === "Remove" ? { type: "QueryRemoved", queryId } : { type: "QueryUpdated", queryId, value: "answer", journal: ABSENT, logLines: [] },
+                ),
+              ),
             Mutation: ({ requestId }) => {
               if (state.holdsCalls) return;
               send({ type: "MutationResponse", requestId, success: true, result: "written", ts: timestamp(session.counter + 1), logLines: [] });
@@ -107,38 +121,64 @@ function startServer() {
       },
     },
   });
-  opened.push(() => { server.stop(true); });
+  opened.push(() => {
+    server.stop(true);
+  });
   /** Turns down the token it holds, as a server does whose clock is ahead. Convex then pauses until it has another. */
   const turnDownToken = () => {
-    for (const socket of sockets) socket.send(JSON.stringify({ type: "AuthError", error: "Token expired", baseVersion: socket.data.version.identity - 1, authUpdateAttempted: false }));
+    for (const socket of sockets)
+      socket.send(JSON.stringify({ type: "AuthError", error: "Token expired", baseVersion: socket.data.version.identity - 1, authUpdateAttempted: false }));
   };
-  return { state, url: server.url.origin, turnDownToken, drop: () => { for (const socket of [...sockets]) socket.terminate(); } };
+  return {
+    state,
+    url: server.url.origin,
+    turnDownToken,
+    drop: () => {
+      for (const socket of [...sockets]) socket.terminate();
+    },
+  };
 }
 
 type Core = "grants" | "unreachable" | "refuses" | "signedOut" | "breaks";
 function signIn(url: string, seconds = 600) {
   const core: { says: Core; asked: number; refusals: number } = { says: "grants", asked: 0, refusals: 0 };
-  const server = Effect.runSync(makeSignedInServer({
-    name: "organization:fixture",
-    url,
-    *requestToken() {
-      core.asked++;
-      if (core.says === "unreachable") return yield* Effect.fail(new AccessTokenUnreachable({ cause: new Error("Failed to fetch") }));
-      if (core.says === "signedOut") return yield* Effect.fail(new NoSession());
-      if (core.says === "breaks") return yield* Effect.die(new Error("The keystore can't be read"));
-      if (core.says === "refuses") return yield* Effect.fail(new AccessTokenRefused({ cause: "Not a member" }));
-      return tokenLasting(seconds, core.asked);
-    },
-    *refused() { core.refusals++; },
-  }));
-  opened.push(() => { Effect.runFork(Effect.gen(() => server.close())); });
+  const server = Effect.runSync(
+    makeSignedInServer({
+      name: "organization:fixture",
+      url,
+      *requestToken() {
+        core.asked++;
+        if (core.says === "unreachable") return yield* Effect.fail(new AccessTokenUnreachable({ cause: new Error("Failed to fetch") }));
+        if (core.says === "signedOut") return yield* Effect.fail(new NoSession());
+        if (core.says === "breaks") return yield* Effect.die(new Error("The keystore can't be read"));
+        if (core.says === "refuses") return yield* Effect.fail(new AccessTokenRefused({ cause: "Not a member" }));
+        return tokenLasting(seconds, core.asked);
+      },
+      *refused() {
+        core.refusals++;
+      },
+    }),
+  );
+  opened.push(() => {
+    Effect.runFork(Effect.gen(() => server.close()));
+  });
   const heard: Answer[] = [];
   const follow = () => {
-    const following = Effect.runFork(Stream.runForEach(server.answers({ query: read, args: {} }), (answer) => Effect.sync(() => { heard.push(answer); })));
-    opened.push(() => { Effect.runFork(Fiber.interrupt(following)); });
+    const following = Effect.runFork(
+      Stream.runForEach(server.answers({ query: read, args: {} }), (answer) =>
+        Effect.sync(() => {
+          heard.push(answer);
+        }),
+      ),
+    );
+    opened.push(() => {
+      Effect.runFork(Fiber.interrupt(following));
+    });
   };
   return {
-    core, heard, follow,
+    core,
+    heard,
+    follow,
     mutate: () => Effect.runPromise(Effect.gen(() => server.mutation(write, {}))),
     readOnce: () => Effect.runPromise(readOnce(server, { query: read, args: {} })),
     act: () => Effect.runPromise(Effect.gen(() => server.action(act, {}))),
@@ -281,7 +321,12 @@ test("a call the server never answered before the token ran out fails instead of
 /** The two ways Convex asks for another token: before the one it holds runs out, and when a server turns it down. */
 const renewals = [
   { when: "its time comes", ask: async () => {} },
-  { when: "the server turns the token down", ask: async (server: ReturnType<typeof startServer>) => { server.turnDownToken(); } },
+  {
+    when: "the server turns the token down",
+    ask: async (server: ReturnType<typeof startServer>) => {
+      server.turnDownToken();
+    },
+  },
 ];
 
 test.each(["unreachable", "breaks"] as const)("a first token that is %s for now connects by itself once there is one", async (failure) => {
@@ -312,36 +357,44 @@ test.each(["refuses", "signedOut"] as const)("a first token that core %s opens n
 });
 
 for (const { when, ask } of renewals) {
-  test.each(["unreachable", "breaks"] as const)("when " + when + " and core is %s, the next token connects by itself", async (failure) => {
-    const server = startServer();
-    const app = signIn(server.url, 32);
-    app.follow();
-    await until(() => app.answers() === 1);
-    app.core.says = failure;
-    const asked = app.core.asked;
-    await ask(server);
-    await until(() => app.core.asked > asked + 1);
-    app.core.says = "grants";
-    await until(() => server.state.messages.filter((type) => type === "Authenticate").length >= 2);
-    expect(await app.mutate()).toBe("written");
-    expect(app.heard.some(({ _tag }) => _tag === "Failed")).toBe(false);
-    expect(server.state.untrusted).toEqual([]);
-  }, 20_000);
+  test.each(["unreachable", "breaks"] as const)(
+    "when " + when + " and core is %s, the next token connects by itself",
+    async (failure) => {
+      const server = startServer();
+      const app = signIn(server.url, 32);
+      app.follow();
+      await until(() => app.answers() === 1);
+      app.core.says = failure;
+      const asked = app.core.asked;
+      await ask(server);
+      await until(() => app.core.asked > asked + 1);
+      app.core.says = "grants";
+      await until(() => server.state.messages.filter((type) => type === "Authenticate").length >= 2);
+      expect(await app.mutate()).toBe("written");
+      expect(app.heard.some(({ _tag }) => _tag === "Failed")).toBe(false);
+      expect(server.state.untrusted).toEqual([]);
+    },
+    20_000,
+  );
 
-  test.each(["refuses", "signedOut"] as const)("when " + when + " and core %s, the connection closes, and the next sign-in connects", async (denial) => {
-    const server = startServer();
-    const app = signIn(server.url, 32);
-    app.follow();
-    await until(() => app.answers() === 1);
-    app.core.says = denial;
-    await ask(server);
-    await until(() => app.hasFailed());
-    const sent = server.state.messages.length;
-    await Bun.sleep(300);
-    expect(server.state.messages.length).toBe(sent);
-    app.core.says = "grants";
-    expect(await app.mutate()).toBe("written");
-    await until(() => app.answers() === 2);
-    expect(server.state).toMatchObject({ connections: 2, untrusted: [] });
-  }, 20_000);
+  test.each(["refuses", "signedOut"] as const)(
+    "when " + when + " and core %s, the connection closes, and the next sign-in connects",
+    async (denial) => {
+      const server = startServer();
+      const app = signIn(server.url, 32);
+      app.follow();
+      await until(() => app.answers() === 1);
+      app.core.says = denial;
+      await ask(server);
+      await until(() => app.hasFailed());
+      const sent = server.state.messages.length;
+      await Bun.sleep(300);
+      expect(server.state.messages.length).toBe(sent);
+      app.core.says = "grants";
+      expect(await app.mutate()).toBe("written");
+      await until(() => app.answers() === 2);
+      expect(server.state).toMatchObject({ connections: 2, untrusted: [] });
+    },
+    20_000,
+  );
 }

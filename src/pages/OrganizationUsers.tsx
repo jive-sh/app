@@ -9,9 +9,12 @@ import { Field, Row, RowAction, RowActions, RowName, RowTop, Segmented, Tag } fr
 import { Spinner, YStack } from "../theme/tamagui";
 import type { OrganizationTabProps } from "./organizationTabs";
 
-const ROLES: ReadonlyArray<{ readonly option: Role; readonly label: string }> = [{ option: "member", label: "Member" }, { option: "owner", label: "Owner" }];
-const labelOf = (role: Role): string => role === "owner" ? "Owner" : "Member";
-const otherOf = (role: Role): Role => role === "owner" ? "member" : "owner";
+const ROLES: ReadonlyArray<{ readonly option: Role; readonly label: string }> = [
+  { option: "member", label: "Member" },
+  { option: "owner", label: "Owner" },
+];
+const labelOf = (role: Role): string => (role === "owner" ? "Owner" : "Member");
+const otherOf = (role: Role): Role => (role === "owner" ? "member" : "owner");
 
 /** Users: who is in the organization and as what. Only an owner sees a role's change, Remove and Add. */
 export function OrganizationUsers({ organization: { name }, onLeft }: OrganizationTabProps) {
@@ -21,8 +24,20 @@ export function OrganizationUsers({ organization: { name }, onLeft }: Organizati
   const [maybeRemoving, setRemoving] = useState(Option.none<string>());
   useHoldRestart(Option.isSome(maybeWorking) || Option.isSome(maybeRemoving));
 
-  if (query._tag === "Loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
-  if (query._tag === "Failed") return <Row><ErrorText mt="0" text="left">{failureOf(query.error)}</ErrorText></Row>;
+  if (query._tag === "Loading")
+    return (
+      <Row items="center" borderBottomWidth={0}>
+        <Spinner color="color" />
+      </Row>
+    );
+  if (query._tag === "Failed")
+    return (
+      <Row>
+        <ErrorText mt="0" text="left">
+          {failureOf(query.error)}
+        </ErrorText>
+      </Row>
+    );
   const users = query.data;
   const change = async ({ username }: OrganizationUser, action: () => Promise<void>, leaves: boolean) => {
     setWorking(Option.some(username));
@@ -45,16 +60,31 @@ export function OrganizationUsers({ organization: { name }, onLeft }: Organizati
     const other = otherOf(role);
     if (!isOwner || (role === "owner" && ownerCount === 1)) return <></>;
     if (Option.contains(maybeWorking, username)) return <Spinner color="color" self="flex-start" />;
-    if (Option.contains(maybeRemoving, username)) return (
-      <RowActions>
-        <RowAction aria-label={`Remove ${username} for good`} onPress={() => { change(user, () => removeUser({ name, username }), you); }}>Remove</RowAction>
-        <RowAction onPress={() => setRemoving(Option.none())}>Cancel</RowAction>
-      </RowActions>
-    );
+    if (Option.contains(maybeRemoving, username))
+      return (
+        <RowActions>
+          <RowAction
+            aria-label={`Remove ${username} for good`}
+            onPress={() => {
+              change(user, () => removeUser({ name, username }), you);
+            }}
+          >
+            Remove
+          </RowAction>
+          <RowAction onPress={() => setRemoving(Option.none())}>Cancel</RowAction>
+        </RowActions>
+      );
     return (
       <RowActions>
-        <RowAction aria-label={`Make ${username} ${labelOf(other)}`} onPress={() => { change(user, () => setUserRole({ name, username, role: other }), false); }}>{`Make ${labelOf(other).toLowerCase()}`}</RowAction>
-        <RowAction aria-label={`Remove ${username}`} onPress={() => setRemoving(Option.some(username))}>Remove</RowAction>
+        <RowAction
+          aria-label={`Make ${username} ${labelOf(other)}`}
+          onPress={() => {
+            change(user, () => setUserRole({ name, username, role: other }), false);
+          }}
+        >{`Make ${labelOf(other).toLowerCase()}`}</RowAction>
+        <RowAction aria-label={`Remove ${username}`} onPress={() => setRemoving(Option.some(username))}>
+          Remove
+        </RowAction>
       </RowActions>
     );
   };
@@ -68,7 +98,12 @@ export function OrganizationUsers({ organization: { name }, onLeft }: Organizati
             <YStack grow={1} />
             <Text fontSize={14}>{labelOf(user.role)}</Text>
           </RowTop>
-          <RowProblem maybeProblem={Option.map(Option.filter(maybeProblem, ({ username }) => username === user.username), ({ label }) => label)} />
+          <RowProblem
+            maybeProblem={Option.map(
+              Option.filter(maybeProblem, ({ username }) => username === user.username),
+              ({ label }) => label,
+            )}
+          />
           {actionsOf(user)}
         </Row>
       ))}
@@ -98,11 +133,28 @@ function AddUser({ name }: { readonly name: string }) {
 
   return (
     <YStack role="group" aria-label="Add user">
-      <Field name="Username"><TextField aria-label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" maxLength={80} /></Field>
-      <Field name="Role"><Segmented name="Role" options={ROLES} chosen={role} onChoose={setRole} /></Field>
+      <Field name="Username">
+        <TextField aria-label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" maxLength={80} />
+      </Field>
+      <Field name="Role">
+        <Segmented name="Role" options={ROLES} chosen={role} onChoose={setRole} />
+      </Field>
       <YStack mx="4" my="4" items="stretch">
-        {adding ? <Spinner color="color" /> : <PageButton emphasis="primary" onPress={() => { submit(); }}>Add</PageButton>}
-        {drawSome(maybeProblem, (problem) => <ErrorText text="left">{problem}</ErrorText>)}
+        {adding ? (
+          <Spinner color="color" />
+        ) : (
+          <PageButton
+            emphasis="primary"
+            onPress={() => {
+              submit();
+            }}
+          >
+            Add
+          </PageButton>
+        )}
+        {drawSome(maybeProblem, (problem) => (
+          <ErrorText text="left">{problem}</ErrorText>
+        ))}
       </YStack>
     </YStack>
   );

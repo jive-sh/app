@@ -41,26 +41,43 @@ type State = { readonly status: "shown" } | { readonly status: "saving" } | Edit
 export function ProfilePage({ account }: { readonly account: Account }) {
   return (
     <PageColumn>
-      <Row role="group" aria-label="Account name"><UsernameSetting account={account} /></Row>
+      <Row role="group" aria-label="Account name">
+        <UsernameSetting account={account} />
+      </Row>
       <GitIdentitySettings />
     </PageColumn>
   );
 }
 
 function GitIdentitySettings() {
-  const query = useLiveQuery(api.accounts.gitIdentity, whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken })));
+  const query = useLiveQuery(
+    api.accounts.gitIdentity,
+    whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken })),
+  );
   const [state, setState] = useState<State>({ status: "shown" });
   useHoldRestart(state.status === "editing" || state.status === "saving");
 
-  if (query._tag === "Loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
-  if (query._tag === "Failed") return <Row><ErrorText mt="0" text="left">{failureOf(query.error)}</ErrorText></Row>;
+  if (query._tag === "Loading")
+    return (
+      <Row items="center" borderBottomWidth={0}>
+        <Spinner color="color" />
+      </Row>
+    );
+  if (query._tag === "Failed")
+    return (
+      <Row>
+        <ErrorText mt="0" text="left">
+          {failureOf(query.error)}
+        </ErrorText>
+      </Row>
+    );
 
   const identity = readGitIdentity(query.data);
   const saved = draftOf(identity);
   const edit = () => setState({ status: "editing", before: saved, draft: saved, maybeProblem: Option.none() });
   const cancel = () => setState({ status: "shown" });
   const update = (key: keyof Draft, value: string) => {
-    setState((current) => current.status === "editing" ? { ...current, draft: { ...current.draft, [key]: value }, maybeProblem: Option.none() } : current);
+    setState((current) => (current.status === "editing" ? { ...current, draft: { ...current.draft, [key]: value }, maybeProblem: Option.none() } : current));
   };
   const save = async ({ before, draft }: Editing) => {
     if (draft.username === before.username && draft.email === before.email) return cancel();
@@ -77,23 +94,55 @@ function GitIdentitySettings() {
     <>
       {fields.map(({ key, label, maxLength, keyboardType }) => (
         <Row key={key} role="group" aria-label={label}>
-          <Text color="muted-color" fontSize={14}>{label}</Text>
+          <Text color="muted-color" fontSize={14}>
+            {label}
+          </Text>
           {state.status === "editing" ? (
             <>
-              <TextField aria-label={label} value={state.draft[key]} onChangeText={(value: string) => update(key, value)}
-                autoCapitalize="none" autoCorrect={false} keyboardType={keyboardType} maxLength={maxLength} />
-              {state.draft[key] !== "" && <RowActions><RowAction aria-label={`Clear ${label}`} onPress={() => update(key, "")}>Clear</RowAction></RowActions>}
+              <TextField
+                aria-label={label}
+                value={state.draft[key]}
+                onChangeText={(value: string) => update(key, value)}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType={keyboardType}
+                maxLength={maxLength}
+              />
+              {state.draft[key] !== "" && (
+                <RowActions>
+                  <RowAction aria-label={`Clear ${label}`} onPress={() => update(key, "")}>
+                    Clear
+                  </RowAction>
+                </RowActions>
+              )}
             </>
-          ) : <Text fontSize={15} select="text">{Option.getOrElse(key === "username" ? identity.maybeUsername : identity.maybeEmail, () => "Not set")}</Text>}
+          ) : (
+            <Text fontSize={15} select="text">
+              {Option.getOrElse(key === "username" ? identity.maybeUsername : identity.maybeEmail, () => "Not set")}
+            </Text>
+          )}
         </Row>
       ))}
       <Row borderBottomWidth={0}>
-        {state.status === "shown" && <RowActions><RowAction onPress={edit}>Change</RowAction></RowActions>}
+        {state.status === "shown" && (
+          <RowActions>
+            <RowAction onPress={edit}>Change</RowAction>
+          </RowActions>
+        )}
         {state.status === "saving" && <Spinner color="color" self="flex-start" />}
         {state.status === "editing" && (
           <>
             <RowProblem maybeProblem={state.maybeProblem} />
-            <RowActions><RowAction onPress={() => { save(state); }}>Save</RowAction><RowAction onPress={cancel}>Cancel</RowAction></RowActions>
+            <RowActions>
+              <RowAction
+                onPress={() => {
+                  save(state);
+                }}
+              >
+                Save
+              </RowAction>
+              <RowAction onPress={cancel}>Cancel</RowAction>
+            </RowActions>
           </>
         )}
       </Row>

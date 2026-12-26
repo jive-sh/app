@@ -35,7 +35,12 @@ export function enabledResources(input: {
 }): ReadonlyArray<EnabledResource> {
   return input.enabled.map(({ provider, resourceType }) => {
     const maybeOffer = Arr.findFirst(input.offers, (one) => one.provider === provider && one.resourceType === resourceType);
-    return { provider, resourceType, providerName: connectorLabel(provider), label: Option.match(maybeOffer, { onNone: () => connectorLabel(resourceType), onSome: ({ label }) => label }) };
+    return {
+      provider,
+      resourceType,
+      providerName: connectorLabel(provider),
+      label: Option.match(maybeOffer, { onNone: () => connectorLabel(resourceType), onSome: ({ label }) => label }),
+    };
   });
 }
 
@@ -48,7 +53,6 @@ export function getRequestedResources({ offers, checked }: CheckedOffers): Optio
   const requested = offers.filter((offer) => checked.has(resourceKey(offer)));
   return requested.length === 0 ? Option.none() : Option.some(requested.map(({ provider, resourceType }) => ({ provider, resourceType })));
 }
-
 
 interface ReplacedResources {
   readonly enabled: ReadonlyArray<EnabledResource>;
@@ -67,10 +71,11 @@ export function getDroppedResourcesText({ enabled, requested }: ReplacedResource
   });
 }
 
-
 /**
  * Whether an organization's page asks its viewer to choose a resource every organization requires
  * (`organizations:requiredResources`): only an owner may choose, and only while one is still unchosen.
  */
-export const asksForRequiredResource = (input: { readonly role: "owner" | "member"; readonly resources: ReadonlyArray<{ readonly chosen: boolean }> }): boolean =>
-  input.role === "owner" && input.resources.some(({ chosen }) => !chosen);
+export const asksForRequiredResource = (input: {
+  readonly role: "owner" | "member";
+  readonly resources: ReadonlyArray<{ readonly chosen: boolean }>;
+}): boolean => input.role === "owner" && input.resources.some(({ chosen }) => !chosen);

@@ -18,10 +18,19 @@ describe("the place an address names", () => {
     { name: "its billing", place: inTab("open-empires", "billing"), path: "/organizations?name=open-empires&tab=billing" },
     { name: "an organization named new", place: inTab("new", "connectors"), path: "/organizations?name=new" },
     { name: "a name with spaces and symbols", place: inTab("a b&c=d/é", "billing"), path: "/organizations?name=a%20b%26c%3Dd%2F%C3%A9&tab=billing" },
-    { name: "a workflow, current", place: atWorkflow(currentWorkflow("skillRefinement")), path: "/organizations?name=jive-sh&tab=workflows&workflow=skillRefinement" },
+    {
+      name: "a workflow, current",
+      place: atWorkflow(currentWorkflow("skillRefinement")),
+      path: "/organizations?name=jive-sh&tab=workflows&workflow=skillRefinement",
+    },
     {
       name: "one comment on a proposal",
-      place: atWorkflow({ ...currentWorkflow("skillRefinement"), version: "mock/skill-refinement-proposed", ...element("step:judge"), maybeComment: Option.some("k57abc") }),
+      place: atWorkflow({
+        ...currentWorkflow("skillRefinement"),
+        version: "mock/skill-refinement-proposed",
+        ...element("step:judge"),
+        maybeComment: Option.some("k57abc"),
+      }),
       path: "/organizations?name=jive-sh&tab=workflows&workflow=skillRefinement&version=mock%2Fskill-refinement-proposed&element=step%3Ajudge&comment=k57abc",
     },
     {
@@ -31,7 +40,13 @@ describe("the place an address names", () => {
     },
     {
       name: "a comment on a nested sub-workflow in a proposal",
-      place: atWorkflow({ workflow: "skillRefinement", version: "pull/12", subSteps: ["a/b", "review + verify"], ...element("step:judge"), maybeComment: Option.some("c") }),
+      place: atWorkflow({
+        workflow: "skillRefinement",
+        version: "pull/12",
+        subSteps: ["a/b", "review + verify"],
+        ...element("step:judge"),
+        maybeComment: Option.some("c"),
+      }),
       path: "/organizations?name=jive-sh&tab=workflows&workflow=skillRefinement&version=pull%2F12&subworkflow=a%2Fb&subworkflow=review%20%2B%20verify&element=step%3Ajudge&comment=c",
     },
     {

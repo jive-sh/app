@@ -19,7 +19,6 @@ export { allOf, dataOf, decodeRead, hasData, LiveRead, mapRead } from "./convex/
 export const LiveSession = createContext(Option.none<string>());
 export const useSessionToken = () => useContext(LiveSession);
 
-
 /** What a query is asked with once someone is signed in. It is skipped before that. */
 export const whenSignedIn = <Args>(maybeToken: Option.Option<string>, argsOf: (sessionToken: string) => Args): Args | "skip" =>
   Option.match(maybeToken, { onNone: () => "skip" as const, onSome: argsOf });
@@ -52,14 +51,21 @@ export function useServerQueries<Query extends FunctionReference<"query">>(
 ): ReadonlyArray<LiveRead<FunctionReturnType<Query>>> {
   // Deleting every copy ends the queries held here, so ask for them again.
   useSyncExternalStore(liveData.onForgotten, liveData.generation, liveData.generation);
-  const queries = useSameList(Option.match(maybeServer, {
-    onNone: () => [],
-    onSome: (server) => calls.map(({ query, args, cache }) => Effect.runSync(Effect.gen(() => liveData.query({ server, query, args, cache })))),
-  }));
-  const subscribe = useCallback((changed: () => void) => {
-    const stops = queries.map((query) => query.subscribe(changed));
-    return () => { for (const stop of stops) stop(); };
-  }, [queries]);
+  const queries = useSameList(
+    Option.match(maybeServer, {
+      onNone: () => [],
+      onSome: (server) => calls.map(({ query, args, cache }) => Effect.runSync(Effect.gen(() => liveData.query({ server, query, args, cache })))),
+    }),
+  );
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      const stops = queries.map((query) => query.subscribe(changed));
+      return () => {
+        for (const stop of stops) stop();
+      };
+    },
+    [queries],
+  );
   const last = useRef<ReadonlyArray<LiveRead<FunctionReturnType<Query>>>>([]);
   const snapshot = () => {
     const reads = queries.map((query) => query.read());
@@ -94,8 +100,7 @@ export const useMappedReads = <T, U>(reads: ReadonlyArray<LiveRead<T>>, change: 
   useMemo(() => reads.map((read) => mapRead(read, change)), [reads, change]);
 
 /** The same for one read. */
-export const useMappedRead = <T, U>(read: LiveRead<T>, change: (data: T) => U): LiveRead<U> =>
-  useMemo(() => mapRead(read, change), [read, change]);
+export const useMappedRead = <T, U>(read: LiveRead<T>, change: (data: T) => U): LiveRead<U> => useMemo(() => mapRead(read, change), [read, change]);
 
 /** The read with its data decoded, once for each answer. */
 export const useDecodedRead = <T, U>(read: LiveRead<T>, decode: (data: T) => Result.Result<U, Error>): LiveRead<U> =>
@@ -104,20 +109,34 @@ export const useDecodedRead = <T, U>(read: LiveRead<T>, decode: (data: T) => Res
 type OrganizationAddress = Pick<Organization, "name" | "convexServer">;
 
 /** Several calls to an organization's own server. Without a server each reads as an error labelled `unavailable`. */
-export function useOrganizationQueries<Query extends FunctionReference<"query">>(organization: OrganizationAddress, { calls, unavailable }: {
-  readonly calls: ReadonlyArray<LiveQueryCall<Query>>;
-  readonly unavailable: string;
-}): ReadonlyArray<LiveRead<FunctionReturnType<Query>>> {
+export function useOrganizationQueries<Query extends FunctionReference<"query">>(
+  organization: OrganizationAddress,
+  {
+    calls,
+    unavailable,
+  }: {
+    readonly calls: ReadonlyArray<LiveQueryCall<Query>>;
+    readonly unavailable: string;
+  },
+): ReadonlyArray<LiveRead<FunctionReturnType<Query>>> {
   const maybeServer = getOrganizationServer(organization);
   const reads = useServerQueries(maybeServer, calls);
   return Option.isSome(maybeServer) ? reads : calls.map(() => LiveRead.Failed({ error: new Problem(unavailable) }));
 }
 
 /** A live query of the organization's own server. */
-export function useOrganizationQuery<Query extends FunctionReference<"query">>(organization: OrganizationAddress, { query, args, unavailable }: {
-  readonly query: Query;
-  readonly args: FunctionArgs<Query> | "skip";
-  readonly unavailable: string;
-}, { cache }: LiveQueryOptions = KEPT): LiveRead<FunctionReturnType<Query>> {
+export function useOrganizationQuery<Query extends FunctionReference<"query">>(
+  organization: OrganizationAddress,
+  {
+    query,
+    args,
+    unavailable,
+  }: {
+    readonly query: Query;
+    readonly args: FunctionArgs<Query> | "skip";
+    readonly unavailable: string;
+  },
+  { cache }: LiveQueryOptions = KEPT,
+): LiveRead<FunctionReturnType<Query>> {
   return firstOf(useOrganizationQueries(organization, { calls: args === "skip" ? [] : [{ query, args, cache }], unavailable }));
 }

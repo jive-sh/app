@@ -98,7 +98,9 @@ describe("signing in", () => {
 
   test("from a request's own link approves that request with the link's secret", async () => {
     await session.signInApproving({ ...untrusted, approvalLinkSecret: "fixture-secret" });
-    expect(jive.callsOf("auth:signIn")).toEqual([{ challenge: "c1", response: { id: "used" }, signInRequestId: "k57abc", approvalLinkSecret: "fixture-secret" }]);
+    expect(jive.callsOf("auth:signIn")).toEqual([
+      { challenge: "c1", response: { id: "used" }, signInRequestId: "k57abc", approvalLinkSecret: "fixture-secret" },
+    ]);
   });
 
   test("trusts the machine only under a name the person gave", async () => {
@@ -335,7 +337,6 @@ describe("loading the session", () => {
     expect(await session.loadSignedInAccount()).toEqual(Option.none());
   });
 });
-
 
 describe("the session an earlier launch saved", () => {
   /** A file as today's app writes it, for the account `accounts:me` names. */

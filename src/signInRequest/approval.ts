@@ -22,7 +22,9 @@ export const trustArgumentsOf = ({ maybeTrustedMachineName }: SignInRequestAppro
 
 /** The arguments a ceremony that approves a request adds to `auth:signIn` or `auth:register`. */
 export const approvalArgumentsOf = (approval: DirectSignInRequestApproval) => ({
-  signInRequestId: approval.requestId, approvalLinkSecret: approval.approvalLinkSecret, ...trustArgumentsOf(approval),
+  signInRequestId: approval.requestId,
+  approvalLinkSecret: approval.approvalLinkSecret,
+  ...trustArgumentsOf(approval),
 });
 
 export interface TrustOffer {
@@ -34,4 +36,7 @@ export interface TrustOffer {
  * a machine (`jive-daemon` names one; the Jive app and jive 0.12 or older don't) that the account doesn't trust yet.
  */
 export const getTrustOffer = (maybeMachine: Option.Option<{ readonly name: string; readonly trusted: boolean }>): Option.Option<TrustOffer> =>
-  Option.map(Option.filter(maybeMachine, ({ trusted }) => !trusted), ({ name }) => ({ defaultMachineName: name }));
+  Option.map(
+    Option.filter(maybeMachine, ({ trusted }) => !trusted),
+    ({ name }) => ({ defaultMachineName: name }),
+  );

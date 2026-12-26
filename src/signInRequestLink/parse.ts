@@ -31,11 +31,12 @@ const readQuery = Option.liftThrowable((query: string): ReadonlyMap<string, stri
  * The query parameters of a link to `path` on any host, and none for another path. Parsed by hand: React
  * Native's `URL` lacks parts of `searchParams` on some versions.
  */
-const getQuery = (href: string, path: string): Option.Option<ReadonlyMap<string, string>> => pipe(
-  Option.fromNullOr(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(\/[^?#]*)\?([^#]*)/i.exec(href)),
-  Option.filter(([, linkPath = ""]) => linkPath === path),
-  Option.flatMap(([, , query = ""]) => readQuery(query)),
-);
+const getQuery = (href: string, path: string): Option.Option<ReadonlyMap<string, string>> =>
+  pipe(
+    Option.fromNullOr(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(\/[^?#]*)\?([^#]*)/i.exec(href)),
+    Option.filter(([, linkPath = ""]) => linkPath === path),
+    Option.flatMap(([, , query = ""]) => readQuery(query)),
+  );
 
 /** A parameter that is there and isn't empty. */
 const getParameter = (query: ReadonlyMap<string, string>, name: string): Option.Option<string> =>
@@ -47,15 +48,17 @@ const getRequestId = (query: ReadonlyMap<string, string>): Option.Option<SignInR
  * The request a `/login?request=<id>` link names, whether the website was opened at it or Android handed the link
  * to the app (App Links).
  */
-export const getSignInRequestOfUrl = (href: string): Option.Option<LinkedSignInRequest> => pipe(
-  getQuery(href, "/login"),
-  Option.flatMap((query) => Option.map(getRequestId(query), (requestId) => ({ requestId, maybeApprovalLinkSecret: getParameter(query, "approval") }))),
-);
+export const getSignInRequestOfUrl = (href: string): Option.Option<LinkedSignInRequest> =>
+  pipe(
+    getQuery(href, "/login"),
+    Option.flatMap((query) => Option.map(getRequestId(query), (requestId) => ({ requestId, maybeApprovalLinkSecret: getParameter(query, "approval") }))),
+  );
 
-export const getPhoneLinkOfUrl = (href: string): Option.Option<PhoneLink> => pipe(
-  getQuery(href, "/add-phone"),
-  Option.flatMap((query) => Option.all({ requestId: getRequestId(query), claimSecret: getParameter(query, "claim") })),
-);
+export const getPhoneLinkOfUrl = (href: string): Option.Option<PhoneLink> =>
+  pipe(
+    getQuery(href, "/add-phone"),
+    Option.flatMap((query) => Option.all({ requestId: getRequestId(query), claimSecret: getParameter(query, "claim") })),
+  );
 
 /** The `/add-phone` link the QR code shows, on the website's own origin. */
 export function phoneLinkUrl(origin: string, link: PhoneLink): string {

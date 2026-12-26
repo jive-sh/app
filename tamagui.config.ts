@@ -11,12 +11,18 @@ const inkDark = { ...defaultConfig.themes.dark, ...LOOKS.ink.palettes.dark, ...L
 const light = (look: LookName) => ({ ...inkLight, ...LOOKS[look].palettes.light, ...LOOKS[look].shape });
 const dark = (look: LookName) => ({ ...inkDark, ...LOOKS[look].palettes.dark, ...LOOKS[look].shape });
 const lookThemes = {
-  light_ink: light("ink"), dark_ink: dark("ink"),
-  light_slate: light("slate"), dark_slate: dark("slate"),
-  light_paper: light("paper"), dark_paper: dark("paper"),
-  light_terminal: light("terminal"), dark_terminal: dark("terminal"),
-  light_bloom: light("bloom"), dark_bloom: dark("bloom"),
-  light_bold: light("bold"), dark_bold: dark("bold"),
+  light_ink: light("ink"),
+  dark_ink: dark("ink"),
+  light_slate: light("slate"),
+  dark_slate: dark("slate"),
+  light_paper: light("paper"),
+  dark_paper: dark("paper"),
+  light_terminal: light("terminal"),
+  dark_terminal: dark("terminal"),
+  light_bloom: light("bloom"),
+  dark_bloom: dark("bloom"),
+  light_bold: light("bold"),
+  dark_bold: dark("bold"),
 } satisfies Readonly<Record<ThemeName, object>>;
 
 /** A look's face and weights, over the body font's sizes. */

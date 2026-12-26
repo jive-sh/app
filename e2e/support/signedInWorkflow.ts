@@ -37,20 +37,37 @@ const accessToken = ({ number, seconds, now }: { readonly number: number; readon
 export const openSignedIn = Effect.fn(function* (path: string) {
   const { origin } = yield* serveWebsite();
   const { page, pageErrors, authenticator } = yield* openWebsiteInBrowser({
-    origin, productionServerUrl: convexUrl, localServerUrl: origin, productionSiteUrl: convexSiteUrl, localSiteUrl: origin,
+    origin,
+    productionServerUrl: convexUrl,
+    localServerUrl: origin,
+    productionSiteUrl: convexSiteUrl,
+    localSiteUrl: origin,
   });
   /** What the servers say now. A test changes it while the page is open. */
   const server = {
-    offline: false, sessionEnded: false, refusesOrganization: false, leftOrganization: false, waiting: 0, tokenSeconds: 3_600, tokensAsked: 0,
+    offline: false,
+    sessionEnded: false,
+    refusesOrganization: false,
+    leftOrganization: false,
+    waiting: 0,
+    tokenSeconds: 3_600,
+    tokensAsked: 0,
     /** How far the clock has moved on while the page was suspended. */
     suspendedFor: 0,
   };
   const holds = new Set<{ readonly matches: (call: Call) => boolean; readonly ask: () => void; readonly released: Promise<void> }>();
   const hold = (matches: (call: Call) => boolean): Hold => {
-    const asked = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
+    const asked = Promise.withResolvers<void>(),
+      released = Promise.withResolvers<void>();
     const held = { matches, ask: asked.resolve, released: released.promise };
     holds.add(held);
-    return { asked: asked.promise, release: () => { holds.delete(held); released.resolve(); } };
+    return {
+      asked: asked.promise,
+      release: () => {
+        holds.delete(held);
+        released.resolve();
+      },
+    };
   };
 
   const budgets = { agents: { inUse: 0, limit: 0 }, cpu: { inUse: 0, limit: 0 } };
@@ -58,32 +75,65 @@ export const openSignedIn = Effect.fn(function* (path: string) {
   const answer = (call: PostedCall): unknown => {
     const username = textArg(call, "sessionToken");
     switch (call.name) {
-      case "sessions:renew": return server.sessionEnded ? ABSENT : { username, sessionExpiresAt: Date.now() + 3_600_000 };
-      case "sessions:signOut": return ABSENT;
-      case "accounts:me": return server.sessionEnded ? ABSENT : { username, createdAt: 0, passkeys: [] };
-      case "accounts:preferences": return { appearance: "light", tabStyle: "flat" };
-      case "linkedDevices:list": return { activeWithinMs: 300_000, devices: [] };
-      case "organizations:list": return server.leftOrganization ? [] : [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
-      case "organizations:requiredResources": return [];
-      case "organizationMemberships:list": return { role: "member", users: [] };
-      case "organizations:accessToken": return accessToken({ number: ++server.tokensAsked, seconds: server.tokenSeconds, now: Date.now() + server.suspendedFor });
-      case "connectors:groups": return { canConnect: false, categories: [] };
-      case "workflowView:list": return [{ name: today.name, usesAgents: true, usesCode: false,
-        registered: { version: "v1", queued: server.waiting, inSteps: 0, ends: [], budgets } }];
-      case "workflowView:workflow": return { graph: today, version: "v1" };
-      case "workflowView:activityRuntime": return activityRuntime({
-        asOf: typeof call.args["asOf"] === "number" ? call.args["asOf"] : Date.now(), workflow: activityOfGraph(today), running: [], queued: [], arrivals: [], attempts: [], completions: [],
-      }, { metrics: "finished" });
-      case "workflowView:counts": return { lines: [], steps: [], ends: [], budgets };
-      case "workflowView:workflowPause": return false;
-      case "workflowView:spendingLimit": return { limit: ABSENT, reading: ABSENT, failedSince: ABSENT, holds: false };
-      case "workflowView:stepRuns": return { page: [], isDone: true, continueCursor: "" };
-      case "workflowView:stepStats": return { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, perTask: { wallSeconds: { median: 0 } } };
-      case "signInRequests:describe": return { status: "pending", expiresAt: Date.now() + 60_000, callers: [] };
-      case "auth:signInOptions": return { options: { challenge: "Zml4dHVyZQ", rpId: "localhost", userVerification: "required" } };
-      case "auth:signIn": return { sessionToken: "second-account", expiresAt: Date.now() + 3_600_000 };
-      case "workflows:requirements": case "proposals:list": case "workflowComments:list": return [];
-      default: throw new Error("No answer to " + call.name);
+      case "sessions:renew":
+        return server.sessionEnded ? ABSENT : { username, sessionExpiresAt: Date.now() + 3_600_000 };
+      case "sessions:signOut":
+        return ABSENT;
+      case "accounts:me":
+        return server.sessionEnded ? ABSENT : { username, createdAt: 0, passkeys: [] };
+      case "accounts:preferences":
+        return { appearance: "light", tabStyle: "flat" };
+      case "linkedDevices:list":
+        return { activeWithinMs: 300_000, devices: [] };
+      case "organizations:list":
+        return server.leftOrganization ? [] : [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
+      case "organizations:requiredResources":
+        return [];
+      case "organizationMemberships:list":
+        return { role: "member", users: [] };
+      case "organizations:accessToken":
+        return accessToken({ number: ++server.tokensAsked, seconds: server.tokenSeconds, now: Date.now() + server.suspendedFor });
+      case "connectors:groups":
+        return { canConnect: false, categories: [] };
+      case "workflowView:list":
+        return [{ name: today.name, usesAgents: true, usesCode: false, registered: { version: "v1", queued: server.waiting, inSteps: 0, ends: [], budgets } }];
+      case "workflowView:workflow":
+        return { graph: today, version: "v1" };
+      case "workflowView:activityRuntime":
+        return activityRuntime(
+          {
+            asOf: typeof call.args["asOf"] === "number" ? call.args["asOf"] : Date.now(),
+            workflow: activityOfGraph(today),
+            running: [],
+            queued: [],
+            arrivals: [],
+            attempts: [],
+            completions: [],
+          },
+          { metrics: "finished" },
+        );
+      case "workflowView:counts":
+        return { lines: [], steps: [], ends: [], budgets };
+      case "workflowView:workflowPause":
+        return false;
+      case "workflowView:spendingLimit":
+        return { limit: ABSENT, reading: ABSENT, failedSince: ABSENT, holds: false };
+      case "workflowView:stepRuns":
+        return { page: [], isDone: true, continueCursor: "" };
+      case "workflowView:stepStats":
+        return { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, perTask: { wallSeconds: { median: 0 } } };
+      case "signInRequests:describe":
+        return { status: "pending", expiresAt: Date.now() + 60_000, callers: [] };
+      case "auth:signInOptions":
+        return { options: { challenge: "Zml4dHVyZQ", rpId: "localhost", userVerification: "required" } };
+      case "auth:signIn":
+        return { sessionToken: "second-account", expiresAt: Date.now() + 3_600_000 };
+      case "workflows:requirements":
+      case "proposals:list":
+      case "workflowComments:list":
+        return [];
+      default:
+        throw new Error("No answer to " + call.name);
     }
   };
   const getAnswer = Option.liftThrowable(answer);
@@ -113,7 +163,8 @@ export const openSignedIn = Effect.fn(function* (path: string) {
         if (name === "organizations:accessToken") server.tokensAsked++;
         return await route.abort();
       }
-      const refuse = (reason: string) => route.fulfill({ status: 200, headers, json: { status: "error", errorData: reason, errorMessage: reason, logLines: [] } });
+      const refuse = (reason: string) =>
+        route.fulfill({ status: 200, headers, json: { status: "error", errorData: reason, errorMessage: reason, logLines: [] } });
       if (server.sessionEnded && name === "organizations:list") return await refuse(SESSION_ENDED);
       if ((server.refusesOrganization || server.leftOrganization) && name === "organizations:accessToken") return await refuse(NOT_A_MEMBER);
       if (ofOrganizationServer(name) && !("x-jive-fixture-token" in sent)) return await refuse("Not a member");
@@ -126,17 +177,32 @@ export const openSignedIn = Effect.fn(function* (path: string) {
     await page.goto(origin + path);
   });
 
-  const connection = (event: "drop" | "offline" | "online") => page.evaluate((name) => { window.dispatchEvent(new Event("fixture-" + name)); }, event);
+  const connection = (event: "drop" | "offline" | "online") =>
+    page.evaluate((name) => {
+      window.dispatchEvent(new Event("fixture-" + name));
+    }, event);
   return {
-    page, pageErrors, authenticator, server, hold,
+    page,
+    pageErrors,
+    authenticator,
+    server,
+    hold,
     /** Closes every connection. Convex's client opens new ones by itself, as after a real drop. */
     dropConnections: () => connection("drop"),
-    goOffline: async () => { server.offline = true; await connection("offline"); },
-    goOnline: async () => { server.offline = false; await connection("online"); },
+    goOffline: async () => {
+      server.offline = true;
+      await connection("offline");
+    },
+    goOnline: async () => {
+      server.offline = false;
+      await connection("online");
+    },
     /** Suspends the page for this long: its clock moves on, none of its timers ran, and its connections are gone. */
     suspend: async (milliseconds: number) => {
       server.suspendedFor += milliseconds;
-      await page.evaluate((detail) => { window.dispatchEvent(new CustomEvent("fixture-suspended", { detail })); }, milliseconds);
+      await page.evaluate((detail) => {
+        window.dispatchEvent(new CustomEvent("fixture-suspended", { detail }));
+      }, milliseconds);
       await connection("drop");
     },
     /** What reached the organization's server without a valid token. */
@@ -158,27 +224,35 @@ export const awaitDiagram = async (page: Page) => {
 const PAGE = `[role="group"][aria-label="Workflow ${today.name}"]`;
 
 /** Marks the workflow's page, its diagram and the drawing in it, so a later read tells whether they are still the same elements. */
-export const markPage = (page: Page) => page.evaluate((selector) => {
-  const { Arr, Option, pick, shadowsIn } = window.inPage;
-  const host = pick(Element, ".jive-activity");
-  const root = Option.getOrThrow(Arr.head(shadowsIn(host)));
-  for (const element of [pick(Element, selector), host, pick(Element, ".flow:not(.measuring)", root)]) Object.assign(element, { opened: true });
-}, PAGE);
+export const markPage = (page: Page) =>
+  page.evaluate((selector) => {
+    const { Arr, Option, pick, shadowsIn } = window.inPage;
+    const host = pick(Element, ".jive-activity");
+    const root = Option.getOrThrow(Arr.head(shadowsIn(host)));
+    for (const element of [pick(Element, selector), host, pick(Element, ".flow:not(.measuring)", root)]) Object.assign(element, { opened: true });
+  }, PAGE);
 
 /** What the person sees, and which of the marked elements are still there. */
-export const readPage = (page: Page) => page.evaluate((selector) => {
-  const { all, shadowsIn } = window.inPage;
-  const isOpened = (element: Element) => Reflect.get(element, "opened") === true;
-  /** The diagrams on the page, and what the first one draws in its shadow root. */
-  const hosts = all(Element, ".jive-activity").slice(0, 1);
-  const inDiagram = (within: string) => hosts.flatMap(shadowsIn).slice(0, 1).flatMap((root) => all(Element, within, root).slice(0, 1));
-  return {
-    samePage: all(Element, selector).slice(0, 1).some(isOpened),
-    sameDiagram: hosts.some(isOpened),
-    sameDrawing: inDiagram(".flow:not(.measuring)").some(isOpened),
-    shown: inDiagram(".canvas").map((canvas) => canvas.getBoundingClientRect()).some(({ width, height }) => width > 0 && height > 0),
-    spinners: all(Element, '[role="progressbar"]').filter(spinner => spinner.checkVisibility()).length,
-  };
-}, PAGE);
+export const readPage = (page: Page) =>
+  page.evaluate((selector) => {
+    const { all, shadowsIn } = window.inPage;
+    const isOpened = (element: Element) => Reflect.get(element, "opened") === true;
+    /** The diagrams on the page, and what the first one draws in its shadow root. */
+    const hosts = all(Element, ".jive-activity").slice(0, 1);
+    const inDiagram = (within: string) =>
+      hosts
+        .flatMap(shadowsIn)
+        .slice(0, 1)
+        .flatMap((root) => all(Element, within, root).slice(0, 1));
+    return {
+      samePage: all(Element, selector).slice(0, 1).some(isOpened),
+      sameDiagram: hosts.some(isOpened),
+      sameDrawing: inDiagram(".flow:not(.measuring)").some(isOpened),
+      shown: inDiagram(".canvas")
+        .map((canvas) => canvas.getBoundingClientRect())
+        .some(({ width, height }) => width > 0 && height > 0),
+      spinners: all(Element, '[role="progressbar"]').filter((spinner) => spinner.checkVisibility()).length,
+    };
+  }, PAGE);
 
 export const UNTOUCHED = { samePage: true, sameDiagram: true, sameDrawing: true, shown: true, spinners: 0 };

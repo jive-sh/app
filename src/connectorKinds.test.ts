@@ -3,18 +3,20 @@ import { LiveRead } from "./convex/liveRead";
 import { connectorKinds, mergePackageIndexReads } from "./connectorKinds";
 
 test("extracts and deduplicates provider kinds across jive-resource-provider- and legacy prefixes", () => {
-  expect(connectorKinds([
-    { name: "jive-resource-provider-observability" },
-    { name: "jive-resource-provider-git-host" },
-    { name: "jive-abstract-resource-provider-git-host" },
-    { name: "jive-abstract-resource-provider-task-board" },
-    { name: "jive-abstract-connector-domain-host" },
-    { name: "jive-abstract-connector" },
-    { name: "jive-resource-provider-" },
-    { name: "jive-abstract-resource-provider-" },
-    { name: "jive-abstract-connector-" },
-    { name: "jive-connector-github" },
-  ])).toEqual(["domain-host", "git-host", "observability", "task-board"]);
+  expect(
+    connectorKinds([
+      { name: "jive-resource-provider-observability" },
+      { name: "jive-resource-provider-git-host" },
+      { name: "jive-abstract-resource-provider-git-host" },
+      { name: "jive-abstract-resource-provider-task-board" },
+      { name: "jive-abstract-connector-domain-host" },
+      { name: "jive-abstract-connector" },
+      { name: "jive-resource-provider-" },
+      { name: "jive-abstract-resource-provider-" },
+      { name: "jive-abstract-connector-" },
+      { name: "jive-connector-github" },
+    ]),
+  ).toEqual(["domain-host", "git-host", "observability", "task-board"]);
 });
 
 test("merges resource-provider and abstraction index reads", () => {
@@ -26,12 +28,8 @@ test("merges resource-provider and abstraction index reads", () => {
   const loading = LiveRead.Loading();
   const failure = LiveRead.Failed({ error: new Error("unavailable") });
 
-  expect(mergePackageIndexReads({ providers, abstracts })).toEqual(
-    LiveRead.Live({ data: [...providerData, ...abstractData] }),
-  );
-  expect(mergePackageIndexReads({ providers: savedProviders, abstracts })).toEqual(
-    LiveRead.Saved({ data: [...providerData, ...abstractData] }),
-  );
+  expect(mergePackageIndexReads({ providers, abstracts })).toEqual(LiveRead.Live({ data: [...providerData, ...abstractData] }));
+  expect(mergePackageIndexReads({ providers: savedProviders, abstracts })).toEqual(LiveRead.Saved({ data: [...providerData, ...abstractData] }));
   expect(mergePackageIndexReads({ providers: loading, abstracts })).toEqual(loading);
   expect(mergePackageIndexReads({ providers, abstracts: loading })).toEqual(loading);
   expect(mergePackageIndexReads({ providers: failure, abstracts })).toBe(failure);

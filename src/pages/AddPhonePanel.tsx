@@ -51,8 +51,17 @@ export function AddPhonePanel() {
     <Panel>
       {state.status === "idle" && (
         <>
-          <PageButton emphasis="secondary" onPress={() => { start(); }}>Add a phone</PageButton>
-          {drawSome(state.maybeProblem, (problem) => <ErrorText>{problem}</ErrorText>)}
+          <PageButton
+            emphasis="secondary"
+            onPress={() => {
+              start();
+            }}
+          >
+            Add a phone
+          </PageButton>
+          {drawSome(state.maybeProblem, (problem) => (
+            <ErrorText>{problem}</ErrorText>
+          ))}
         </>
       )}
       {state.status === "working" && <Spinner color="color" />}

@@ -21,21 +21,46 @@ afterAll(() => {
   setSystemTime();
 });
 
-const PHONE = { deviceId: "d1", kind: "phone", name: "Pixel 10 Pro", osName: "Pixel 10 Pro", activeNow: true, thisDevice: true, signedIn: true, sessionAdmin: true, lastActiveAt: NOW };
+const PHONE = {
+  deviceId: "d1",
+  kind: "phone",
+  name: "Pixel 10 Pro",
+  osName: "Pixel 10 Pro",
+  activeNow: true,
+  thisDevice: true,
+  signedIn: true,
+  sessionAdmin: true,
+  lastActiveAt: NOW,
+};
 const LAPTOP = {
-  deviceId: "d2", kind: "computer", name: "Work laptop", osName: "Example laptop", keyName: "plain-copper-lantern", trusted: true, activeNow: false,
-  lastActiveAt: NOW - 2 * DAY, thisDevice: false, signedIn: true, sessionAdmin: false, sessionStartedAt: NOW - 3 * DAY,
+  deviceId: "d2",
+  kind: "computer",
+  name: "Work laptop",
+  osName: "Example laptop",
+  keyName: "plain-copper-lantern",
+  trusted: true,
+  activeNow: false,
+  lastActiveAt: NOW - 2 * DAY,
+  thisDevice: false,
+  signedIn: true,
+  sessionAdmin: false,
+  sessionStartedAt: NOW - 3 * DAY,
 };
 const UNTRUSTED = { deviceId: "d3", kind: "computer", trusted: false, activeNow: false, thisDevice: false, signedIn: false, sessionAdmin: true };
 const NAMELESS = { deviceId: "d4", kind: "unknown", activeNow: false, thisDevice: false, signedIn: false, sessionAdmin: false };
 const DEVICES = [LAPTOP, PHONE, UNTRUSTED, NAMELESS];
 
-
 describe("Sessions", () => {
   test("lists the devices, and each of their changes", async () => {
     servers.answer("linkedDevices:history", [
       { at: NOW - DAY, event: "signIn", outcome: "signedIn", location: { city: "Toronto", region: "Ontario", countryCode: "CA", latitude: 1, longitude: 2 } },
-      { at: NOW - 2 * DAY, event: "request", outcome: "approved", approvedBy: { deviceId: "d1", name: "Pixel 10 Pro" }, programs: [["skill-sync", "jive login"]] },
+      {
+        at: NOW - 2 * DAY,
+        event: "request",
+        outcome: "approved",
+        approvedBy: { deviceId: "d1", name: "Pixel 10 Pro" },
+        programs: [["skill-sync", "jive login"]],
+      },
       { at: NOW - 3 * DAY, event: "request", outcome: "refused", approvedBy: { deviceId: "d1" }, location: { latitude: 1, longitude: 2 } },
     ]);
     const app = await openApp();
@@ -45,20 +70,29 @@ describe("Sessions", () => {
       ["its history hidden", () => app.press("Hide history of Work laptop")],
       ["renaming", () => app.press("Rename Work laptop")],
       ["a new name", () => app.type("Name for Work laptop", "Desk")],
-      ["a name the server refuses", async () => {
-        servers.reply("linkedDevices:rename", refusing("That device is not one of this account's devices."));
-        await app.press("Save");
-      }],
-      ["a name it takes", async () => {
-        servers.reply("linkedDevices:rename", async () => ABSENT);
-        await app.press("Save");
-      }],
+      [
+        "a name the server refuses",
+        async () => {
+          servers.reply("linkedDevices:rename", refusing("That device is not one of this account's devices."));
+          await app.press("Save");
+        },
+      ],
+      [
+        "a name it takes",
+        async () => {
+          servers.reply("linkedDevices:rename", async () => ABSENT);
+          await app.press("Save");
+        },
+      ],
       ["trusting", () => app.press("Trust unknown")],
       ["trusting given up", () => app.press("Cancel")],
       ["forgetting", () => app.press("Forget Work laptop")],
       ["forgetting given up", () => app.press("Cancel")],
     ]);
-    expect(servers.callsOf("linkedDevices:rename")).toEqual([{ sessionToken: TOKEN, deviceId: "d2", name: "Desk" }, { sessionToken: TOKEN, deviceId: "d2", name: "Desk" }]);
+    expect(servers.callsOf("linkedDevices:rename")).toEqual([
+      { sessionToken: TOKEN, deviceId: "d2", name: "Desk" },
+      { sessionToken: TOKEN, deviceId: "d2", name: "Desk" },
+    ]);
   });
 
   test("calls the server for each button", async () => {
@@ -99,10 +133,13 @@ describe("Sessions", () => {
     const app = await openApp();
     await walk(app, [
       ["still signed in", () => app.press("Log out")],
-      ["signed out", async () => {
-        servers.reply("sessions:signOut", async () => ABSENT);
-        await app.press("Log out");
-      }],
+      [
+        "signed out",
+        async () => {
+          servers.reply("sessions:signOut", async () => ABSENT);
+          await app.press("Log out");
+        },
+      ],
     ]);
     expect(keystore.size).toBe(0);
   });
@@ -158,14 +195,20 @@ describe("signing in", () => {
     await walk(app, [
       ["ready", nothing],
       ["out of reach", () => app.press("Create an account")],
-      ["a passkey Jive doesn't know", async () => {
-        servers.reply("auth:signIn", refusing("That passkey is not registered with Jive."));
-        await app.press("Sign in");
-      }],
-      ["signed in", async () => {
-        servers.reply("auth:signIn", async () => ({ sessionToken: "opened", expiresAt: NOW + DAY, username: "amber-river-stone" }));
-        await app.press("Sign in");
-      }],
+      [
+        "a passkey Jive doesn't know",
+        async () => {
+          servers.reply("auth:signIn", refusing("That passkey is not registered with Jive."));
+          await app.press("Sign in");
+        },
+      ],
+      [
+        "signed in",
+        async () => {
+          servers.reply("auth:signIn", async () => ({ sessionToken: "opened", expiresAt: NOW + DAY, username: "amber-river-stone" }));
+          await app.press("Sign in");
+        },
+      ],
     ]);
   });
 });
@@ -187,21 +230,33 @@ describe("Keychain", () => {
       ["renaming", () => app.press("Rename Passkey")],
       ["a new name", () => app.type("Name for Passkey", "Phone")],
       ["renamed", () => app.press("Save")],
-      ["asking to remove one, refused", async () => {
-        servers.reply("keychain:removePasskeyChallenge", refusing("Removing a passkey takes another of this account's passkeys."));
-        await app.press("Remove Passkey");
-      }],
-      ["what removing one signs out", async () => {
-        const endsSessions = [{ deviceId: "d1", name: "Pixel 10 Pro", thisDevice: true }, { deviceId: "d2", thisDevice: false }];
-        servers.reply("keychain:removePasskeyChallenge", async () => ({ options: { challenge: "c1" }, endsSessions }));
-        await app.press("Remove Passkey");
-      }],
-      ["a closed prompt", async () => {
-        passkeyPrompts.use = async () => {
-          throw new Error("UserCancelled");
-        };
-        await app.press("Remove Passkey for good");
-      }],
+      [
+        "asking to remove one, refused",
+        async () => {
+          servers.reply("keychain:removePasskeyChallenge", refusing("Removing a passkey takes another of this account's passkeys."));
+          await app.press("Remove Passkey");
+        },
+      ],
+      [
+        "what removing one signs out",
+        async () => {
+          const endsSessions = [
+            { deviceId: "d1", name: "Pixel 10 Pro", thisDevice: true },
+            { deviceId: "d2", thisDevice: false },
+          ];
+          servers.reply("keychain:removePasskeyChallenge", async () => ({ options: { challenge: "c1" }, endsSessions }));
+          await app.press("Remove Passkey");
+        },
+      ],
+      [
+        "a closed prompt",
+        async () => {
+          passkeyPrompts.use = async () => {
+            throw new Error("UserCancelled");
+          };
+          await app.press("Remove Passkey for good");
+        },
+      ],
     ]);
     expect(opened).toEqual(["copied " + KEY]);
     expect(servers.callsOf("keychain:renamePasskey")).toEqual([{ sessionToken: TOKEN, passkeyId: "p2", name: "Phone" }]);
@@ -212,10 +267,13 @@ describe("Keychain", () => {
     const app = await openApp();
     await walk(app, [
       ["one passkey", () => app.press("Keychain")],
-      ["out of reach", async () => {
-        servers.fail("keychain:list", new TypeError("Network request failed"));
-        await app.settle();
-      }],
+      [
+        "out of reach",
+        async () => {
+          servers.fail("keychain:list", new TypeError("Network request failed"));
+          await app.settle();
+        },
+      ],
     ]);
   });
 });
@@ -227,10 +285,13 @@ describe("Preferences", () => {
     const app = await openApp();
     await walk(app, [
       ["the saved choices", () => app.press("Preferences")],
-      ["one that can't be saved", async () => {
-        servers.reply("accounts:setPreferences", unreachable);
-        await app.press("Light");
-      }],
+      [
+        "one that can't be saved",
+        async () => {
+          servers.reply("accounts:setPreferences", unreachable);
+          await app.press("Light");
+        },
+      ],
     ]);
     expect(servers.callsOf("accounts:setPreferences")).toEqual([{ sessionToken: TOKEN, appearance: "light" }]);
   });
@@ -294,10 +355,13 @@ describe("Profile", () => {
       ["a new email", () => app.type("Git email", "me@example")],
       ["the Git username cleared", () => app.press("Clear Git username")],
       ["an email that is refused", () => app.press("Save")],
-      ["the Git identity saved", async () => {
-        servers.reply("accounts:setGitIdentity", async () => ABSENT);
-        await app.press("Save");
-      }],
+      [
+        "the Git identity saved",
+        async () => {
+          servers.reply("accounts:setGitIdentity", async () => ABSENT);
+          await app.press("Save");
+        },
+      ],
     ]);
     expect(servers.callsOf("accounts:setUsername")).toEqual([{ sessionToken: TOKEN, username: "cedar" }]);
     const saved = { sessionToken: TOKEN, gitUsername: ABSENT, gitEmail: "me@example" };
@@ -322,7 +386,11 @@ describe("Profile", () => {
 
 describe("a program's request to sign in", () => {
   const REQUEST = {
-    status: "pending", requestedAt: NOW - 60_000, callers: [{ programs: ["launchd", "jive login"] }], jiveVersion: "0.30.0", ipAddress: "203.0.113.9",
+    status: "pending",
+    requestedAt: NOW - 60_000,
+    callers: [{ programs: ["launchd", "jive login"] }],
+    jiveVersion: "0.30.0",
+    ipAddress: "203.0.113.9",
     location: { city: "Toronto", countryCode: "CA", latitude: 1, longitude: 2 },
     machine: { name: "Work laptop", osName: "macOS", keyName: "plain-copper-lantern", keyStorage: "enclave", trusted: false },
   };
@@ -415,10 +483,13 @@ describe("a program's request to sign in", () => {
     const app = await openApp();
     await walk(app, [
       ["not refused", () => app.press("Refuse")],
-      ["refused", async () => {
-        servers.reply("signInRequests:refuse", async () => ABSENT);
-        await app.press("Refuse");
-      }],
+      [
+        "refused",
+        async () => {
+          servers.reply("signInRequests:refuse", async () => ABSENT);
+          await app.press("Refuse");
+        },
+      ],
     ]);
   });
 
@@ -428,8 +499,13 @@ describe("a program's request to sign in", () => {
     servers.reply("auth:signIn", async () => ({ sessionToken: "opened", expiresAt: NOW + DAY, username: "amber-river-stone" }));
     openLink(LINK + "&approval=fixture-secret");
     const app = await openApp({ signedIn: false });
-    await walk(app, [["the request, signed out", nothing], ["signed in", () => app.press("Approve")]]);
-    expect(servers.callsOf("auth:signIn")).toEqual([{ challenge: "c1", response: { id: "used" }, signInRequestId: "k57abc", approvalLinkSecret: "fixture-secret" }]);
+    await walk(app, [
+      ["the request, signed out", nothing],
+      ["signed in", () => app.press("Approve")],
+    ]);
+    expect(servers.callsOf("auth:signIn")).toEqual([
+      { challenge: "c1", response: { id: "used" }, signInRequestId: "k57abc", approvalLinkSecret: "fixture-secret" },
+    ]);
   });
 
   test("without that secret can't be approved signed out", async () => {
@@ -468,14 +544,19 @@ describe("adding this phone", () => {
     const app = await openApp({ signedIn: false });
     await walk(app, [
       ["not approved yet", nothing],
-      ["no passkey", async () => {
-        servers.reply("signInRequests:claim", async () => ({ status: "approved", sessionToken: "claimed", expiresAt: NOW + DAY }));
-        servers.reply("auth:addPasskeyOptions", refusing("Adding a passkey takes one this account already has."));
-        await app.press("Try again");
-
-      }],
+      [
+        "no passkey",
+        async () => {
+          servers.reply("signInRequests:claim", async () => ({ status: "approved", sessionToken: "claimed", expiresAt: NOW + DAY }));
+          servers.reply("auth:addPasskeyOptions", refusing("Adding a passkey takes one this account already has."));
+          await app.press("Try again");
+        },
+      ],
       ["done", () => app.press("Done")],
     ]);
-    expect(servers.callsOf("signInRequests:claim")).toEqual([{ requestId: "k57abc", claimSecret: "fixture-claim" }, { requestId: "k57abc", claimSecret: "fixture-claim" }]);
+    expect(servers.callsOf("signInRequests:claim")).toEqual([
+      { requestId: "k57abc", claimSecret: "fixture-claim" },
+      { requestId: "k57abc", claimSecret: "fixture-claim" },
+    ]);
   });
 });

@@ -8,7 +8,10 @@ export type OrganizationUser = OrganizationUsers["users"][number];
 export type Role = OrganizationUsers["role"];
 
 export const useOrganizationUsers = (name: string) =>
-  useLiveQuery(api.organizationMemberships.list, whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken, name })));
+  useLiveQuery(
+    api.organizationMemberships.list,
+    whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken, name })),
+  );
 
 export async function addUser(input: { readonly name: string; readonly username: string; readonly role: Role }): Promise<void> {
   await server.mutation(api.organizationMemberships.add, { sessionToken: await signedInToken(), ...input });

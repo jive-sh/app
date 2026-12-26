@@ -24,9 +24,16 @@ export const additions = query({
   handler: async (ctx) => {
     if (Option.isNone(await getRole(ctx))) return { status: "refused", reason: "Members only." };
     const deployments = Option.toArray(await getDeployment(ctx));
-    return { status: "read", additions: deployments.map(({ _creationTime, deployed }) => ({
-      ...receipt, kind: "connector", addedBy: "account-of-owner", addedAt: _creationTime, deployed,
-    })) };
+    return {
+      status: "read",
+      additions: deployments.map(({ _creationTime, deployed }) => ({
+        ...receipt,
+        kind: "connector",
+        addedBy: "account-of-owner",
+        addedAt: _creationTime,
+        deployed,
+      })),
+    };
   },
 });
 

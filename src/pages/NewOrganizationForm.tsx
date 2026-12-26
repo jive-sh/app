@@ -45,7 +45,10 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
     setState({ status: "creating" });
     try {
       const trimmedName = name.trim();
-      const organization = await createOrganization({ name: trimmedName, convexServer: hosting === "managed" ? { hosting } : { hosting, url: url.trim(), adminKey: adminKey.trim() } });
+      const organization = await createOrganization({
+        name: trimmedName,
+        convexServer: hosting === "managed" ? { hosting } : { hosting, url: url.trim(), adminKey: adminKey.trim() },
+      });
       setAdminKey("");
       if (organization.convexServer.hosting === "managed") setState({ status: "requiring", organization });
       else await onCreated(organization.name);
@@ -59,24 +62,52 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
     return (
       <YStack role="group" aria-label="New organization">
         <RequiredResourcesStep organization={organization} onDone={() => onCreated(organization.name)} />
-        <SmallButton emphasis="secondary" onPress={() => { onCreated(organization.name); }}>Set up later</SmallButton>
+        <SmallButton
+          emphasis="secondary"
+          onPress={() => {
+            onCreated(organization.name);
+          }}
+        >
+          Set up later
+        </SmallButton>
       </YStack>
     );
   }
   return (
     <YStack role="group" aria-label="New organization">
-      <Field name="Name"><TextField aria-label="Name" value={name} onChangeText={setName} autoCapitalize="none" maxLength={80} /></Field>
-      <Field name="Hosting"><Segmented name="Hosting" options={HOSTINGS} chosen={hosting} onChoose={setHosting} /></Field>
+      <Field name="Name">
+        <TextField aria-label="Name" value={name} onChangeText={setName} autoCapitalize="none" maxLength={80} />
+      </Field>
+      <Field name="Hosting">
+        <Segmented name="Hosting" options={HOSTINGS} chosen={hosting} onChoose={setHosting} />
+      </Field>
       {hosting === "selfHosted" && (
         <>
-          <Field name="Server address"><TextField aria-label="Server address" placeholder="https://" value={url} onChangeText={setUrl} autoCapitalize="none" /></Field>
-          <Field name="Admin key"><TextField aria-label="Admin key" value={adminKey} onChangeText={setAdminKey} type="password" secureTextEntry autoCapitalize="none" /></Field>
+          <Field name="Server address">
+            <TextField aria-label="Server address" placeholder="https://" value={url} onChangeText={setUrl} autoCapitalize="none" />
+          </Field>
+          <Field name="Admin key">
+            <TextField aria-label="Admin key" value={adminKey} onChangeText={setAdminKey} type="password" secureTextEntry autoCapitalize="none" />
+          </Field>
         </>
       )}
-      {drawSome(maybeBilling, (billing) => <BillingField billing={billing} />)}
+      {drawSome(maybeBilling, (billing) => (
+        <BillingField billing={billing} />
+      ))}
       <YStack mx="4" my="4" items="stretch">
-        {state.status === "creating" ? <Spinner color="color" />
-          : <PageButton emphasis={waitsForCard ? "secondary" : "primary"} disabled={waitsForCard} onPress={() => { create(); }}>Create</PageButton>}
+        {state.status === "creating" ? (
+          <Spinner color="color" />
+        ) : (
+          <PageButton
+            emphasis={waitsForCard ? "secondary" : "primary"}
+            disabled={waitsForCard}
+            onPress={() => {
+              create();
+            }}
+          >
+            Create
+          </PageButton>
+        )}
         {state.status === "editing" && drawSome(state.maybeProblem, (problem) => <ErrorText text="left">{problem}</ErrorText>)}
       </YStack>
     </YStack>

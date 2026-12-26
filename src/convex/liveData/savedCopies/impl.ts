@@ -1,4 +1,3 @@
-
 import { Effect, Layer, Option, pipe, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence/KeyValueStore";
 import { valueJson } from "../../valueJson";
@@ -102,6 +101,9 @@ class SavedCopiesImpl implements ISavedCopies {
   }
 }
 
-export const SavedCopiesLive = Layer.effect(SavedCopies, Effect.gen(function* () {
-  return new SavedCopiesImpl(yield* KeyValueStore);
-}));
+export const SavedCopiesLive = Layer.effect(
+  SavedCopies,
+  Effect.gen(function* () {
+    return new SavedCopiesImpl(yield* KeyValueStore);
+  }),
+);

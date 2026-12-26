@@ -2,9 +2,7 @@ import { Array as Arr, Option, pipe } from "effect";
 import { dataOf } from "../liveQueries";
 import { useState } from "react";
 import { Platform, useWindowDimensions } from "react-native";
-import {
-  postComment, setReaction, TAGGABLE_AGENTS, useWorkflowComments, type CommentVersion, type WorkflowComment,
-} from "../organizationWorkflowView";
+import { postComment, setReaction, TAGGABLE_AGENTS, useWorkflowComments, type CommentVersion, type WorkflowComment } from "../organizationWorkflowView";
 import { failureOf } from "../problem";
 import { RevealingScrollView } from "../keyboard/RevealingScrollView";
 import type { Organization } from "../session";
@@ -33,12 +31,18 @@ export function elementWords(key: string): string {
   const id = rest.join(":");
   const named = wordsOf(id);
   switch (kind) {
-    case "step": return `Step: ${named}`;
-    case "decision": return `Decision after ${named}`;
-    case "end": return `End state: ${id}`;
-    case "event": return `Start: ${named}`;
-    case "line": return `Line: ${lineWords(id)}`;
-    default: return key;
+    case "step":
+      return `Step: ${named}`;
+    case "decision":
+      return `Decision after ${named}`;
+    case "end":
+      return `End state: ${id}`;
+    case "event":
+      return `Start: ${named}`;
+    case "line":
+      return `Line: ${lineWords(id)}`;
+    default:
+      return key;
   }
 }
 
@@ -54,8 +58,7 @@ function lineWords(id: string): string {
 }
 
 /** The text after the last "@" being typed, while it may still become an agent's name. */
-const getTagBeingTyped = (text: string): Option.Option<string> =>
-  Option.map(Option.fromNullOr(/(?:^|\s)@([a-z0-9_-]*)$/i.exec(text)), ([, tag = ""]) => tag);
+const getTagBeingTyped = (text: string): Option.Option<string> => Option.map(Option.fromNullOr(/(?:^|\s)@([a-z0-9_-]*)$/i.exec(text)), ([, tag = ""]) => tag);
 
 /** A plan an agent posts waits for "yes" or 👍 (the comment-answering workflow's rule). */
 const isPlan = (comment: WorkflowComment) => comment.author.kind === "agent" && comment.text.startsWith("🤖: **Plan**");
@@ -67,7 +70,17 @@ const isPlan = (comment: WorkflowComment) => comment.author.kind === "agent" && 
  * can tag. On a phone it is a sheet over the bottom of the page; on a wide screen, a column beside the diagram. `over`
  * is for a fullscreen diagram: the same sheet over its lower part, at the right on a wide screen, clear of its toolbar.
  */
-export function CommentSheet({ organization, workflow, version, element, label, maybeFocusComment, placement, drafts, onClose }: {
+export function CommentSheet({
+  organization,
+  workflow,
+  version,
+  element,
+  label,
+  maybeFocusComment,
+  placement,
+  drafts,
+  onClose,
+}: {
   readonly organization: Pick<Organization, "name" | "convexServer">;
   readonly workflow: string;
   readonly version: CommentVersion;
@@ -82,17 +95,27 @@ export function CommentSheet({ organization, workflow, version, element, label, 
   const { width, height } = useWindowDimensions();
   const read = useWorkflowComments(organization, { workflow, version });
   const maybeConversations = Option.map(dataOf(read), (elements) =>
-    Option.match(Arr.findFirst(elements, (one) => one.element === element), { onNone: () => [], onSome: ({ conversations }) => conversations }));
+    Option.match(
+      Arr.findFirst(elements, (one) => one.element === element),
+      { onNone: () => [], onSome: ({ conversations }) => conversations },
+    ),
+  );
   const over = placement === "over";
   const beside = over && width >= BESIDE;
   const Scroller = over ? RevealingScrollView : ScrollView;
   const draftOf = (conversation: string) => JSON.stringify([workflow, version, element, conversation]);
-  const post = (maybeConversation: Option.Option<string>) => (text: string) => postComment(organization, { comment: { workflow, version, element, text }, maybeConversation });
+  const post = (maybeConversation: Option.Option<string>) => (text: string) =>
+    postComment(organization, { comment: { workflow, version, element, text }, maybeConversation });
   const atBottom = Platform.OS === "web" ? { style: { position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20 } as const } : {};
   const frame = over
-    ? { style: { ...OVER_DIAGRAM, right: 0, bottom: 0, width: beside ? 400 : "100%", maxHeight: "70%" } as const, borderTopWidth: 2, borderLeftWidth: beside ? 2 : 0 }
-    : placement === "sheet" ? { ...atBottom, maxH: Math.round(height * 0.7), borderTopWidth: 2 }
-    : {};
+    ? {
+        style: { ...OVER_DIAGRAM, right: 0, bottom: 0, width: beside ? 400 : "100%", maxHeight: "70%" } as const,
+        borderTopWidth: 2,
+        borderLeftWidth: beside ? 2 : 0,
+      }
+    : placement === "sheet"
+      ? { ...atBottom, maxH: Math.round(height * 0.7), borderTopWidth: 2 }
+      : {};
   return (
     <YStack role="dialog" aria-label={`Comments on ${label}`} bg="background" borderColor="border-color" {...frame}>
       <XStack items="center" gap="3" px="4" py="3" borderBottomWidth={1} borderColor="line-color">
@@ -100,21 +123,41 @@ export function CommentSheet({ organization, workflow, version, element, label, 
           <RowName>{label}</RowName>
           <Dim>{version.kind === "current" ? "Current version" : "Proposed version"}</Dim>
         </YStack>
-        <SmallButton emphasis="secondary" aria-label="Close comments" onPress={onClose}>Close</SmallButton>
+        <SmallButton emphasis="secondary" aria-label="Close comments" onPress={onClose}>
+          Close
+        </SmallButton>
       </XStack>
       <Scroller>
         <YStack px="4" py="3" gap="4">
           {read._tag === "Loading" && <Dim>Loading</Dim>}
-          {read._tag === "Failed" && <ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText>}
-          {drawSome(maybeConversations, (conversations) => conversations.length === 0 ? <Dim>No comments yet.</Dim> : <>
-            {conversations.map(({ conversation, comments }) => (
-              <YStack key={conversation} role="group" aria-label="Conversation" gap="2" borderBottomWidth={1} borderColor="line-color" pb="3">
-                {comments.map((comment) => <CommentBubble key={comment.id} comment={comment} focused={Option.contains(maybeFocusComment, comment.id)}
-                  maybeApprove={isPlan(comment) ? Option.some(() => setReaction(organization, { comment: comment.id, emoji: "👍", on: true })) : Option.none()} />)}
-                <Composer label="Reply" drafts={drafts} draft={draftOf(conversation)} onSend={post(Option.some(conversation))} />
-              </YStack>
-            ))}
-          </>)}
+          {read._tag === "Failed" && (
+            <ErrorText mt="0" text="left">
+              {failureOf(read.error)}
+            </ErrorText>
+          )}
+          {drawSome(maybeConversations, (conversations) =>
+            conversations.length === 0 ? (
+              <Dim>No comments yet.</Dim>
+            ) : (
+              <>
+                {conversations.map(({ conversation, comments }) => (
+                  <YStack key={conversation} role="group" aria-label="Conversation" gap="2" borderBottomWidth={1} borderColor="line-color" pb="3">
+                    {comments.map((comment) => (
+                      <CommentBubble
+                        key={comment.id}
+                        comment={comment}
+                        focused={Option.contains(maybeFocusComment, comment.id)}
+                        maybeApprove={
+                          isPlan(comment) ? Option.some(() => setReaction(organization, { comment: comment.id, emoji: "👍", on: true })) : Option.none()
+                        }
+                      />
+                    ))}
+                    <Composer label="Reply" drafts={drafts} draft={draftOf(conversation)} onSend={post(Option.some(conversation))} />
+                  </YStack>
+                ))}
+              </>
+            ),
+          )}
           <Composer label="New comment" drafts={drafts} draft={draftOf("new")} onSend={post(Option.none())} />
         </YStack>
       </Scroller>
@@ -122,7 +165,11 @@ export function CommentSheet({ organization, workflow, version, element, label, 
   );
 }
 
-function CommentBubble({ comment: { author, text, createdAt, maybeEditedAt, reactions }, focused, maybeApprove }: {
+function CommentBubble({
+  comment: { author, text, createdAt, maybeEditedAt, reactions },
+  focused,
+  maybeApprove,
+}: {
   readonly comment: WorkflowComment;
   readonly focused: boolean;
   /** Approves the plan this comment is, none for any other comment. */
@@ -133,25 +180,55 @@ function CommentBubble({ comment: { author, text, createdAt, maybeEditedAt, reac
   const approvals = reactions.filter((reaction) => reaction.emoji === "👍").length;
   const [approving, setApproving] = useState(false);
   return (
-    <YStack role="article" aria-label={agent ? "Agent's comment" : "Comment"} gap="1" p="3" borderWidth={focused ? 3 : 1} borderColor="border-color"
-      rounded={agent ? 2 : 10} ml={agent ? "3" : 0}>
+    <YStack
+      role="article"
+      aria-label={agent ? "Agent's comment" : "Comment"}
+      gap="1"
+      p="3"
+      borderWidth={focused ? 3 : 1}
+      borderColor="border-color"
+      rounded={agent ? 2 : 10}
+      ml={agent ? "3" : 0}
+    >
       <XStack gap="2" items="center" flexWrap="wrap">
-        <Text fontSize={13} fontWeight={WEIGHT_STRONG}>{author.kind === "agent" ? `Agent · ${author.agent}` : "Member"}</Text>
-        <Dim fontSize={13}>{new Date(createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}{Option.isSome(maybeEditedAt) && " · edited"}</Dim>
+        <Text fontSize={13} fontWeight={WEIGHT_STRONG}>
+          {author.kind === "agent" ? `Agent · ${author.agent}` : "Member"}
+        </Text>
+        <Dim fontSize={13}>
+          {new Date(createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+          {Option.isSome(maybeEditedAt) && " · edited"}
+        </Dim>
       </XStack>
       <Text fontSize={15}>{text}</Text>
-      {(seeing || approvals > 0 || Option.isSome(maybeApprove)) && <XStack gap="3" items="center" flexWrap="wrap">
-        {seeing && <Dim fontSize={13}>👀 Agent is working on it</Dim>}
-        {approvals > 0 && <Dim fontSize={13}>{`👍 ${approvals}`}</Dim>}
-        {drawSome(maybeApprove, (approve) => <SmallButton emphasis="secondary" disabled={approving}
-          onPress={() => { setApproving(true); approve().finally(() => setApproving(false)); }}>👍 Approve plan</SmallButton>)}
-      </XStack>}
+      {(seeing || approvals > 0 || Option.isSome(maybeApprove)) && (
+        <XStack gap="3" items="center" flexWrap="wrap">
+          {seeing && <Dim fontSize={13}>👀 Agent is working on it</Dim>}
+          {approvals > 0 && <Dim fontSize={13}>{`👍 ${approvals}`}</Dim>}
+          {drawSome(maybeApprove, (approve) => (
+            <SmallButton
+              emphasis="secondary"
+              disabled={approving}
+              onPress={() => {
+                setApproving(true);
+                approve().finally(() => setApproving(false));
+              }}
+            >
+              👍 Approve plan
+            </SmallButton>
+          ))}
+        </XStack>
+      )}
     </YStack>
   );
 }
 
 /** A box to write a comment in, with Send; typing "@" lists the agents a comment can tag. */
-function Composer({ label, drafts, draft, onSend }: {
+function Composer({
+  label,
+  drafts,
+  draft,
+  onSend,
+}: {
   readonly label: string;
   readonly drafts: CommentDrafts;
   readonly draft: string;
@@ -164,7 +241,10 @@ function Composer({ label, drafts, draft, onSend }: {
   };
   const [sending, setSending] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
-  const agents = pipe(getTagBeingTyped(text), Option.match({ onNone: () => [], onSome: (typed) => TAGGABLE_AGENTS.filter((agent) => agent.startsWith(typed.toLowerCase())) }));
+  const agents = pipe(
+    getTagBeingTyped(text),
+    Option.match({ onNone: () => [], onSome: (typed) => TAGGABLE_AGENTS.filter((agent) => agent.startsWith(typed.toLowerCase())) }),
+  );
   const send = async () => {
     if (text.trim() === "" || sending) return;
     setSending(true);
@@ -180,13 +260,48 @@ function Composer({ label, drafts, draft, onSend }: {
   };
   return (
     <YStack gap="2">
-      <TextField aria-label={label} placeholder={label} render="textarea" multiline minH={64} value={text} onChangeText={setText} maxLength={8_000} disabled={sending} />
-      {agents.length > 0 && <YStack role="list" aria-label="Agents to tag" borderWidth={1} borderColor="border-color" rounded={6}>
-        {agents.map((agent) => <XStack key={agent} role="button" tabIndex={0} aria-label={`Tag ${agent}`} px="3" minH={40} items="center" cursor="pointer"
-          onPress={() => setText(text.replace(/@([a-z0-9_-]*)$/i, `@${agent} `))}><Text fontSize={15}>{`@${agent} · Agent`}</Text></XStack>)}
-      </YStack>}
+      <TextField
+        aria-label={label}
+        placeholder={label}
+        render="textarea"
+        multiline
+        minH={64}
+        value={text}
+        onChangeText={setText}
+        maxLength={8_000}
+        disabled={sending}
+      />
+      {agents.length > 0 && (
+        <YStack role="list" aria-label="Agents to tag" borderWidth={1} borderColor="border-color" rounded={6}>
+          {agents.map((agent) => (
+            <XStack
+              key={agent}
+              role="button"
+              tabIndex={0}
+              aria-label={`Tag ${agent}`}
+              px="3"
+              minH={40}
+              items="center"
+              cursor="pointer"
+              onPress={() => setText(text.replace(/@([a-z0-9_-]*)$/i, `@${agent} `))}
+            >
+              <Text fontSize={15}>{`@${agent} · Agent`}</Text>
+            </XStack>
+          ))}
+        </YStack>
+      )}
       <RowProblem maybeProblem={maybeProblem} />
-      <XStack><SmallButton emphasis="primary" disabled={sending || text.trim() === ""} onPress={() => { send(); }}>{sending ? "Sending" : "Send"}</SmallButton></XStack>
+      <XStack>
+        <SmallButton
+          emphasis="primary"
+          disabled={sending || text.trim() === ""}
+          onPress={() => {
+            send();
+          }}
+        >
+          {sending ? "Sending" : "Send"}
+        </SmallButton>
+      </XStack>
     </YStack>
   );
 }

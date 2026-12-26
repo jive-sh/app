@@ -133,19 +133,34 @@ const workflowPause = makeFunctionReference<"query", Record<string, never>, bool
 const setWorkflowPause = makeFunctionReference<"mutation", { paused: boolean }, unknown>("workflowView:setWorkflowPause");
 const requirements = makeFunctionReference<"query", { workflow: string }, ReadonlyArray<RequirementAnswer>>("workflows:requirements");
 const proposals = makeFunctionReference<"query", { workflow: string }, ReadonlyArray<ProposalSummary>>("proposals:list");
-const proposal = makeFunctionReference<"query", { workflow: string; ref: string }, OrNothing<ProposalSummary & { readonly graph: WorkflowGraph }>>("proposals:get");
-const registered = makeFunctionReference<"query", { workflow: string }, OrNothing<{ readonly graph: WorkflowGraph; readonly version: string }>>("workflowView:workflow");
-const comments = makeFunctionReference<"query", { workflow: string; version: CommentVersion }, ReadonlyArray<typeof ElementComments.Encoded>>("workflowComments:list");
+const proposal = makeFunctionReference<"query", { workflow: string; ref: string }, OrNothing<ProposalSummary & { readonly graph: WorkflowGraph }>>(
+  "proposals:get",
+);
+const registered = makeFunctionReference<"query", { workflow: string }, OrNothing<{ readonly graph: WorkflowGraph; readonly version: string }>>(
+  "workflowView:workflow",
+);
+const comments = makeFunctionReference<"query", { workflow: string; version: CommentVersion }, ReadonlyArray<typeof ElementComments.Encoded>>(
+  "workflowComments:list",
+);
 type NewComment = { readonly workflow: string; readonly version: CommentVersion; readonly element: string; readonly text: string };
-const addComment = makeFunctionReference<"mutation", NewComment | (NewComment & { readonly conversation: string }), { readonly comment: string }>("workflowComments:add");
+const addComment = makeFunctionReference<"mutation", NewComment | (NewComment & { readonly conversation: string }), { readonly comment: string }>(
+  "workflowComments:add",
+);
 const setBudgets = makeFunctionReference<"mutation", { workflow: string; budgets: { agents: number; cpu: number } }, unknown>("workflowView:setBudgets");
 /** Null goes back to the workflow's own definition. */
-const RunLimitChange = pipe(Schema.Struct({ workflow: Schema.String, maybeLimit: Schema.OptionFromNullOr(Schema.Number) }), Schema.encodeKeys({ maybeLimit: "limit" }));
+const RunLimitChange = pipe(
+  Schema.Struct({ workflow: Schema.String, maybeLimit: Schema.OptionFromNullOr(Schema.Number) }),
+  Schema.encodeKeys({ maybeLimit: "limit" }),
+);
 const setRunLimit = makeFunctionReference<"mutation", typeof RunLimitChange.Encoded, unknown>("workflowView:setRunLimit");
 const spendingLimit = makeFunctionReference<"query", Record<string, never>, SpendingLimit.SpendingLimitState>("workflowView:spendingLimit");
-const workflowCounts = makeFunctionReference<"query", { workflow: string }, {
-  readonly lines: ReadonlyArray<{ readonly line: string; readonly tasks: number }>;
-}>("workflowView:counts");
+const workflowCounts = makeFunctionReference<
+  "query",
+  { workflow: string },
+  {
+    readonly lines: ReadonlyArray<{ readonly line: string; readonly tasks: number }>;
+  }
+>("workflowView:counts");
 const setSpendingLimit = makeFunctionReference<"mutation", { limit: number }, unknown>("workflowView:setSpendingLimit");
 const react = makeFunctionReference<"mutation", { comment: string; emoji: string; on: boolean }, unknown>("workflowComments:react");
 
@@ -177,11 +192,15 @@ export async function setOrganizationWorkflowPause(organization: Org, paused: bo
 }
 
 /** What a query about one workflow is asked with. It is skipped while there is none to ask about. */
-const aboutWorkflow = (maybeWorkflow: Option.Option<string>) => Option.match(maybeWorkflow, { onNone: () => "skip" as const, onSome: (workflow) => ({ workflow }) });
+const aboutWorkflow = (maybeWorkflow: Option.Option<string>) =>
+  Option.match(maybeWorkflow, { onNone: () => "skip" as const, onSome: (workflow) => ({ workflow }) });
 
 const readRequirements = Schema.decodeUnknownResult(Schema.Array(ResourceRequirement));
 export const useWorkflowRequirements = (organization: Org, maybeWorkflow: Option.Option<string>) =>
-  useDecodedRead(useOrganizationQuery(organization, { query: requirements, args: aboutWorkflow(maybeWorkflow), unavailable: WORKFLOWS_UNAVAILABLE }), readRequirements);
+  useDecodedRead(
+    useOrganizationQuery(organization, { query: requirements, args: aboutWorkflow(maybeWorkflow), unavailable: WORKFLOWS_UNAVAILABLE }),
+    readRequirements,
+  );
 
 export const useWorkflowProposals = (organization: Org, workflow: string) =>
   useOrganizationQuery(organization, { query: proposals, args: { workflow }, unavailable: WORKFLOWS_UNAVAILABLE });
@@ -194,11 +213,17 @@ export interface ProposalAddress {
 const readDrawn = Schema.decodeUnknownSync(Schema.OptionFromNullOr(Drawn));
 /** One proposal's graph, none when that version isn't kept. */
 export const useProposal = (organization: Org, maybeAddress: Option.Option<ProposalAddress>) =>
-  useMappedRead(useOrganizationQuery(organization, { query: proposal, args: Option.getOrElse(maybeAddress, () => "skip" as const), unavailable: WORKFLOWS_UNAVAILABLE }), readDrawn);
+  useMappedRead(
+    useOrganizationQuery(organization, { query: proposal, args: Option.getOrElse(maybeAddress, () => "skip" as const), unavailable: WORKFLOWS_UNAVAILABLE }),
+    readDrawn,
+  );
 
 /** The proposals of several workflows under one ref, in their order, such as the ones a proposal's sub-workflow steps run. */
 export const useProposals = (organization: Org, addresses: ReadonlyArray<ProposalAddress>) =>
-  useMappedReads(useOrganizationQueries(organization, { calls: addresses.map((args) => ({ query: proposal, args, cache: true })), unavailable: WORKFLOWS_UNAVAILABLE }), readDrawn);
+  useMappedReads(
+    useOrganizationQueries(organization, { calls: addresses.map((args) => ({ query: proposal, args, cache: true })), unavailable: WORKFLOWS_UNAVAILABLE }),
+    readDrawn,
+  );
 
 /** The graph a workflow runs now, as registered on the organization's server. None when it isn't registered. */
 export const useRegisteredGraph = (organization: Org, maybeWorkflow: Option.Option<string>) =>
@@ -209,7 +234,10 @@ export const useWorkflowComments = (organization: Org, args: { readonly workflow
   useDecodedRead(useOrganizationQuery(organization, { query: comments, args, unavailable: WORKFLOWS_UNAVAILABLE }), readComments);
 
 /** Adds a comment to a conversation, or starts one. */
-export async function postComment(organization: Org, { comment, maybeConversation }: { readonly comment: NewComment; readonly maybeConversation: Option.Option<string> }): Promise<string> {
+export async function postComment(
+  organization: Org,
+  { comment, maybeConversation }: { readonly comment: NewComment; readonly maybeConversation: Option.Option<string> },
+): Promise<string> {
   const { text, ...on } = comment;
   const conversation = Option.match(maybeConversation, { onNone: () => ({}), onSome: (conversation) => ({ conversation }) });
   return (await organizationCalls(organization, WORKFLOWS_UNAVAILABLE).mutation(addComment, { ...on, ...conversation, text })).comment;
@@ -230,7 +258,10 @@ export const commentCountsOf = (elements: ReadonlyArray<ElementComments>): Reado
 export const TAGGABLE_AGENTS: ReadonlyArray<string> = ["clanker"];
 
 /** Sets how many of a workflow's agent steps and code steps may run at once; the organization's server lets only an owner. */
-export async function setWorkflowBudgets(organization: Org, input: { readonly workflow: string; readonly budgets: { readonly agents: number; readonly cpu: number } }): Promise<void> {
+export async function setWorkflowBudgets(
+  organization: Org,
+  input: { readonly workflow: string; readonly budgets: { readonly agents: number; readonly cpu: number } },
+): Promise<void> {
   await organizationCalls(organization, WORKFLOWS_UNAVAILABLE).mutation(setBudgets, { workflow: input.workflow, budgets: { ...input.budgets } });
 }
 

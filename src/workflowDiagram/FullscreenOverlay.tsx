@@ -7,8 +7,10 @@ import { drawSome } from "../theme/drawSome";
 import type { DiagramPanel } from "./interface";
 
 /** The focused element, inside the diagram's shadow root too. */
-const getFocused = (root: DocumentOrShadowRoot): Option.Option<Element> => Option.map(Option.fromNullOr(root.activeElement), (focused) =>
-  Option.getOrElse(Option.flatMap(Option.fromNullOr(focused.shadowRoot), getFocused), () => focused));
+const getFocused = (root: DocumentOrShadowRoot): Option.Option<Element> =>
+  Option.map(Option.fromNullOr(root.activeElement), (focused) =>
+    Option.getOrElse(Option.flatMap(Option.fromNullOr(focused.shadowRoot), getFocused), () => focused),
+  );
 
 const isHtml = (element: Element): element is HTMLElement => element instanceof HTMLElement;
 
@@ -16,7 +18,11 @@ const isHtml = (element: Element): element is HTMLElement => element instanceof 
  * What the page draws over a fullscreen diagram in a browser. The renderer shows `overlay` inside its own modal dialog,
  * so this stays visible, focusable and read aloud while the rest of the page is inert.
  */
-export function FullscreenOverlay({ overlay, path, maybePanel }: {
+export function FullscreenOverlay({
+  overlay,
+  path,
+  maybePanel,
+}: {
   readonly overlay: HTMLElement;
   readonly path: Content;
   readonly maybePanel: Option.Option<DiagramPanel>;
@@ -46,9 +52,18 @@ export function FullscreenOverlay({ overlay, path, maybePanel }: {
       overlay.focus({ preventScroll: true });
       return;
     }
-    const isOnPage = Option.match(Option.fromNullOr(document.activeElement), { onNone: () => true, onSome: (focused) => focused === document.body || overlay.contains(focused) });
+    const isOnPage = Option.match(Option.fromNullOr(document.activeElement), {
+      onNone: () => true,
+      onSome: (focused) => focused === document.body || overlay.contains(focused),
+    });
     if (isOnPage && Option.isSome(opener.current) && opener.current.value.isConnected) opener.current.value.focus({ preventScroll: true });
     opener.current = Option.none();
   }, [open, overlay]);
-  return createPortal(<>{path}{drawSome(maybePanel, ({ content }) => content)}</>, overlay);
+  return createPortal(
+    <>
+      {path}
+      {drawSome(maybePanel, ({ content }) => content)}
+    </>,
+    overlay,
+  );
 }

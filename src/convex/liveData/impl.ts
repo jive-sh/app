@@ -1,4 +1,3 @@
-
 import { Duration, Effect, Equal, Layer, Option, Stream } from "effect";
 import { keepAlive, make, setIdleTTL } from "effect/reactivity/Atom";
 import { AtomRegistry, layer as atomRegistryLive } from "effect/reactivity/AtomRegistry";
@@ -35,7 +34,9 @@ class LiveDataImpl implements ILiveData {
     const key = JSON.stringify([cache, getFunctionName(query), valueJson.write(args)]);
     const maybeExisting = Option.fromUndefinedOr(entries.get(key));
     if (Option.isSome(maybeExisting)) return maybeExisting.value;
-    const entry = yield* this.newEntry(request, () => { entries.delete(key); });
+    const entry = yield* this.newEntry(request, () => {
+      entries.delete(key);
+    });
     entries.set(key, entry);
     return entry;
   }
@@ -92,7 +93,9 @@ class LiveDataImpl implements ILiveData {
 
   readonly onForgotten = (listener: () => void) => {
     this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   };
 
   private *newEntry({ server, query, args, cache }: LiveRequest, dropped: () => void): Effect.fn.Return<Entry> {
@@ -121,16 +124,22 @@ class LiveDataImpl implements ILiveData {
         if (cache) yield* copies.remove(name);
         yield* listener.failed({ error, args });
       }),
-      Unavailable: ({ error }) => Effect.sync(() => {
-        noLongerLive();
-        if (registry.get(copy)._tag === "Loading") registry.set(copy, LiveRead.Failed({ error }));
-      }),
+      Unavailable: ({ error }) =>
+        Effect.sync(() => {
+          noLongerLive();
+          if (registry.get(copy)._tag === "Loading") registry.set(copy, LiveRead.Failed({ error }));
+        }),
       Interrupted: () => Effect.sync(noLongerLive),
     });
-    const live = setIdleTTL(make(Effect.gen(function* () {
-      yield* Effect.addFinalizer(() => Effect.sync(cache ? noLongerLive : dropped));
-      yield* Stream.runForEach(server.answers({ query, args }), hear);
-    })), cache ? this.linger : Duration.zero);
+    const live = setIdleTTL(
+      make(
+        Effect.gen(function* () {
+          yield* Effect.addFinalizer(() => Effect.sync(cache ? noLongerLive : dropped));
+          yield* Stream.runForEach(server.answers({ query, args }), hear);
+        }),
+      ),
+      cache ? this.linger : Duration.zero,
+    );
 
     let components = 0;
     /** Forgets the answer, and follows the query again if it is still followed. */
@@ -158,6 +167,12 @@ class LiveDataImpl implements ILiveData {
   }
 }
 
-export const LiveDataLive = Layer.provide(Layer.effect(LiveData, Effect.gen(function* () {
-  return new LiveDataImpl(yield* SavedCopies, yield* AnswerListener, yield* AtomRegistry, yield* SubscriptionLinger);
-})), atomRegistryLive);
+export const LiveDataLive = Layer.provide(
+  Layer.effect(
+    LiveData,
+    Effect.gen(function* () {
+      return new LiveDataImpl(yield* SavedCopies, yield* AnswerListener, yield* AtomRegistry, yield* SubscriptionLinger);
+    }),
+  ),
+  atomRegistryLive,
+);

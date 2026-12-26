@@ -12,7 +12,13 @@ export function PreferencesPage() {
   const { tabStyle, chooseTabStyle, maybeProblem } = useAppearance();
   return (
     <PageColumn>
-      {drawSome(maybeProblem, (problem) => <Row><ErrorText mt="0" text="left">{problem}</ErrorText></Row>)}
+      {drawSome(maybeProblem, (problem) => (
+        <Row>
+          <ErrorText mt="0" text="left">
+            {problem}
+          </ErrorText>
+        </Row>
+      ))}
       <Row role="group" aria-label="Tab style">
         <Setting name="Tab style">
           <Segmented name="Tab style" options={TAB_STYLES.map((option) => ({ option, label: LABELS[option] }))} chosen={tabStyle} onChoose={chooseTabStyle} />

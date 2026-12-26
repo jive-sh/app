@@ -18,7 +18,15 @@ import { ChoiceField } from "./ConnectorField";
 const connectorPrefix = (kind: string) => `jive-connector-${kind}-`;
 
 /** An indexed connector goes straight to sign-in if installed, or through a commit and deployment first. */
-export function AddConnector({ organization, groups, initialKind, cancelLabel, onConnected, onCancel, availability }: {
+export function AddConnector({
+  organization,
+  groups,
+  initialKind,
+  cancelLabel,
+  onConnected,
+  onCancel,
+  availability,
+}: {
   readonly organization: Pick<Organization, "name" | "convexServer">;
   readonly groups: ReadonlyArray<{ readonly kind: string; readonly connectors: ReadonlyArray<Connector> }>;
   readonly initialKind: string;
@@ -36,22 +44,34 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel, o
   const [maybeProblem, setProblem] = useState(Option.none<string>());
   const { abstracts, packages } = useConnectorIndex();
   const kinds = hasData(abstracts) ? connectorKinds(abstracts.data).map((key) => ({ key, label: key })) : [];
-  const installed = Option.match(Arr.findFirst(groups, (group) => group.kind === kind), { onNone: () => [], onSome: ({ connectors }) => connectors });
+  const installed = Option.match(
+    Arr.findFirst(groups, (group) => group.kind === kind),
+    { onNone: () => [], onSome: ({ connectors }) => connectors },
+  );
   const prefix = connectorPrefix(kind);
-  const offered = Option.getOrElse(dataOf(packages), () => []).flatMap(({ name }) => {
-    if (!name.startsWith(prefix) || name.length === prefix.length) return [];
-    const label = name.slice(prefix.length);
-    return [{ name, label, maybeConnector: Arr.findFirst(installed, ({ system }) => system === label) }];
-  }).sort((a, b) => a.label.localeCompare(b.label));
-  const maybeName = Option.orElse(Option.map(maybeCommitted, (commit) => commit.package), () => maybeChosenPackage);
+  const offered = Option.getOrElse(dataOf(packages), () => [])
+    .flatMap(({ name }) => {
+      if (!name.startsWith(prefix) || name.length === prefix.length) return [];
+      const label = name.slice(prefix.length);
+      return [{ name, label, maybeConnector: Arr.findFirst(installed, ({ system }) => system === label) }];
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const maybeName = Option.orElse(
+    Option.map(maybeCommitted, (commit) => commit.package),
+    () => maybeChosenPackage,
+  );
   const maybeChosen = Option.orElse(
     Arr.findFirst(offered, ({ name }) => Option.contains(maybeName, name)),
-    () => offered.length === 1 ? Arr.head(offered) : Option.none(),
+    () => (offered.length === 1 ? Arr.head(offered) : Option.none()),
   );
   const additions = useDependencyAdditions({
-    organization, enabled: availability.available && Option.exists(maybeChosen, ({ maybeConnector }) => Option.isNone(maybeConnector)),
+    organization,
+    enabled: availability.available && Option.exists(maybeChosen, ({ maybeConnector }) => Option.isNone(maybeConnector)),
   });
-  const maybeAddition = pipe(maybeChosen, Option.flatMap(({ name }) => Option.flatMap(dataOf(additions), (newest) => Option.fromUndefinedOr(newest.get(name)))));
+  const maybeAddition = pipe(
+    maybeChosen,
+    Option.flatMap(({ name }) => Option.flatMap(dataOf(additions), (newest) => Option.fromUndefinedOr(newest.get(name)))),
+  );
   // A commit can arrive before the subscription update. Keep its receipt until the corresponding row arrives.
   const maybeAwaited = Option.filter(maybeCommitted, ({ commit }) => !Option.exists(maybeAddition, (addition) => addition.commit === commit));
   const maybeCommit: Option.Option<DependencyCommit> = Option.orElse(maybeAwaited, () => maybeAddition);
@@ -73,21 +93,47 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel, o
     }
   };
 
-  const unavailable = <ErrorText mt="0" text="left">Unavailable</ErrorText>;
-  const fields = <>
-    <RowName>Add connector</RowName>
-    {abstracts._tag === "Failed" && unavailable}
-    <ChoiceField name="Kind" value={kind} options={adding ? [] : kinds} maybeSelected={Option.some(kind)}
-      onChoose={(next) => { setKind(next); setChosenPackage(Option.none()); setProblem(Option.none()); }} />
-    <ChoiceField name="Connector" value={Option.match(maybeChosen, {
-      onNone: () => packages._tag === "Loading" ? "Loading…" : offered.length === 0 ? "None yet" : "Choose a connector",
-      onSome: ({ label }) => label,
-    })}
-      options={adding ? [] : offered.map(({ name, label }) => ({ key: name, label }))} maybeSelected={Option.map(maybeChosen, ({ name }) => name)}
-      onChoose={(next) => { setChosenPackage(Option.some(next)); setProblem(Option.none()); }} />
-    {packages._tag === "Failed" && unavailable}
-  </>;
-  const cancel = <SmallButton emphasis="secondary" disabled={adding} onPress={onCancel}>{cancelLabel}</SmallButton>;
+  const unavailable = (
+    <ErrorText mt="0" text="left">
+      Unavailable
+    </ErrorText>
+  );
+  const fields = (
+    <>
+      <RowName>Add connector</RowName>
+      {abstracts._tag === "Failed" && unavailable}
+      <ChoiceField
+        name="Kind"
+        value={kind}
+        options={adding ? [] : kinds}
+        maybeSelected={Option.some(kind)}
+        onChoose={(next) => {
+          setKind(next);
+          setChosenPackage(Option.none());
+          setProblem(Option.none());
+        }}
+      />
+      <ChoiceField
+        name="Connector"
+        value={Option.match(maybeChosen, {
+          onNone: () => (packages._tag === "Loading" ? "Loading…" : offered.length === 0 ? "None yet" : "Choose a connector"),
+          onSome: ({ label }) => label,
+        })}
+        options={adding ? [] : offered.map(({ name, label }) => ({ key: name, label }))}
+        maybeSelected={Option.map(maybeChosen, ({ name }) => name)}
+        onChoose={(next) => {
+          setChosenPackage(Option.some(next));
+          setProblem(Option.none());
+        }}
+      />
+      {packages._tag === "Failed" && unavailable}
+    </>
+  );
+  const cancel = (
+    <SmallButton emphasis="secondary" disabled={adding} onPress={onCancel}>
+      {cancelLabel}
+    </SmallButton>
+  );
 
   const maybeInstalled = Option.flatMap(maybeChosen, ({ maybeConnector }) => maybeConnector);
   if (Option.isSome(maybeInstalled)) {
@@ -95,19 +141,38 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel, o
     // A connector mounted without resource selection lists no offers, and its sign-in asks for none.
     const selectsResources = connector.offers.length > 0;
     const requested = connector.offers.filter(({ provider }) => provider === kind);
-    return <YStack px="4" py="3" gap="3">
-      {Option.match(Option.filter(getSignInHere(connector), () => !selectsResources || requested.length > 0), {
-        onSome: (declaration) => <ConnectorSignIn key={connector.mount}
-          organization={organization} mount={connector.mount} name={connector.system} declaration={declaration}
-          requested={requested} startAtOnce={false}
-          fields={fields} cancelLabel={cancelLabel} onProgress={() => {}} onCancel={onCancel} onConnected={(connectionId) => onConnected(kind, connectionId)} />,
-        onNone: () => <>
-          {fields}
-          <Dim>Sign-in unavailable</Dim>
-          <Actions>{cancel}</Actions>
-        </>,
-      })}
-    </YStack>;
+    return (
+      <YStack px="4" py="3" gap="3">
+        {Option.match(
+          Option.filter(getSignInHere(connector), () => !selectsResources || requested.length > 0),
+          {
+            onSome: (declaration) => (
+              <ConnectorSignIn
+                key={connector.mount}
+                organization={organization}
+                mount={connector.mount}
+                name={connector.system}
+                declaration={declaration}
+                requested={requested}
+                startAtOnce={false}
+                fields={fields}
+                cancelLabel={cancelLabel}
+                onProgress={() => {}}
+                onCancel={onCancel}
+                onConnected={(connectionId) => onConnected(kind, connectionId)}
+              />
+            ),
+            onNone: () => (
+              <>
+                {fields}
+                <Dim>Sign-in unavailable</Dim>
+                <Actions>{cancel}</Actions>
+              </>
+            ),
+          },
+        )}
+      </YStack>
+    );
   }
 
   if (Option.isSome(maybeCommit)) {
@@ -116,31 +181,57 @@ export function AddConnector({ organization, groups, initialKind, cancelLabel, o
       onNone: () => Option.match(maybeChosen, { onNone: () => "", onSome: (chosen) => chosen.label }),
       onSome: (receipt) => receipt.label,
     });
-    return <YStack px="4" py="3" gap="3">
-      <RowName>{label}</RowName>
-      <YStack gap="1"><Dim>Status</Dim><Value>{deployed ? "◌ Starting" : "◌ Deploying"}</Value></YStack>
-      <YStack gap="1"><Dim>Version</Dim><Value>{commit.version}</Value></YStack>
-      <CommitLink commit={commit} />
-      <Actions>{cancel}</Actions>
-    </YStack>;
+    return (
+      <YStack px="4" py="3" gap="3">
+        <RowName>{label}</RowName>
+        <YStack gap="1">
+          <Dim>Status</Dim>
+          <Value>{deployed ? "◌ Starting" : "◌ Deploying"}</Value>
+        </YStack>
+        <YStack gap="1">
+          <Dim>Version</Dim>
+          <Value>{commit.version}</Value>
+        </YStack>
+        <CommitLink commit={commit} />
+        <Actions>{cancel}</Actions>
+      </YStack>
+    );
   }
 
-  return <YStack px="4" py="3" gap="3">
-    {fields}
-    {drawSome(maybeChosen, ({ name }) => <ConnectorVersion key={name} name={name} />)}
-    <Actions>
-      {drawSome(maybeChosen, (chosen) => {
-        const install = (disabled: boolean) => <SmallButton emphasis="primary" {...(disabled ? { disabled } : {})} onPress={() => { add(chosen); }}>+ Install connector</SmallButton>;
-        if (!availability.available) return install(true);
-        if (adding || additions._tag === "Loading") return <Spinner color="color" />;
-        return hasData(additions) ? install(false) : <></>;
-      })}
-      {cancel}
-    </Actions>
-    {Option.isSome(maybeChosen) && !availability.available && <Dim>{availability.reason}</Dim>}
-    {Option.isSome(maybeChosen) && additions._tag === "Failed" && <ErrorText mt="0" text="left">Add unavailable</ErrorText>}
-    <RowProblem maybeProblem={maybeProblem} />
-  </YStack>;
+  return (
+    <YStack px="4" py="3" gap="3">
+      {fields}
+      {drawSome(maybeChosen, ({ name }) => (
+        <ConnectorVersion key={name} name={name} />
+      ))}
+      <Actions>
+        {drawSome(maybeChosen, (chosen) => {
+          const install = (disabled: boolean) => (
+            <SmallButton
+              emphasis="primary"
+              {...(disabled ? { disabled } : {})}
+              onPress={() => {
+                add(chosen);
+              }}
+            >
+              + Install connector
+            </SmallButton>
+          );
+          if (!availability.available) return install(true);
+          if (adding || additions._tag === "Loading") return <Spinner color="color" />;
+          return hasData(additions) ? install(false) : <></>;
+        })}
+        {cancel}
+      </Actions>
+      {Option.isSome(maybeChosen) && !availability.available && <Dim>{availability.reason}</Dim>}
+      {Option.isSome(maybeChosen) && additions._tag === "Failed" && (
+        <ErrorText mt="0" text="left">
+          Add unavailable
+        </ErrorText>
+      )}
+      <RowProblem maybeProblem={maybeProblem} />
+    </YStack>
+  );
 }
 
 const RegistryEntry = Schema.Struct({ version: Schema.String });
@@ -166,28 +257,55 @@ function ConnectorVersion({ name }: { readonly name: string }) {
       clearTimeout(timer);
       if (active) setVersion(Option.getOrElse(maybeVersion, () => "Unavailable"));
     });
-    return () => { active = false; clearTimeout(timer); controller.abort(); };
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [name]);
-  return <YStack gap="1"><Dim>Version</Dim><Value>{version}</Value></YStack>;
+  return (
+    <YStack gap="1">
+      <Dim>Version</Dim>
+      <Value>{version}</Value>
+    </YStack>
+  );
 }
 
 /** A commit's page on GitHub: repository IDs use owner/name, and a commit is a hexadecimal object ID. None for anything else. */
 const getCommitUrl = ({ repository, commit }: DependencyCommit): Option.Option<string> =>
-  /^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/.test(repository) && /^[0-9a-f]{40}$/i.test(commit) ? Option.some(`https://github.com/${repository}/commit/${commit}`) : Option.none();
+  /^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/.test(repository) && /^[0-9a-f]{40}$/i.test(commit)
+    ? Option.some(`https://github.com/${repository}/commit/${commit}`)
+    : Option.none();
 
 export function CommitLink({ commit }: { readonly commit: DependencyCommit }) {
   const [maybeProblem, setProblem] = useState(Option.none<string>());
   const short = commit.commit.slice(0, 7);
-  return <YStack gap="1">
-    <Dim>Commit</Dim>
-    <XStack gap="1" flexWrap="wrap">
-      {Option.match(getCommitUrl(commit), {
-        onNone: () => <Value>{short}</Value>,
-        onSome: (href) => <Value role="link" tabIndex={0} cursor="pointer" textDecorationLine="underline"
-          onPress={() => { Linking.openURL(href).then(() => setProblem(Option.none()), () => setProblem(Option.some("Open failed"))); }}>{short}</Value>,
-      })}
-      <Value>{`· ${commit.repository}`}</Value>
-    </XStack>
-    <RowProblem maybeProblem={maybeProblem} />
-  </YStack>;
+  return (
+    <YStack gap="1">
+      <Dim>Commit</Dim>
+      <XStack gap="1" flexWrap="wrap">
+        {Option.match(getCommitUrl(commit), {
+          onNone: () => <Value>{short}</Value>,
+          onSome: (href) => (
+            <Value
+              role="link"
+              tabIndex={0}
+              cursor="pointer"
+              textDecorationLine="underline"
+              onPress={() => {
+                Linking.openURL(href).then(
+                  () => setProblem(Option.none()),
+                  () => setProblem(Option.some("Open failed")),
+                );
+              }}
+            >
+              {short}
+            </Value>
+          ),
+        })}
+        <Value>{`· ${commit.repository}`}</Value>
+      </XStack>
+      <RowProblem maybeProblem={maybeProblem} />
+    </YStack>
+  );
 }

@@ -34,12 +34,23 @@ export const PackageField = Data.taggedEnum<PackageField>();
 const isSameText = Option.makeEquivalence<string>((left, right) => left === right);
 
 const changeOf = (maybeBefore: Option.Option<string>, maybeAfter: Option.Option<string>): PackageChange => {
-  const maybeName = pipe(maybeAfter, Option.map((name) => name.trim()), Option.filter((name) => name !== ""));
+  const maybeName = pipe(
+    maybeAfter,
+    Option.map((name) => name.trim()),
+    Option.filter((name) => name !== ""),
+  );
   if (isSameText(maybeBefore, maybeName)) return PackageChange.Kept();
   return Option.match(maybeName, { onNone: () => PackageChange.Cleared(), onSome: (name) => PackageChange.Named({ name }) });
 };
 
-export function FeedbackComposer({ original, kind, packageField, submitLabel, onCancel, onSubmit }: {
+export function FeedbackComposer({
+  original,
+  kind,
+  packageField,
+  submitLabel,
+  onCancel,
+  onSubmit,
+}: {
   readonly original: FeedbackOriginal;
   readonly kind: FeedbackKind;
   readonly packageField: PackageField;
@@ -47,7 +58,6 @@ export function FeedbackComposer({ original, kind, packageField, submitLabel, on
   readonly onCancel: () => void;
   readonly onSubmit: (draft: FeedbackDraft) => Promise<void>;
 }) {
-
   const [text, setText] = useState(original.text);
   const [title, setTitle] = useState(original.title);
   const [maybePackageName, setPackageName] = useState(original.maybePackageName);
@@ -59,7 +69,11 @@ export function FeedbackComposer({ original, kind, packageField, submitLabel, on
   const ready = text.trim() !== "" && (kind === "comment" || title.trim() !== "");
 
   const optionOf = (key: string, label: string, maybeName: Option.Option<string>): DropdownOption => ({
-    key, label, maybeDetail: Option.none(), accent: false, selected: isSameText(maybePackageName, maybeName),
+    key,
+    label,
+    maybeDetail: Option.none(),
+    accent: false,
+    selected: isSameText(maybePackageName, maybeName),
     onPress: () => {
       setPackageName(maybeName);
       setPicking(false);
@@ -84,20 +98,50 @@ export function FeedbackComposer({ original, kind, packageField, submitLabel, on
       {PackageField.$match(packageField, {
         Absent: () => <></>,
         Typed: () => (
-          <TextField aria-label="Package" placeholder="Package" disabled={working} value={Option.getOrElse(maybePackageName, () => "")}
-            onChangeText={(typed: string) => setPackageName(Option.some(typed))} autoCapitalize="none" />
+          <TextField
+            aria-label="Package"
+            placeholder="Package"
+            disabled={working}
+            value={Option.getOrElse(maybePackageName, () => "")}
+            onChangeText={(typed: string) => setPackageName(Option.some(typed))}
+            autoCapitalize="none"
+          />
         ),
         Chosen: ({ names }) => (
-          <Dropdown label="Package" listLabel="Public packages" shown={Option.getOrElse(maybePackageName, () => "Package")} maybeShownDetail={Option.none()}
-            open={picking} onToggle={() => setPicking(!picking)}
-            options={[optionOf("none", "None", Option.none()), ...names.map((name) => optionOf("package:" + name, name, Option.some(name)))]} />
+          <Dropdown
+            label="Package"
+            listLabel="Public packages"
+            shown={Option.getOrElse(maybePackageName, () => "Package")}
+            maybeShownDetail={Option.none()}
+            open={picking}
+            onToggle={() => setPicking(!picking)}
+            options={[optionOf("none", "None", Option.none()), ...names.map((name) => optionOf("package:" + name, name, Option.some(name)))]}
+          />
         ),
       })}
-      <TextField aria-label={label} placeholder={label} render="textarea" multiline minH={100} disabled={working} value={text} onChangeText={setText} maxLength={kind === "post" ? 8_000 : 4_000} />
+      <TextField
+        aria-label={label}
+        placeholder={label}
+        render="textarea"
+        multiline
+        minH={100}
+        disabled={working}
+        value={text}
+        onChangeText={setText}
+        maxLength={kind === "post" ? 8_000 : 4_000}
+      />
       <RowProblem maybeProblem={maybeProblem} />
       {!working && (
         <RowActions>
-          {ready && <RowAction onPress={() => { submit(); }}>{submitLabel}</RowAction>}
+          {ready && (
+            <RowAction
+              onPress={() => {
+                submit();
+              }}
+            >
+              {submitLabel}
+            </RowAction>
+          )}
           <RowAction onPress={onCancel}>Cancel</RowAction>
         </RowActions>
       )}

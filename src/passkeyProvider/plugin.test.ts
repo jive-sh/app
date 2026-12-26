@@ -203,10 +203,15 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
       androidCredentialProviderXmlName: "jive_credential_provider",
     });
     expect(resolvePasskeyProviderOptions({ name: "Other", slug: "other" })).toMatchObject({
-      bundleIdentifier: "sh.jive.app", displayName: "Other", marketingVersion: "1.0.0", buildNumber: "1",
+      bundleIdentifier: "sh.jive.app",
+      displayName: "Other",
+      marketingVersion: "1.0.0",
+      buildNumber: "1",
     });
     expect(resolvePasskeyProviderOptions(baseConfig, { bundleIdentifier: "com.example", displayName: "Example" })).toMatchObject({
-      extensionBundleIdentifier: "com.example.JiveCredentialProvider", appGroup: "group.com.example", displayName: "Example",
+      extensionBundleIdentifier: "com.example.JiveCredentialProvider",
+      appGroup: "group.com.example",
+      displayName: "Example",
     });
   });
 
@@ -231,7 +236,9 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
     expect(twice).toEqual(once);
 
     expect<unknown>(mergeMainAppInfoPlist({ CFBundleName: "Jive" }, options)).toEqual({
-      CFBundleName: "Jive", JiveAppGroupIdentifier: "group.sh.jive.app", JiveAppIdentifierPrefix: "$(AppIdentifierPrefix)",
+      CFBundleName: "Jive",
+      JiveAppGroupIdentifier: "group.sh.jive.app",
+      JiveAppIdentifierPrefix: "$(AppIdentifierPrefix)",
     });
   });
 
@@ -266,14 +273,19 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
       configureXcodeProject(proj, options);
       configureXcodeProject(proj, options); // second run must stay idempotent
 
-      const targets = Object.values(proj.pbxNativeTargetSection())
-        .flatMap((target) => typeof target === "string" || target.name !== '"JiveCredentialProvider"' ? [] : [target]);
+      const targets = Object.values(proj.pbxNativeTargetSection()).flatMap((target) =>
+        typeof target === "string" || target.name !== '"JiveCredentialProvider"' ? [] : [target],
+      );
       expect(targets).toMatchObject([{ productType: '"com.apple.product-type.app-extension"' }]);
 
       const configurationsOf = ({ buildConfigurationList }: { readonly buildConfigurationList: string }) =>
-        Object.entries(proj.pbxXCConfigurationList()).filter(([uuid]) => uuid === buildConfigurationList).flatMap(([, list]) => list.buildConfigurations.map(({ value }) => value));
+        Object.entries(proj.pbxXCConfigurationList())
+          .filter(([uuid]) => uuid === buildConfigurationList)
+          .flatMap(([, list]) => list.buildConfigurations.map(({ value }) => value));
       const configured = targets.flatMap(configurationsOf);
-      const settings = Object.entries(proj.pbxXCBuildConfigurationSection()).filter(([uuid]) => configured.includes(uuid)).map(([, { buildSettings }]) => buildSettings);
+      const settings = Object.entries(proj.pbxXCBuildConfigurationSection())
+        .filter(([uuid]) => configured.includes(uuid))
+        .map(([, { buildSettings }]) => buildSettings);
       const expected = {
         PRODUCT_BUNDLE_IDENTIFIER: '"sh.jive.app.JiveCredentialProvider"',
         IPHONEOS_DEPLOYMENT_TARGET: "17.0",
@@ -361,27 +373,32 @@ describe("Expo Config Plugin: withPasskeyProvider (Android)", () => {
     const targetApi = { "tools:targetApi": "34" };
     expect<unknown>(AndroidConfig.Manifest.getMainApplicationOrThrow(twice)).toEqual({
       $: { [name]: ".MainApplication" },
-      service: [otherService, {
-        $: {
-          [name]: "sh.jive.passkeyprovider.JiveCredentialProviderService",
-          "android:enabled": "true",
-          "android:exported": "true",
-          "android:label": "Jive",
-          "android:permission": "android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE",
-          ...targetApi,
+      service: [
+        otherService,
+        {
+          $: {
+            [name]: "sh.jive.passkeyprovider.JiveCredentialProviderService",
+            "android:enabled": "true",
+            "android:exported": "true",
+            "android:label": "Jive",
+            "android:permission": "android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE",
+            ...targetApi,
+          },
+          "intent-filter": [{ action: [{ $: { [name]: "android.service.credentials.CredentialProviderService" } }] }],
+          "meta-data": [{ $: { [name]: "android.credentials.provider", "android:resource": "@xml/jive_credential_provider" } }],
         },
-        "intent-filter": [{ action: [{ $: { [name]: "android.service.credentials.CredentialProviderService" } }] }],
-        "meta-data": [{ $: { [name]: "android.credentials.provider", "android:resource": "@xml/jive_credential_provider" } }],
-      }],
-      activity: [{
-        $: {
-          [name]: "sh.jive.passkeyprovider.JivePasskeyActivity",
-          "android:exported": "false",
-          "android:excludeFromRecents": "true",
-          "android:theme": "@android:style/Theme.DeviceDefault.Dialog.NoActionBar",
-          ...targetApi,
+      ],
+      activity: [
+        {
+          $: {
+            [name]: "sh.jive.passkeyprovider.JivePasskeyActivity",
+            "android:exported": "false",
+            "android:excludeFromRecents": "true",
+            "android:theme": "@android:style/Theme.DeviceDefault.Dialog.NoActionBar",
+            ...targetApi,
+          },
         },
-      }],
+      ],
     });
   });
 

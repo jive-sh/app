@@ -5,9 +5,15 @@ import { currentWorkflow, type Place } from "./parse";
 
 const account = { username: "amber-river-stone", createdAt: 17 };
 const workflow: Place = {
-  page: "organization", name: "jive-sh", tab: "workflows",
+  page: "organization",
+  name: "jive-sh",
+  tab: "workflows",
   maybeWorkflow: Option.some({
-    workflow: "commentAnswering", version: "pull/12", subSteps: ["outer", "inner"], maybeElement: Option.some("step:judge"), maybeComment: Option.some("c"),
+    workflow: "commentAnswering",
+    version: "pull/12",
+    subSteps: ["outer", "inner"],
+    maybeElement: Option.some("step:judge"),
+    maybeComment: Option.some("c"),
   }),
 };
 
@@ -32,14 +38,24 @@ test("the saved record contains only the account identity and canonical page pat
 
 test("a different account never resumes the workflow, even with a reused username", () => {
   const maybeSaved = Option.some(encodeLastPlace({ account, place: workflow }));
-  for (const other of [{ ...account, username: "other" }, { ...account, createdAt: 18 }]) {
+  for (const other of [
+    { ...account, username: "other" },
+    { ...account, createdAt: 18 },
+  ]) {
     expect(restoreLastPlace({ account: other, maybeSaved })).toEqual({ page: "linkedDevices" });
   }
 });
 
 test("missing, corrupt, obsolete and one-time destinations fall back to Sessions", () => {
-  const paths = ["/old", "/organizations?name=demo&tab=retired", "/organizations?name=%", "/organizations?name=\ud800",
-    "/login?request=id&approval=secret", "/add-phone?request=id&claim=secret", "/profile?claim=secret"];
+  const paths = [
+    "/old",
+    "/organizations?name=demo&tab=retired",
+    "/organizations?name=%",
+    "/organizations?name=\ud800",
+    "/login?request=id&approval=secret",
+    "/add-phone?request=id&claim=secret",
+    "/profile?claim=secret",
+  ];
   expect(restoreLastPlace({ account, maybeSaved: Option.none() })).toEqual({ page: "linkedDevices" });
   for (const saved of ["{", "{}", ...paths.map((path) => JSON.stringify({ ...account, path }))]) {
     expect(restoreLastPlace({ account, maybeSaved: Option.some(saved) })).toEqual({ page: "linkedDevices" });
@@ -48,9 +64,14 @@ test("missing, corrupt, obsolete and one-time destinations fall back to Sessions
 
 test("explicit native links identify their page without claiming a visit or an external URL", () => {
   expect(getLinkedPlace("https://jive.sh/")).toEqual(Option.some({ page: "linkedDevices" }));
-  expect(getLinkedPlace("https://jive.sh/organizations?name=jive-sh&tab=workflows&workflow=commentAnswering")).toEqual(Option.some({
-    page: "organization", name: "jive-sh", tab: "workflows", maybeWorkflow: Option.some(currentWorkflow("commentAnswering")),
-  }));
+  expect(getLinkedPlace("https://jive.sh/organizations?name=jive-sh&tab=workflows&workflow=commentAnswering")).toEqual(
+    Option.some({
+      page: "organization",
+      name: "jive-sh",
+      tab: "workflows",
+      maybeWorkflow: Option.some(currentWorkflow("commentAnswering")),
+    }),
+  );
   for (const url of ["https://jive.sh/login?request=id", "https://jive.sh/add-phone?request=id&claim=secret", "https://jive.sh.example/profile"]) {
     expect(getLinkedPlace(url)).toEqual(Option.none());
   }

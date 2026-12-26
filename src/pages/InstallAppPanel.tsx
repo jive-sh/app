@@ -43,7 +43,17 @@ export function InstallAppPanel() {
   return drawSome(maybeUrl, (url) => (
     <Panel>
       <Heading>The Jive app</Heading>
-      {device === "android" && <PageButton emphasis="primary" role="link" onPress={() => { Linking.openURL(url); }}>Install the Jive app</PageButton>}
+      {device === "android" && (
+        <PageButton
+          emphasis="primary"
+          role="link"
+          onPress={() => {
+            Linking.openURL(url);
+          }}
+        >
+          Install the Jive app
+        </PageButton>
+      )}
       {device === "computer" && <QrCode text={url} label="QR code to install the Jive app on Android" />}
       {device === "iphone" && <Note>Android only</Note>}
     </Panel>

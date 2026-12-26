@@ -42,15 +42,24 @@ const FAILED: Readonly<Record<UpdateStep, string>> = {
 /** What the version line says beside the version, none before anything is checked. */
 export function getUpdateText(status: UpdateStatus): Option.Option<string> {
   switch (status.kind) {
-    case "notChecked": return Option.none();
-    case "checking": return Option.some("Checking");
-    case "downloading": return Option.some("Downloading");
-    case "waiting": return Option.some("Update ready");
-    case "restarting": return Option.some("Restarting");
-    case "upToDate": return Option.some("Up to date");
-    case "triedBefore": return Option.some("Update failed");
-    case "notTaken": return Option.some(NOT_TAKEN[status.why]);
-    case "failed": return Option.some(status.noConnection ? "Offline" : FAILED[status.step]);
+    case "notChecked":
+      return Option.none();
+    case "checking":
+      return Option.some("Checking");
+    case "downloading":
+      return Option.some("Downloading");
+    case "waiting":
+      return Option.some("Update ready");
+    case "restarting":
+      return Option.some("Restarting");
+    case "upToDate":
+      return Option.some("Up to date");
+    case "triedBefore":
+      return Option.some("Update failed");
+    case "notTaken":
+      return Option.some(NOT_TAKEN[status.why]);
+    case "failed":
+      return Option.some(status.noConnection ? "Offline" : FAILED[status.step]);
   }
 }
 
@@ -60,10 +69,19 @@ export function getUpdateText(status: UpdateStatus): Option.Option<string> {
  */
 export function getFinishedCheck(status: UpdateStatus): Option.Option<string> {
   switch (status.kind) {
-    case "notChecked": case "checking": case "downloading": case "restarting": return Option.none();
-    case "notTaken": return Option.some(status.why);
-    case "failed": return Option.some(status.noConnection ? "offline" : `${status.step}Failed`);
-    case "waiting": case "upToDate": case "triedBefore": return Option.some(status.kind);
+    case "notChecked":
+    case "checking":
+    case "downloading":
+    case "restarting":
+      return Option.none();
+    case "notTaken":
+      return Option.some(status.why);
+    case "failed":
+      return Option.some(status.noConnection ? "offline" : `${status.step}Failed`);
+    case "waiting":
+    case "upToDate":
+    case "triedBefore":
+      return Option.some(status.kind);
   }
 }
 
@@ -86,8 +104,9 @@ const KEPT = 20;
  * doesn't say that, so it isn't called one. The whole error stays in expo-updates' own log.
  */
 export const saysNoConnection = (cause: unknown): boolean =>
-  /unable to resolve host|no address associated with hostname|network is unreachable|ENETUNREACH|software caused connection abort|internet connection appears to be offline/i
-    .test(cause instanceof Error ? cause.message : String(cause));
+  /unable to resolve host|no address associated with hostname|network is unreachable|ENETUNREACH|software caused connection abort|internet connection appears to be offline/i.test(
+    cause instanceof Error ? cause.message : String(cause),
+  );
 
 export interface Updater {
   /** Checks, downloads what is newer, and restarts into it once nothing holds it. One at a time: a call made meanwhile joins the running one. */
@@ -174,11 +193,15 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
     }
   };
 
-  holds.onFree(() => { restartWhenFree(); });
+  holds.onFree(() => {
+    restartWhenFree();
+  });
   return {
     run() {
       if (Option.isSome(maybeRunning)) return maybeRunning.value;
-      const running = checkOnce().finally(() => { maybeRunning = Option.none(); });
+      const running = checkOnce().finally(() => {
+        maybeRunning = Option.none();
+      });
       maybeRunning = Option.some(running);
       return running;
     },

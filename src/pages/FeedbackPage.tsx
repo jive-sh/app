@@ -31,32 +31,52 @@ const sentPackage = PackageChange.$match({
   Named: ({ name }) => Schema.encodeSync(SentPackage)({ maybePackageName: Option.some(name) }),
 });
 
-const perform = async (action: (token: string) => Promise<unknown>) => { await action(await signedInToken()); };
+const perform = async (action: (token: string) => Promise<unknown>) => {
+  await action(await signedInToken());
+};
 
 export function FeedbackPage({ section }: { readonly section: FeedbackCategory }) {
   const [writing, setWriting] = useState(false);
   const maybeToken = useSessionToken();
   const workflows = useLiveQuery(api.workflows.list, section === "workflows" ? whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken })) : "skip");
-  const packageField = section === "platform" ? PackageField.Absent()
-    : hasData(workflows) ? PackageField.Chosen({ names: workflows.data.map(({ name }) => name) }) : PackageField.Typed();
+  const packageField =
+    section === "platform"
+      ? PackageField.Absent()
+      : hasData(workflows)
+        ? PackageField.Chosen({ names: workflows.data.map(({ name }) => name) })
+        : PackageField.Typed();
 
   const post = async ({ title, text, packageChange }: FeedbackDraft) => {
-    await perform((sessionToken) => server.action(api.feedback.createPost, {
-      sessionToken, section, title, body: text, ...(packageChange._tag === "Named" ? { packageName: packageChange.name } : {}),
-    }));
+    await perform((sessionToken) =>
+      server.action(api.feedback.createPost, {
+        sessionToken,
+        section,
+        title,
+        body: text,
+        ...(packageChange._tag === "Named" ? { packageName: packageChange.name } : {}),
+      }),
+    );
     setWriting(false);
   };
   return (
     <PageColumn>
-      {writing ? <FeedbackComposer original={BLANK} kind="post" packageField={packageField}
-        submitLabel="Post" onCancel={() => setWriting(false)} onSubmit={post} />
-        : <Row py="0" borderBottomWidth={0}><RowAction onPress={() => setWriting(true)}>New post</RowAction></Row>}
+      {writing ? (
+        <FeedbackComposer original={BLANK} kind="post" packageField={packageField} submitLabel="Post" onCancel={() => setWriting(false)} onSubmit={post} />
+      ) : (
+        <Row py="0" borderBottomWidth={0}>
+          <RowAction onPress={() => setWriting(true)}>New post</RowAction>
+        </Row>
+      )}
       <Posts key={Option.getOrElse(maybeToken, () => "signed out")} maybeToken={maybeToken} section={section} packageField={packageField} />
     </PageColumn>
   );
 }
 
-function Posts({ maybeToken, section, packageField }: {
+function Posts({
+  maybeToken,
+  section,
+  packageField,
+}: {
   readonly maybeToken: Option.Option<string>;
   readonly section: FeedbackCategory;
   readonly packageField: PackageField;
@@ -67,20 +87,43 @@ function Posts({ maybeToken, section, packageField }: {
   if (listing.loading && listing.results.length === 0) return <ListStatus />;
   return (
     <>
-      {listing.results.length === 0 && <Row><Dim>No posts</Dim></Row>}
+      {listing.results.length === 0 && (
+        <Row>
+          <Dim>No posts</Dim>
+        </Row>
+      )}
       {listing.results.map((post) => {
         const { postId } = post;
         const expanded = Option.contains(maybeExpanded, postId);
         return (
-          <FeedbackEntry key={postId} kind="post" entry={postEntry(post)} packageField={packageField}
-            maybeEdit={post.canEdit ? Option.some(({ title, text, packageChange }) => perform((sessionToken) => server.action(api.feedback.editPost, {
-              sessionToken, postId, title, body: text, ...sentPackage(packageChange),
-            }))) : Option.none()}
-            maybeRemove={post.canRemove ? Option.some(() => perform((sessionToken) => server.mutation(api.feedback.deletePost, { sessionToken, postId }))) : Option.none()}
-            vote={(vote) => perform((sessionToken) => server.mutation(api.feedback.votePost, { sessionToken, postId, vote }))}>
-            <RowActions><RowAction onPress={() => setExpanded(expanded ? Option.none() : Option.some(postId))}>
-              {expanded ? "Hide comments" : "Comments"}
-            </RowAction></RowActions>
+          <FeedbackEntry
+            key={postId}
+            kind="post"
+            entry={postEntry(post)}
+            packageField={packageField}
+            maybeEdit={
+              post.canEdit
+                ? Option.some(({ title, text, packageChange }) =>
+                    perform((sessionToken) =>
+                      server.action(api.feedback.editPost, {
+                        sessionToken,
+                        postId,
+                        title,
+                        body: text,
+                        ...sentPackage(packageChange),
+                      }),
+                    ),
+                  )
+                : Option.none()
+            }
+            maybeRemove={
+              post.canRemove ? Option.some(() => perform((sessionToken) => server.mutation(api.feedback.deletePost, { sessionToken, postId }))) : Option.none()
+            }
+            vote={(vote) => perform((sessionToken) => server.mutation(api.feedback.votePost, { sessionToken, postId, vote }))}
+          >
+            <RowActions>
+              <RowAction onPress={() => setExpanded(expanded ? Option.none() : Option.some(postId))}>{expanded ? "Hide comments" : "Comments"}</RowAction>
+            </RowActions>
             {expanded && <Comments postId={postId} />}
           </FeedbackEntry>
         );
@@ -101,32 +144,76 @@ function Comments({ postId }: { readonly postId: FeedbackPost["postId"] }) {
       {listing.results.map((comment) => {
         const { commentId } = comment;
         return (
-          <FeedbackEntry key={commentId} kind="comment" entry={commentEntry(comment)} packageField={PackageField.Absent()}
-            maybeEdit={comment.canEdit ? Option.some(({ text }) => perform((sessionToken) => server.mutation(api.feedback.editComment, { sessionToken, commentId, body: text }))) : Option.none()}
-            maybeRemove={comment.canRemove ? Option.some(() => perform((sessionToken) => server.mutation(api.feedback.deleteComment, { sessionToken, commentId }))) : Option.none()}
-            vote={(vote) => perform((sessionToken) => server.mutation(api.feedback.voteComment, { sessionToken, commentId, vote }))}>
+          <FeedbackEntry
+            key={commentId}
+            kind="comment"
+            entry={commentEntry(comment)}
+            packageField={PackageField.Absent()}
+            maybeEdit={
+              comment.canEdit
+                ? Option.some(({ text }) => perform((sessionToken) => server.mutation(api.feedback.editComment, { sessionToken, commentId, body: text })))
+                : Option.none()
+            }
+            maybeRemove={
+              comment.canRemove
+                ? Option.some(() => perform((sessionToken) => server.mutation(api.feedback.deleteComment, { sessionToken, commentId })))
+                : Option.none()
+            }
+            vote={(vote) => perform((sessionToken) => server.mutation(api.feedback.voteComment, { sessionToken, commentId, vote }))}
+          >
             <></>
           </FeedbackEntry>
         );
       })}
       <More listing={listing} />
-      {writing ? <FeedbackComposer original={BLANK} kind="comment" packageField={PackageField.Absent()} submitLabel="Comment" onCancel={() => setWriting(false)}
-        onSubmit={async ({ text }) => { await perform((sessionToken) => server.mutation(api.feedback.createComment, { sessionToken, postId, body: text })); setWriting(false); }} />
-        : <RowActions><RowAction onPress={() => setWriting(true)}>Add comment</RowAction></RowActions>}
+      {writing ? (
+        <FeedbackComposer
+          original={BLANK}
+          kind="comment"
+          packageField={PackageField.Absent()}
+          submitLabel="Comment"
+          onCancel={() => setWriting(false)}
+          onSubmit={async ({ text }) => {
+            await perform((sessionToken) => server.mutation(api.feedback.createComment, { sessionToken, postId, body: text }));
+            setWriting(false);
+          }}
+        />
+      ) : (
+        <RowActions>
+          <RowAction onPress={() => setWriting(true)}>Add comment</RowAction>
+        </RowActions>
+      )}
     </>
   );
 }
 
 function ListProblem({ error }: { readonly error: Error }) {
-  return <Row><ErrorText mt="0" text="left">{failureOf(error)}</ErrorText></Row>;
+  return (
+    <Row>
+      <ErrorText mt="0" text="left">
+        {failureOf(error)}
+      </ErrorText>
+    </Row>
+  );
 }
 
 function ListStatus() {
-  return <Row><Spinner color="color" self="flex-start" /></Row>;
+  return (
+    <Row>
+      <Spinner color="color" self="flex-start" />
+    </Row>
+  );
 }
 
 /** The next page, or that one is on its way. Nothing after the last. */
 function More({ listing: { loading, maybeLoadMore } }: { readonly listing: FeedbackPages<unknown> }) {
   if (loading) return <ListStatus />;
-  return Option.match(maybeLoadMore, { onNone: () => <></>, onSome: (loadMore) => <Row><RowAction onPress={loadMore}>More</RowAction></Row> });
+  return Option.match(maybeLoadMore, {
+    onNone: () => <></>,
+    onSome: (loadMore) => (
+      <Row>
+        <RowAction onPress={loadMore}>More</RowAction>
+      </Row>
+    ),
+  });
 }

@@ -13,7 +13,9 @@ export function useElementRef<Element>(): ElementRef<Element> {
   const [ref] = useState((): ElementRef<Element> => {
     let maybeElement = Option.none<Element>();
     return {
-      attach: (element) => { maybeElement = Option.fromNullOr(element); },
+      attach: (element) => {
+        maybeElement = Option.fromNullOr(element);
+      },
       getElement: () => maybeElement,
     };
   });

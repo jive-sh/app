@@ -20,8 +20,7 @@ const NOT_SIGNED_IN = "The session token opens no live session. Sign in again.";
 export const isSessionEndedReason = (reason: unknown): boolean =>
   reason === NOT_SIGNED_IN || reason === "Sign in again: this session has expired or was signed out.";
 
-export const isSessionEnded = (cause: unknown): boolean =>
-  cause instanceof ConvexError && isSessionEndedReason(cause.data);
+export const isSessionEnded = (cause: unknown): boolean => cause instanceof ConvexError && isSessionEndedReason(cause.data);
 
 /**
  * Whether `@jive-sh/server` refused the account this organization. Its other refusals to sign an access token, such as a
@@ -89,10 +88,11 @@ const isCancelled = (cause: Error): boolean =>
 export const isAlreadyHere = (cause: unknown): boolean =>
   cause instanceof Error && (cause.name === "InvalidStateError" || /\bDomError: InvalidStateError\b/.test(cause.message));
 
-const getRefusalLabel = (reason: string): string => pipe(
-  Arr.findFirst(REFUSALS, ({ says }) => says.test(reason)),
-  Option.match({ onNone: () => FAILED, onSome: ({ label }) => label }),
-);
+const getRefusalLabel = (reason: string): string =>
+  pipe(
+    Arr.findFirst(REFUSALS, ({ says }) => says.test(reason)),
+    Option.match({ onNone: () => FAILED, onSome: ({ label }) => label }),
+  );
 
 /** What to show for a failure, and none when the session ended or the person closed the passkey prompt. */
 export function getProblemLabel(cause: unknown): Option.Option<string> {
@@ -107,7 +107,6 @@ export function getProblemLabel(cause: unknown): Option.Option<string> {
   if (/failed to fetch|network request failed|load failed|unable to resolve host|network is unreachable/i.test(cause.message)) return Option.some("Offline");
   return Option.some(FAILED);
 }
-
 
 /** What to show for a read that failed, which nobody can cancel. */
 export const failureOf = (cause: unknown): string => Option.getOrElse(getProblemLabel(cause), () => FAILED);

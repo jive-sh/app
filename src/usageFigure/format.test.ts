@@ -18,12 +18,25 @@ test.each([
 });
 
 test("no label is a field name of Convex's", () => {
-  const metrics = ["functionCalls", "databaseIoGb", "queryMutationComputeGbHours", "actionComputeConvexGbHours", "actionComputeCpuGbHours", "aiGatewayCostDollars", "databaseStorageGb"];
+  const metrics = [
+    "functionCalls",
+    "databaseIoGb",
+    "queryMutationComputeGbHours",
+    "actionComputeConvexGbHours",
+    "actionComputeCpuGbHours",
+    "aiGatewayCostDollars",
+    "databaseStorageGb",
+  ];
   const lines = usageLines(metrics.map((metric) => ({ metric, unit: "GB", currentMonth: 1 })));
   expect(lines.length).toBe(metrics.length);
   for (const { label } of lines) expect(label).not.toMatch(/[a-z][A-Z]|_/);
 });
 
 test("how much of the month is loaded", () => {
-  expect(["complete", "pending", "partial", "failed"].map(getUsageLoading)).toEqual([Option.none(), Option.some("Loading"), Option.some("Loading"), Option.some("Incomplete")]);
+  expect(["complete", "pending", "partial", "failed"].map(getUsageLoading)).toEqual([
+    Option.none(),
+    Option.some("Loading"),
+    Option.some("Loading"),
+    Option.some("Incomplete"),
+  ]);
 });

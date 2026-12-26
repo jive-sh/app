@@ -26,11 +26,12 @@ ensureChannel();
 
 /** The EAS project a build names in its configuration, which Expo types `any`. */
 const ProjectConfig = Schema.Struct({ extra: Schema.Struct({ eas: Schema.Struct({ projectId: Schema.String }) }) });
-const getProjectId = (): Option.Option<string> => pipe(
-  Option.fromNullOr(Constants.expoConfig),
-  Option.flatMap(Schema.decodeUnknownOption(ProjectConfig)),
-  Option.map(({ extra }) => extra.eas.projectId),
-);
+const getProjectId = (): Option.Option<string> =>
+  pipe(
+    Option.fromNullOr(Constants.expoConfig),
+    Option.flatMap(Schema.decodeUnknownOption(ProjectConfig)),
+    Option.map(({ extra }) => extra.eas.projectId),
+  );
 
 /** This phone's Expo push token, which needs the EAS project id the build carries. */
 async function expoPushToken(): Promise<string> {
@@ -38,7 +39,7 @@ async function expoPushToken(): Promise<string> {
   return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
 }
 
-const tokenIf = async (mayNotify: boolean): Promise<Option.Option<string>> => mayNotify ? Option.some(await expoPushToken()) : Option.none();
+const tokenIf = async (mayNotify: boolean): Promise<Option.Option<string>> => (mayNotify ? Option.some(await expoPushToken()) : Option.none());
 
 export const phoneApproval: PhoneApproval = {
   supported: true,

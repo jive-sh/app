@@ -14,7 +14,11 @@ interface Phone {
   readonly openFails: () => boolean;
 }
 const USUAL: Phone = {
-  maybeRunning: Option.some("0.8.0"), installLinks: async () => linksTo(newer), maybeOpened: Option.none(), storageFails: false, openFails: () => false,
+  maybeRunning: Option.some("0.8.0"),
+  installLinks: async () => linksTo(newer),
+  maybeOpened: Option.none(),
+  storageFails: false,
+  openFails: () => false,
 };
 
 const phone = ({ maybeRunning, installLinks, maybeOpened, storageFails, openFails }: Phone = USUAL) => {
@@ -112,7 +116,13 @@ describe("the update page", () => {
 
   test("shows the app when install links can't be read at launch, and keeps the page up when they can't later", async () => {
     let reachable = false;
-    const { updater, states, last, browser } = phone({ ...USUAL, installLinks: async () => { if (!reachable) throw new Error("offline"); return linksTo(newer); } });
+    const { updater, states, last, browser } = phone({
+      ...USUAL,
+      installLinks: async () => {
+        if (!reachable) throw new Error("offline");
+        return linksTo(newer);
+      },
+    });
     await updater.check();
     expect(states).toEqual([]);
     reachable = true;
@@ -136,7 +146,14 @@ describe("the update page", () => {
 
   test("checks nothing where updates are off", async () => {
     let read = false;
-    const { updater, states } = phone({ ...USUAL, maybeRunning: Option.none(), installLinks: async () => { read = true; return linksTo(newer); } });
+    const { updater, states } = phone({
+      ...USUAL,
+      maybeRunning: Option.none(),
+      installLinks: async () => {
+        read = true;
+        return linksTo(newer);
+      },
+    });
     await updater.check();
     expect(read).toBe(false);
     expect(states).toEqual([]);

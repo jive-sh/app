@@ -11,7 +11,8 @@ import { SavedCopiesLive } from "./savedCopies/impl";
 
 const TOKEN = "session-token";
 const query = makeFunctionReference<"query">("workflowView:list");
-const alice = { username: "alice", createdAt: 1 }, bob = { username: "bob", createdAt: 1 };
+const alice = { username: "alice", createdAt: 1 },
+  bob = { username: "bob", createdAt: 1 };
 
 const settle = () => Bun.sleep(5);
 
@@ -20,14 +21,24 @@ function fakeServer(name = "organization:one") {
   const queues = new Set<{ readonly give: (answer: Answer) => void }>();
   const server: LiveServer = {
     name,
-    answers: () => Stream.callback((queue) => Effect.acquireRelease(
-      Effect.sync(() => {
-        const follower = { give: (answer: Answer) => { Queue.offerUnsafe(queue, answer); } };
-        queues.add(follower);
-        return follower;
-      }),
-      (follower) => Effect.sync(() => { queues.delete(follower); }),
-    )),
+    answers: () =>
+      Stream.callback((queue) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const follower = {
+              give: (answer: Answer) => {
+                Queue.offerUnsafe(queue, answer);
+              },
+            };
+            queues.add(follower);
+            return follower;
+          }),
+          (follower) =>
+            Effect.sync(() => {
+              queues.delete(follower);
+            }),
+        ),
+      ),
   };
   const give = async (answer: Answer) => {
     for (const follower of queues) follower.give(answer);
@@ -38,22 +49,51 @@ function fakeServer(name = "organization:one") {
 
 /** One launch of the app. Launches that share `saved` are the same device. */
 function launch(saved = new Map<string, string>(), { full = false } = {}) {
-  const errors: string[] = [], heard: Array<{ server: string; query: string; data: unknown }> = [];
-  const device = Layer.succeed(KeyValueStore, makeStringOnly({
-    get: (key) => Effect.suspend(() => storedText(Option.fromUndefinedOr(saved.get(key)))),
-    set: (key, value) => full ? Effect.fail(new KeyValueStoreError({ method: "set", message: "Full" })) : Effect.sync(() => { saved.set(key, value); }),
-    remove: (key) => Effect.sync(() => { saved.delete(key); }),
-    clear: Effect.sync(() => { saved.clear(); }),
-    size: Effect.sync(() => saved.size),
-    keys: Effect.sync(() => [...saved.keys()]),
-  }));
-  const runtime = ManagedRuntime.make(pipe(
-    LiveDataLive,
-    Layer.provide(Layer.provide(SavedCopiesLive, device)),
-    Layer.provide(Layer.succeed(AnswerListener, { *answered(answer) { heard.push(answer); }, *failed({ error }) { errors.push(error.message); } })),
-    Layer.provide(Layer.succeed(SubscriptionLinger, Duration.millis(600))),
-  ));
-  const live = runtime.runSync(Effect.gen(function* () { return yield* LiveData; }));
+  const errors: string[] = [],
+    heard: Array<{ server: string; query: string; data: unknown }> = [];
+  const device = Layer.succeed(
+    KeyValueStore,
+    makeStringOnly({
+      get: (key) => Effect.suspend(() => storedText(Option.fromUndefinedOr(saved.get(key)))),
+      set: (key, value) =>
+        full
+          ? Effect.fail(new KeyValueStoreError({ method: "set", message: "Full" }))
+          : Effect.sync(() => {
+              saved.set(key, value);
+            }),
+      remove: (key) =>
+        Effect.sync(() => {
+          saved.delete(key);
+        }),
+      clear: Effect.sync(() => {
+        saved.clear();
+      }),
+      size: Effect.sync(() => saved.size),
+      keys: Effect.sync(() => [...saved.keys()]),
+    }),
+  );
+  const runtime = ManagedRuntime.make(
+    pipe(
+      LiveDataLive,
+      Layer.provide(Layer.provide(SavedCopiesLive, device)),
+      Layer.provide(
+        Layer.succeed(AnswerListener, {
+          *answered(answer) {
+            heard.push(answer);
+          },
+          *failed({ error }) {
+            errors.push(error.message);
+          },
+        }),
+      ),
+      Layer.provide(Layer.succeed(SubscriptionLinger, Duration.millis(600))),
+    ),
+  );
+  const live = runtime.runSync(
+    Effect.gen(function* () {
+      return yield* LiveData;
+    }),
+  );
   const run = <A>(generator: () => Effect.fn.Return<A>) => Effect.runSync(Effect.gen(generator));
   const ask = (server: LiveServer, args: Record<string, unknown>, cache: boolean) =>
     run(() => live.query({ server, query, args: { sessionToken: TOKEN, ...args }, cache }));
@@ -68,7 +108,12 @@ test("a query is followed once for every component that reads it, and each answe
   const [first, second] = [app.read(server), app.read(server)];
   expect(second).toBe(first);
   let changes = 0;
-  const stops = [first.subscribe(() => { changes++; }), second.subscribe(() => {})];
+  const stops = [
+    first.subscribe(() => {
+      changes++;
+    }),
+    second.subscribe(() => {}),
+  ];
   await settle();
   expect(following()).toBe(1);
   expect(first.read()).toEqual(LiveRead.Loading());
@@ -191,7 +236,8 @@ test("a server that can't be used keeps the copy, and an error it answers delete
 });
 
 test("a refused server's copies go and another server's stay, and signing out deletes them all", async () => {
-  const one = fakeServer("organization:one"), two = fakeServer("organization:two");
+  const one = fakeServer("organization:one"),
+    two = fakeServer("organization:two");
   const app = launch();
   app.signIn();
   for (const { server, answer } of [one, two]) {
@@ -204,7 +250,9 @@ test("a refused server's copies go and another server's stay, and signing out de
   expect([...app.saved].join()).not.toContain("of organization:one");
 
   let told = 0;
-  app.live.onForgotten(() => { told++; });
+  app.live.onForgotten(() => {
+    told++;
+  });
   app.run(() => app.live.forget());
   await settle();
   expect(told).toBe(1);
@@ -239,7 +287,10 @@ test("only what a server answers now is heard, and a server with nothing but a s
   await give(Answer.Interrupted());
   await give(Answer.Unavailable({ error: new Error("Offline") }));
   await give(Answer.Failed({ error: new Error("Broken") }));
-  expect(first.heard).toEqual([{ server: server.name, query: "workflowView:list", data: "one" }, { server: server.name, query: "workflowView:list", data: "one" }]);
+  expect(first.heard).toEqual([
+    { server: server.name, query: "workflowView:list", data: "one" },
+    { server: server.name, query: "workflowView:list", data: "one" },
+  ]);
   await answer("two");
 
   const second = launch(first.saved);

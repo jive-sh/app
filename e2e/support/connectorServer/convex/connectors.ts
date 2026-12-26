@@ -35,31 +35,62 @@ interface FixtureConnector {
 const offer = (provider: string, resourceType: string, label: string, grants: string): Offer => ({ provider, resourceType, label, grants });
 const withOffers = (connector: Omit<FixtureConnector, "types">): FixtureConnector => ({ ...connector, types: connector.offers });
 const installed: ReadonlyArray<FixtureConnector> = [
-  withOffers({ mount: "github", system: "github", connectorName: "GitHub", approval: "device-code", code: "GHUB-1111", offers: [
-    offer("git-host", "repository", "Repositories", "Read and write every repository the account can reach, including private ones."),
-    offer("git-host", "organization", "Organizations", "Read the organizations the account belongs to and their members."),
-    offer("static-site-host", "site", "Pages sites", "Publish the repositories' Pages sites."),
-  ] }),
-  withOffers({ mount: "cloudflare", system: "cloudflare", connectorName: "Cloudflare", approval: "device-code", code: "CFLR-4444", offers: [
-    offer("domain-host", "zone", "Zones", "Edit zones."),
-    offer("domain-host", "dns-record", "DNS records", "Edit DNS records."),
-    offer("backend-host", "server", "Servers", "Edit Workers scripts and D1 databases."),
-    offer("backend-host", "deployment", "Deployments", "Deploy Workers versions."),
-    offer("object-store", "bucket", "Buckets", "Read and write R2 buckets."),
-  ] }),
-  withOffers({ mount: "digitalocean", system: "digitalocean", connectorName: "DigitalOcean", approval: "oauth-pkce", code: "", offers: [
-    offer("compute", "worker", "Droplets", "Create and delete Droplets."),
-  ] }),
+  withOffers({
+    mount: "github",
+    system: "github",
+    connectorName: "GitHub",
+    approval: "device-code",
+    code: "GHUB-1111",
+    offers: [
+      offer("git-host", "repository", "Repositories", "Read and write every repository the account can reach, including private ones."),
+      offer("git-host", "organization", "Organizations", "Read the organizations the account belongs to and their members."),
+      offer("static-site-host", "site", "Pages sites", "Publish the repositories' Pages sites."),
+    ],
+  }),
+  withOffers({
+    mount: "cloudflare",
+    system: "cloudflare",
+    connectorName: "Cloudflare",
+    approval: "device-code",
+    code: "CFLR-4444",
+    offers: [
+      offer("domain-host", "zone", "Zones", "Edit zones."),
+      offer("domain-host", "dns-record", "DNS records", "Edit DNS records."),
+      offer("backend-host", "server", "Servers", "Edit Workers scripts and D1 databases."),
+      offer("backend-host", "deployment", "Deployments", "Deploy Workers versions."),
+      offer("object-store", "bucket", "Buckets", "Read and write R2 buckets."),
+    ],
+  }),
+  withOffers({
+    mount: "digitalocean",
+    system: "digitalocean",
+    connectorName: "DigitalOcean",
+    approval: "oauth-pkce",
+    code: "",
+    offers: [offer("compute", "worker", "Droplets", "Create and delete Droplets.")],
+  }),
 ];
 /**
  * Mounted without resource selection, as jive-sh's legacy GitHub connector is: it lists its provider's resource types but
  * offers none to check, and its sign-in asks for none.
  */
-const legacyGitHub: FixtureConnector = { mount: "gitHostGithub", system: "github", connectorName: "GitHub", approval: "device-code", code: "LEGACY-2222",
-  offers: [], types: [{ provider: "git-host", resourceType: "repository" }] };
-const jira = withOffers({ mount: "jira", system: "jira", connectorName: "Jira", approval: "device-code", code: "JIRA-3333", offers: [
-  offer("task-board", "board", "Boards", "Read and edit the site's boards and issues."),
-] });
+const legacyGitHub: FixtureConnector = {
+  mount: "gitHostGithub",
+  system: "github",
+  connectorName: "GitHub",
+  approval: "device-code",
+  code: "LEGACY-2222",
+  offers: [],
+  types: [{ provider: "git-host", resourceType: "repository" }],
+};
+const jira = withOffers({
+  mount: "jira",
+  system: "jira",
+  connectorName: "Jira",
+  approval: "device-code",
+  code: "JIRA-3333",
+  offers: [offer("task-board", "board", "Boards", "Read and edit the site's boards and issues.")],
+});
 const connectors = [...installed, jira, legacyGitHub];
 const getConnector = (mount: string) => Arr.findFirst(connectors, (one) => one.mount === mount);
 const requestedResource = v.object({ provider: v.string(), resourceType: v.string() });
@@ -69,7 +100,9 @@ const refused = (reason: string) => ({ status: "refused" as const, reason });
 /** The connector's offers a request names, none when it names none or one the connector doesn't offer. */
 const getOffers = (mount: string, requested: ReadonlyArray<Requested>): Option.Option<ReadonlyArray<Offer>> => {
   const offers = Option.match(getConnector(mount), { onNone: () => [], onSome: (connector) => connector.offers });
-  const maybeChosen = Option.all(requested.map((asked) => Arr.findFirst(offers, ({ provider, resourceType }) => provider === asked.provider && resourceType === asked.resourceType)));
+  const maybeChosen = Option.all(
+    requested.map((asked) => Arr.findFirst(offers, ({ provider, resourceType }) => provider === asked.provider && resourceType === asked.resourceType)),
+  );
   return Option.filter(maybeChosen, (chosen) => chosen.length > 0);
 };
 
@@ -86,15 +119,34 @@ export const groups = query({
     ];
     const kinds = new Set(available.flatMap(({ types }) => types.map(({ provider }) => provider)));
     const categories = Array.from(kinds, (kind) => ({
-      kind, name: kind,
-      connectors: available.filter(({ types }) => types.some(({ provider }) => provider === kind)).map(({ mount, system, connectorName, approval, offers, types }) => ({
-        mount, system, name: connectorName, connectHosts: ["app"], connect: { inputs: [], steps: [{ kind: approval }, { kind: "done" }] },
-        resourceTypes: types.filter(({ provider }) => provider === kind).map(({ resourceType }) => resourceType),
-        offers: offers.map(({ provider, resourceType, label }) => ({ provider, resourceType, label, description: label, permissions: [`${resourceType}:write`] })),
-        connections: connections.filter((row) => row.mount === mount).map(({ connectionId, accountName, enabled }) => ({ connectionId, accountName, resources: enabled })),
-      })),
+      kind,
+      name: kind,
+      connectors: available
+        .filter(({ types }) => types.some(({ provider }) => provider === kind))
+        .map(({ mount, system, connectorName, approval, offers, types }) => ({
+          mount,
+          system,
+          name: connectorName,
+          connectHosts: ["app"],
+          connect: { inputs: [], steps: [{ kind: approval }, { kind: "done" }] },
+          resourceTypes: types.filter(({ provider }) => provider === kind).map(({ resourceType }) => resourceType),
+          offers: offers.map(({ provider, resourceType, label }) => ({
+            provider,
+            resourceType,
+            label,
+            description: label,
+            permissions: [`${resourceType}:write`],
+          })),
+          connections: connections
+            .filter((row) => row.mount === mount)
+            .map(({ connectionId, accountName, enabled }) => ({ connectionId, accountName, resources: enabled })),
+        })),
     }));
-    return { canConnect: role === "owner", ...Option.match(await getBlock(ctx), { onNone: () => ({}), onSome: (installBlocked) => ({ installBlocked }) }), categories };
+    return {
+      canConnect: role === "owner",
+      ...Option.match(await getBlock(ctx), { onNone: () => ({}), onSome: (installBlocked) => ({ installBlocked }) }),
+      categories,
+    };
   },
 });
 
@@ -123,7 +175,12 @@ export const recordSignIn = internalMutation({
 export const finishSignIn = internalMutation({
   args: { mount: v.string(), requestId: v.string() },
   handler: async (ctx, args) => {
-    const maybeRow = Option.fromNullOr(await ctx.db.query("signIns").filter((q) => q.eq(q.field("requestId"), args.requestId)).unique());
+    const maybeRow = Option.fromNullOr(
+      await ctx.db
+        .query("signIns")
+        .filter((q) => q.eq(q.field("requestId"), args.requestId))
+        .unique(),
+    );
     if (Option.isNone(maybeRow) || maybeRow.value.mount !== args.mount || !maybeRow.value.approved) return [];
     const { _id, requested } = maybeRow.value;
     await ctx.db.delete(_id);
@@ -138,10 +195,17 @@ export const finishSignIn = internalMutation({
   },
 });
 
-const waiting = ({ mount, code }: FixtureConnector, requestId: string) => ({ status: "waiting" as const, requestId, step: {
-  kind: "device-code" as const, userCode: code, verificationUrl: `https://example.com/${mount}/device`,
-  expiresAt: Date.now() + 10 * 60_000, pollAfterMs: 250,
-} });
+const waiting = ({ mount, code }: FixtureConnector, requestId: string) => ({
+  status: "waiting" as const,
+  requestId,
+  step: {
+    kind: "device-code" as const,
+    userCode: code,
+    verificationUrl: `https://example.com/${mount}/device`,
+    expiresAt: Date.now() + 10 * 60_000,
+    pollAfterMs: 250,
+  },
+});
 
 export const startSignIn = action({
   args: { mount: v.string(), inputs: v.record(v.string(), v.string()), requested: v.array(requestedResource) },
@@ -220,7 +284,9 @@ export const reset = mutation({
 
 export const publishRepository = mutation({
   args: { id: v.string(), name: v.string(), defaultBranch: v.string() },
-  handler: async (ctx, repository) => { await ctx.db.insert("repositories", repository); },
+  handler: async (ctx, repository) => {
+    await ctx.db.insert("repositories", repository);
+  },
 });
 
 export const availableRepositories = query({
@@ -228,7 +294,9 @@ export const availableRepositories = query({
   handler: async (ctx) => (await ctx.db.query("repositories").collect()).map(({ id, name, defaultBranch }) => ({ id, name, defaultBranch })),
 });
 const listHeld = makeFunctionReference<"query", Record<string, never>, Array<{ connectionId: string }>>("connectors:held");
-const listRepositories = makeFunctionReference<"query", Record<string, never>, Array<{ id: string; name: string; defaultBranch: string }>>("connectors:availableRepositories");
+const listRepositories = makeFunctionReference<"query", Record<string, never>, Array<{ id: string; name: string; defaultBranch: string }>>(
+  "connectors:availableRepositories",
+);
 
 export const repositoryChoices = action({
   args: { resource: v.string(), connection: v.string() },

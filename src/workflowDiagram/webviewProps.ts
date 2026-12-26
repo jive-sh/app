@@ -12,9 +12,14 @@ export const WebviewProps = pipe(
       Schema.Struct({ kind: Schema.Literal("live"), graph: Graph }),
       Schema.Struct({ kind: Schema.Literal("static"), graphs: Schema.Record(Schema.String, Graph) }),
     ]),
-    maybeCompare: Schema.OptionFromOptionalKey(Schema.Struct({
-      current: Graph, proposed: Graph, side: Schema.Literals(["current", "proposed"]), otherGraphs: Schema.Record(Schema.String, Graph),
-    })),
+    maybeCompare: Schema.OptionFromOptionalKey(
+      Schema.Struct({
+        current: Graph,
+        proposed: Graph,
+        side: Schema.Literals(["current", "proposed"]),
+        otherGraphs: Schema.Record(Schema.String, Graph),
+      }),
+    ),
     commentCounts: Schema.Record(Schema.String, Schema.Number),
     dark: Schema.Boolean,
     /** The page's own colours, so the webview reads as part of it. */

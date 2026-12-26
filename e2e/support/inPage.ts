@@ -8,7 +8,10 @@ type ElementType<E extends Element> = abstract new () => E;
  * every import of its file, so `bundle.ts` makes this one script, which each page gets before its own.
  */
 const inPage = {
-  Arr, Option, pipe, installFixtureSocket,
+  Arr,
+  Option,
+  pipe,
+  installFixtureSocket,
   /** Every element of this type that a selector finds, in the order of the page. */
   all<E extends Element>(type: ElementType<E>, selector: string, root: ParentNode = document): ReadonlyArray<E> {
     return Array.from(root.querySelectorAll(selector)).filter((element): element is E => element instanceof type);
@@ -30,12 +33,22 @@ const inPage = {
   /** What the page keeps under a key while its tab is open: one text, or nothing. */
   stored: (key: string): ReadonlyArray<string> => Option.toArray(Option.fromNullOr(sessionStorage.getItem(key))),
   /** The color behind an element: its own, or that of the nearest element around it that isn't see-through. Empty when all are. */
-  backgroundOf: (element: Element): string => inPage.all(Element, "*").filter((other) => other.contains(element))
-    .map((other) => getComputedStyle(other).backgroundColor).filter((color) => color !== "rgba(0, 0, 0, 0)").slice(-1).join(),
+  backgroundOf: (element: Element): string =>
+    inPage
+      .all(Element, "*")
+      .filter((other) => other.contains(element))
+      .map((other) => getComputedStyle(other).backgroundColor)
+      .filter((color) => color !== "rgba(0, 0, 0, 0)")
+      .slice(-1)
+      .join(),
   /** Whether nothing is drawn over the middle of an element, so a person can press it. */
   isOnTop(element: Element): boolean {
     const { left, top, width, height } = element.getBoundingClientRect();
-    return inPage.rootOf(element).elementsFromPoint(left + width / 2, top + height / 2).slice(0, 1).some((hit) => element.contains(hit));
+    return inPage
+      .rootOf(element)
+      .elementsFromPoint(left + width / 2, top + height / 2)
+      .slice(0, 1)
+      .some((hit) => element.contains(hit));
   },
   /** The page, or the shadow root an element is in. */
   rootOf(element: Element): Document | ShadowRoot {

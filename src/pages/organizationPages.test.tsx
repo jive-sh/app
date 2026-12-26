@@ -14,7 +14,11 @@ const BARE = { name: "bare", codeRepositories: [] };
 const REPOSITORY = { name: "infrastructure", label: "Infrastructure repository", provider: "git-host", type: "repository", chosen: false };
 const OWNER = {
   role: "owner",
-  users: [{ username: "amber-river-stone", role: "owner", you: true }, { username: "cedar", role: "member", you: false }, { username: "birch", role: "owner", you: false }],
+  users: [
+    { username: "amber-river-stone", role: "owner", you: true },
+    { username: "cedar", role: "member", you: false },
+    { username: "birch", role: "owner", you: false },
+  ],
 };
 
 beforeEach(async () => {
@@ -53,10 +57,13 @@ describe("the organizations", () => {
     const app = await openOrganizations();
     await walk(app, [
       ["out of reach", nothing],
-      ["none", async () => {
-        servers.answer("organizations:list", []);
-        await app.settle();
-      }],
+      [
+        "none",
+        async () => {
+          servers.answer("organizations:list", []);
+          await app.settle();
+        },
+      ],
     ]);
   });
 });
@@ -72,20 +79,29 @@ describe("a new organization", () => {
     const app = await openOrganizations();
     await walk(app, [
       ["self-hosted", () => app.press("Self-hosted")],
-      ["not created", async () => {
-        await app.type("Name", " band ");
-        await app.type("Server address", " https://band.example.com ");
-        await app.type("Admin key", " fixture-key ");
-        await app.press("Create");
-      }],
-      ["created", async () => {
-        servers.reply("organizations:create", async () => ({ name: "band", convexServer: BAND.convexServer }));
-        await app.press("Create");
-      }],
-      ["opened once the account is in it", async () => {
-        servers.answer("organizations:list", [BAND]);
-        await app.settle();
-      }],
+      [
+        "not created",
+        async () => {
+          await app.type("Name", " band ");
+          await app.type("Server address", " https://band.example.com ");
+          await app.type("Admin key", " fixture-key ");
+          await app.press("Create");
+        },
+      ],
+      [
+        "created",
+        async () => {
+          servers.reply("organizations:create", async () => ({ name: "band", convexServer: BAND.convexServer }));
+          await app.press("Create");
+        },
+      ],
+      [
+        "opened once the account is in it",
+        async () => {
+          servers.answer("organizations:list", [BAND]);
+          await app.settle();
+        },
+      ],
     ]);
     const sent = { sessionToken: TOKEN, name: "band", convexServer: { hosting: "selfHosted", url: "https://band.example.com", adminKey: "fixture-key" } };
     expect(servers.callsOf("organizations:create")).toEqual([sent, sent]);
@@ -99,19 +115,28 @@ describe("a new organization", () => {
     await walk(app, [
       ["no card", nothing],
       ["Stripe can't be opened", () => app.press("Add card")],
-      ["Stripe opened", async () => {
-        servers.reply("billing:setupCard", async () => ({ url: "https://stripe.example.com/setup" }));
-        await app.press("Add card");
-      }],
-      ["a failed payment", async () => {
-        servers.answer("billing:mine", { required: true, managed: { status: "paymentFailed" }, status: "paymentFailed" });
-        await app.settle();
-      }],
-      ["a saved card", async () => {
-        servers.answer("billing:card", { brand: "visa", last4: "4242", expMonth: 8, expYear: 2029 });
-        servers.answer("billing:mine", { required: true, managed: { status: "allowed" }, status: "cardOnFile", server: "https://billing.convex.cloud" });
-        await app.settle();
-      }],
+      [
+        "Stripe opened",
+        async () => {
+          servers.reply("billing:setupCard", async () => ({ url: "https://stripe.example.com/setup" }));
+          await app.press("Add card");
+        },
+      ],
+      [
+        "a failed payment",
+        async () => {
+          servers.answer("billing:mine", { required: true, managed: { status: "paymentFailed" }, status: "paymentFailed" });
+          await app.settle();
+        },
+      ],
+      [
+        "a saved card",
+        async () => {
+          servers.answer("billing:card", { brand: "visa", last4: "4242", expMonth: 8, expYear: 2029 });
+          servers.answer("billing:mine", { required: true, managed: { status: "allowed" }, status: "cardOnFile", server: "https://billing.convex.cloud" });
+          await app.settle();
+        },
+      ],
     ]);
     expect(opened).toEqual(["https://stripe.example.com/setup"]);
     expect(servers.callsOf("billing:setupCard")).toEqual([{ returnUrl: "https://jive.sh/" }, { returnUrl: "https://jive.sh/" }]);
@@ -127,12 +152,20 @@ describe("a new organization", () => {
 const CONNECT = { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] };
 const OFFER = { provider: "git-host", resourceType: "repository", label: "Repositories", description: "Its repositories", permissions: [] };
 const GITHUB = {
-  mount: "github", system: "github", name: "GitHub", connectHosts: ["app"], connect: CONNECT, resourceTypes: ["repository"], offers: [OFFER], connections: [],
+  mount: "github",
+  system: "github",
+  name: "GitHub",
+  connectHosts: ["app"],
+  connect: CONNECT,
+  resourceTypes: ["repository"],
+  offers: [OFFER],
+  connections: [],
 };
 const account = (connectionId: string, accountName: unknown) => ({ connectionId, accountName, resources: ABSENT, enabled: [OFFER] });
 const groups = (...connectors: ReadonlyArray<object>) => ({ canConnect: true, categories: [{ kind: "git-host", name: "Git host", connectors }] });
 const WAITING = {
-  status: "waiting", requestId: "r1",
+  status: "waiting",
+  requestId: "r1",
   step: { kind: "device-code", verificationUrl: "https://example.com/device", userCode: "ABCD-1234", expiresAt: NOW + 10 * MINUTE, pollAfterMs: 5 * MINUTE },
 };
 
@@ -143,7 +176,10 @@ describe("the resources an organization requires", () => {
   });
 
   test("are asked of an owner, connector by connector, until each is chosen", async () => {
-    servers.answer("connectors:groups", groups(GITHUB, { ...GITHUB, mount: "gitea", system: "gitea", name: "Gitea", connections: [account("gitea:one", "first"), account("gitea:two", ABSENT)] }));
+    servers.answer(
+      "connectors:groups",
+      groups(GITHUB, { ...GITHUB, mount: "gitea", system: "gitea", name: "Gitea", connections: [account("gitea:one", "first"), account("gitea:two", ABSENT)] }),
+    );
     servers.reply("connectors:startSignIn", async () => WAITING);
     const app = await openOrganizations();
     await walk(app, [
@@ -151,20 +187,29 @@ describe("the resources an organization requires", () => {
       ["the connectors", () => app.press("Connector")],
       ["one with accounts", () => app.press("Gitea")],
       ["its accounts", () => app.press("Connected account")],
-      ["one without accounts", async () => {
-        await app.press("Connector");
-        await app.press("GitHub");
-      }],
+      [
+        "one without accounts",
+        async () => {
+          await app.press("Connector");
+          await app.press("GitHub");
+        },
+      ],
       ["signing in", () => app.press("Connect GitHub")],
-      ["its page can't be opened, its code copied", async () => {
-        await app.press("Open GitHub");
-        await app.press("Copy code");
-      }],
+      [
+        "its page can't be opened, its code copied",
+        async () => {
+          await app.press("Open GitHub");
+          await app.press("Copy code");
+        },
+      ],
       ["given up", () => app.press("Back")],
-      ["refused", async () => {
-        servers.reply("connectors:startSignIn", async () => ({ status: "refused", reason: "denied" }));
-        await app.press("Connect GitHub");
-      }],
+      [
+        "refused",
+        async () => {
+          servers.reply("connectors:startSignIn", async () => ({ status: "refused", reason: "denied" }));
+          await app.press("Connect GitHub");
+        },
+      ],
     ]);
     expect(opened).toEqual(["https://example.com/device", "copied ABCD-1234"]);
     const started = { mount: "github", inputs: {}, requested: [{ provider: "git-host", resourceType: "repository" }] };
@@ -173,9 +218,15 @@ describe("the resources an organization requires", () => {
 
   test.each([
     { name: "names another connector's account", reply: { status: "completed", step: { kind: "done", connectionId: "gitea:one" } } },
-    { name: "is done another way than declared", reply: { ...WAITING, step: { kind: "oauth-pkce", authorizationUrl: "https://example.com/approve", expiresAt: NOW + MINUTE, pollAfterMs: 1 } } },
+    {
+      name: "is done another way than declared",
+      reply: { ...WAITING, step: { kind: "oauth-pkce", authorizationUrl: "https://example.com/approve", expiresAt: NOW + MINUTE, pollAfterMs: 1 } },
+    },
     { name: "sends the person to an address that isn't https", reply: { ...WAITING, step: { ...WAITING.step, verificationUrl: "http://example.com/device" } } },
-    { name: "sends the person to an address with credentials", reply: { ...WAITING, step: { ...WAITING.step, verificationUrlComplete: "https://someone:secret@example.com/device" } } },
+    {
+      name: "sends the person to an address with credentials",
+      reply: { ...WAITING, step: { ...WAITING.step, verificationUrlComplete: "https://someone:secret@example.com/device" } },
+    },
     { name: "is out of reach", reply: ABSENT },
   ])("a sign-in that $name connects nothing", async ({ name, reply }) => {
     servers.answer("connectors:groups", groups(GITHUB));
@@ -195,11 +246,16 @@ describe("the resources an organization requires", () => {
       return { ...WAITING, step: { ...WAITING.step, pollAfterMs: 10 } };
     });
     const app = await openOrganizations();
-    await walk(app, [["too late", async () => {
-      await app.press("Connect GitHub");
-      await Bun.sleep(60);
-      await app.settle();
-    }]]);
+    await walk(app, [
+      [
+        "too late",
+        async () => {
+          await app.press("Connect GitHub");
+          await Bun.sleep(60);
+          await app.settle();
+        },
+      ],
+    ]);
     expect(servers.callsOf("connectors:pollSignIn").length).toBe(1);
   });
 
@@ -211,20 +267,32 @@ describe("the resources an organization requires", () => {
     await walk(app, [
       ["one connector with one account", nothing],
       ["its repositories can't be read", () => app.press("Continue")],
-      ["its repositories", async () => {
-        servers.reply("connectors:repositoryChoices", async () => ({ status: "listed", repositories: [{ id: "7", name: "studio/infra", defaultBranch: "main" }] }));
-        await app.press("Retry");
-      }],
-      ["one picked", async () => {
-        await app.press("Repository");
-        await app.press("studio/infra");
-      }],
+      [
+        "its repositories",
+        async () => {
+          servers.reply("connectors:repositoryChoices", async () => ({
+            status: "listed",
+            repositories: [{ id: "7", name: "studio/infra", defaultBranch: "main" }],
+          }));
+          await app.press("Retry");
+        },
+      ],
+      [
+        "one picked",
+        async () => {
+          await app.press("Repository");
+          await app.press("studio/infra");
+        },
+      ],
       ["the choice refused", () => app.press("Choose")],
-      ["the choice recorded", async () => {
-        servers.reply("organizations:chooseRequiredResource", async () => ({ status: "recorded", repository: { owner: "studio", name: "infra" } }));
-        servers.answer("organizations:requiredResources", [{ ...REPOSITORY, chosen: true }]);
-        await app.press("Choose");
-      }],
+      [
+        "the choice recorded",
+        async () => {
+          servers.reply("organizations:chooseRequiredResource", async () => ({ status: "recorded", repository: { owner: "studio", name: "infra" } }));
+          servers.answer("organizations:requiredResources", [{ ...REPOSITORY, chosen: true }]);
+          await app.press("Choose");
+        },
+      ],
     ]);
     const asked = { resource: "infrastructure", connection: "github:one" };
     expect(servers.callsOf("connectors:repositoryChoices")).toEqual([asked, asked]);
@@ -246,7 +314,10 @@ describe("the resources an organization requires", () => {
   test("say when the organization's server can't be read", async () => {
     servers.fail("connectors:groups", new TypeError("Network request failed"));
     const app = await openOrganizations();
-    await walk(app, [["out of reach", nothing], ["tried again", () => app.press("Retry")]]);
+    await walk(app, [
+      ["out of reach", nothing],
+      ["tried again", () => app.press("Retry")],
+    ]);
   });
 });
 
@@ -259,24 +330,36 @@ describe("Users", () => {
       ["the users", () => app.press("Users")],
       ["removing one", () => app.press("Remove cedar")],
       ["kept", () => app.press("Cancel")],
-      ["a role that can't be changed", async () => {
-        servers.reply("organizationMemberships:setRole", refusing("Only an owner can do that."));
-        await app.press("Make cedar Owner");
-      }],
-      ["a user nobody has", async () => {
-        servers.reply("organizationMemberships:add", refusing("No account has that username."));
-        await app.type("Username", " elm ");
-        await app.pressLast("Owner");
-        await app.press("Add");
-      }],
-      ["added", async () => {
-        servers.reply("organizationMemberships:add", async () => ABSENT);
-        await app.press("Add");
-      }],
-      ["removed", async () => {
-        await app.press("Remove cedar");
-        await app.press("Remove cedar for good");
-      }],
+      [
+        "a role that can't be changed",
+        async () => {
+          servers.reply("organizationMemberships:setRole", refusing("Only an owner can do that."));
+          await app.press("Make cedar Owner");
+        },
+      ],
+      [
+        "a user nobody has",
+        async () => {
+          servers.reply("organizationMemberships:add", refusing("No account has that username."));
+          await app.type("Username", " elm ");
+          await app.pressLast("Owner");
+          await app.press("Add");
+        },
+      ],
+      [
+        "added",
+        async () => {
+          servers.reply("organizationMemberships:add", async () => ABSENT);
+          await app.press("Add");
+        },
+      ],
+      [
+        "removed",
+        async () => {
+          await app.press("Remove cedar");
+          await app.press("Remove cedar for good");
+        },
+      ],
     ]);
     expect(servers.calls.filter(({ name }) => name.startsWith("organizationMemberships:"))).toEqual([
       { name: "organizationMemberships:setRole", args: { sessionToken: TOKEN, name: "studio", username: "cedar", role: "owner" } },
@@ -316,7 +399,10 @@ describe("Billing", () => {
     { label: "AI Gateway", unit: "USD", value: 1.25, projectedValue: 38.75, projectedCost: 38.75 },
   ];
   const COMPLETE = {
-    status: "measured", complete: true, lines: LINES, monthEndsAt: Date.UTC(2026, 11, 1),
+    status: "measured",
+    complete: true,
+    lines: LINES,
+    monthEndsAt: Date.UTC(2026, 11, 1),
     prices: { plan: "Pro", readOn: "2026-11-01", url: "https://example.com/prices" },
   };
   const MEASURED = { ...COMPLETE, complete: false, projectedCost: 38.75 };
@@ -332,26 +418,44 @@ describe("Billing", () => {
       ["the month", () => app.press("Billing")],
       ["the prices opened", () => app.press("Prices")],
       ["the card's page can't be opened", () => app.press("Update card")],
-      ["a failed payment", async () => {
-        servers.answer("billing:mine", { required: true, managed: { status: "paymentFailed" }, status: "paymentFailed", server: "https://billing.convex.cloud" });
-        await app.settle();
-      }],
-      ["no card", async () => {
-        servers.answer("billing:card", ABSENT);
-        servers.answer("billing:mine", { required: true, managed: { status: "needsBilling" }, server: "https://billing.convex.cloud" });
-        await app.settle();
-      }],
-      ["billing without a server", async () => {
-        servers.answer("billing:mine", { required: true, managed: { status: "needsBilling" } });
-        await app.settle();
-      }],
+      [
+        "a failed payment",
+        async () => {
+          servers.answer("billing:mine", {
+            required: true,
+            managed: { status: "paymentFailed" },
+            status: "paymentFailed",
+            server: "https://billing.convex.cloud",
+          });
+          await app.settle();
+        },
+      ],
+      [
+        "no card",
+        async () => {
+          servers.answer("billing:card", ABSENT);
+          servers.answer("billing:mine", { required: true, managed: { status: "needsBilling" }, server: "https://billing.convex.cloud" });
+          await app.settle();
+        },
+      ],
+      [
+        "billing without a server",
+        async () => {
+          servers.answer("billing:mine", { required: true, managed: { status: "needsBilling" } });
+          await app.settle();
+        },
+      ],
     ]);
     expect(opened).toEqual(["https://example.com/prices"]);
   });
 
   test.each([
     { name: "a complete month without a projected cost", billing: { hosting: "managed", usage: COMPLETE }, payer: { kind: "jive" } },
-    { name: "somebody else pays", billing: { hosting: "managed", usage: { status: "unavailable" } }, payer: { kind: "account", username: "cedar", you: false } },
+    {
+      name: "somebody else pays",
+      billing: { hosting: "managed", usage: { status: "unavailable" } },
+      payer: { kind: "account", username: "cedar", you: false },
+    },
     { name: "for owners only", billing: { hosting: "managed", usage: { status: "ownersOnly" } }, payer: { kind: "none" } },
     { name: "a server of the person's own", billing: { hosting: "selfHosted" }, payer: { kind: "none" } },
     { name: "no server", billing: { hosting: "none" }, payer: { kind: "none" } },
@@ -374,7 +478,15 @@ describe("Connectors", () => {
   test("installs a published one, and shows its commit", async () => {
     servers.answer("connectors:groups", {
       canConnect: true,
-      categories: [{ kind: "git-host", name: "Git host", connectors: [{ ...GITHUB, connections: [account("github:one", "first")], repositories: [{ id: "7", name: "studio/infra", connectionId: "github:one" }] }] }],
+      categories: [
+        {
+          kind: "git-host",
+          name: "Git host",
+          connectors: [
+            { ...GITHUB, connections: [account("github:one", "first")], repositories: [{ id: "7", name: "studio/infra", connectionId: "github:one" }] },
+          ],
+        },
+      ],
     });
     servers.answer("packageIndex:list", [{ name: "jive-connector-gitea", kind: "connector", firstSeenAt: 1, npmUrl: "https://example.com" }]);
     servers.reply("dependencies:installAvailability", async () => ({ available: true }));
@@ -385,17 +497,41 @@ describe("Connectors", () => {
       ["the connectors", nothing],
       ["one that isn't installed", () => app.press("Open gitea, Not installed")],
       ["not installed", () => app.press("+ Install connector")],
-      ["installed", async () => {
-        servers.reply("dependencies:add", async () => ({ status: "committed", package: "jive-connector-gitea", version: "1.2.3", commit: "0123456789abcdef0123456789abcdef01234567", repository: "studio/infra" }));
-        await app.press("+ Install connector");
-      }],
+      [
+        "installed",
+        async () => {
+          servers.reply("dependencies:add", async () => ({
+            status: "committed",
+            package: "jive-connector-gitea",
+            version: "1.2.3",
+            commit: "0123456789abcdef0123456789abcdef01234567",
+            repository: "studio/infra",
+          }));
+          await app.press("+ Install connector");
+        },
+      ],
       ["its commit opened", () => app.press("0123456")],
-      ["deployed", async () => {
-        servers.answer("dependencies:additions", { status: "read", additions: [
-          { package: "jive-connector-gitea", kind: "connector", version: "1.2.3", commit: "0123456789abcdef0123456789abcdef01234567", repository: "studio/..", addedBy: "amber", addedAt: NOW, deployed: true },
-        ] });
-        await app.settle();
-      }],
+      [
+        "deployed",
+        async () => {
+          servers.answer("dependencies:additions", {
+            status: "read",
+            additions: [
+              {
+                package: "jive-connector-gitea",
+                kind: "connector",
+                version: "1.2.3",
+                commit: "0123456789abcdef0123456789abcdef01234567",
+                repository: "studio/..",
+                addedBy: "amber",
+                addedAt: NOW,
+                deployed: true,
+              },
+            ],
+          });
+          await app.settle();
+        },
+      ],
     ]);
     expect(opened).toEqual(["https://github.com/studio/infra/commit/0123456789abcdef0123456789abcdef01234567"]);
   });
@@ -408,7 +544,15 @@ describe("Connectors", () => {
   ])("says why one wasn't installed: $name", async ({ name, reason }) => {
     servers.answer("connectors:groups", {
       canConnect: true,
-      categories: [{ kind: "git-host", name: "Git host", connectors: [{ ...GITHUB, connections: [account("github:one", "first")], repositories: [{ id: "7", name: "studio/infra", connectionId: "github:one" }] }] }],
+      categories: [
+        {
+          kind: "git-host",
+          name: "Git host",
+          connectors: [
+            { ...GITHUB, connections: [account("github:one", "first")], repositories: [{ id: "7", name: "studio/infra", connectionId: "github:one" }] },
+          ],
+        },
+      ],
     });
     servers.answer("packageIndex:list", [{ name: "jive-connector-gitea", kind: "connector", firstSeenAt: 1, npmUrl: "https://example.com" }]);
     servers.reply("dependencies:installAvailability", async () => ({ available: true }));
@@ -428,11 +572,14 @@ describe("Connectors", () => {
     await walk(app, [
       ["the connected one", () => app.press("Open GitHub first, Connected")],
       ["a resource ticked", () => app.tick("Repositories")],
-      ["signed in", async () => {
-        await app.press("Create new token");
-        await Bun.sleep(40);
-        await app.settle();
-      }],
+      [
+        "signed in",
+        async () => {
+          await app.press("Create new token");
+          await Bun.sleep(40);
+          await app.settle();
+        },
+      ],
     ]);
     expect(servers.callsOf("connectors:pollSignIn")).toEqual([{ mount: "github", requestId: "r1" }]);
   });

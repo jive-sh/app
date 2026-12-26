@@ -23,7 +23,11 @@ export interface SignedInClient {
  * looks first: once the token can't be trusted, nothing more leaves the device and the client ends. Convex is never told
  * there is no token either, which would have it carry on signed out. A renewal that is refused ends the client instead.
  */
-export const openSignedInClient = Effect.fn(function* ({ url, token, renew }: {
+export const openSignedInClient = Effect.fn(function* ({
+  url,
+  token,
+  renew,
+}: {
   readonly url: string;
   readonly token: HeldToken;
   /** Waits until a new token is granted or denied. */
@@ -32,7 +36,9 @@ export const openSignedInClient = Effect.fn(function* ({ url, token, renew }: {
   const scope = yield* Effect.scope;
   const ended = yield* Deferred.make<void, TokenDenied | AccessTokenUnreachable>();
   let trustedUntil = token.trustedUntil;
-  const end = (why: Effect.Effect<void, TokenDenied | AccessTokenUnreachable>) => { Deferred.doneUnsafe(ended, why); };
+  const end = (why: Effect.Effect<void, TokenDenied | AccessTokenUnreachable>) => {
+    Deferred.doneUnsafe(ended, why);
+  };
   const isTrusted = () => {
     if (!Deferred.isDoneUnsafe(ended) && Date.now() >= trustedUntil) end(Effect.void);
     return !Deferred.isDoneUnsafe(ended);
@@ -42,13 +48,17 @@ export const openSignedInClient = Effect.fn(function* ({ url, token, renew }: {
   // ends the client, whose replacement doesn't depend on it, and closing the client drops what waits here.
   const renewed = Effect.gen(function* () {
     const answered = yield* Deferred.make<string>();
-    yield* Effect.forkIn(Effect.matchEffect(renew, {
-      onSuccess: (next) => Effect.suspend(() => {
-        trustedUntil = next.trustedUntil;
-        return Deferred.succeed(answered, next.token);
+    yield* Effect.forkIn(
+      Effect.matchEffect(renew, {
+        onSuccess: (next) =>
+          Effect.suspend(() => {
+            trustedUntil = next.trustedUntil;
+            return Deferred.succeed(answered, next.token);
+          }),
+        onFailure: (denied) => Effect.sync(() => end(Effect.fail(denied))),
       }),
-      onFailure: (denied) => Effect.sync(() => end(Effect.fail(denied))),
-    }), scope);
+      scope,
+    );
     return yield* Deferred.await(answered);
   });
 
@@ -61,7 +71,9 @@ export const openSignedInClient = Effect.fn(function* ({ url, token, renew }: {
         webSocketConstructor: class extends WebSocket {
           constructor(...args: ConstructorParameters<typeof WebSocket>) {
             super(...args);
-            this.addEventListener("open", () => { isTrusted(); });
+            this.addEventListener("open", () => {
+              isTrusted();
+            });
           }
           override send(data: Parameters<WebSocket["send"]>[0]) {
             if (isTrusted()) super.send(data);
@@ -69,21 +81,24 @@ export const openSignedInClient = Effect.fn(function* ({ url, token, renew }: {
         },
       });
       opened.setAuth(
-        ({ forceRefreshToken }) => forceRefreshToken ? Effect.runPromise(renewed) : Promise.resolve(token.token),
+        ({ forceRefreshToken }) => (forceRefreshToken ? Effect.runPromise(renewed) : Promise.resolve(token.token)),
         (authenticated) => {
           if (!authenticated) end(Effect.fail(new AccessTokenUnreachable({ cause: "The server doesn't accept its token yet" })));
         },
       );
       return opened;
     }),
-    (opened) => Effect.sync(() => {
-      end(Effect.void);
-      opened.close();
-    }),
+    (opened) =>
+      Effect.sync(() => {
+        end(Effect.void);
+        opened.close();
+      }),
   );
   // Closes a client that couldn't renew in time, before it opens another connection.
-  yield* Effect.forkScoped(Effect.gen(function* () {
-    while (isTrusted()) yield* Effect.sleep(trustedUntil - Date.now());
-  }));
+  yield* Effect.forkScoped(
+    Effect.gen(function* () {
+      while (isTrusted()) yield* Effect.sleep(trustedUntil - Date.now());
+    }),
+  );
   return { client, isTrusted, ended } satisfies SignedInClient;
 });

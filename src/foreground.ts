@@ -5,7 +5,7 @@ import { AppState, Platform } from "react-native";
 export const isAppActive = (): boolean => Option.contains(Option.fromNullishOr(AppState.currentState), "active");
 
 /** Renewal runs on a visible tab or an active native app. */
-export const isVisible = (): boolean => Platform.OS === "web" ? document.visibilityState === "visible" : isAppActive();
+export const isVisible = (): boolean => (Platform.OS === "web" ? document.visibilityState === "visible" : isAppActive());
 
 /** Focus and visibility can both change as a browser tab returns. Notify once when it is visible and focused. */
 export function onForeground(comeToFront: () => void): () => void {

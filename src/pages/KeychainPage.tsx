@@ -32,13 +32,30 @@ const UNTOUCHED: Interaction = { copied: false, maybeEditing: Option.none(), may
  * out before another passkey says yes; and Add a passkey, which asks for one the account already has.
  */
 export function KeychainPage() {
-  const query = useLiveQuery(api.keychain.list, whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken })));
+  const query = useLiveQuery(
+    api.keychain.list,
+    whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken })),
+  );
   const [state, setState] = useState(UNTOUCHED);
   const [working, setWorking] = useState(false);
   useHoldRestart(working || Option.isSome(state.maybeEditing) || Option.isSome(state.maybeRemoving));
 
-  if (query._tag === "Loading") return <PageColumn><Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row></PageColumn>;
-  if (query._tag === "Failed") return <PageColumn><Row><ErrorText mt="0">{failureOf(query.error)}</ErrorText></Row></PageColumn>;
+  if (query._tag === "Loading")
+    return (
+      <PageColumn>
+        <Row items="center" borderBottomWidth={0}>
+          <Spinner color="color" />
+        </Row>
+      </PageColumn>
+    );
+  if (query._tag === "Failed")
+    return (
+      <PageColumn>
+        <Row>
+          <ErrorText mt="0">{failureOf(query.error)}</ErrorText>
+        </Row>
+      </PageColumn>
+    );
   const { sshPublicKey, passkeys } = query.data;
   /** With no passkey being named or removed. */
   const rest: Interaction = { ...state, maybeEditing: Option.none(), maybeRemoving: Option.none() };
@@ -88,9 +105,18 @@ export function KeychainPage() {
       const removal = maybeRemoving.value;
       return (
         <>
-          {removal.endsSessions.length > 0 && <Dim>Signs out: {removal.endsSessions.map(({ maybeName }) => Option.getOrElse(maybeName, () => UNKNOWN)).join(", ")}</Dim>}
+          {removal.endsSessions.length > 0 && (
+            <Dim>Signs out: {removal.endsSessions.map(({ maybeName }) => Option.getOrElse(maybeName, () => UNKNOWN)).join(", ")}</Dim>
+          )}
           <RowActions>
-            <RowAction aria-label={`Remove ${name} for good`} onPress={() => { change(rest, () => removePasskey(removal)); }}>Remove</RowAction>
+            <RowAction
+              aria-label={`Remove ${name} for good`}
+              onPress={() => {
+                change(rest, () => removePasskey(removal));
+              }}
+            >
+              Remove
+            </RowAction>
             {cancel}
           </RowActions>
         </>
@@ -101,9 +127,21 @@ export function KeychainPage() {
       const typing = maybeTyping.value;
       return (
         <>
-          <TextField aria-label={`Name for ${name}`} placeholder="Passkey" value={typing.name} onChangeText={(typed: string) => edit({ ...typing, name: typed })} maxLength={80} />
+          <TextField
+            aria-label={`Name for ${name}`}
+            placeholder="Passkey"
+            value={typing.name}
+            onChangeText={(typed: string) => edit({ ...typing, name: typed })}
+            maxLength={80}
+          />
           <RowActions>
-            <RowAction onPress={() => { change(rest, () => renamePasskey(typing)); }}>Save</RowAction>
+            <RowAction
+              onPress={() => {
+                change(rest, () => renamePasskey(typing));
+              }}
+            >
+              Save
+            </RowAction>
             {cancel}
           </RowActions>
         </>
@@ -112,8 +150,19 @@ export function KeychainPage() {
     const { passkeyId } = passkey;
     return (
       <RowActions>
-        <RowAction aria-label={`Rename ${name}`} onPress={() => edit({ passkeyId, name: Option.getOrElse(Option.fromUndefinedOr(passkey.name), () => "") })}>Rename</RowAction>
-        {passkeys.length > 1 && <RowAction aria-label={`Remove ${name}`} onPress={() => { ask(passkeyId); }}>Remove</RowAction>}
+        <RowAction aria-label={`Rename ${name}`} onPress={() => edit({ passkeyId, name: Option.getOrElse(Option.fromUndefinedOr(passkey.name), () => "") })}>
+          Rename
+        </RowAction>
+        {passkeys.length > 1 && (
+          <RowAction
+            aria-label={`Remove ${name}`}
+            onPress={() => {
+              ask(passkeyId);
+            }}
+          >
+            Remove
+          </RowAction>
+        )}
       </RowActions>
     );
   };
@@ -122,8 +171,18 @@ export function KeychainPage() {
     <PageColumn>
       <RowLabel>SSH key</RowLabel>
       <Row role="group" aria-label="SSH key">
-        <PublicKeyText aria-label="SSH public key" select="text" maxW="100%">{sshPublicKey}</PublicKeyText>
-        <RowActions><RowAction onPress={() => { copy(); }}>{state.copied ? "Copied" : "Copy"}</RowAction></RowActions>
+        <PublicKeyText aria-label="SSH public key" select="text" maxW="100%">
+          {sshPublicKey}
+        </PublicKeyText>
+        <RowActions>
+          <RowAction
+            onPress={() => {
+              copy();
+            }}
+          >
+            {state.copied ? "Copied" : "Copy"}
+          </RowAction>
+        </RowActions>
       </Row>
       <RowLabel>Passkeys</RowLabel>
       {passkeys.map((passkey) => {
@@ -137,7 +196,18 @@ export function KeychainPage() {
         );
       })}
       <YStack mx="4" my="4" items="stretch" gap="3">
-        {working ? <Spinner color="color" /> : <PageButton emphasis="primary" onPress={() => { change(state, addPasskey); }}>Add a passkey</PageButton>}
+        {working ? (
+          <Spinner color="color" />
+        ) : (
+          <PageButton
+            emphasis="primary"
+            onPress={() => {
+              change(state, addPasskey);
+            }}
+          >
+            Add a passkey
+          </PageButton>
+        )}
         <RowProblem maybeProblem={state.maybeProblem} />
       </YStack>
     </PageColumn>

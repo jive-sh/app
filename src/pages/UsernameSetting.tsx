@@ -31,15 +31,31 @@ export function UsernameSetting({ account }: { readonly account: Account }) {
 
   return (
     <>
-      <Setting name="Username"><Text aria-label="Username" fontSize={15}>{account.username}</Text></Setting>
-      {state.status === "shown" && <RowActions><RowAction aria-label="Change username" onPress={() => edit(account.username)}>Change</RowAction></RowActions>}
+      <Setting name="Username">
+        <Text aria-label="Username" fontSize={15}>
+          {account.username}
+        </Text>
+      </Setting>
+      {state.status === "shown" && (
+        <RowActions>
+          <RowAction aria-label="Change username" onPress={() => edit(account.username)}>
+            Change
+          </RowAction>
+        </RowActions>
+      )}
       {state.status === "saving" && <Spinner color="color" self="flex-start" />}
       {state.status === "editing" && (
         <>
           <TextField aria-label="New username" value={state.typed} onChangeText={edit} autoCapitalize="none" maxLength={40} />
           <RowProblem maybeProblem={state.maybeProblem} />
           <RowActions>
-            <RowAction onPress={() => { save(state.typed); }}>Save</RowAction>
+            <RowAction
+              onPress={() => {
+                save(state.typed);
+              }}
+            >
+              Save
+            </RowAction>
             <RowAction onPress={() => setState({ status: "shown" })}>Cancel</RowAction>
           </RowActions>
         </>

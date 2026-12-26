@@ -25,9 +25,24 @@ const HOSTINGS = { none: "None", selfHosted: "Self-hosted", managed: "Managed" }
 export function OrganizationBilling({ organization }: OrganizationTabProps) {
   const { name } = organization;
   const maybeToken = useSessionToken();
-  const read = useLiveQuery(api.organizations.billingSnapshot, whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken, name })));
-  if (read._tag === "Failed") return <Row><ErrorText mt="0" text="left">{failureOf(read.error)}</ErrorText></Row>;
-  if (read._tag === "Loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
+  const read = useLiveQuery(
+    api.organizations.billingSnapshot,
+    whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken, name })),
+  );
+  if (read._tag === "Failed")
+    return (
+      <Row>
+        <ErrorText mt="0" text="left">
+          {failureOf(read.error)}
+        </ErrorText>
+      </Row>
+    );
+  if (read._tag === "Loading")
+    return (
+      <Row items="center" borderBottomWidth={0}>
+        <Spinner color="color" />
+      </Row>
+    );
   /** None while the server hasn't read it yet. */
   const maybeBilling = Option.fromNullOr(read.data);
   const hosting = Option.match(maybeBilling, {
@@ -36,14 +51,24 @@ export function OrganizationBilling({ organization }: OrganizationTabProps) {
   });
   return (
     <>
-      <Fact name="Hosting"><Value fontSize={15}>{HOSTINGS[hosting]}</Value></Fact>
+      <Fact name="Hosting">
+        <Value fontSize={15}>{HOSTINGS[hosting]}</Value>
+      </Fact>
       {hosting === "managed" && drawSome(maybeToken, (sessionToken) => <Payer sessionToken={sessionToken} name={name} />)}
       {Option.match(maybeBilling, {
-        onNone: () => <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>,
+        onNone: () => (
+          <Row items="center" borderBottomWidth={0}>
+            <Spinner color="color" />
+          </Row>
+        ),
         onSome: (billing) => {
           if (billing.hosting !== "managed") return <></>;
           if (billing.usage.status === "measured") return <Month usage={billing.usage} />;
-          return <Fact name="Usage"><Value fontSize={15}>{billing.usage.status === "ownersOnly" ? "Owners only" : UNKNOWN}</Value></Fact>;
+          return (
+            <Fact name="Usage">
+              <Value fontSize={15}>{billing.usage.status === "ownersOnly" ? "Owners only" : UNKNOWN}</Value>
+            </Fact>
+          );
         },
       })}
     </>
@@ -54,13 +79,24 @@ function Month({ usage }: { readonly usage: MeasuredUsage }) {
   const { complete, monthEndsAt, prices, lines } = usage;
   return (
     <>
-      <Fact name="Projected"><Value fontSize={15}>{costText(Option.fromUndefinedOr(usage.projectedCost))} by {monthEndText(monthEndsAt)}</Value></Fact>
+      <Fact name="Projected">
+        <Value fontSize={15}>
+          {costText(Option.fromUndefinedOr(usage.projectedCost))} by {monthEndText(monthEndsAt)}
+        </Value>
+      </Fact>
       <YStack role="group" aria-label="This month">
         <RowLabel>{complete ? "This month" : "This month · Loading"}</RowLabel>
-        {lines.map((line) => <Line key={line.label} line={line} />)}
+        {lines.map((line) => (
+          <Line key={line.label} line={line} />
+        ))}
       </YStack>
       <Fact name="Prices">
-        <RowAction aria-label="Prices" onPress={() => { Linking.openURL(prices.url); }}>{`Convex ${prices.plan} · ${dayText(prices.readOn)}`}</RowAction>
+        <RowAction
+          aria-label="Prices"
+          onPress={() => {
+            Linking.openURL(prices.url);
+          }}
+        >{`Convex ${prices.plan} · ${dayText(prices.readOn)}`}</RowAction>
       </Fact>
     </>
   );
@@ -71,11 +107,23 @@ function Line({ line }: { readonly line: BillingLine }) {
   return (
     <DenseRow role="group" aria-label={line.label}>
       <XStack gap="3">
-        <Text fontSize={15} flex={1}>{line.label}</Text>
-        <Text fontSize={15} text="right">{used}</Text>
+        <Text fontSize={15} flex={1}>
+          {line.label}
+        </Text>
+        <Text fontSize={15} text="right">
+          {used}
+        </Text>
       </XStack>
-      {drawSome(maybeIncluded, (included) => <Dim fontSize={13} text="right">{included}</Dim>)}
-      {drawSome(maybeProjected, (projected) => <Dim fontSize={13} text="right">{projected}</Dim>)}
+      {drawSome(maybeIncluded, (included) => (
+        <Dim fontSize={13} text="right">
+          {included}
+        </Dim>
+      ))}
+      {drawSome(maybeProjected, (projected) => (
+        <Dim fontSize={13} text="right">
+          {projected}
+        </Dim>
+      ))}
     </DenseRow>
   );
 }
@@ -87,7 +135,9 @@ function Payer({ sessionToken, name }: { readonly sessionToken: string; readonly
   const paid = payer.data;
   return (
     <>
-      <Fact name="Paid by"><Value fontSize={15}>{paid.kind === "jive" ? "Jive" : paid.you ? `${paid.username} (you)` : paid.username}</Value></Fact>
+      <Fact name="Paid by">
+        <Value fontSize={15}>{paid.kind === "jive" ? "Jive" : paid.you ? `${paid.username} (you)` : paid.username}</Value>
+      </Fact>
       {paid.kind === "account" && paid.you && <PayerCard />}
     </>
   );
@@ -104,11 +154,22 @@ function SavedCard({ mine, server }: { readonly mine: MyBilling; readonly server
   const paymentFailed = Option.contains(Option.fromUndefinedOr(mine.status), "paymentFailed");
   return (
     <Fact name="Card">
-      {paymentFailed ? <NotTrustedLabel>⚠ Payment failed</NotTrustedLabel> : Option.match(maybeCard, {
-        onNone: () => <Value fontSize={15}>{UNKNOWN}</Value>,
-        onSome: (card) => <TrustedLabel>{`✓ ${cardText(card)}`}</TrustedLabel>,
-      })}
-      <RowAction aria-label="Update card" onPress={() => { openCardManagement(server).catch((cause: unknown) => setProblem(Option.some(failureOf(cause)))); }}>Update card</RowAction>
+      {paymentFailed ? (
+        <NotTrustedLabel>⚠ Payment failed</NotTrustedLabel>
+      ) : (
+        Option.match(maybeCard, {
+          onNone: () => <Value fontSize={15}>{UNKNOWN}</Value>,
+          onSome: (card) => <TrustedLabel>{`✓ ${cardText(card)}`}</TrustedLabel>,
+        })
+      )}
+      <RowAction
+        aria-label="Update card"
+        onPress={() => {
+          openCardManagement(server).catch((cause: unknown) => setProblem(Option.some(failureOf(cause))));
+        }}
+      >
+        Update card
+      </RowAction>
       <RowProblem maybeProblem={maybeProblem} />
     </Fact>
   );

@@ -12,8 +12,13 @@ const DAY = 24 * 60 * MINUTE;
 
 const STUDIO = { name: "studio", codeRepositories: [], convexServer: { hosting: "managed", url: "https://studio.convex.cloud" } };
 const GITHUB = {
-  mount: "github", system: "github", name: "GitHub", connectHosts: ["app"], connect: { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] },
-  resourceTypes: ["repository"], offers: [{ provider: "git-host", resourceType: "repository", label: "Repositories", description: "", permissions: [] }],
+  mount: "github",
+  system: "github",
+  name: "GitHub",
+  connectHosts: ["app"],
+  connect: { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] },
+  resourceTypes: ["repository"],
+  offers: [{ provider: "git-host", resourceType: "repository", label: "Repositories", description: "", permissions: [] }],
   connections: [
     { connectionId: "github:one", accountName: "first", resources: [{ type: "repository", id: "7", name: "studio/infra" }], enabled: [] },
     { connectionId: "github:two", accountName: ABSENT, resources: ABSENT, enabled: [] },
@@ -40,8 +45,18 @@ const PROPOSED = graph([DRAFT], { description: "  " });
 const INNER = graph([{ id: "readCase", kind: "code", endStates: ["done"] }, CHILD], { description: "Checks a case." });
 
 const FIGURES = {
-  version: "1.2.0", package: { name: "jive-agentic-workflow-comment-answering", version: "0.4.0", repository: "https://github.com/jive-sh/jive-agentic-workflow-comment-answering" },
-  queued: 1, inSteps: 2, ends: [{ end: "posted", tasks: 8 }, { end: "refused", tasks: 0 }],
+  version: "1.2.0",
+  package: {
+    name: "jive-agentic-workflow-comment-answering",
+    version: "0.4.0",
+    repository: "https://github.com/jive-sh/jive-agentic-workflow-comment-answering",
+  },
+  queued: 1,
+  inSteps: 2,
+  ends: [
+    { end: "posted", tasks: 8 },
+    { end: "refused", tasks: 0 },
+  ],
   budgets: { agents: { inUse: 1, limit: 3 }, cpu: { inUse: 0, limit: 0 } },
   runLimit: { inProgress: 2, limit: 5, overridden: true, per: { field: "comment", limit: 1 } },
 };
@@ -49,17 +64,40 @@ const INSTALLED = { name: "commentAnswering", usesAgents: true, usesCode: true, 
 const PLAIN = { name: "nightly", usesAgents: false, usesCode: false, registered: ABSENT };
 const proposal = (ref: string, title: string) => ({ workflow: "commentAnswering", ref, title, source: "branch", updatedAt: NOW });
 
-const COMMENTS = [{
-  element: "step:draftReply",
-  conversations: [{
-    conversation: "one",
-    comments: [
-      { id: "c1", author: { kind: "person", account: "a" }, text: "Why?", createdAt: NOW - DAY, reactions: [{ emoji: "👀", by: { kind: "agent", agent: "clanker" } }] },
-      { id: "c0", author: { kind: "agent", agent: "clanker", workflow: "commentAnswering", run: "r" }, text: "🤖: Because.", createdAt: NOW - DAY, reactions: [] },
-      { id: "c2", author: { kind: "agent", agent: "clanker" }, text: "🤖: **Plan** Do it", createdAt: NOW, editedAt: NOW, reactions: [{ emoji: "👍", by: { kind: "person", account: "a" } }] },
+const COMMENTS = [
+  {
+    element: "step:draftReply",
+    conversations: [
+      {
+        conversation: "one",
+        comments: [
+          {
+            id: "c1",
+            author: { kind: "person", account: "a" },
+            text: "Why?",
+            createdAt: NOW - DAY,
+            reactions: [{ emoji: "👀", by: { kind: "agent", agent: "clanker" } }],
+          },
+          {
+            id: "c0",
+            author: { kind: "agent", agent: "clanker", workflow: "commentAnswering", run: "r" },
+            text: "🤖: Because.",
+            createdAt: NOW - DAY,
+            reactions: [],
+          },
+          {
+            id: "c2",
+            author: { kind: "agent", agent: "clanker" },
+            text: "🤖: **Plan** Do it",
+            createdAt: NOW,
+            editedAt: NOW,
+            reactions: [{ emoji: "👍", by: { kind: "person", account: "a" } }],
+          },
+        ],
+      },
     ],
-  }],
-}];
+  },
+];
 
 beforeEach(async () => {
   setSystemTime(NOW);
@@ -78,7 +116,15 @@ beforeEach(async () => {
   servers.answer("workflowComments:list", COMMENTS);
   servers.answer("workflowView:counts", { lines: [{ line: "start", tasks: 1200 }] });
   servers.answer("workflowView:stepRuns", { page: [] });
-  servers.answer("workflowView:stepStats", { calls: 0, running: 0, failed: 0, endStates: [], filesWritten: 0, tasks: 0, perTask: { wallSeconds: { median: 0 } } });
+  servers.answer("workflowView:stepStats", {
+    calls: 0,
+    running: 0,
+    failed: 0,
+    endStates: [],
+    filesWritten: 0,
+    tasks: 0,
+    perTask: { wallSeconds: { median: 0 } },
+  });
 });
 afterAll(() => {
   setSystemTime();
@@ -100,14 +146,20 @@ describe("the workflows", () => {
     const app = await openWorkflows();
     expect(app.tree()).toMatchSnapshot();
     await walk(app, [
-      ["none", async () => {
-        servers.answer("workflowView:list", []);
-        await app.settle();
-      }],
-      ["out of reach", async () => {
-        servers.fail("workflowView:list", new TypeError("Network request failed"));
-        await app.settle();
-      }],
+      [
+        "none",
+        async () => {
+          servers.answer("workflowView:list", []);
+          await app.settle();
+        },
+      ],
+      [
+        "out of reach",
+        async () => {
+          servers.fail("workflowView:list", new TypeError("Network request failed"));
+          await app.settle();
+        },
+      ],
     ]);
   });
 
@@ -125,12 +177,20 @@ describe("the workflows", () => {
     const app = await openWorkflows();
     await walk(app, [
       ["not stopped", () => app.press("Stop everything")],
-      ["stopped", async () => {
-        servers.reply("workflowView:setWorkflowPause", async () => ABSENT);
-        servers.answer("workflowView:workflowPause", true);
-        servers.answer("workflowView:spendingLimit", { limit: { limit: 20 }, reading: { used: 12.5, readAt: NOW, resetsAt: NOW + DAY }, failedSince: { at: NOW - DAY }, holds: true });
-        await app.press("Stop everything");
-      }],
+      [
+        "stopped",
+        async () => {
+          servers.reply("workflowView:setWorkflowPause", async () => ABSENT);
+          servers.answer("workflowView:workflowPause", true);
+          servers.answer("workflowView:spendingLimit", {
+            limit: { limit: 20 },
+            reading: { used: 12.5, readAt: NOW, resetsAt: NOW + DAY },
+            failedSince: { at: NOW - DAY },
+            holds: true,
+          });
+          await app.press("Stop everything");
+        },
+      ],
     ]);
     expect(servers.callsOf("workflowView:setWorkflowPause")).toEqual([{ paused: true }, { paused: true }]);
   });
@@ -140,21 +200,30 @@ describe("the workflows", () => {
     const app = await openWorkflows();
     await walk(app, [
       ["typing one", () => app.press("Set spending limit")],
-      ["no number", async () => {
-        for (const refused of ["", "1e3", "1,000"]) {
-          await app.type("Limit", refused);
+      [
+        "no number",
+        async () => {
+          for (const refused of ["", "1e3", "1,000"]) {
+            await app.type("Limit", refused);
+            await app.press("Save limit");
+          }
+        },
+      ],
+      [
+        "not saved",
+        async () => {
+          await app.type("Limit", " 12.5 ");
           await app.press("Save limit");
-        }
-      }],
-      ["not saved", async () => {
-        await app.type("Limit", " 12.5 ");
-        await app.press("Save limit");
-      }],
+        },
+      ],
       ["given up", () => app.press("Cancel")],
-      ["one that holds", async () => {
-        servers.answer("workflowView:spendingLimit", { limit: { limit: 20 }, reading: { used: 20, readAt: NOW }, failedSince: ABSENT, holds: true });
-        await app.settle();
-      }],
+      [
+        "one that holds",
+        async () => {
+          servers.answer("workflowView:spendingLimit", { limit: { limit: 20 }, reading: { used: 20, readAt: NOW }, failedSince: ABSENT, holds: true });
+          await app.settle();
+        },
+      ],
       ["changing it", () => app.press("Change spending limit")],
     ]);
     expect(servers.callsOf("workflowView:setSpendingLimit")).toEqual([{ limit: 12.5 }]);
@@ -165,11 +234,14 @@ describe("the workflows", () => {
     const app = await openWorkflows();
     await walk(app, [
       ["a member", nothing],
-      ["out of reach", async () => {
-        servers.fail("workflowView:workflowPause", new TypeError("Network request failed"));
-        servers.fail("workflowView:spendingLimit", new TypeError("Network request failed"));
-        await app.settle();
-      }],
+      [
+        "out of reach",
+        async () => {
+          servers.fail("workflowView:workflowPause", new TypeError("Network request failed"));
+          servers.fail("workflowView:spendingLimit", new TypeError("Network request failed"));
+          await app.settle();
+        },
+      ],
     ]);
   });
 });
@@ -177,18 +249,53 @@ describe("the workflows", () => {
 describe("one workflow", () => {
   test("shows its diagram, tasks, limits, runs and connections", async () => {
     servers.answer("workflows:requirements", [
-      { name: "source", provider: "git-host", type: "repository", status: "bound", binding: { connection: "github:one", provider: "git-host", type: "repository", instance: "7" }, use: { status: "worked", at: NOW, step: "draftReply", endState: "done" } },
-      { name: "target", provider: "git-host", type: "repository", status: "bound", binding: { connection: "github:two", provider: "git-host", type: "repository", instance: "8" }, use: { status: "failed", at: NOW, by: "step", name: "draftReply", reason: "refused" } },
-      { name: "other", provider: "task-board", type: "board", status: "bound", binding: { connection: "jira:one", provider: "task-board", type: "board", instance: "b" }, use: { status: "unused" } },
-      { name: "older", provider: "task-board", type: "board", status: "bound", binding: { connection: "jira:one", provider: "task-board", type: "board", instance: "b" } },
+      {
+        name: "source",
+        provider: "git-host",
+        type: "repository",
+        status: "bound",
+        binding: { connection: "github:one", provider: "git-host", type: "repository", instance: "7" },
+        use: { status: "worked", at: NOW, step: "draftReply", endState: "done" },
+      },
+      {
+        name: "target",
+        provider: "git-host",
+        type: "repository",
+        status: "bound",
+        binding: { connection: "github:two", provider: "git-host", type: "repository", instance: "8" },
+        use: { status: "failed", at: NOW, by: "step", name: "draftReply", reason: "refused" },
+      },
+      {
+        name: "other",
+        provider: "task-board",
+        type: "board",
+        status: "bound",
+        binding: { connection: "jira:one", provider: "task-board", type: "board", instance: "b" },
+        use: { status: "unused" },
+      },
+      {
+        name: "older",
+        provider: "task-board",
+        type: "board",
+        status: "bound",
+        binding: { connection: "jira:one", provider: "task-board", type: "board", instance: "b" },
+      },
       { name: "missing", provider: "compute", type: "worker", status: "unbound", reason: "Choose a worker" },
     ]);
-    servers.answerWith("workflowView:stepRuns", ({ step }) => ({ page: step === "draftReply"
-      ? [{ task: "t1", call: 1, status: "running", startedAt: NOW - MINUTE }, { task: "t2", call: 1, status: "ended", startedAt: NOW - DAY, endedAt: NOW, endState: "done" }]
-      : [{ task: "t1", call: 1, status: "ended", startedAt: NOW - 2 * MINUTE, error: "boom" }] }));
-    servers.answerWith("workflowView:stepStats", ({ step }) => step === "draftReply"
-      ? { calls: 5, running: 1, failed: 1, endStates: [{ endState: "done", runs: 2 }], filesWritten: 3, tasks: 4, perTask: { wallSeconds: { median: 130 } } }
-      : { calls: 0, running: 0, failed: 0, endStates: [], filesWritten: 0, tasks: 0, perTask: { wallSeconds: { median: 0 } } });
+    servers.answerWith("workflowView:stepRuns", ({ step }) => ({
+      page:
+        step === "draftReply"
+          ? [
+              { task: "t1", call: 1, status: "running", startedAt: NOW - MINUTE },
+              { task: "t2", call: 1, status: "ended", startedAt: NOW - DAY, endedAt: NOW, endState: "done" },
+            ]
+          : [{ task: "t1", call: 1, status: "ended", startedAt: NOW - 2 * MINUTE, error: "boom" }],
+    }));
+    servers.answerWith("workflowView:stepStats", ({ step }) =>
+      step === "draftReply"
+        ? { calls: 5, running: 1, failed: 1, endStates: [{ endState: "done", runs: 2 }], filesWritten: 3, tasks: 4, perTask: { wallSeconds: { median: 130 } } }
+        : { calls: 0, running: 0, failed: 0, endStates: [], filesWritten: 0, tasks: 0, perTask: { wallSeconds: { median: 0 } } },
+    );
     servers.reply("workflowView:setBudgets", refusing("Only an owner can do that."));
     servers.reply("workflowView:setRunLimit", async () => ABSENT);
     const app = await openWorkflows();
@@ -196,34 +303,55 @@ describe("one workflow", () => {
       ["all of it", () => app.press("Open commentAnswering, 11 tasks")],
       ["a limit that isn't changed", () => app.press("Raise commentAnswering's agent limit")],
       ["its package opened", () => app.press("jive-agentic-workflow-comment-answering")],
-      ["the run limits", async () => {
-        await app.press("Lower commentAnswering's run limit");
-        await app.press("Use definition");
-      }],
-      ["no overall limit", async () => {
-        servers.answer("workflowView:list", [{ ...INSTALLED, registered: { ...FIGURES, runLimit: { inProgress: 0, limit: ABSENT, overridden: false, per: ABSENT } } }]);
-        await app.settle();
-      }],
+      [
+        "the run limits",
+        async () => {
+          await app.press("Lower commentAnswering's run limit");
+          await app.press("Use definition");
+        },
+      ],
+      [
+        "no overall limit",
+        async () => {
+          servers.answer("workflowView:list", [
+            { ...INSTALLED, registered: { ...FIGURES, runLimit: { inProgress: 0, limit: ABSENT, overridden: false, per: ABSENT } } },
+          ]);
+          await app.settle();
+        },
+      ],
       ["one set", () => app.press("Set run limit")],
-      ["a package from elsewhere", async () => {
-        servers.answer("workflowView:list", [{ ...INSTALLED, registered: { ...FIGURES, package: { ...FIGURES.package, repository: "https://github.com/jive-sh/.." } } }]);
-        await app.settle();
-      }],
-      ["an older server's figures", async () => {
-        const { runLimit: _, package: __, ...older } = FIGURES;
-        servers.answer("workflowView:list", [{ ...INSTALLED, registered: older }]);
-        await app.settle();
-      }],
-      ["runs out of reach", async () => {
-        servers.fail("workflowView:stepRuns", new TypeError("Network request failed"));
-        servers.fail("workflowView:stepStats", new TypeError("Network request failed"));
-        servers.fail("workflowView:counts", new TypeError("Network request failed"));
-        await app.settle();
-      }],
+      [
+        "a package from elsewhere",
+        async () => {
+          servers.answer("workflowView:list", [
+            { ...INSTALLED, registered: { ...FIGURES, package: { ...FIGURES.package, repository: "https://github.com/jive-sh/.." } } },
+          ]);
+          await app.settle();
+        },
+      ],
+      [
+        "an older server's figures",
+        async () => {
+          const { runLimit: _, package: __, ...older } = FIGURES;
+          servers.answer("workflowView:list", [{ ...INSTALLED, registered: older }]);
+          await app.settle();
+        },
+      ],
+      [
+        "runs out of reach",
+        async () => {
+          servers.fail("workflowView:stepRuns", new TypeError("Network request failed"));
+          servers.fail("workflowView:stepStats", new TypeError("Network request failed"));
+          servers.fail("workflowView:counts", new TypeError("Network request failed"));
+          await app.settle();
+        },
+      ],
     ]);
     expect(servers.callsOf("workflowView:setBudgets")).toEqual([{ workflow: "commentAnswering", budgets: { agents: 4, cpu: 0 } }]);
     expect(servers.callsOf("workflowView:setRunLimit")).toEqual([
-      { workflow: "commentAnswering", limit: 4 }, { workflow: "commentAnswering", limit: ABSENT }, { workflow: "commentAnswering", limit: 1 },
+      { workflow: "commentAnswering", limit: 4 },
+      { workflow: "commentAnswering", limit: ABSENT },
+      { workflow: "commentAnswering", limit: 1 },
     ]);
     expect(opened).toEqual(["https://github.com/jive-sh/jive-agentic-workflow-comment-answering"]);
   });
@@ -270,10 +398,13 @@ describe("one workflow", () => {
     await walk(app, [
       ["both", () => app.press("Side by side")],
       ["with comments beside them", () => app.tell("diagram", "onElement", { workflow: "commentAnswering", key: "step:draftReply" })],
-      ["on a screen that became narrow", async () => {
-        Object.assign(screen, { width: 412, height: 915 });
-        await app.press("Close comments");
-      }],
+      [
+        "on a screen that became narrow",
+        async () => {
+          Object.assign(screen, { width: 412, height: 915 });
+          await app.press("Close comments");
+        },
+      ],
     ]);
   });
 
@@ -286,21 +417,33 @@ describe("one workflow", () => {
       ["an agent tagged", () => app.type("Reply", "Thanks @cl")],
       ["its name filled in", () => app.press("Tag clanker")],
       ["not sent", () => app.press("Send")],
-      ["sent", async () => {
-        servers.reply("workflowComments:add", async () => ({ comment: "c3" }));
-        await app.press("Send");
-      }],
+      [
+        "sent",
+        async () => {
+          servers.reply("workflowComments:add", async () => ({ comment: "c3" }));
+          await app.press("Send");
+        },
+      ],
       ["the plan approved", () => app.press("👍 Approve plan")],
-      ["a new conversation", async () => {
-        await app.type("New comment", "Another");
-        await app.pressLast("Send");
-      }],
+      [
+        "a new conversation",
+        async () => {
+          await app.type("New comment", "Another");
+          await app.pressLast("Send");
+        },
+      ],
       ["closed", () => app.press("Close comments")],
-      ["on an element nobody commented on", () => app.tell("diagram", "onElement", { workflow: "commentAnswering", key: "line:step.draftReply.done>end.posted" })],
-      ["out of reach", async () => {
-        servers.fail("workflowComments:list", new TypeError("Network request failed"));
-        await app.settle();
-      }],
+      [
+        "on an element nobody commented on",
+        () => app.tell("diagram", "onElement", { workflow: "commentAnswering", key: "line:step.draftReply.done>end.posted" }),
+      ],
+      [
+        "out of reach",
+        async () => {
+          servers.fail("workflowComments:list", new TypeError("Network request failed"));
+          await app.settle();
+        },
+      ],
     ]);
     const on = { workflow: "commentAnswering", version: { kind: "current" }, element: "step:draftReply" };
     const reply = { ...on, conversation: "one", text: "Thanks @clanker" };
@@ -315,14 +458,20 @@ describe("one workflow", () => {
       ["its link copied", () => app.press("Copy link")],
       ["the one in it", () => app.press("Open Check case")],
       ["its comments", () => app.tell("diagram", "onElement", { workflow: "caseCheck", key: "step:readCase" })],
-      ["back", async () => {
-        await app.press("Close comments");
-        await app.press("‹ Back to Check case");
-      }],
-      ["one that is gone", async () => {
-        servers.answer("workflowView:workflow", ABSENT);
-        await app.settle();
-      }],
+      [
+        "back",
+        async () => {
+          await app.press("Close comments");
+          await app.press("‹ Back to Check case");
+        },
+      ],
+      [
+        "one that is gone",
+        async () => {
+          servers.answer("workflowView:workflow", ABSENT);
+          await app.settle();
+        },
+      ],
     ]);
     expect(opened).toEqual(["copied https://jive.sh/organizations?name=studio&tab=workflows&workflow=commentAnswering&subworkflow=checkCase"]);
   });
@@ -366,12 +515,22 @@ describe("one workflow", () => {
 describe("adding a workflow", () => {
   const PACKAGE = "jive-agentic-workflow-triage";
   const resource = (name: string, provider: string, connectorPresent: boolean) => ({ name, provider, type: "repository", connectorPresent, binding: ABSENT });
-  const READY = { name: PACKAGE, npmUrl: "https://example.com", status: "ready", version: "1.0.0", workflows: [{ name: "triage", resources: [resource("source", "git-host", true), resource("board", "task-board", false)] }] };
+  const READY = {
+    name: PACKAGE,
+    npmUrl: "https://example.com",
+    status: "ready",
+    version: "1.0.0",
+    workflows: [{ name: "triage", resources: [resource("source", "git-host", true), resource("board", "task-board", false)] }],
+  };
 
   beforeEach(() => {
-    servers.answerWith("packageIndex:list", ({ kind }) => kind === "workflow" ? [{ name: PACKAGE, kind, firstSeenAt: 1, npmUrl: "https://example.com" }]
-      : kind === "connector" ? [{ name: "jive-connector-task-board-jira", kind, firstSeenAt: 1, npmUrl: "https://example.com" }]
-        : [{ name: "jive-resource-provider-task-board", kind, firstSeenAt: 1, npmUrl: "https://example.com" }]);
+    servers.answerWith("packageIndex:list", ({ kind }) =>
+      kind === "workflow"
+        ? [{ name: PACKAGE, kind, firstSeenAt: 1, npmUrl: "https://example.com" }]
+        : kind === "connector"
+          ? [{ name: "jive-connector-task-board-jira", kind, firstSeenAt: 1, npmUrl: "https://example.com" }]
+          : [{ name: "jive-resource-provider-task-board", kind, firstSeenAt: 1, npmUrl: "https://example.com" }],
+    );
     servers.answer("organizations:workflowCatalog", { canManage: true, packages: [READY] });
     servers.reply("dependencies:installAvailability", async () => ({ available: true }));
     servers.answer("dependencies:additions", { status: "read", additions: [] });
@@ -392,14 +551,23 @@ describe("adding a workflow", () => {
       ["the packages", () => app.pressLast("Workflow")],
       ["one chosen", () => app.press("Triage")],
       ["refused", () => app.press("Add workflow")],
-      ["added", async () => {
-        servers.reply("dependencies:add", async () => ({ status: "committed", ...COMMIT }));
-        await app.press("Add workflow");
-      }],
-      ["deployed", async () => {
-        servers.answer("dependencies:additions", { status: "read", additions: [{ ...COMMIT, kind: "workflow", addedBy: "amber", addedAt: NOW, deployed: true }] });
-        await app.settle();
-      }],
+      [
+        "added",
+        async () => {
+          servers.reply("dependencies:add", async () => ({ status: "committed", ...COMMIT }));
+          await app.press("Add workflow");
+        },
+      ],
+      [
+        "deployed",
+        async () => {
+          servers.answer("dependencies:additions", {
+            status: "read",
+            additions: [{ ...COMMIT, kind: "workflow", addedBy: "amber", addedAt: NOW, deployed: true }],
+          });
+          await app.settle();
+        },
+      ],
       ["closed", () => app.press("Close")],
     ]);
   });
@@ -413,10 +581,16 @@ describe("adding a workflow", () => {
       ["the connector", () => app.press("Add task board connector")],
       ["its version read", nothing],
       ["installed", () => app.press("+ Install connector")],
-      ["starting", async () => {
-        servers.answer("dependencies:additions", { status: "read", additions: [{ ...COMMIT, package: "jive-connector-task-board-jira", kind: "connector", addedBy: "amber", addedAt: NOW, deployed: true }] });
-        await app.settle();
-      }],
+      [
+        "starting",
+        async () => {
+          servers.answer("dependencies:additions", {
+            status: "read",
+            additions: [{ ...COMMIT, package: "jive-connector-task-board-jira", kind: "connector", addedBy: "amber", addedAt: NOW, deployed: true }],
+          });
+          await app.settle();
+        },
+      ],
       ["back", () => app.press("Back to Triage")],
     ]);
   });

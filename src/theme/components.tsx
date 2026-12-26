@@ -39,7 +39,13 @@ export const TrustedLabel = styled(Text, { color: "trusted-color", fontSize: 14,
 
 /** Text on a box far from the page in lightness, unlike the plain trusted label in shape as well as colour. */
 export const NotTrustedLabel = styled(Text, {
-  self: "flex-start", bg: "not-trusted-background", rounded: RADIUS_SMALL, color: "not-trusted-color", fontSize: 14, fontWeight: WEIGHT_STRONG, px: "1-5",
+  self: "flex-start",
+  bg: "not-trusted-background",
+  rounded: RADIUS_SMALL,
+  color: "not-trusted-color",
+  fontSize: 14,
+  fontWeight: WEIGHT_STRONG,
+  px: "1-5",
 });
 
 /** One machine or organization: an outlined card, its rows left-aligned. */
@@ -55,21 +61,23 @@ const isOn = Option.contains(true);
 export const TextField = (props: InputProps) => {
   const reveal = useReveal();
   return (
-  <Input
-    onFocus={() => { setTimeout(reveal, REVEAL_AFTER_MS); }}
-    borderColor="border-color"
-    {...OUTLINE}
-    rounded={RADIUS_CONTROL}
-    fontFamily={FAMILY}
-    fontWeight={WEIGHT_TEXT}
-    color={isOn(Option.fromNullishOr(props.disabled)) ? "disabled-color" : "color"}
-    bg="background"
-    placeholderTextColor="placeholder-color"
-    fontSize={16}
-    px="3"
-    py="2"
-    {...props}
-  />
+    <Input
+      onFocus={() => {
+        setTimeout(reveal, REVEAL_AFTER_MS);
+      }}
+      borderColor="border-color"
+      {...OUTLINE}
+      rounded={RADIUS_CONTROL}
+      fontFamily={FAMILY}
+      fontWeight={WEIGHT_TEXT}
+      color={isOn(Option.fromNullishOr(props.disabled)) ? "disabled-color" : "color"}
+      bg="background"
+      placeholderTextColor="placeholder-color"
+      fontSize={16}
+      px="3"
+      py="2"
+      {...props}
+    />
   );
 };
 
@@ -110,7 +118,9 @@ function SizedButton({ size, props }: { readonly size: ActionSize; readonly prop
       px={px}
       py={py}
     >
-      <Text color={primary ? "primary-color" : "color"} fontSize={fontSize} fontWeight={primary ? WEIGHT_STRONG : WEIGHT_TEXT} text="center">{children}</Text>
+      <Text color={primary ? "primary-color" : "color"} fontSize={fontSize} fontWeight={primary ? WEIGHT_STRONG : WEIGHT_TEXT} text="center">
+        {children}
+      </Text>
     </Button>
   );
 }

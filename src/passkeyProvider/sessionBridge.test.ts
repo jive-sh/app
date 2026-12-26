@@ -3,7 +3,6 @@ import { convexUrl } from "@jive-sh/server-client";
 import { Option } from "effect";
 import { resetPhone } from "../testDoubles/phone";
 
-
 const { forgetCachesIfSignedOut, endSession, rememberSession } = await import("../sessionState");
 const { passkeyProviderBridge } = await import("./index");
 const { passkeyProviderBridge: webPasskeyProviderBridge } = await import("./index.web");

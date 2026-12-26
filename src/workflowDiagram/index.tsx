@@ -26,7 +26,8 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
   const android = Platform.OS === "android";
   const commentCounts = useMemo(() => Object.fromEntries(props.commentCounts), [props.commentCounts]);
   const maybeServer = Option.flatMap(props.maybeOrganization, (organization) =>
-    Option.map(Option.fromUndefinedOr(organization.convexServer), ({ url }) => ({ organization: organization.name, url })));
+    Option.map(Option.fromUndefinedOr(organization.convexServer), ({ url }) => ({ organization: organization.name, url })),
+  );
   /** Expo puts the webview's functions only into a ref object that is still empty. It ignores a callback. */
   const [diagram] = useState(() => createRef<DOMImperativeFactory>());
   /** Calls a function of the diagram's webview, which may not be there yet. */
@@ -35,7 +36,8 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
     if (Option.isSome(maybeCall)) maybeCall.value(...args);
   };
   const { frame, maybeViewport, setFullscreen, maybeExpandedHeight } = useFullscreenFrame({
-    address: props.address, start: props.startFullscreen,
+    address: props.address,
+    start: props.startFullscreen,
     onBack: () => Option.match(props.maybePanel, { onNone: () => callDiagram("dismiss"), onSome: ({ close }) => close() }),
   });
   const receive = usePanRelay({
@@ -43,8 +45,15 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
     send: ({ dx, dy }) => callDiagram("pan", dx, dy),
   });
   const data = Schema.encodeSync(WebviewProps)({
-    workflow: props.workflow, source: props.source, maybeCompare: props.maybeCompare, commentCounts, dark: props.dark,
-    colors: { background: palette.background, text: palette.color }, maybeServer, startFullscreen: props.startFullscreen, maybeExpandedHeight,
+    workflow: props.workflow,
+    source: props.source,
+    maybeCompare: props.maybeCompare,
+    commentCounts,
+    dark: props.dark,
+    colors: { background: palette.background, text: palette.color },
+    maybeServer,
+    startFullscreen: props.startFullscreen,
+    maybeExpandedHeight,
     isPanShared: Option.isSome(props.maybePanGroup),
   });
   /** The part of the diagram that shows on the screen, in the webview's own pixels. None while nothing is laid out. */
@@ -61,23 +70,36 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
   // Expo's nested WebView takes every touch that starts inside it. Leave the page a strip for vertical swipes.
   return (
     <View ref={frame.attach} style={Option.match(maybeExpandedHeight, { onNone: () => ({ paddingHorizontal: 16 }), onSome: (height) => ({ height }) })}>
-      <WorkflowDiagramDom ref={diagram} {...data}
+      <WorkflowDiagramDom
+        ref={diagram}
+        {...data}
         onFullscreenChange={async (open) => setFullscreen(open ? Option.some({ frame, address: props.address }) : Option.none())}
         getVisibleRange={(viewportHeight) => Promise.resolve(viewportHeight).then(getVisibleRange).then(Option.getOrNull)}
         onPan={async (delta) => receive(delta)}
         getAccessToken={() => Option.match(maybeServer, { onNone: async () => AccessTokenAnswer.Unreachable(), onSome: accessTokenFor })}
         onElement={async (tapped) => props.onElement(tapped)}
-        onOpenSubWorkflow={async (step) => { if (Option.isSome(props.maybeOnOpenSubWorkflow)) props.maybeOnOpenSubWorkflow.value(step); }}
+        onOpenSubWorkflow={async (step) => {
+          if (Option.isSome(props.maybeOnOpenSubWorkflow)) props.maybeOnOpenSubWorkflow.value(step);
+        }}
         dom={{
           // Expo exposes the initial props to the Android document before its bundle starts.
-          useExpoDOMWebView: android, matchContents: true, nestedScrollEnabled: true, scrollEnabled: false,
+          useExpoDOMWebView: android,
+          matchContents: true,
+          nestedScrollEnabled: true,
+          scrollEnabled: false,
           // Expo applies containerStyle after its content measurement. A full-screen dialog has no body height of its own.
           ...Option.match(maybeExpandedHeight, {
             onSome: (expandedHeight) => ({ containerStyle: { width: "100%", height: expandedHeight, maxHeight: expandedHeight } as const }),
-            onNone: () => android ? { containerStyle: { width: "100%", minHeight: Math.round(height / 2) } as const } : {},
+            onNone: () => (android ? { containerStyle: { width: "100%", minHeight: Math.round(height / 2) } as const } : {}),
           }),
-        }} />
-      {Option.isSome(maybeExpandedHeight) && <>{props.path}{drawSome(props.maybePanel, ({ content }) => content)}</>}
+        }}
+      />
+      {Option.isSome(maybeExpandedHeight) && (
+        <>
+          {props.path}
+          {drawSome(props.maybePanel, ({ content }) => content)}
+        </>
+      )}
     </View>
   );
 }

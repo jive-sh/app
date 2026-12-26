@@ -30,9 +30,15 @@ const refusals = [
   { says: "That passkey is already registered. Sign in instead.", label: "Already registered" },
   { says: "The passkey sign-in could not be verified: Unexpected origin", label: "Passkey not verified" },
   { says: "The passkey could not be verified", label: "Passkey not verified" },
-  { says: "The passkey came from an Android app, and https://jive.sh/.well-known/assetlinks.json could not be read to check it.", label: "Passkey not verified" },
+  {
+    says: "The passkey came from an Android app, and https://jive.sh/.well-known/assetlinks.json could not be read to check it.",
+    label: "Passkey not verified",
+  },
   { says: "Use a passkey this account already has.", label: "Needs this account's passkey" },
-  { says: "Adding a passkey takes one this account already has. On a computer that has one, show a new code with Add a phone, and scan it.", label: "Needs this account's passkey" },
+  {
+    says: "Adding a passkey takes one this account already has. On a computer that has one, show a new code with Add a phone, and scan it.",
+    label: "Needs this account's passkey",
+  },
   { says: "This is the account's only passkey. Add another before removing it.", label: "Only passkey" },
   { says: "Removing a passkey takes another of this account's passkeys.", label: "Needs another passkey" },
   { says: "That device is not one of this account's devices.", label: "Unknown device" },
@@ -50,8 +56,11 @@ const refusals = [
   { says: "An organization name is 3 to 64 lowercase letters, digits and inner hyphens.", label: "3–64 lowercase letters, digits, hyphens" },
   { says: "A self-hosted Convex server's address is an http or https URL.", label: "Invalid address" },
   { says: "An organization named jive-sh already exists.", label: "Name taken" },
-  { says: "Jive's Convex team already has a project \"jive-sh\"; choose another name.", label: "Name taken" },
-  { says: "The project \"jive-sh\" was created in Jive's Convex team, but its production deployment was not. A person must remove the project before the name can be used.", label: "Server not created" },
+  { says: 'Jive\'s Convex team already has a project "jive-sh"; choose another name.', label: "Name taken" },
+  {
+    says: 'The project "jive-sh" was created in Jive\'s Convex team, but its production deployment was not. A person must remove the project before the name can be used.',
+    label: "Server not created",
+  },
   { says: "This account doesn't own this organization.", label: "Owners only" },
   { says: "Only an owner of this organization may change its users.", label: "Owners only" },
   { says: "This organization is unavailable to this account.", label: "Not found" },
@@ -71,15 +80,15 @@ test.each(refusals)("the server's refusal reads $label", ({ says, label }) => {
   expect(getProblemLabel(new ConvexError(says))).toEqual(Option.some(label));
 });
 
-test.each([
-  "The session token opens no live session. Sign in again.",
-  "Sign in again: this session has expired or was signed out.",
-])("an ended session has no error label", (reason) => {
-  const refusal = new ConvexError(reason);
-  expect(isSessionEnded(refusal)).toBe(true);
-  expect(isSessionEnded(new Error(reason))).toBe(false);
-  expect(getProblemLabel(refusal)).toEqual(Option.none());
-});
+test.each(["The session token opens no live session. Sign in again.", "Sign in again: this session has expired or was signed out."])(
+  "an ended session has no error label",
+  (reason) => {
+    const refusal = new ConvexError(reason);
+    expect(isSessionEnded(refusal)).toBe(true);
+    expect(isSessionEnded(new Error(reason))).toBe(false);
+    expect(getProblemLabel(refusal)).toEqual(Option.none());
+  },
+);
 
 test.each([
   { name: "a refusal of the app's own", cause: new Problem("Notifications off"), label: "Notifications off" },
@@ -93,7 +102,11 @@ test.each([
 });
 
 test("a passkey already on this device, as a browser and as Android say it", () => {
-  expect([named("InvalidStateError"), new Error("DomError: InvalidStateError - One of the excluded credentials exists"), new Error("UserCancelled")].map(isAlreadyHere)).toEqual([true, true, false]);
+  expect(
+    [named("InvalidStateError"), new Error("DomError: InvalidStateError - One of the excluded credentials exists"), new Error("UserCancelled")].map(
+      isAlreadyHere,
+    ),
+  ).toEqual([true, true, false]);
 });
 
 test("no label is a sentence", () => {

@@ -30,17 +30,30 @@ export function SignInRequestDetails({ request }: { readonly request: SignInRequ
   const programs = programTexts(request.callers.map((caller) => caller.programs));
   return (
     <YStack self="stretch" gap="2" maxW={360}>
-      <DetailRow label="jive version"><MaybeValue maybeText={Option.fromUndefinedOr(request.jiveVersion)} /></DetailRow>
+      <DetailRow label="jive version">
+        <MaybeValue maybeText={Option.fromUndefinedOr(request.jiveVersion)} />
+      </DetailRow>
       <DetailRow label="device">
         {isUnidentified ? <NotTrustedLabel>⚠ unknown</NotTrustedLabel> : <MaybeValue maybeText={Option.map(maybeMachine, machineText)} />}
       </DetailRow>
       <DetailRow label="trust">
-        {isUnidentified || Option.exists(maybeMachine, ({ trusted }) => !trusted) ? <NotTrustedLabel>⚠ Not trusted</NotTrustedLabel>
-          : Option.isNone(maybeMachine) ? <Value>{UNKNOWN}</Value> : <TrustedLabel>✓ Trusted</TrustedLabel>}
+        {isUnidentified || Option.exists(maybeMachine, ({ trusted }) => !trusted) ? (
+          <NotTrustedLabel>⚠ Not trusted</NotTrustedLabel>
+        ) : Option.isNone(maybeMachine) ? (
+          <Value>{UNKNOWN}</Value>
+        ) : (
+          <TrustedLabel>✓ Trusted</TrustedLabel>
+        )}
       </DetailRow>
-      <DetailRow label="location (unverified)"><MaybeValue maybeText={Option.flatMap(Option.fromUndefinedOr(request.location), getPlaceName)} /></DetailRow>
-      <DetailRow label="IP address (unverified)"><MaybeValue maybeText={Option.fromUndefinedOr(request.ipAddress)} /></DetailRow>
-      <DetailRow label="time"><Value>{momentText(request.requestedAt)}</Value></DetailRow>
+      <DetailRow label="location (unverified)">
+        <MaybeValue maybeText={Option.flatMap(Option.fromUndefinedOr(request.location), getPlaceName)} />
+      </DetailRow>
+      <DetailRow label="IP address (unverified)">
+        <MaybeValue maybeText={Option.fromUndefinedOr(request.ipAddress)} />
+      </DetailRow>
+      <DetailRow label="time">
+        <Value>{momentText(request.requestedAt)}</Value>
+      </DetailRow>
       <DetailRow label="asked by">
         {programs.length === 0 ? <Value>{UNKNOWN}</Value> : programs.map((chain, index) => <Value key={index}>{chain}</Value>)}
       </DetailRow>
@@ -54,8 +67,12 @@ const MaybeValue = ({ maybeText }: { readonly maybeText: Option.Option<string> }
 export function DetailRow({ label, children }: { readonly label: string; readonly children: Content }) {
   return (
     <XStack role="group" aria-label={label} gap="3">
-      <Text color="muted-color" fontSize={14} w={152}>{label}</Text>
-      <YStack flex={1} gap="0-5">{children}</YStack>
+      <Text color="muted-color" fontSize={14} w={152}>
+        {label}
+      </Text>
+      <YStack flex={1} gap="0-5">
+        {children}
+      </YStack>
     </XStack>
   );
 }

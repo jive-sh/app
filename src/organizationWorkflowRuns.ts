@@ -14,10 +14,17 @@ import { newestRuns, RECENT_RUNS, StepRun, type RecentRun, type StepRunStats } f
 
 const StepRunsPage = Schema.Struct({ page: Schema.Array(StepRun) });
 /** Null asks for the first page. */
-const PaginationOptions = pipe(Schema.Struct({ numItems: Schema.Number, maybeCursor: Schema.OptionFromNullOr(Schema.String) }), Schema.encodeKeys({ maybeCursor: "cursor" }));
+const PaginationOptions = pipe(
+  Schema.Struct({ numItems: Schema.Number, maybeCursor: Schema.OptionFromNullOr(Schema.String) }),
+  Schema.encodeKeys({ maybeCursor: "cursor" }),
+);
 const paginationOpts = Schema.encodeSync(PaginationOptions)({ numItems: RECENT_RUNS, maybeCursor: Option.none() });
 
-const stepRuns = makeFunctionReference<"query", { workflow: string; step: string; paginationOpts: typeof PaginationOptions.Encoded }, typeof StepRunsPage.Encoded>(WORKFLOW_VIEW_QUERIES.stepRuns);
+const stepRuns = makeFunctionReference<
+  "query",
+  { workflow: string; step: string; paginationOpts: typeof PaginationOptions.Encoded },
+  typeof StepRunsPage.Encoded
+>(WORKFLOW_VIEW_QUERIES.stepRuns);
 const stepStats = makeFunctionReference<"query", { workflow: string; step: string; since: number }, StepRunStats>(WORKFLOW_VIEW_QUERIES.stepStats);
 
 type Org = Pick<Organization, "name" | "convexServer">;
@@ -32,18 +39,31 @@ interface WorkflowSteps {
  * One query per step, followed live, answered once every step has an answer. It is loading while the steps aren't known.
  * A step's error is the read's error.
  */
-function usePerStep<Query extends FunctionReference<"query">, Answer>(organization: Org, { maybeSteps, query, argsOf, decode }: {
-  readonly maybeSteps: Option.Option<ReadonlyArray<string>>;
-  readonly query: Query;
-  readonly argsOf: (step: string) => FunctionArgs<Query>;
-  readonly decode: (answer: FunctionReturnType<Query>) => Result.Result<Answer, Error>;
-}): StepReads<Answer> {
+function usePerStep<Query extends FunctionReference<"query">, Answer>(
+  organization: Org,
+  {
+    maybeSteps,
+    query,
+    argsOf,
+    decode,
+  }: {
+    readonly maybeSteps: Option.Option<ReadonlyArray<string>>;
+    readonly query: Query;
+    readonly argsOf: (step: string) => FunctionArgs<Query>;
+    readonly decode: (answer: FunctionReturnType<Query>) => Result.Result<Answer, Error>;
+  },
+): StepReads<Answer> {
   const steps = useSameList(Option.getOrElse(maybeSteps, () => []));
   const isKnown = Option.isSome(maybeSteps);
-  const reads = useOrganizationQueries(organization, { calls: steps.map((step) => ({ query, args: argsOf(step), cache: true })), unavailable: WORKFLOWS_UNAVAILABLE });
-  return useMemo((): StepReads<Answer> => isKnown
-    ? allOf(Arr.zip(steps, reads).map(([step, read]) => mapRead(decodeRead(read, decode), (answer) => ({ step, answer }))))
-    : LiveRead.Loading(), [reads, steps, isKnown, decode]);
+  const reads = useOrganizationQueries(organization, {
+    calls: steps.map((step) => ({ query, args: argsOf(step), cache: true })),
+    unavailable: WORKFLOWS_UNAVAILABLE,
+  });
+  return useMemo(
+    (): StepReads<Answer> =>
+      isKnown ? allOf(Arr.zip(steps, reads).map(([step, read]) => mapRead(decodeRead(read, decode), (answer) => ({ step, answer })))) : LiveRead.Loading(),
+    [reads, steps, isKnown, decode],
+  );
 }
 
 const readRuns = Schema.decodeUnknownResult(StepRunsPage);

@@ -2,12 +2,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const {
-  withDangerousMod,
-  withEntitlementsPlist,
-  withInfoPlist,
-  withXcodeProject,
-} = require("@expo/config-plugins");
+const { withDangerousMod, withEntitlementsPlist, withInfoPlist, withXcodeProject } = require("@expo/config-plugins");
 const { default: plist } = require("@expo/plist");
 const { IOS_EXTENSION_SWIFT_FILES } = require("./constants");
 
@@ -244,22 +239,12 @@ function configureXcodeProject(xcodeProject, options, sourceFiles = IOS_EXTENSIO
   const mainGroupKey = xcodeProject.getFirstProject().firstProject.mainGroup;
   xcodeProject.addToPbxGroup(extGroup.uuid, mainGroupKey);
 
-  const target = xcodeProject.addTarget(
-    options.extensionName,
-    "app_extension",
-    options.extensionName,
-    options.extensionBundleIdentifier,
-  );
+  const target = xcodeProject.addTarget(options.extensionName, "app_extension", options.extensionName, options.extensionBundleIdentifier);
 
   const sourcePaths = sourceFiles.map((file) => `${options.extensionName}/${file}`);
   xcodeProject.addBuildPhase(sourcePaths, "PBXSourcesBuildPhase", "Sources", target.uuid);
   xcodeProject.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
-  xcodeProject.addBuildPhase(
-    ["AuthenticationServices.framework"],
-    "PBXFrameworksBuildPhase",
-    "Frameworks",
-    target.uuid,
-  );
+  xcodeProject.addBuildPhase(["AuthenticationServices.framework"], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
 
   configureExtensionBuildSettings(xcodeProject, target, options);
   return xcodeProject;

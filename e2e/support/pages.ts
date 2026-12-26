@@ -10,9 +10,15 @@ import { createMachineKey, openMachineSignInRequest } from "./machine";
 
 /** Every metric Convex names, each with a figure as long as one gets. */
 const EVERY_METRIC = [
-  { metric: "functionCalls", unit: "calls", currentMonth: 123_456_789 }, { metric: "databaseIoGb", unit: "GB", currentMonth: 12345.678 }, { metric: "dataEgressGb", unit: "GB", currentMonth: 0.00001 },
-  { metric: "searchQueryGb", unit: "Query-GB", currentMonth: 12345.678 }, { metric: "queryMutationComputeGbHours", unit: "GB-hours", currentMonth: 12345.678 }, { metric: "actionComputeConvexGbHours", unit: "GB-hours", currentMonth: 12345.678 },
-  { metric: "actionComputeNodeJsGbHours", unit: "GB-hours", currentMonth: 0 }, { metric: "actionComputeCpuGbHours", unit: "GB-hours", currentMonth: 1 }, { metric: "aiGatewayCostDollars", unit: "dollars", currentMonth: 12345.678 },
+  { metric: "functionCalls", unit: "calls", currentMonth: 123_456_789 },
+  { metric: "databaseIoGb", unit: "GB", currentMonth: 12345.678 },
+  { metric: "dataEgressGb", unit: "GB", currentMonth: 0.00001 },
+  { metric: "searchQueryGb", unit: "Query-GB", currentMonth: 12345.678 },
+  { metric: "queryMutationComputeGbHours", unit: "GB-hours", currentMonth: 12345.678 },
+  { metric: "actionComputeConvexGbHours", unit: "GB-hours", currentMonth: 12345.678 },
+  { metric: "actionComputeNodeJsGbHours", unit: "GB-hours", currentMonth: 0 },
+  { metric: "actionComputeCpuGbHours", unit: "GB-hours", currentMonth: 1 },
+  { metric: "aiGatewayCostDollars", unit: "dollars", currentMonth: 12345.678 },
 ];
 
 const SESSION_TOKEN_KEY = "jive.session.token";
@@ -45,7 +51,8 @@ export const walkPages = Effect.fn(function* <R>(input: {
   const shows = (text: string) => inBrowser(`show ${text}`, () => page.getByText(text, { exact: false }).first().waitFor());
   const token = () => inBrowser("read the session", async () => Option.getOrThrow(await getStored(page, SESSION_TOKEN_KEY)));
   const signOut = inBrowser("forget the session", () => page.evaluate((key) => sessionStorage.removeItem(key), SESSION_TOKEN_KEY));
-  const become = (session: string) => inBrowser("change the session", () => page.evaluate(({ key, value }) => sessionStorage.setItem(key, value), { key: SESSION_TOKEN_KEY, value: session }));
+  const become = (session: string) =>
+    inBrowser("change the session", () => page.evaluate(({ key, value }) => sessionStorage.setItem(key, value), { key: SESSION_TOKEN_KEY, value: session }));
   const settle = Effect.sleep("1500 millis");
 
   yield* goto("/");
@@ -68,7 +75,8 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* inBrowser("show this device", () => page.getByRole("group", { name: "This device", exact: true }).waitFor());
   const session = yield* token();
   const key = yield* createMachineKey();
-  const machineRequest = () => openMachineSignInRequest({ siteUrl: input.siteUrl, key, osName: "Layout MacBook Pro", previousSessionToken: session, executableNames: PROGRAMS });
+  const machineRequest = () =>
+    openMachineSignInRequest({ siteUrl: input.siteUrl, key, osName: "Layout MacBook Pro", previousSessionToken: session, executableNames: PROGRAMS });
   const openRequest = Effect.fn(function* (request: { readonly loginUrl: string }) {
     const url = new URL(request.loginUrl);
     yield* goto(url.pathname + url.search);
@@ -106,13 +114,30 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* goto("/");
   yield* inBrowser("list the machine", () => page.getByRole("group", { name: "Device Layout MacBook Pro", exact: true }).waitFor());
   yield* settle;
-  const account = ["Account", "Organizations", "Sessions", "Keychain", "Preferences", "This device", "Log out", "Layout MacBook Pro", "✓ Trusted", "Add a phone", "Version"];
+  const account = [
+    "Account",
+    "Organizations",
+    "Sessions",
+    "Keychain",
+    "Preferences",
+    "This device",
+    "Log out",
+    "Layout MacBook Pro",
+    "✓ Trusted",
+    "Add a phone",
+    "Version",
+  ];
   yield* each({ name: "account, signed in", required: account });
   yield* inBrowser("rename the machine", () => button("Rename Layout MacBook Pro").click());
   yield* each({ name: "account, renaming a machine", required: [...account, "Name for Layout MacBook Pro", "Save", "Cancel"] });
   yield* inBrowser("stop renaming", () => button("Cancel").click());
   yield* inBrowser("open its history", () => button("History of Layout MacBook Pro").click());
-  yield* inBrowser("show its history", () => page.getByText(/^✓ Approved/).first().waitFor());
+  yield* inBrowser("show its history", () =>
+    page
+      .getByText(/^✓ Approved/)
+      .first()
+      .waitFor(),
+  );
   yield* each({ name: "account, a history open", required: [...account, "Hide history of Layout MacBook Pro"] });
   yield* inBrowser("hide it", () => button("Hide history of Layout MacBook Pro").click());
   yield* inBrowser("add a phone", () => button("Add a phone").click());
@@ -124,7 +149,21 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* inBrowser("start renaming a passkey", () => button("Rename Passkey").click());
   yield* each({ name: "keychain, renaming a passkey", required: ["Name for Passkey", "Save", "Cancel", "Add a passkey", "Version"] });
   yield* goto("/preferences");
-  const preferences = ["Account", "Organizations", "Sessions", "Keychain", "Preferences", "Tab style", "Flat", "Boxed", "Appearance", "System", "Light", "Dark", "Version"];
+  const preferences = [
+    "Account",
+    "Organizations",
+    "Sessions",
+    "Keychain",
+    "Preferences",
+    "Tab style",
+    "Flat",
+    "Boxed",
+    "Appearance",
+    "System",
+    "Light",
+    "Dark",
+    "Version",
+  ];
   yield* inBrowser("show the preferences", () => page.getByRole("radio", { name: "Boxed", exact: true }).waitFor());
   yield* each({ name: "preferences", required: preferences });
   yield* inBrowser("choose Boxed", () => page.getByRole("radio", { name: "Boxed", exact: true }).click());
@@ -144,7 +183,11 @@ export const walkPages = Effect.fn(function* <R>(input: {
   const run = crypto.randomUUID().slice(0, 8);
   const { username } = yield* Effect.promise(async () => Option.getOrThrow(Option.fromNullOr(await server.query(api.accounts.me, { sessionToken: signedIn }))));
   const names = { plain: `l-plain-${run}`, managed: `l-managed-${run}`, hosted: `l-hosted-${run}` };
-  yield* seedOrganization({ username, organizationName: names.plain, repository: { repositoryId: `${Date.now()}`, repositoryOwnerId: "920000", owner: "e2e-owner", name: "e2e-repository" } });
+  yield* seedOrganization({
+    username,
+    organizationName: names.plain,
+    repository: { repositoryId: `${Date.now()}`, repositoryOwnerId: "920000", owner: "e2e-owner", name: "e2e-repository" },
+  });
   const billingFixture = { status: "measured", seedStatus: "complete", metrics: EVERY_METRIC } as const;
   const billingUrl = yield* serveBillingFixture(billingFixture);
   yield* seedOrganizationWithServer({ username, name: names.managed, convexServer: { hosting: "managed", url: billingUrl, team: 4242 } });
@@ -162,7 +205,10 @@ export const walkPages = Effect.fn(function* <R>(input: {
     yield* goto(`/organizations?name=${name}`);
     yield* inBrowser("show the organization", () => page.getByRole("group", { name: `Organization ${name}`, exact: true }).waitFor());
     yield* settle;
-    yield* each({ name: `organization ${name.slice(0, -9)}`, required: ["Connectors", "Billing", ...(name === names.plain ? ["Connectors unavailable"] : [])] });
+    yield* each({
+      name: `organization ${name.slice(0, -9)}`,
+      required: ["Connectors", "Billing", ...(name === names.plain ? ["Connectors unavailable"] : [])],
+    });
     yield* goto(`/organizations?name=${name}&tab=billing`);
     yield* inBrowser("show the billing", () => page.getByRole("group", { name: "Hosting", exact: true }).waitFor());
     if (name === names.managed) {

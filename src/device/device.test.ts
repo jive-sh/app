@@ -76,7 +76,6 @@ describe.each([
   });
 });
 
-
 describe("a browser that blocks storage", () => {
   test("is signed out, and nothing it does fails", async () => {
     tab.stored.set(TOKEN_KEY, "first");

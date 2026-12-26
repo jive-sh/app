@@ -14,9 +14,15 @@ const keyOf = (kind: CrashReport["kind"]) => `jive.crash.${kind}`;
 const lastExpoReport = "jive.crash.lastExpoReport";
 const lastExpoScriptReport = "jive.crash.lastExpoScriptReport";
 const MAX_AGE_MS = 7 * 24 * 60 * 60_000;
-const record = makeFunctionReference<"mutation", {
-  sessionToken: string; deviceSecret: string; report: typeof CrashReport.Encoded;
-}, boolean>("appCrashReports:record");
+const record = makeFunctionReference<
+  "mutation",
+  {
+    sessionToken: string;
+    deviceSecret: string;
+    report: typeof CrashReport.Encoded;
+  },
+  boolean
+>("appCrashReports:record");
 const ignore = () => {};
 
 const KeptReport = Schema.fromJsonString(CrashReport);
@@ -31,7 +37,10 @@ function queue(kind: CrashReport["kind"], cause: unknown, componentStack = ""): 
     const maybeStack = cause instanceof Error ? Option.fromUndefinedOr(cause.stack) : Option.none();
     const stack = scriptFrames(Option.getOrElse(maybeStack, () => ""));
     keep({
-      kind, at: Date.now(), maybeRelease: Option.some(release), runtime,
+      kind,
+      at: Date.now(),
+      maybeRelease: Option.some(release),
+      runtime,
       maybeUpdateId: update.kind === "update" ? Option.some(update.updateId) : Option.none(),
       stack: [...stack.slice(0, 8), ...scriptFrames(componentStack).slice(0, 4)],
     });
@@ -58,7 +67,11 @@ export function flushCrashReports(sessionToken: string, deviceSecret: string): v
 function flush(): Promise<void> {
   if (Option.isNone(maybePhone)) return Promise.resolve();
   if (Option.isSome(maybeFlushing)) return maybeFlushing.value;
-  const flushing = sendReports(maybePhone.value).catch(ignore).finally(() => { maybeFlushing = Option.none(); });
+  const flushing = sendReports(maybePhone.value)
+    .catch(ignore)
+    .finally(() => {
+      maybeFlushing = Option.none();
+    });
   maybeFlushing = Option.some(flushing);
   return flushing;
 }
@@ -71,8 +84,9 @@ async function sendReports({ sessionToken, deviceSecret }: CheckedInPhone): Prom
     const queued = maybeQueued.value;
     const report = Schema.decodeUnknownSync(KeptReport)(queued);
     const expired = report.at < Date.now() - MAX_AGE_MS;
-    if (!await sessionIsCurrent(sessionToken)) return;
-    if (!expired && !await server.mutation(record, { sessionToken, deviceSecret, report: Schema.encodeSync(CrashReport)(report) }, { skipQueue: true })) return;
+    if (!(await sessionIsCurrent(sessionToken))) return;
+    if (!expired && !(await server.mutation(record, { sessionToken, deviceSecret, report: Schema.encodeSync(CrashReport)(report) }, { skipQueue: true })))
+      return;
     // A new failure might have replaced this slot while the report was in flight.
     if (Option.contains(getStored(key), queued)) SecureStore.setItem(key, "");
   }
@@ -84,8 +98,10 @@ interface ErrorUtils {
   setGlobalHandler(handler: ErrorHandler): void;
 }
 const isErrorUtils = (value: unknown): value is ErrorUtils =>
-  Predicate.hasProperty(value, "getGlobalHandler") && Predicate.isFunction(value.getGlobalHandler)
-  && Predicate.hasProperty(value, "setGlobalHandler") && Predicate.isFunction(value.setGlobalHandler);
+  Predicate.hasProperty(value, "getGlobalHandler") &&
+  Predicate.isFunction(value.getGlobalHandler) &&
+  Predicate.hasProperty(value, "setGlobalHandler") &&
+  Predicate.isFunction(value.setGlobalHandler);
 /** React Native's own, which only the app has. */
 const maybeErrorUtils = Option.liftPredicate(isErrorUtils)(Reflect.get(globalThis, "ErrorUtils"));
 
@@ -99,7 +115,8 @@ async function queueExpoRecovery(): Promise<void> {
   const lastScript = getLastAt(lastExpoScriptReport);
   const entries = await Updates.readLogEntriesAsync(MAX_AGE_MS);
   const maybeFailure = pipe(
-    entries.filter(({ timestamp, message }) => timestamp > Math.min(last, lastScript) && message.startsWith("ErrorRecovery: exception encountered:"))
+    entries
+      .filter(({ timestamp, message }) => timestamp > Math.min(last, lastScript) && message.startsWith("ErrorRecovery: exception encountered:"))
       .sort((a, b) => b.timestamp - a.timestamp)
       .map((entry) => ({ entry, script: recoveryScriptFrames(entry.message) })),
     Arr.findFirst(({ entry, script }) => entry.timestamp > last || (script.length > 0 && entry.timestamp > lastScript)),
@@ -108,7 +125,10 @@ async function queueExpoRecovery(): Promise<void> {
   const { entry, script } = maybeFailure.value;
   const nativeStack = Option.getOrElse(Option.fromNullishOr(entry.stacktrace), () => []);
   keep({
-    kind: "expo-recovery", at: entry.timestamp, maybeRelease: Option.none(), runtime,
+    kind: "expo-recovery",
+    at: entry.timestamp,
+    maybeRelease: Option.none(),
+    runtime,
     maybeUpdateId: Option.fromNullishOr(entry.updateId),
     stack: [...script, ...recoverableNativeFrames(nativeStack)].slice(0, 12),
   });

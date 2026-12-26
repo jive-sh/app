@@ -47,20 +47,24 @@ export interface WorkflowFocus {
 export const CURRENT_VERSION = "current";
 
 /** A workflow as it is now, with nothing open in it. */
-export const currentWorkflow = (workflow: string): WorkflowFocus =>
-  ({ workflow, version: CURRENT_VERSION, subSteps: [], maybeElement: Option.none(), maybeComment: Option.none() });
+export const currentWorkflow = (workflow: string): WorkflowFocus => ({
+  workflow,
+  version: CURRENT_VERSION,
+  subSteps: [],
+  maybeElement: Option.none(),
+  maybeComment: Option.none(),
+});
 
 export type OrganizationsPlace =
   | { readonly page: "organizations" }
   | { readonly page: "organization"; readonly name: string; readonly tab: OrganizationTab; readonly maybeWorkflow: Option.Option<WorkflowFocus> }
   | { readonly page: "newOrganization" };
 
-export type CommunityPlace =
-  | { readonly page: "communityWorkflows" }
-  | { readonly page: "communityFeedback"; readonly section: FeedbackCategory };
+export type CommunityPlace = { readonly page: "communityWorkflows" } | { readonly page: "communityFeedback"; readonly section: FeedbackCategory };
 export type Place = AccountPlace | OrganizationsPlace | CommunityPlace;
 
-export const isAccountPlace = (place: Place): place is AccountPlace => place.page === "linkedDevices" || place.page === "keychain" || place.page === "preferences" || place.page === "profile";
+export const isAccountPlace = (place: Place): place is AccountPlace =>
+  place.page === "linkedDevices" || place.page === "keychain" || place.page === "preferences" || place.page === "profile";
 export const isCommunityPlace = (place: Place): place is CommunityPlace => place.page === "communityWorkflows" || place.page === "communityFeedback";
 
 const KEYCHAIN_PATH = "/keychain";
@@ -83,7 +87,11 @@ function queryValues({ query, key: wanted }: { readonly query: string; readonly 
 }
 
 /** The first value a query gives a key. An empty one counts as none. */
-const getQueryValue = (input: Parameters<typeof queryValues>[0]): Option.Option<string> => pipe(Arr.head(queryValues(input)), Option.filter((value) => value !== ""));
+const getQueryValue = (input: Parameters<typeof queryValues>[0]): Option.Option<string> =>
+  pipe(
+    Arr.head(queryValues(input)),
+    Option.filter((value) => value !== ""),
+  );
 
 /** The place an address names; any other path (`/`, `/login`) is Sessions. Parsed by hand, as `signInRequestLink/parse.ts` explains. */
 export function placeOfUrl(href: string): Place {
@@ -100,7 +108,10 @@ export function placeOfUrl(href: string): Place {
   const maybeName = getQueryValue({ query, key: "name" });
   if (Option.isNone(maybeName)) return { page: "organizations" };
   const maybeAsked = getQueryValue({ query, key: "tab" });
-  const tab = Option.getOrElse(Arr.findFirst(ORGANIZATION_TABS, (one) => Option.contains(maybeAsked, one)), () => FIRST_ORGANIZATION_TAB);
+  const tab = Option.getOrElse(
+    Arr.findFirst(ORGANIZATION_TABS, (one) => Option.contains(maybeAsked, one)),
+    () => FIRST_ORGANIZATION_TAB,
+  );
   const maybeElement = getQueryValue({ query, key: "element" });
   const maybeWorkflow = pipe(
     getQueryValue({ query, key: "workflow" }),
@@ -123,20 +134,35 @@ function workflowQuery({ workflow, version, subSteps, maybeElement, maybeComment
     ...(version === CURRENT_VERSION ? [] : [pair("version")(version)]),
     ...subSteps.map(pair("subworkflow")),
     ...Option.toArray(Option.map(maybeElement, pair("element"))),
-    ...Option.toArray(pipe(maybeElement, Option.flatMap(() => maybeComment), Option.map(pair("comment")))),
+    ...Option.toArray(
+      pipe(
+        maybeElement,
+        Option.flatMap(() => maybeComment),
+        Option.map(pair("comment")),
+      ),
+    ),
   ].join("");
 }
 
 export function pathOfPlace(place: Place): string {
   switch (place.page) {
-    case "linkedDevices": return "/";
-    case "keychain": return KEYCHAIN_PATH;
-    case "preferences": return PREFERENCES_PATH;
-    case "profile": return PROFILE_PATH;
-    case "communityWorkflows": return COMMUNITY_PATH;
-    case "communityFeedback": return place.section === defaultFeedbackCategory ? FEEDBACK_PATH : FEEDBACK_PATH + "/" + place.section;
-    case "organizations": return ORGANIZATIONS_PATH;
-    case "organization": return `${ORGANIZATIONS_PATH}?name=${encodeURIComponent(place.name)}${place.tab === FIRST_ORGANIZATION_TAB ? "" : `&tab=${place.tab}`}${Option.match(place.maybeWorkflow, { onNone: () => "", onSome: workflowQuery })}`;
-    case "newOrganization": return NEW_ORGANIZATION_PATH;
+    case "linkedDevices":
+      return "/";
+    case "keychain":
+      return KEYCHAIN_PATH;
+    case "preferences":
+      return PREFERENCES_PATH;
+    case "profile":
+      return PROFILE_PATH;
+    case "communityWorkflows":
+      return COMMUNITY_PATH;
+    case "communityFeedback":
+      return place.section === defaultFeedbackCategory ? FEEDBACK_PATH : FEEDBACK_PATH + "/" + place.section;
+    case "organizations":
+      return ORGANIZATIONS_PATH;
+    case "organization":
+      return `${ORGANIZATIONS_PATH}?name=${encodeURIComponent(place.name)}${place.tab === FIRST_ORGANIZATION_TAB ? "" : `&tab=${place.tab}`}${Option.match(place.maybeWorkflow, { onNone: () => "", onSome: workflowQuery })}`;
+    case "newOrganization":
+      return NEW_ORGANIZATION_PATH;
   }
 }

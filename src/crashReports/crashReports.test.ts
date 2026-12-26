@@ -13,17 +13,32 @@ const actual = await import("expo-updates");
 const logs = {
   entries: [
     { timestamp: RECOVERY_AT - 5_000, message: "Another message", stacktrace: ABSENT },
-    { timestamp: RECOVERY_AT, message: RECOVERY + ", stack:\nrender@1:429", updateId: "u-1", stacktrace: ["com.example.Module.run(Module.kt:81)", "private: text"] },
+    {
+      timestamp: RECOVERY_AT,
+      message: RECOVERY + ", stack:\nrender@1:429",
+      updateId: "u-1",
+      stacktrace: ["com.example.Module.run(Module.kt:81)", "private: text"],
+    },
   ],
 };
 await mock.module("expo-updates", () => ({ ...actual, readLogEntriesAsync: async () => logs.entries }));
 
 /** React Native's own handler of an exception nothing caught. */
-const uncaught = { shown: new Array<unknown>(), handle: (cause: unknown, isFatal: boolean) => { uncaught.shown.push([cause, isFatal]); } };
+const uncaught = {
+  shown: new Array<unknown>(),
+  handle: (cause: unknown, isFatal: boolean) => {
+    uncaught.shown.push([cause, isFatal]);
+  },
+};
 const handlers = { current: uncaught.handle };
 Object.assign(globalThis, {
   __DEV__: false,
-  ErrorUtils: { getGlobalHandler: () => handlers.current, setGlobalHandler: (handler: typeof uncaught.handle) => { handlers.current = handler; } },
+  ErrorUtils: {
+    getGlobalHandler: () => handlers.current,
+    setGlobalHandler: (handler: typeof uncaught.handle) => {
+      handlers.current = handler;
+    },
+  },
 });
 afterAll(() => {
   Object.assign(globalThis, { __DEV__: true });

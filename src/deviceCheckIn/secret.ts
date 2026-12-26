@@ -15,10 +15,12 @@ export function secretOfBytes(bytes: ReadonlyArray<number>): string {
  * and the variant), so they are left out, and three UUIDs hold 90 random digits, more than the 64 needed.
  */
 export function bytesOfUuids(randomUuid: () => string): ReadonlyArray<number> {
-  const digits = [randomUuid(), randomUuid(), randomUuid()].map((uuid) => {
-    const hex = uuid.replaceAll("-", "").toLowerCase();
-    if (!/^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/.test(hex)) throw new Error("that is not a random UUID");
-    return hex.slice(0, 12) + hex.slice(13, 16) + hex.slice(17);
-  }).join("");
+  const digits = [randomUuid(), randomUuid(), randomUuid()]
+    .map((uuid) => {
+      const hex = uuid.replaceAll("-", "").toLowerCase();
+      if (!/^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/.test(hex)) throw new Error("that is not a random UUID");
+      return hex.slice(0, 12) + hex.slice(13, 16) + hex.slice(17);
+    })
+    .join("");
   return Array.from({ length: 32 }, (_, index) => Number.parseInt(digits.slice(index * 2, index * 2 + 2), 16));
 }

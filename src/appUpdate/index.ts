@@ -72,11 +72,12 @@ export function useAppUpdate(palette: Palette): UpdateStatus {
     const updater = createUpdater({ source: source(() => drawn.palette), holds, onStatus });
     let maybeInBackground = Option.some(holds.take());
     const settling = createTimer();
-    const cameToFront = () => settling.start(() => {
-      if (Option.isSome(maybeInBackground)) maybeInBackground.value.release();
-      maybeInBackground = Option.none();
-      updater.run();
-    }, SETTLE_MS);
+    const cameToFront = () =>
+      settling.start(() => {
+        if (Option.isSome(maybeInBackground)) maybeInBackground.value.release();
+        maybeInBackground = Option.none();
+        updater.run();
+      }, SETTLE_MS);
     if (isAppActive()) cameToFront();
     const listening = AppState.addEventListener("change", (state) => {
       if (state === "active") return cameToFront();

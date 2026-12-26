@@ -11,7 +11,11 @@ import { XStack } from "../theme/tamagui";
 
 const heading = "Workflow admission";
 
-export function OrganizationWorkflowPause({ organization, canManage, read }: {
+export function OrganizationWorkflowPause({
+  organization,
+  canManage,
+  read,
+}: {
   readonly organization: Organization;
   readonly canManage: boolean;
   readonly read: LiveRead<boolean>;
@@ -35,22 +39,35 @@ export function OrganizationWorkflowPause({ organization, canManage, read }: {
   };
 
   if (read._tag === "Loading") return <></>;
-  if (read._tag === "Failed") return <Row role="group" aria-label={heading}>
-    <RowName>{heading}</RowName>
-    <Dim>Workflow admission unavailable</Dim>
-  </Row>;
+  if (read._tag === "Failed")
+    return (
+      <Row role="group" aria-label={heading}>
+        <RowName>{heading}</RowName>
+        <Dim>Workflow admission unavailable</Dim>
+      </Row>
+    );
   const paused = read.data;
-  return <Row role="group" aria-label={heading}>
-    <RowName>{heading}</RowName>
-    <Value aria-live="polite">{paused ? "⏸ New work stopped" : "▶ New work allowed"}</Value>
-    <Dim>{paused
-      ? "Queued work stays in place. Running steps can finish."
-      : "Stopping holds new steps and skips timer turns. Running steps can finish."}</Dim>
-    {canManage && <XStack>
-      <SmallButton emphasis={paused ? "primary" : "secondary"} disabled={saving} onPress={() => { change(!paused); }}>
-        {saving ? "Saving…" : paused ? "Resume" : "Stop everything"}
-      </SmallButton>
-    </XStack>}
-    <RowProblem maybeProblem={maybeProblem} />
-  </Row>;
+  return (
+    <Row role="group" aria-label={heading}>
+      <RowName>{heading}</RowName>
+      <Value aria-live="polite">{paused ? "⏸ New work stopped" : "▶ New work allowed"}</Value>
+      <Dim>
+        {paused ? "Queued work stays in place. Running steps can finish." : "Stopping holds new steps and skips timer turns. Running steps can finish."}
+      </Dim>
+      {canManage && (
+        <XStack>
+          <SmallButton
+            emphasis={paused ? "primary" : "secondary"}
+            disabled={saving}
+            onPress={() => {
+              change(!paused);
+            }}
+          >
+            {saving ? "Saving…" : paused ? "Resume" : "Stop everything"}
+          </SmallButton>
+        </XStack>
+      )}
+      <RowProblem maybeProblem={maybeProblem} />
+    </Row>
+  );
 }

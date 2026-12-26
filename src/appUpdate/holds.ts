@@ -25,7 +25,9 @@ export function createHolds(): Holds {
       };
     },
     held: () => taken.size > 0,
-    onFree: (listener) => { listeners.push(listener); },
+    onFree: (listener) => {
+      listeners.push(listener);
+    },
   };
 }
 

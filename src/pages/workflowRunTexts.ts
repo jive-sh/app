@@ -13,9 +13,10 @@ export function runOutcomeText({ status, maybeEndState, maybeError }: Pick<Recen
 /** When something happened: the local clock time, with the date when it wasn't today, then how long ago: `7:04 PM · 3 minutes ago`. */
 export function whenText({ at, now }: { readonly at: number; readonly now: number }): string {
   const day = (time: number) => new Date(time).toLocaleDateString("en-US");
-  const clock = day(at) === day(now)
-    ? new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
-    : new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const clock =
+    day(at) === day(now)
+      ? new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+      : new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   return `${clock} · ${agoText({ at, now })}`;
 }
 
@@ -31,7 +32,15 @@ export interface TaskTotals {
   readonly waiting: number;
 }
 
-export const taskTotalsOf = ({ inSteps, queued, ends }: { readonly inSteps: number; readonly queued: number; readonly ends: ReadonlyArray<{ readonly tasks: number }> }): TaskTotals => {
+export const taskTotalsOf = ({
+  inSteps,
+  queued,
+  ends,
+}: {
+  readonly inSteps: number;
+  readonly queued: number;
+  readonly ends: ReadonlyArray<{ readonly tasks: number }>;
+}): TaskTotals => {
   const ended = ends.reduce((sum, { tasks }) => sum + tasks, 0);
   return { total: ended + inSteps + queued, ended, running: inSteps, waiting: queued };
 };
@@ -42,7 +51,8 @@ const count = (n: number) => n.toLocaleString("en-US");
 export const taskTotalText = (total: number): string => `${count(total)} ${total === 1 ? "task" : "tasks"}`;
 
 /** The parts the total adds up from, in the bar's order: `8 ended · 2 running · 1 waiting`. */
-export const taskPartsText = ({ ended, running, waiting }: TaskTotals): string => `${count(ended)} ended · ${count(running)} running · ${count(waiting)} waiting`;
+export const taskPartsText = ({ ended, running, waiting }: TaskTotals): string =>
+  `${count(ended)} ended · ${count(running)} running · ${count(waiting)} waiting`;
 
 /** The end states tasks reached, each with its count, the empty ones left out: `installed 8 · rejected 2`, or `None`. */
 export const endedText = (ends: ReadonlyArray<{ readonly end: string; readonly tasks: number }>): string => {
@@ -59,10 +69,13 @@ const runsText = (count: number) => counted(count, "run");
 
 export const fileWritesText = (count: number): string => counted(count, "file write");
 
-export const runOutputText = ({ endState, runs }: { readonly endState: string; readonly runs: number }): string =>
-  `■ ${endState} · ${runsText(runs)}`;
+export const runOutputText = ({ endState, runs }: { readonly endState: string; readonly runs: number }): string => `■ ${endState} · ${runsText(runs)}`;
 
-export function runOutputsText({ calls, outcomes, filesWritten }: {
+export function runOutputsText({
+  calls,
+  outcomes,
+  filesWritten,
+}: {
   readonly calls: number;
   readonly outcomes: number;
   readonly filesWritten: number;
@@ -74,21 +87,27 @@ export function runOutputsText({ calls, outcomes, filesWritten }: {
 
 /** One step's runs and how they split: `12 runs: 2 running · 7 went on · 3 stopped`, or `0 runs`. */
 export const stepStopsText = ({ runs, running, wentOn, stopped }: StepStops): string =>
-  runs === 0 ? runsText(0) : `${runsText(runs)}: ${running.toLocaleString("en-US")} running · ${wentOn.toLocaleString("en-US")} went on · ${stopped.toLocaleString("en-US")} stopped`;
+  runs === 0
+    ? runsText(0)
+    : `${runsText(runs)}: ${running.toLocaleString("en-US")} running · ${wentOn.toLocaleString("en-US")} went on · ${stopped.toLocaleString("en-US")} stopped`;
 
 const reasonText = (reason: StopReason): string =>
   reason.kind === "failed" ? "✗ failed" : reason.kind === "noEndState" ? "■ no end state" : "■ " + reason.endState;
 
 /** Why a step's stopped runs stopped, each with its count: `Stopped: ■ loses 2 · ✗ failed 1`; none when none stopped. */
 export const getStopReasonsText = ({ reasons }: StepStops): Option.Option<string> =>
-  reasons.length === 0 ? Option.none() : Option.some("Stopped: " + reasons.map(({ reason, runs }) => `${reasonText(reason)} ${runs.toLocaleString("en-US")}`).join(" · "));
+  reasons.length === 0
+    ? Option.none()
+    : Option.some("Stopped: " + reasons.map(({ reason, runs }) => `${reasonText(reason)} ${runs.toLocaleString("en-US")}`).join(" · "));
 
 /** `Median 4 min a task`, in the workflow platform's own duration words. */
 export const medianText = (seconds: number): string => `Median ${duration(seconds * 1000)} a task`;
 
 /** The section's first line: where the most runs stopped, or that none did, or that no run is kept. */
 export const mostStoppedText = ({ maybeMost, anyRuns }: { readonly maybeMost: Option.Option<StepStops>; readonly anyRuns: boolean }): string =>
-  !anyRuns ? "No runs kept yet" : Option.match(maybeMost, {
-    onNone: () => "No run stopped",
-    onSome: ({ step, stopped, runs }) => `Most stopped at ${step}: ${stopped.toLocaleString("en-US")} of ${runsText(runs)}`,
-  });
+  !anyRuns
+    ? "No runs kept yet"
+    : Option.match(maybeMost, {
+        onNone: () => "No run stopped",
+        onSome: ({ step, stopped, runs }) => `Most stopped at ${step}: ${stopped.toLocaleString("en-US")} of ${runsText(runs)}`,
+      });

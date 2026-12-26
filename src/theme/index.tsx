@@ -29,7 +29,10 @@ const AppearanceContext = createContext(Option.none<Appearance>());
  * Draws every page in Tamagui's light or dark theme (`tamagui.config.ts`): the one the person chose
  * (`preferences`), or with `system` the phone's or browser's own, light when it reports none.
  */
-export function ThemeProvider({ children, preferences }: {
+export function ThemeProvider({
+  children,
+  preferences,
+}: {
   readonly children: Content;
   readonly preferences: { readonly values: Preferences; readonly choose: (change: PreferenceChange) => void; readonly maybeProblem: Option.Option<string> };
 }) {
@@ -38,16 +41,28 @@ export function ThemeProvider({ children, preferences }: {
   const { choose, maybeProblem } = preferences;
   const scheme = choice === "system" ? systemScheme : choice;
 
-  const maybeAppearance = useMemo(() => Option.some<Appearance>({
-    choice, choose: (appearance) => choose({ appearance }), scheme, look,
-    chooseLook: (theme) => choose({ theme }), palette: LOOKS[look].palettes[scheme],
-    tabStyle, chooseTabStyle: (tabStyle) => choose({ tabStyle }), maybeProblem,
-  }), [choice, choose, scheme, look, tabStyle, maybeProblem]);
+  const maybeAppearance = useMemo(
+    () =>
+      Option.some<Appearance>({
+        choice,
+        choose: (appearance) => choose({ appearance }),
+        scheme,
+        look,
+        chooseLook: (theme) => choose({ theme }),
+        palette: LOOKS[look].palettes[scheme],
+        tabStyle,
+        chooseTabStyle: (tabStyle) => choose({ tabStyle }),
+        maybeProblem,
+      }),
+    [choice, choose, scheme, look, tabStyle, maybeProblem],
+  );
 
   return (
     <AppearanceContext.Provider value={maybeAppearance}>
       <TamaguiProvider config={tamaguiConfig} defaultTheme={scheme}>
-        <LookTheme look={look} scheme={scheme}>{children}</LookTheme>
+        <LookTheme look={look} scheme={scheme}>
+          {children}
+        </LookTheme>
       </TamaguiProvider>
     </AppearanceContext.Provider>
   );

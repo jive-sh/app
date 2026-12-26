@@ -24,11 +24,13 @@ const sha256 = (bytes: Uint8Array): Uint8Array => new Uint8Array(createHash("sha
 /** The bytes from `start` on, as many as are expected there. */
 const at = (bytes: Uint8Array, start: number, length = 1): ReadonlyArray<number> => Array.from(bytes.subarray(start, start + length));
 
-const Response = Schema.fromJsonString(Schema.Struct({
-  id: Schema.String,
-  type: Schema.String,
-  response: Schema.Record(Schema.String, Schema.Unknown),
-}));
+const Response = Schema.fromJsonString(
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.String,
+    response: Schema.Record(Schema.String, Schema.Unknown),
+  }),
+);
 const readResponse = (json: string) => {
   const { id, type, response } = Schema.decodeUnknownSync(Response)(json);
   return { id, type, response, bytesOf: (name: string) => base64UrlToBytes(String(response[name])) };
@@ -153,15 +155,19 @@ describe("WebAuthn attestation, COSE_Key, and assertion payloads", () => {
     expect(at(syncedAuthData, 32)).toEqual([FLAG_UP_UV | FLAG_BE_BS]);
 
     const page = {
-      kind: "get" as const, challengeBase64Url: "dGVzdC1jaGFsbGVuZ2U", origin: "https://example.com",
-      crossOrigin: false, maybeAndroidPackageName: Option.none<string>(),
+      kind: "get" as const,
+      challengeBase64Url: "dGVzdC1jaGFsbGVuZ2U",
+      origin: "https://example.com",
+      crossOrigin: false,
+      maybeAndroidPackageName: Option.none<string>(),
     };
     const clientDataJSON = buildClientDataJSON(page);
     // The site checks the signature over these exact bytes, so their order and their names never change.
     const signed = `{"type":"webauthn.get","challenge":"dGVzdC1jaGFsbGVuZ2U","origin":"https://example.com","crossOrigin":`;
     expect(new TextDecoder().decode(clientDataJSON)).toBe(`${signed}false}`);
-    expect(new TextDecoder().decode(buildClientDataJSON({ ...page, crossOrigin: true, maybeAndroidPackageName: Option.some("com.example.app") })))
-      .toBe(`${signed}true,"androidPackageName":"com.example.app"}`);
+    expect(new TextDecoder().decode(buildClientDataJSON({ ...page, crossOrigin: true, maybeAndroidPackageName: Option.some("com.example.app") }))).toBe(
+      `${signed}true,"androidPackageName":"com.example.app"}`,
+    );
 
     const clientDataHash = sha256(clientDataJSON);
     const signedBytes = buildAssertionSignedBytes({ authenticatorData: authData, clientDataHash });
@@ -171,13 +177,15 @@ describe("WebAuthn attestation, COSE_Key, and assertion payloads", () => {
 
     const sigDer = rawEcdsaToDer(new Uint8Array(64).fill(0x11));
     const userHandle = utf8ToBytes("jive:acme");
-    const signedIn = readResponse(buildGetPublicKeyCredentialResponseJson({
-      credentialIdBase64Url: "cred-123",
-      clientDataJSON,
-      authenticatorData: authData,
-      signatureDer: sigDer,
-      userHandle,
-    }));
+    const signedIn = readResponse(
+      buildGetPublicKeyCredentialResponseJson({
+        credentialIdBase64Url: "cred-123",
+        clientDataJSON,
+        authenticatorData: authData,
+        signatureDer: sigDer,
+        userHandle,
+      }),
+    );
     expect(signedIn).toMatchObject({ id: "cred-123", type: "public-key" });
     expect(equalBytes(signedIn.bytesOf("signature"), sigDer)).toBe(true);
     expect(equalBytes(signedIn.bytesOf("userHandle"), userHandle)).toBe(true);
@@ -192,13 +200,15 @@ describe("WebAuthn attestation, COSE_Key, and assertion payloads", () => {
       backupFlags: false,
     });
     const attestationObject = buildAttestationObject(regAuthData);
-    const created = readResponse(buildCreatePublicKeyCredentialResponseJson({
-      credentialIdBase64Url: "cred-123",
-      clientDataJSON: buildClientDataJSON({ ...page, kind: "create" }),
-      authenticatorData: regAuthData,
-      attestationObject,
-      publicKeySpki: spki,
-    }));
+    const created = readResponse(
+      buildCreatePublicKeyCredentialResponseJson({
+        credentialIdBase64Url: "cred-123",
+        clientDataJSON: buildClientDataJSON({ ...page, kind: "create" }),
+        authenticatorData: regAuthData,
+        attestationObject,
+        publicKeySpki: spki,
+      }),
+    );
     expect(created).toMatchObject({ id: "cred-123", response: { publicKeyAlgorithm: -7, transports: ["internal", "hybrid"] } });
     expect(equalBytes(created.bytesOf("attestationObject"), attestationObject)).toBe(true);
   });

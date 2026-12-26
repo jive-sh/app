@@ -22,7 +22,11 @@ type State =
   | { readonly status: "failed"; readonly message: string };
 
 /** A requester's link authorizes a direct sign-in ceremony. A notification uses the current session admin. */
-export function ApproveSignInRequestPage({ visit, maybeSessionToken, onApproved }: {
+export function ApproveSignInRequestPage({
+  visit,
+  maybeSessionToken,
+  onApproved,
+}: {
   readonly visit: ApprovalVisit;
   /** The same Option until the token changes. */
   readonly maybeSessionToken: Option.Option<string>;
@@ -36,8 +40,11 @@ export function ApproveSignInRequestPage({ visit, maybeSessionToken, onApproved 
     { cache: false },
   );
   /** Whether this device is a session admin, none until the server has said. */
-  const maybeIsAdmin = hasData(devices) ? Option.some(devices.data.devices.some((device) => device.thisDevice && device.sessionAdmin))
-    : devices._tag === "Failed" ? Option.some(false) : Option.none();
+  const maybeIsAdmin = hasData(devices)
+    ? Option.some(devices.data.devices.some((device) => device.thisDevice && device.sessionAdmin))
+    : devices._tag === "Failed"
+      ? Option.some(false)
+      : Option.none();
   const isAdmin = Option.contains(maybeIsAdmin, true);
   const [state, setState] = useState<State>({ status: "starting" });
   const [trustChoice, setTrustChoice] = useState<TrustChoice>({ trusted: false, machineName: "" });
@@ -62,23 +69,26 @@ export function ApproveSignInRequestPage({ visit, maybeSessionToken, onApproved 
     Option.match({ onNone: () => "", onSome: ({ name }) => name }),
   );
   useEffect(() => {
-    setTrustChoice((current) => current.trusted ? current : { ...current, machineName });
+    setTrustChoice((current) => (current.trusted ? current : { ...current, machineName }));
   }, [machineName]);
 
-  const approve = useCallback(async (request: SignInRequestShown, maybeTrustedMachineName: Option.Option<string>) => {
-    setState({ status: "working", request });
-    const approval = { requestId, maybeTrustedMachineName };
-    try {
-      await Option.match(maybeApprovalLinkSecret, {
-        onNone: () => approveSignInRequest(approval),
-        onSome: (approvalLinkSecret) => signInApproving({ ...approval, approvalLinkSecret }),
-      });
-    } catch (cause) {
-      setState({ status: "ready", request, maybeProblem: getProblemLabel(cause) });
-      return;
-    }
-    onApproved(Option.isNone(maybeApprovalLinkSecret));
-  }, [maybeApprovalLinkSecret, onApproved, requestId]);
+  const approve = useCallback(
+    async (request: SignInRequestShown, maybeTrustedMachineName: Option.Option<string>) => {
+      setState({ status: "working", request });
+      const approval = { requestId, maybeTrustedMachineName };
+      try {
+        await Option.match(maybeApprovalLinkSecret, {
+          onNone: () => approveSignInRequest(approval),
+          onSome: (approvalLinkSecret) => signInApproving({ ...approval, approvalLinkSecret }),
+        });
+      } catch (cause) {
+        setState({ status: "ready", request, maybeProblem: getProblemLabel(cause) });
+        return;
+      }
+      onApproved(Option.isNone(maybeApprovalLinkSecret));
+    },
+    [maybeApprovalLinkSecret, onApproved, requestId],
+  );
 
   const refuse = async (request: SignInRequestShown) => {
     setState({ status: "working", request });
@@ -99,37 +109,72 @@ export function ApproveSignInRequestPage({ visit, maybeSessionToken, onApproved 
   }, [isAdmin, openedFrom, state, autoStarted, approve]);
 
   const maybeShown = state.status === "ready" || state.status === "working" ? Option.some(state.request) : Option.none();
-  const isTrustOffered = pipe(maybeShown, Option.flatMap((request) => getTrustOffer(Option.fromUndefinedOr(request.machine))), Option.isSome);
+  const isTrustOffered = pipe(
+    maybeShown,
+    Option.flatMap((request) => getTrustOffer(Option.fromUndefinedOr(request.machine))),
+    Option.isSome,
+  );
   const canApprove = isAdmin || Option.isSome(maybeApprovalLinkSecret);
   const maybeTrustedMachineName = isTrustOffered && trustChoice.trusted ? Option.some(trustChoice.machineName) : Option.none();
   const isSignedIn = Option.isSome(maybeSessionToken);
 
   return (
-    <Page><PageContent>
-      <Heading>Approve Sign-In?</Heading>
+    <Page>
+      <PageContent>
+        <Heading>Approve Sign-In?</Heading>
 
-      {state.status === "starting" && <Panel><Spinner color="color" /></Panel>}
-
-      {Option.match(maybeShown, {
-        onNone: () => <></>,
-        onSome: (request) => (
+        {state.status === "starting" && (
           <Panel>
-            <SignInRequestDetails request={request} />
-            {canApprove && isTrustOffered && <TrustThisMachine choice={trustChoice} onChange={setTrustChoice} />}
-            {state.status === "working" ? <Spinner color="color" /> : (
-              <>
-                {canApprove && <PageButton emphasis="primary" onPress={() => { approve(request, maybeTrustedMachineName); }}>Approve</PageButton>}
-                {isAdmin && <PageButton emphasis="secondary" onPress={() => { refuse(request); }}>Refuse</PageButton>}
-                {!canApprove && (isSignedIn && Option.isNone(maybeIsAdmin) ? <Spinner color="color" /> : <Note>{isSignedIn ? "Session admin required" : "Sign in required"}</Note>)}
-              </>
-            )}
+            <Spinner color="color" />
           </Panel>
-        ),
-      })}
+        )}
 
-      {state.status === "ready" && Option.match(state.maybeProblem, { onNone: () => <></>, onSome: (problem) => <ErrorText>{problem}</ErrorText> })}
-      {state.status === "refused" && <Note>✕ Refused</Note>}
-      {state.status === "failed" && <ErrorText>{state.message}</ErrorText>}
-    </PageContent></Page>
+        {Option.match(maybeShown, {
+          onNone: () => <></>,
+          onSome: (request) => (
+            <Panel>
+              <SignInRequestDetails request={request} />
+              {canApprove && isTrustOffered && <TrustThisMachine choice={trustChoice} onChange={setTrustChoice} />}
+              {state.status === "working" ? (
+                <Spinner color="color" />
+              ) : (
+                <>
+                  {canApprove && (
+                    <PageButton
+                      emphasis="primary"
+                      onPress={() => {
+                        approve(request, maybeTrustedMachineName);
+                      }}
+                    >
+                      Approve
+                    </PageButton>
+                  )}
+                  {isAdmin && (
+                    <PageButton
+                      emphasis="secondary"
+                      onPress={() => {
+                        refuse(request);
+                      }}
+                    >
+                      Refuse
+                    </PageButton>
+                  )}
+                  {!canApprove &&
+                    (isSignedIn && Option.isNone(maybeIsAdmin) ? (
+                      <Spinner color="color" />
+                    ) : (
+                      <Note>{isSignedIn ? "Session admin required" : "Sign in required"}</Note>
+                    ))}
+                </>
+              )}
+            </Panel>
+          ),
+        })}
+
+        {state.status === "ready" && Option.match(state.maybeProblem, { onNone: () => <></>, onSome: (problem) => <ErrorText>{problem}</ErrorText> })}
+        {state.status === "refused" && <Note>✕ Refused</Note>}
+        {state.status === "failed" && <ErrorText>{state.message}</ErrorText>}
+      </PageContent>
+    </Page>
   );
 }

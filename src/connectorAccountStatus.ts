@@ -20,8 +20,14 @@ const readStatus = Schema.decodeUnknownOption(Schema.Struct({ _tag: AccountStatu
  * The status a server sent. A server older than jive-abstract-organization 0.36.0 sends none, and a newer one may send
  * one this app doesn't know: then a setup step that isn't done says what is known.
  */
-export const decodeAccountStatus = ({ maybeStatus, setup }: { readonly maybeStatus: Option.Option<unknown>; readonly setup: ReadonlyArray<PasskeySetup> }): AccountStatus =>
+export const decodeAccountStatus = ({
+  maybeStatus,
+  setup,
+}: {
+  readonly maybeStatus: Option.Option<unknown>;
+  readonly setup: ReadonlyArray<PasskeySetup>;
+}): AccountStatus =>
   Option.match(Option.flatMap(maybeStatus, readStatus), {
-    onNone: () => setup.some(({ verified }) => !verified) ? "SetupIncomplete" : "Connected",
+    onNone: () => (setup.some(({ verified }) => !verified) ? "SetupIncomplete" : "Connected"),
     onSome: ({ _tag }) => _tag,
   });

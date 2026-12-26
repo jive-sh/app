@@ -8,11 +8,12 @@ export interface TextPart {
 const plain = (text: string): TextPart => ({ text, maybeHref: Option.none() });
 
 /** The address a text spells, none for a malformed one or one that carries credentials. */
-const getAddress = (text: string): Option.Option<string> => pipe(
-  Option.liftThrowable((address: string) => new URL(address))(text),
-  Option.filter(({ username, password }) => username === "" && password === ""),
-  Option.map(({ href }) => href),
-);
+const getAddress = (text: string): Option.Option<string> =>
+  pipe(
+    Option.liftThrowable((address: string) => new URL(address))(text),
+    Option.filter(({ username, password }) => username === "" && password === ""),
+    Option.map(({ href }) => href),
+  );
 
 /** Splits explicit HTTP and HTTPS addresses from plain text. The input never becomes markup. */
 export function feedbackText(value: string): ReadonlyArray<TextPart> {

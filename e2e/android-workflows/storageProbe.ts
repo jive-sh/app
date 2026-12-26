@@ -9,15 +9,20 @@ import { deviceStore } from "../../src/convex/liveData/deviceStore";
  */
 const KEY = "storage-probe/a=20name";
 
-const atOnce = <A>(read: Exit.Exit<A, unknown>) => Exit.isSuccess(read) ? { answered: true, value: read.value } : { answered: false };
+const atOnce = <A>(read: Exit.Exit<A, unknown>) => (Exit.isSuccess(read) ? { answered: true, value: read.value } : { answered: false });
 
-const synchronous = Effect.runSyncExit(Effect.provide(Effect.gen(function* () {
-  const store = yield* KeyValueStore;
-  const read = Effect.map(store.get(KEY), (value) => Option.getOrElse(Option.fromUndefinedOr(value), () => "nothing"));
-  const fromLastLaunch = yield* read;
-  yield* store.set(KEY, "saved");
-  return { fromLastLaunch, justWritten: yield* read, listed: (yield* store.keys).includes(KEY) };
-}), deviceStore));
+const synchronous = Effect.runSyncExit(
+  Effect.provide(
+    Effect.gen(function* () {
+      const store = yield* KeyValueStore;
+      const read = Effect.map(store.get(KEY), (value) => Option.getOrElse(Option.fromUndefinedOr(value), () => "nothing"));
+      const fromLastLaunch = yield* read;
+      yield* store.set(KEY, "saved");
+      return { fromLastLaunch, justWritten: yield* read, listed: (yield* store.keys).includes(KEY) };
+    }),
+    deviceStore,
+  ),
+);
 const asynchronous = Effect.runSyncExit(Effect.promise(() => SecureStore.getItemAsync("jive.storageProbe")));
 
 console.log("JIVE_STORAGE_PROBE " + JSON.stringify({ synchronous: atOnce(synchronous), asynchronous: atOnce(asynchronous) }));

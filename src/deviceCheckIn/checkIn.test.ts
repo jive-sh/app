@@ -11,7 +11,8 @@ const APP = {
 };
 const RUNNING: RunningReport = { release: "0.42.0", maybeApp: Option.some(APP) };
 const afterCheck = (outcome: string): RunningReport => ({ release: "0.42.0", maybeApp: Option.some({ ...APP, maybeUpdateCheck: Option.some(outcome) }) });
-const updateChecksOf = (posted: ReadonlyArray<CheckInBody>) => posted.map(({ running }) => Option.flatMap(running.maybeApp, ({ maybeUpdateCheck }) => maybeUpdateCheck));
+const updateChecksOf = (posted: ReadonlyArray<CheckInBody>) =>
+  posted.map(({ running }) => Option.flatMap(running.maybeApp, ({ maybeUpdateCheck }) => maybeUpdateCheck));
 
 interface Change {
   readonly maybeToken: Option.Option<string>;
@@ -29,21 +30,32 @@ const world = ({ maybeToken, push, fails, visible }: Change = USUAL) => {
     device,
     getSessionToken: async () => state.maybeToken,
     running: () => state.running,
-    post: async (body) => { posted.push(body); if (fails) throw new Error("no network"); },
+    post: async (body) => {
+      posted.push(body);
+      if (fails) throw new Error("no network");
+    },
     now: () => state.now,
     isVisible: visible,
   });
   return { posted, state, checkIns };
 };
-const BODY: CheckInBody = { sessionToken: "jive_session", deviceSecret: "s".repeat(43), kind: "phone", osName: "Pixel 10 Pro", maybeExpoPushToken: Option.none(), running: RUNNING };
+const BODY: CheckInBody = {
+  sessionToken: "jive_session",
+  deviceSecret: "s".repeat(43),
+  kind: "phone",
+  osName: "Pixel 10 Pro",
+  maybeExpoPushToken: Option.none(),
+  running: RUNNING,
+};
 const PUSHED: CheckInBody = { ...BODY, maybeExpoPushToken: Option.some("ExponentPushToken[x]") };
 
 test("a check-in's JSON leaves out what the device has nothing for", () => {
   const start = `{"sessionToken":"jive_session","deviceSecret":"${"s".repeat(43)}","kind":"phone","osName":"Pixel 10 Pro"`;
   expect(writeCheckIn({ ...BODY, running: { release: "0.42.0", maybeApp: Option.none() } })).toBe(`${start},"running":{"release":"0.42.0"}}`);
   const builtIn = { runtime: "0.5.0", maybeChannel: Option.none(), maybeUpdate: Option.none(), maybeUpdateCheck: Option.none() };
-  expect(writeCheckIn({ ...PUSHED, running: { release: "0.42.0", maybeApp: Option.some(builtIn) } }))
-    .toBe(`${start},"expoPushToken":"ExponentPushToken[x]","running":{"release":"0.42.0","app":{"runtime":"0.5.0"}}}`);
+  expect(writeCheckIn({ ...PUSHED, running: { release: "0.42.0", maybeApp: Option.some(builtIn) } })).toBe(
+    `${start},"expoPushToken":"ExponentPushToken[x]","running":{"release":"0.42.0","app":{"runtime":"0.5.0"}}}`,
+  );
 });
 
 describe("a device's check-in", () => {
@@ -57,7 +69,12 @@ describe("a device's check-in", () => {
     const allowed = world({ ...USUAL, push: async () => Option.some("ExponentPushToken[x]") });
     await allowed.checkIns.seen();
     expect(allowed.posted).toEqual([PUSHED]);
-    const broken = world({ ...USUAL, push: async () => { throw new Error("no Firebase"); } });
+    const broken = world({
+      ...USUAL,
+      push: async () => {
+        throw new Error("no Firebase");
+      },
+    });
     await broken.checkIns.seen();
     expect(broken.posted).toEqual([BODY]);
   });
@@ -85,7 +102,10 @@ describe("a device's check-in", () => {
     const { posted, checkIns } = world({
       ...USUAL,
       visible: () => visible,
-      push: () => { prepared.resolve(); return push.promise; },
+      push: () => {
+        prepared.resolve();
+        return push.promise;
+      },
     });
     await checkIns.seen();
     visible = true;
@@ -149,7 +169,13 @@ describe("a device's check-in", () => {
       getSessionToken: async () => Option.some("jive_session"),
       running: () => ({ release: "0.42.0", maybeApp: Option.none() }),
       isVisible: () => true,
-      post: () => new Promise<void>((resolve) => { answer = () => { order.push("answered"); resolve(); }; }),
+      post: () =>
+        new Promise<void>((resolve) => {
+          answer = () => {
+            order.push("answered");
+            resolve();
+          };
+        }),
       now: () => 0,
     });
     await checkIns.settled();
