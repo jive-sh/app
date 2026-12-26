@@ -1,10 +1,12 @@
-import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { useColorScheme } from "react-native";
+import { Option } from "effect";
+import { createContext, useContext, useMemo } from "react";
 import { tamaguiConfig } from "../../tamagui.config";
-import { DEFAULT_PREFERENCES, type AppearanceChoice, type Preferences, type TabStyle } from "../preferences";
+import type { AppearanceChoice, PreferenceChange, Preferences, TabStyle } from "../preferences";
 import { LOOKS, type LookName, type Palette, type Scheme } from "./palettes";
 import { LookTheme } from "./LookTheme";
+import { useSystemScheme } from "./systemScheme";
 import { TamaguiProvider } from "./tamagui";
+import type { Content } from "./content";
 
 export type { LookName, Palette, Scheme } from "./palettes";
 
@@ -18,43 +20,38 @@ interface Appearance {
   readonly palette: Palette;
   readonly tabStyle: TabStyle;
   readonly chooseTabStyle: (tabStyle: TabStyle) => void;
-  readonly problem?: string | undefined;
+  readonly maybeProblem: Option.Option<string>;
 }
 
-const AppearanceContext = createContext<Appearance | undefined>(undefined);
+const AppearanceContext = createContext(Option.none<Appearance>());
 
 /**
  * Draws every page in Tamagui's light or dark theme (`tamagui.config.ts`): the one the person chose
  * (`preferences`), or with `system` the phone's or browser's own, light when it reports none.
  */
 export function ThemeProvider({ children, preferences }: {
-  readonly children: ReactNode;
-  readonly preferences: { readonly values: Preferences; readonly choose: (changes: Preferences) => void; readonly problem?: string | undefined };
+  readonly children: Content;
+  readonly preferences: { readonly values: Preferences; readonly choose: (change: PreferenceChange) => void; readonly maybeProblem: Option.Option<string> };
 }) {
-  const systemScheme = useColorScheme();
-  const { appearance: choice, theme: look, tabStyle } = { ...DEFAULT_PREFERENCES, ...preferences.values };
-  const { choose, problem } = preferences;
+  const systemScheme: Scheme = Option.contains(useSystemScheme(), "dark") ? "dark" : "light";
+  const { appearance: choice, theme: look, tabStyle } = preferences.values;
+  const { choose, maybeProblem } = preferences;
+  const scheme = choice === "system" ? systemScheme : choice;
 
-  const appearance = useMemo<Appearance>(() => {
-    const scheme: Scheme = choice === "system" ? (systemScheme === "dark" ? "dark" : "light") : choice;
-    return {
-      choice, choose: (appearance) => choose({ appearance }), scheme, look,
-      chooseLook: (theme) => choose({ theme }), palette: LOOKS[look].palettes[scheme],
-      tabStyle, chooseTabStyle: (tabStyle) => choose({ tabStyle }), problem,
-    };
-  }, [choice, choose, systemScheme, look, tabStyle, problem]);
+  const maybeAppearance = useMemo(() => Option.some<Appearance>({
+    choice, choose: (appearance) => choose({ appearance }), scheme, look,
+    chooseLook: (theme) => choose({ theme }), palette: LOOKS[look].palettes[scheme],
+    tabStyle, chooseTabStyle: (tabStyle) => choose({ tabStyle }), maybeProblem,
+  }), [choice, choose, scheme, look, tabStyle, maybeProblem]);
 
   return (
-    <AppearanceContext.Provider value={appearance}>
-      <TamaguiProvider config={tamaguiConfig} defaultTheme={appearance.scheme}>
-        <LookTheme look={look} scheme={appearance.scheme}>{children}</LookTheme>
+    <AppearanceContext.Provider value={maybeAppearance}>
+      <TamaguiProvider config={tamaguiConfig} defaultTheme={scheme}>
+        <LookTheme look={look} scheme={scheme}>{children}</LookTheme>
       </TamaguiProvider>
     </AppearanceContext.Provider>
   );
 }
 
-export function useAppearance(): Appearance {
-  const appearance = useContext(AppearanceContext);
-  if (appearance === undefined) throw new Error("useAppearance is used outside ThemeProvider; App renders every page inside one");
-  return appearance;
-}
+export const useAppearance = (): Appearance =>
+  Option.getOrThrowWith(useContext(AppearanceContext), () => new Error("useAppearance is used outside ThemeProvider; App renders every page inside one"));

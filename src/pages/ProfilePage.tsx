@@ -1,24 +1,42 @@
+import { api } from "@jive-sh/server-client";
+import { Option } from "effect";
 import { useState } from "react";
-import { useLiveQuery, useLiveSession } from "../liveQueries";
+import { useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { useHoldRestart } from "../appUpdate";
-import { gitIdentity, saveGitIdentity, type GitIdentity } from "../gitIdentity";
-import { failureOf, problemOf } from "../problem";
+import { readGitIdentity, saveGitIdentity, type GitIdentity } from "../gitIdentity";
+import { failureOf, getProblemLabel } from "../problem";
 import type { Account } from "../session";
 import { ErrorText, Text, TextField } from "../theme/components";
+import { RowProblem } from "../theme/drawSome";
 import { PageColumn, Row, RowAction, RowActions } from "../theme/rows";
 import { Spinner } from "../theme/tamagui";
 import { UsernameSetting } from "./UsernameSetting";
 
 const fields = [
-  { key: "gitUsername", label: "Git username", maxLength: 128 },
-  { key: "gitEmail", label: "Git email", maxLength: 254 },
+  { key: "username", label: "Git username", maxLength: 128, keyboardType: "default" },
+  { key: "email", label: "Git email", maxLength: 254, keyboardType: "email-address" },
 ] as const;
 
-type Draft = Record<keyof GitIdentity, string>;
-type State =
-  | { readonly status: "shown" }
-  | { readonly status: "saving" }
-  | { readonly status: "editing"; readonly identity: GitIdentity; readonly draft: Draft; readonly problem?: string | undefined };
+/** What is typed in each field, empty for a part that isn't set. */
+interface Draft {
+  readonly username: string;
+  readonly email: string;
+}
+const getTyped = Option.liftPredicate((text: string) => text !== "");
+const identityOf = ({ username, email }: Draft): GitIdentity => ({ maybeUsername: getTyped(username), maybeEmail: getTyped(email) });
+const draftOf = ({ maybeUsername, maybeEmail }: GitIdentity): Draft => ({
+  username: Option.getOrElse(maybeUsername, () => ""),
+  email: Option.getOrElse(maybeEmail, () => ""),
+});
+
+interface Editing {
+  readonly status: "editing";
+  /** What was saved when the person began. */
+  readonly before: Draft;
+  readonly draft: Draft;
+  readonly maybeProblem: Option.Option<string>;
+}
+type State = { readonly status: "shown" } | { readonly status: "saving" } | Editing;
 
 export function ProfilePage({ account }: { readonly account: Account }) {
   return (
@@ -30,58 +48,54 @@ export function ProfilePage({ account }: { readonly account: Account }) {
 }
 
 function GitIdentitySettings() {
-  const token = useLiveSession();
-  const query = useLiveQuery(gitIdentity, token === undefined ? "skip" : { sessionToken: token });
+  const query = useLiveQuery(api.accounts.gitIdentity, whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken })));
   const [state, setState] = useState<State>({ status: "shown" });
   useHoldRestart(state.status === "editing" || state.status === "saving");
 
   if (query._tag === "Loading") return <Row items="center" borderBottomWidth={0}><Spinner color="color" /></Row>;
   if (query._tag === "Failed") return <Row><ErrorText mt="0" text="left">{failureOf(query.error)}</ErrorText></Row>;
 
-  const identity = query.data;
-  const edit = () => setState({ status: "editing", identity, draft: { gitUsername: identity.gitUsername ?? "", gitEmail: identity.gitEmail ?? "" } });
+  const identity = readGitIdentity(query.data);
+  const saved = draftOf(identity);
+  const edit = () => setState({ status: "editing", before: saved, draft: saved, maybeProblem: Option.none() });
   const cancel = () => setState({ status: "shown" });
-  const update = (key: keyof GitIdentity, value: string) => {
-    setState((current) => current.status === "editing" ? { ...current, draft: { ...current.draft, [key]: value }, problem: undefined } : current);
+  const update = (key: keyof Draft, value: string) => {
+    setState((current) => current.status === "editing" ? { ...current, draft: { ...current.draft, [key]: value }, maybeProblem: Option.none() } : current);
   };
-  const save = async ({ draft, identity }: Extract<State, { status: "editing" }>) => {
-    const usernameChanged = draft.gitUsername !== (identity.gitUsername ?? "");
-    const emailChanged = draft.gitEmail !== (identity.gitEmail ?? "");
-    if (!usernameChanged && !emailChanged) return cancel();
-    const changes = {
-      ...(usernameChanged ? { gitUsername: draft.gitUsername || null } : {}),
-      ...(emailChanged ? { gitEmail: draft.gitEmail || null } : {}),
-    };
+  const save = async ({ before, draft }: Editing) => {
+    if (draft.username === before.username && draft.email === before.email) return cancel();
     setState({ status: "saving" });
     try {
-      await saveGitIdentity(changes);
+      await saveGitIdentity({ before: identityOf(before), after: identityOf(draft) });
       setState({ status: "shown" });
     } catch (cause) {
-      setState({ status: "editing", identity, draft, problem: problemOf(cause) });
+      setState({ status: "editing", before, draft, maybeProblem: getProblemLabel(cause) });
     }
   };
 
   return (
     <>
-      {fields.map(({ key, label, maxLength }) => (
+      {fields.map(({ key, label, maxLength, keyboardType }) => (
         <Row key={key} role="group" aria-label={label}>
           <Text color="muted-color" fontSize={14}>{label}</Text>
           {state.status === "editing" ? (
             <>
               <TextField aria-label={label} value={state.draft[key]} onChangeText={(value: string) => update(key, value)}
-                autoCapitalize="none" autoCorrect={false} keyboardType={key === "gitEmail" ? "email-address" : "default"} maxLength={maxLength} />
-              {state.draft[key] === "" ? null : <RowActions><RowAction label={`Clear ${label}`} onPress={() => update(key, "")}>Clear</RowAction></RowActions>}
+                autoCapitalize="none" autoCorrect={false} keyboardType={keyboardType} maxLength={maxLength} />
+              {state.draft[key] !== "" && <RowActions><RowAction aria-label={`Clear ${label}`} onPress={() => update(key, "")}>Clear</RowAction></RowActions>}
             </>
-          ) : <Text fontSize={15} select="text">{identity[key] ?? "Not set"}</Text>}
+          ) : <Text fontSize={15} select="text">{Option.getOrElse(key === "username" ? identity.maybeUsername : identity.maybeEmail, () => "Not set")}</Text>}
         </Row>
       ))}
       <Row borderBottomWidth={0}>
-        {state.status === "shown" ? <RowActions><RowAction onPress={edit}>Change</RowAction></RowActions>
-          : state.status === "saving" ? <Spinner color="color" self="flex-start" />
-            : <>
-              {state.problem === undefined ? null : <ErrorText mt="0" text="left">{state.problem}</ErrorText>}
-              <RowActions><RowAction onPress={() => void save(state)}>Save</RowAction><RowAction onPress={cancel}>Cancel</RowAction></RowActions>
-            </>}
+        {state.status === "shown" && <RowActions><RowAction onPress={edit}>Change</RowAction></RowActions>}
+        {state.status === "saving" && <Spinner color="color" self="flex-start" />}
+        {state.status === "editing" && (
+          <>
+            <RowProblem maybeProblem={state.maybeProblem} />
+            <RowActions><RowAction onPress={() => { save(state); }}>Save</RowAction><RowAction onPress={cancel}>Cancel</RowAction></RowActions>
+          </>
+        )}
       </Row>
     </>
   );

@@ -152,9 +152,7 @@ degrades cleanly without crashing over-the-air updates.
 ## The mark
 
 Jive's mark is the letters j and i joined over their tops by one line of a workflow: a decision diamond over the j
-and an end state, a ring around a dot, over the i (Alex chose it as concept E of the
-[Jive logo](https://docs.google.com/document/d/1hjTnqlTLdCUDGOZ39RR8h49vixUfOmVLhHpPnJrQk6w/edit?tab=t.jicsny49m1xj)
-proposal). It is one colour, so nothing rests on colour. `src/siteHeader/jiveMark.ts` draws it, the website's header
+and an end state, a ring around a dot, over the i. It is one colour, so nothing rests on colour. `src/siteHeader/jiveMark.ts` draws it, the website's header
 draws it from there, and the images below were rendered from the same drawing:
 
 | File | Where it shows |
@@ -292,7 +290,7 @@ A server checks membership on each read, so a copy never stands in for a check.
 
 ## End-to-end test
 
-`bun run test:e2e` (`e2e/signIn.e2e.ts`) drives the web export the deploy uploads (`dist/web/Production`, written by
+`bun run test:e2e` runs every browser test, each `e2e/*.e2e.ts`. The sign-in test (`e2e/signIn.e2e.ts`) drives the web export the deploy uploads (`dist/web/Production`, written by
 `jive:cicd:build`) in headless Chromium with Chrome's virtual passkey authenticator, against `@jive-sh/server` on an
 anonymous local Convex backend. The server is cloned into the gitignored `.e2e/` at the commit the installed
 `@jive-sh/server-client` was generated from (its `deployment.sourceCommitSha`), and the page's calls to the client's
@@ -332,8 +330,13 @@ the first visible step and its connections, **In progress**, **Finished**, **Ave
 comments and **Back** in fullscreen, pan, zoom, the key overlay, start and end navigation and scrolling beside the diagram. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
 artifact. A failure stops deploy planning and deployment.
 
-The pipeline audit runs the kept copies, npm publishing status, public review, organization workflow, return and session browser tests against the web export
-with fixture servers. They check phone and desktop layouts in both themes, including linked comparisons,
+The pipeline audit runs every browser test against the web export, so a failing one stops the release, and so does one in a
+new `e2e/*.e2e.ts` file with nothing else to change. Four of them stand up real Convex servers on the runner: sign-in,
+layout and live sync run `@jive-sh/server`, and connector sign-in runs a small stand-in for an organization’s server. The
+audit deletes both servers once the tests pass (`test:e2e:remove-servers`), because the shared pipeline uploads the whole
+folder for the deploy job.
+
+The tests that use fixture servers check phone and desktop layouts in both themes, including linked comparisons,
 path selection, fullscreen, centering at different zoom levels, comments, task inspection and the separation of live and static model details. Screenshots go
 to `.e2e/public-review/`, `.e2e/workflow-page/` and `.e2e/workflow-fullscreen/`. The shared pipeline includes them in `build-output` on
 deploying runs.
@@ -351,9 +354,8 @@ what the server made of these.
 
 ## Phone approval
 
-Alex (2026-11-01): "once an account is registered someone can enable phone approval such that authn requests from cli
-will come to a signed in phone and if i approve on my phone then the session token will be granted to the
-requestor". The person signs in to the app with their `jive.sh` passkey and turns on Remote approval. When a program
+Once an account has a phone that is signed in, a program's sign-in request can be approved on it, and the program then
+gets its session. The person signs in to the app with their `jive.sh` passkey and turns on Remote approval. When a program
 opens a sign-in request naming the account (`signInRequests:open({ previousSessionToken })`), `@jive-sh/server` pushes
 it through Expo's push service; tapping the notification opens the request and asks for the passkey, which approves
 it through `auth:signIn`, as the website does. The passkey works in the app because jive.sh's
@@ -369,7 +371,7 @@ refuses the passkey, the page shows a short label. To enable Session admin, turn
 confirm with the account's passkey. The link works once in ten minutes. A phone that already holds the account's
 passkey skips passkey creation.
 
-Push on Android needs Firebase Cloud Messaging: the Firebase project `jive-sh` (owned by alex.l.leung@gmail.com)
+Push on Android needs Firebase Cloud Messaging: the Firebase project `jive-sh`
 holds Android app `sh.jive.app`, whose client config is `google-services.json` (not a secret, committed so EAS Build
 receives it), and EAS holds the FCM v1 key of the `expo-push@jive-sh.iam.gserviceaccount.com` service account,
 which Expo's push service sends with. iOS comes later; it needs an Apple Developer membership on the EAS project.

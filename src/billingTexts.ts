@@ -1,4 +1,5 @@
 import type { api } from "@jive-sh/server-client";
+import { Option } from "effect";
 import type { FunctionReturnType } from "./convex/functions";
 
 /** The signed-in account's billing as `billing:mine` answers it. */
@@ -8,12 +9,12 @@ export type MyBilling = FunctionReturnType<typeof api.billing.mine>;
 export type BillingCard = { readonly brand: string; readonly last4: string; readonly expMonth: number; readonly expYear: number };
 
 /**
- * Whether New organization shows the Billing field for a managed organization: once billing details are required,
- * for an account that needs them or has them. A platform admin, whom Jive pays for, sees none.
+ * What New organization's Billing field shows for a managed organization: the account's billing once billing details are
+ * required, for an account that needs them or has them. None for a platform admin, whom Jive pays for, or while it isn't known.
  */
-export const showsBilling = (billing: MyBilling | undefined): billing is MyBilling =>
-  billing !== undefined && billing.required && (billing.managed.status !== "allowed" || billing.status === "cardOnFile");
+export const getShownBilling = (maybeBilling: Option.Option<MyBilling>): Option.Option<MyBilling> => Option.filter(maybeBilling, (billing) =>
+  billing.required && (billing.managed.status !== "allowed" || Option.contains(Option.fromUndefinedOr(billing.status), "cardOnFile")));
 
 /** How a card reads on screen: "Visa •••• 4242". */
 export const cardText = ({ brand, last4 }: BillingCard): string =>
-  `${brand.length === 0 ? "Card" : brand[0]!.toUpperCase() + brand.slice(1)} •••• ${last4}`;
+  `${brand.length === 0 ? "Card" : brand.charAt(0).toUpperCase() + brand.slice(1)} •••• ${last4}`;

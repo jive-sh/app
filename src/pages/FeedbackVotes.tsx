@@ -19,7 +19,7 @@ export function FeedbackVotes({ score, ownVote, pending, onVote }: {
         const selected = ownVote === vote;
         return (
           <XStack key={vote} items="center" gap="2">
-            {index === 0 ? null : <Text aria-label={"Score " + score}>{score}</Text>}
+            {index > 0 && <Text aria-label={"Score " + score}>{score}</Text>}
             <XStack role="button" tabIndex={0} aria-label={label} aria-pressed={selected} aria-disabled={pending}
               onPress={() => { if (!pending) onVote(selected ? 0 : vote); }}
               minW={42} minH={42} items="center" justify="center" rounded={4} cursor="pointer"

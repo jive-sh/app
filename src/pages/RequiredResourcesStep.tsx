@@ -1,24 +1,32 @@
 import { api } from "@jive-sh/server-client";
-import { useEffect, useRef, useState } from "react";
-import { hasData, useLiveQuery, useLiveSession } from "../liveQueries";
-import { signsInHere, useOrganizationConnectorGroups, type Connector } from "../organizationConnectorsData";
+import { Array as Arr, Option, pipe } from "effect";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { dataOf, hasData, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
+import { getSignInHere, useOrganizationConnectorGroups, type Connector, type ConnectorAccount } from "../organizationConnectorsData";
 import { reconnectToOrganization } from "../convex";
 import type { Organization } from "../session";
 import { useOrganizationUsers } from "../organizationUsersData";
 import { failureOf } from "../problem";
-import { asksForRequiredResource } from "../connectorResources";
-import { connectionOf } from "../connectorSignIn";
+import { asksForRequiredResource, type RequestedResource } from "../connectorResources";
+import { getConnectionOf, type ConnectorConnectDeclaration } from "../connectorSignIn";
 import { chooseRequiredResource, listRequiredResourceChoices, type RequiredResource, type RequiredResourceChoice } from "../requiredResources";
-import { ActionButton, Actions, ErrorText } from "../theme/components";
+import { Actions, SmallButton } from "../theme/components";
+import { RowProblem } from "../theme/drawSome";
 import { Dim, RowName } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
-import { ConnectorConnection } from "./ConnectorConnection";
-import { ConnectorField } from "./ConnectorField";
+import { ConnectorSignIn } from "./ConnectorConnection";
+import { ChoiceField } from "./ConnectorField";
 
 type OrganizationServer = Pick<Organization, "name" | "convexServer">;
-type DeviceConnector = Connector & { readonly connect: NonNullable<Connector["connect"]> };
+/** A connector the app can sign in to. */
+interface DeviceConnector extends Connector {
+  readonly declaration: ConnectorConnectDeclaration;
+}
+const deviceConnectorOf = (connector: Connector): ReadonlyArray<DeviceConnector> =>
+  Option.toArray(Option.map(getSignInHere(connector), (declaration) => ({ ...connector, declaration })));
 
 type Step =
+  | { readonly status: "loading" }
   | { readonly status: "choosingConnector"; readonly resource: RequiredResource }
   | { readonly status: "connecting"; readonly resource: RequiredResource; readonly connector: DeviceConnector }
   | { readonly status: "choosingInstance"; readonly resource: RequiredResource; readonly connection: string; readonly choices: ReadonlyArray<RequiredResourceChoice> }
@@ -33,110 +41,127 @@ type Step =
  */
 export function RequiredResourcesStep({ organization, onDone }: { readonly organization: OrganizationServer; readonly onDone: () => Promise<void> }) {
   const [attempt, retry] = useState(0);
-  return <ResourceSelection key={JSON.stringify([organization.name, organization.convexServer?.url, attempt])}
+  const url = Option.match(Option.fromUndefinedOr(organization.convexServer), { onNone: () => "none", onSome: (server) => server.url });
+  return <ResourceSelection key={JSON.stringify([organization.name, url, attempt])}
     organization={organization} onDone={onDone} retry={() => retry(attempt + 1)} />;
 }
+
+const refusedBy = (cause: unknown) => ({ status: "refused" as const, reason: failureOf(cause) });
 
 function ResourceSelection({ organization, onDone, retry }: {
   readonly organization: OrganizationServer;
   readonly onDone: () => Promise<void>;
   readonly retry: () => void;
 }) {
-  const token = useLiveSession();
-  const query = useLiveQuery(api.organizations.requiredResources, token === undefined ? "skip" : { sessionToken: token, name: organization.name });
-  const open = hasData(query) ? query.data.find(({ chosen }) => !chosen) : undefined;
-  const groups = useOrganizationConnectorGroups({ organization, enabled: open !== undefined });
-  const checking = open !== undefined && groups._tag === "Loading";
+  const query = useLiveQuery(api.organizations.requiredResources, whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken, name: organization.name })));
+  const maybeOpen = Option.flatMap(dataOf(query), Arr.findFirst(({ chosen }) => !chosen));
+  const isOpen = Option.isSome(maybeOpen);
+  const groups = useOrganizationConnectorGroups({ organization, enabled: isOpen });
+  const checking = isOpen && groups._tag === "Loading";
   const [timedOut, setTimedOut] = useState(false);
   useEffect(() => {
-    if (!checking) { setTimedOut(false); return; }
+    if (!checking) {
+      setTimedOut(false);
+      return () => {};
+    }
     const timer = setTimeout(() => setTimedOut(true), 10_000);
     return () => clearTimeout(timer);
   }, [checking]);
-  const [working, setWorking] = useState<Step | undefined>();
-  const [problem, setProblem] = useState<string>();
-  const [chosenConnector, setChosenConnector] = useState<string>();
-  const [chosenAccount, setChosenAccount] = useState<string>();
-  const [chosenInstance, setChosenInstance] = useState<string>();
-  const allChosen = hasData(query) && open === undefined;
-  useEffect(() => { if (allChosen) void onDone(); }, [allChosen]);
-  const step: Step | { readonly status: "loading" } = working !== undefined ? working
-    : open !== undefined ? { status: "choosingConnector", resource: open } : { status: "loading" };
-  const shownProblem = problem ?? (query._tag === "Failed" ? failureOf(query.error) : groups._tag === "Failed" ? failureOf(groups.error) : undefined);
+  /** What the owner is doing with the open resource, none before they begin. */
+  const [maybeWorking, setWorking] = useState(Option.none<Step>());
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
+  const [maybeChosenConnector, setChosenConnector] = useState(Option.none<string>());
+  const [maybeChosenAccount, setChosenAccount] = useState(Option.none<string>());
+  const [maybeChosenInstance, setChosenInstance] = useState(Option.none<string>());
+  const allChosen = hasData(query) && !isOpen;
+  const finish = useEffectEvent(() => { onDone(); });
+  useEffect(() => { if (allChosen) finish(); }, [allChosen]);
+  const step = Option.getOrElse(maybeWorking, () => Option.match(maybeOpen, {
+    onNone: (): Step => ({ status: "loading" }),
+    onSome: (resource): Step => ({ status: "choosingConnector", resource }),
+  }));
+  const maybeShownProblem = Option.orElse(maybeProblem, () =>
+    query._tag === "Failed" ? Option.some(failureOf(query.error)) : groups._tag === "Failed" ? Option.some(failureOf(groups.error)) : Option.none());
 
   const connected = async (resource: RequiredResource, mount: string, connectionId: string) => {
-    setWorking({ status: "listing", resource, mount, connection: connectionId });
-    setProblem(undefined);
-    const connection = connectionOf({ mount, connectionId });
-    if (connection === undefined) return setProblem("Not allowed");
-    const listed = await listRequiredResourceChoices({ organization, resource: resource.name, connection: connectionId }).catch((cause) => ({ status: "refused" as const, reason: failureOf(cause) }));
-    if (listed.status === "refused") return setProblem(listed.reason);
-    setChosenInstance(undefined);
-    setWorking({ status: "choosingInstance", resource, connection: connectionId, choices: listed.repositories });
+    setWorking(Option.some({ status: "listing", resource, mount, connection: connectionId }));
+    setProblem(Option.none());
+    if (Option.isNone(getConnectionOf({ mount, connectionId }))) return setProblem(Option.some("Not allowed"));
+    const listed = await listRequiredResourceChoices({ organization, resource: resource.name, connection: connectionId }).catch(refusedBy);
+    if (listed.status === "refused") return setProblem(Option.some(listed.reason));
+    setChosenInstance(Option.none());
+    setWorking(Option.some({ status: "choosingInstance", resource, connection: connectionId, choices: listed.repositories }));
   };
 
   const recording = useRef(false);
   const record = async (input: { readonly resource: RequiredResource; readonly connection: string; readonly instance: string }) => {
     if (recording.current) return;
     recording.current = true;
-    const previous = working;
-    setProblem(undefined);
-    setWorking({ status: "recording" });
+    const maybePrevious = maybeWorking;
+    setProblem(Option.none());
+    setWorking(Option.some({ status: "recording" }));
     const answer = await chooseRequiredResource({ organization: organization.name, resource: input.resource.name, connection: input.connection, instance: input.instance })
-      .catch((cause) => ({ status: "refused" as const, reason: failureOf(cause) }));
+      .catch(refusedBy);
     recording.current = false;
-    setProblem(answer.status === "refused" ? answer.reason : undefined);
-    setWorking(answer.status === "refused" ? previous : undefined);
+    setProblem(answer.status === "refused" ? Option.some(answer.reason) : Option.none());
+    setWorking(answer.status === "refused" ? maybePrevious : Option.none());
   };
 
-  const error = shownProblem === undefined ? null : <ErrorText mt="0" text="left">{shownProblem}</ErrorText>;
+  const error = <RowProblem maybeProblem={maybeShownProblem} />;
 
-  const retryButton = <ActionButton emphasis="secondary" size="small" onPress={retry}>Retry</ActionButton>;
   if (step.status === "listing") return <YStack gap="3">
-    {problem === undefined ? <Spinner color="color" /> : <>{error}<Actions>
-      <ActionButton emphasis="primary" size="small" onPress={() => void connected(step.resource, step.mount, step.connection)}>Retry</ActionButton>
-      <ActionButton emphasis="secondary" size="small" onPress={retry}>Back</ActionButton>
+    {Option.isNone(maybeProblem) ? <Spinner color="color" /> : <>{error}<Actions>
+      <SmallButton emphasis="primary" onPress={() => { connected(step.resource, step.mount, step.connection); }}>Retry</SmallButton>
+      <SmallButton emphasis="secondary" onPress={retry}>Back</SmallButton>
     </Actions></>}
   </YStack>;
-  if (step.status === "loading" && query._tag === "Failed") return <YStack>{error}{retryButton}</YStack>;
+  if (step.status === "loading" && query._tag === "Failed") return <YStack>{error}<SmallButton emphasis="secondary" onPress={retry}>Retry</SmallButton></YStack>;
   if (step.status === "loading" || step.status === "recording") return <YStack gap="3"><Spinner color="color" self="flex-start" />{error}</YStack>;
   if (step.status === "choosingConnector") {
     const { resource } = step;
-    const connectors = hasData(groups)
-      ? (groups.data.categories.find(({ kind }) => kind === resource.provider)?.connectors ?? [])
-        .filter(signsInHere).filter(({ offers }) => offers.some(({ provider, resourceType }) => provider === resource.provider && resourceType === resource.type))
-      : [];
-    const only = connectors.length === 1 ? connectors[0]?.mount : undefined;
-    const connector = connectors.find(({ mount }) => mount === (chosenConnector ?? only));
-    const connectedAccounts = connector?.connections.filter(({ enabled }) => enabled.some(
-      ({ provider, resourceType }) => provider === resource.provider && resourceType === resource.type,
-    )) ?? [];
-    const account = connectedAccounts.find(({ connectionId }) => connectionId === chosenAccount)
-      ?? (connectedAccounts.length === 1 ? connectedAccounts[0] : undefined);
+    const isResource = ({ provider, resourceType }: RequestedResource) => provider === resource.provider && resourceType === resource.type;
+    const connectors = pipe(
+      dataOf(groups),
+      Option.flatMap(({ categories }) => Arr.findFirst(categories, ({ kind }) => kind === resource.provider)),
+      Option.match({ onNone: () => [], onSome: (category) => category.connectors.flatMap(deviceConnectorOf).filter(({ offers }) => offers.some(isResource)) }),
+    );
     if (!hasData(groups) || !groups.data.canConnect || connectors.length === 0) return <YStack gap="3">
       <RowName>{resource.label}</RowName>
       {groups._tag === "Loading" && !timedOut ? <Dim>Checking organization connectors…</Dim>
         : <Dim>{hasData(groups) && !groups.data.canConnect ? "Owners only" : "Organization connector unavailable"}</Dim>}
-      {error}<ActionButton emphasis="secondary" size="small" onPress={() => {
+      {error}<SmallButton emphasis="secondary" onPress={() => {
         reconnectToOrganization(organization);
         retry();
-      }}>Retry</ActionButton>
+      }}>Retry</SmallButton>
     </YStack>;
+    const maybeOnly = connectors.length === 1 ? Option.map(Arr.head(connectors), ({ mount }) => mount) : Option.none();
+    const maybeMount = Option.orElse(maybeChosenConnector, () => maybeOnly);
+    const maybeConnector = Arr.findFirst(connectors, ({ mount }) => Option.contains(maybeMount, mount));
+    const accounts = Option.match(maybeConnector, { onNone: () => [], onSome: ({ connections }) => connections.filter(({ enabled }) => enabled.some(isResource)) });
+    const maybeAccount = Option.orElse(
+      Arr.findFirst(accounts, ({ connectionId }) => Option.contains(maybeChosenAccount, connectionId)),
+      () => accounts.length === 1 ? Arr.head(accounts) : Option.none(),
+    );
+    const nameOf = ({ maybeAccountName }: ConnectorAccount) => maybeAccountName;
+    const proceed = (connector: DeviceConnector) => {
+      setProblem(Option.none());
+      if (Option.isNone(maybeAccount)) setWorking(Option.some({ status: "connecting", resource, connector }));
+      else connected(resource, connector.mount, maybeAccount.value.connectionId);
+    };
     return <YStack gap="3">
       <RowName>{resource.label}</RowName>
-      <ConnectorField name="Connector" value={connector?.name ?? "Choose a connector"} selected={connector?.mount}
-        options={connectors.map(({ mount, name }) => ({ key: mount, label: name }))} onChoose={(mount) => { setChosenConnector(mount); setChosenAccount(undefined); }} />
-      {connectedAccounts.length > 1 ? <ConnectorField name="Connected account" value={account?.accountName ?? "Choose an account"}
-        selected={account?.connectionId} options={connectedAccounts.map((item) => ({ key: item.connectionId, label: item.accountName ?? item.connectionId }))}
-        onChoose={setChosenAccount} /> : null}
+      <ChoiceField name="Connector" value={Option.match(maybeConnector, { onNone: () => "Choose a connector", onSome: ({ name }) => name })}
+        maybeSelected={Option.map(maybeConnector, ({ mount }) => mount)}
+        options={connectors.map(({ mount, name }) => ({ key: mount, label: name }))} onChoose={(mount) => { setChosenConnector(Option.some(mount)); setChosenAccount(Option.none()); }} />
+      {accounts.length > 1 && <ChoiceField name="Connected account" value={Option.getOrElse(Option.flatMap(maybeAccount, nameOf), () => "Choose an account")}
+        maybeSelected={Option.map(maybeAccount, ({ connectionId }) => connectionId)}
+        options={accounts.map((account) => ({ key: account.connectionId, label: Option.getOrElse(nameOf(account), () => account.connectionId) }))}
+        onChoose={(connectionId) => setChosenAccount(Option.some(connectionId))} />}
       <Actions>
-        <ActionButton emphasis="primary" size="small" disabled={connector === undefined || (connectedAccounts.length > 1 && account === undefined)}
-          onPress={() => {
-            if (connector === undefined) return;
-            setProblem(undefined);
-            if (account === undefined) setWorking({ status: "connecting", resource, connector });
-            else void connected(resource, connector.mount, account.connectionId);
-          }}>{connector !== undefined && connectedAccounts.length === 0 ? `Connect ${connector.name}` : "Continue"}</ActionButton>
+        <SmallButton emphasis="primary" disabled={Option.isNone(maybeConnector) || (accounts.length > 1 && Option.isNone(maybeAccount))}
+          onPress={() => { if (Option.isSome(maybeConnector)) proceed(maybeConnector.value); }}>
+          {Option.match(Option.filter(maybeConnector, () => accounts.length === 0), { onNone: () => "Continue", onSome: ({ name }) => `Connect ${name}` })}
+        </SmallButton>
       </Actions>
       {error}
     </YStack>;
@@ -144,24 +169,26 @@ function ResourceSelection({ organization, onDone, retry }: {
   if (step.status === "connecting") {
     const { resource, connector } = step;
     return <YStack gap="3">
-      <ConnectorConnection organization={organization} mount={connector.mount} name={connector.name} declaration={connector.connect}
-        requested={[{ provider: resource.provider, resourceType: resource.type }]} fields={null} cancelLabel="Back" startAtOnce={connector.connect.inputs.length === 0}
-        onConnected={(connectionId) => void connected(resource, connector.mount, connectionId)}
-        onCancel={() => setWorking({ status: "choosingConnector", resource })} />
+      <ConnectorSignIn organization={organization} mount={connector.mount} name={connector.name} declaration={connector.declaration}
+        requested={[{ provider: resource.provider, resourceType: resource.type }]} fields={<></>} cancelLabel="Back" startAtOnce={connector.declaration.inputs.length === 0}
+        onProgress={() => {}}
+        onConnected={(connectionId) => { connected(resource, connector.mount, connectionId); }}
+        onCancel={() => setWorking(Option.some({ status: "choosingConnector", resource }))} />
       {error}
     </YStack>;
   }
   const { resource, connection, choices } = step;
-  const instance = choices.find(({ id }) => id === chosenInstance);
+  const maybeInstance = Arr.findFirst(choices, ({ id }) => Option.contains(maybeChosenInstance, id));
   return <YStack gap="3">
     <RowName>{resource.label}</RowName>
-    <ConnectorField name="Repository" value={instance?.name ?? (choices.length === 0 ? "None" : "Choose a repository")} selected={chosenInstance}
-      options={choices.map(({ id, name }) => ({ key: id, label: name }))} onChoose={setChosenInstance} />
+    <ChoiceField name="Repository" value={Option.match(maybeInstance, { onNone: () => choices.length === 0 ? "None" : "Choose a repository", onSome: ({ name }) => name })}
+      maybeSelected={maybeChosenInstance}
+      options={choices.map(({ id, name }) => ({ key: id, label: name }))} onChoose={(id) => setChosenInstance(Option.some(id))} />
     <Actions>
-      <ActionButton emphasis="primary" size="small" disabled={instance === undefined}
-        onPress={() => { if (instance !== undefined) void record({ resource, connection, instance: instance.id }); }}>Choose</ActionButton>
+      <SmallButton emphasis="primary" disabled={Option.isNone(maybeInstance)}
+        onPress={() => { if (Option.isSome(maybeInstance)) record({ resource, connection, instance: maybeInstance.value.id }); }}>Choose</SmallButton>
     </Actions>
-    <Actions><ActionButton emphasis="secondary" size="small" onPress={retry}>Back</ActionButton></Actions>
+    <Actions><SmallButton emphasis="secondary" onPress={retry}>Back</SmallButton></Actions>
     {error}
   </YStack>;
 }
@@ -171,10 +198,9 @@ function ResourceSelection({ organization, onDone, retry }: {
  * shown to an owner while a required resource is unchosen (`asksForRequiredResource`), gone once all are chosen.
  */
 export function RequiredResourcesAsk({ organization }: { readonly organization: OrganizationServer }) {
-  const token = useLiveSession();
   const users = useOrganizationUsers(organization.name);
-  const required = useLiveQuery(api.organizations.requiredResources, token === undefined ? "skip" : { sessionToken: token, name: organization.name });
-  if (!hasData(users) || !hasData(required)) return null;
-  if (!asksForRequiredResource({ role: users.data.role, resources: required.data })) return null;
+  const required = useLiveQuery(api.organizations.requiredResources, whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken, name: organization.name })));
+  if (!hasData(users) || !hasData(required)) return <></>;
+  if (!asksForRequiredResource({ role: users.data.role, resources: required.data })) return <></>;
   return <YStack role="group" aria-label="Required resources" mb="4"><RequiredResourcesStep organization={organization} onDone={async () => {}} /></YStack>;
 }

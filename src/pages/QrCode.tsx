@@ -1,18 +1,30 @@
+import { Option } from "effect";
 import QRCode from "qrcode";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Image, Spinner } from "../theme/tamagui";
+import { PageViewportContext } from "./Screen";
+
+const LARGEST_SIDE = 220;
+const SMALLEST_SIDE = 120;
+const ROOM_AROUND = 16;
 
 /** A QR code for `text`, drawn as an SVG data URI so it renders with a plain image on the website. */
 export function QrCode({ text, label }: { readonly text: string; readonly label: string }) {
-  const [uri, setUri] = useState<string | undefined>(undefined);
+  // A code is scanned whole, so in a short window it shrinks to what the page can show of it at once.
+  const side = Option.match(useContext(PageViewportContext), {
+    onNone: () => LARGEST_SIDE,
+    onSome: ({ height }) => Math.max(SMALLEST_SIDE, Math.min(LARGEST_SIDE, height - ROOM_AROUND)),
+  });
+  const [maybeUri, setUri] = useState(Option.none<string>());
   useEffect(() => {
     let current = true;
-    void QRCode.toString(text, { type: "svg", margin: 1 }).then((svg) => {
-      if (current) setUri(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+    QRCode.toString(text, { type: "svg", margin: 1 }).then((svg) => {
+      if (current) setUri(Option.some(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`));
     });
     return () => { current = false; };
   }, [text]);
-  return uri === undefined
-    ? <Spinner color="color" />
-    : <Image aria-label={label} src={uri} width={220} height={220} />;
+  return Option.match(maybeUri, {
+    onNone: () => <Spinner color="color" />,
+    onSome: (uri) => <Image aria-label={label} src={uri} width={side} height={side} />,
+  });
 }

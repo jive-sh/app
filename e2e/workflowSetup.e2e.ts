@@ -2,7 +2,7 @@ import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
-import type { InstalledWorkflow } from "../src/organizationWorkflowView";
+import type { InstalledWorkflowAnswer } from "../src/organizationWorkflowView";
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../src/organizationDependencyAdd";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
@@ -15,7 +15,7 @@ const budgets = { agents: { inUse: 0, limit: 3 }, cpu: { inUse: 0, limit: 0 } };
 const installed = [
   { name: "Skill refinement", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 1, inSteps: 2, ends: [{ end: "Installed", tasks: 8 }], budgets } },
   { name: "Another workflow", usesAgents: true, usesCode: false, registered: { version: "v1", queued: 3, inSteps: 5, ends: [{ end: "Rejected", tasks: 12 }], budgets } },
-] satisfies readonly InstalledWorkflow[];
+] satisfies readonly InstalledWorkflowAnswer[];
 const views = [{ width: 360, scheme: "dark", style: "flat" }, { width: 412, scheme: "light", style: "boxed" }] as const;
 
 test.each(views)("workflow picker on a $width px phone", async ({ width, scheme, style }) => {

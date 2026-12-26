@@ -1,18 +1,19 @@
+import { Option } from "effect";
 import { useState } from "react";
 import { Linking, Platform } from "react-native";
 import { api } from "@jive-sh/server-client";
 import type { FunctionReturnType } from "../convex/functions";
 import { failureOf } from "../problem";
-import { useLiveQuery, useLiveSession } from "../liveQueries";
+import { useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { ErrorText } from "../theme/components";
+import { RowProblem } from "../theme/drawSome";
 import { Dim, PageColumn, Row, RowName } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
 
-type Workflows = FunctionReturnType<typeof api.workflows.list>;
-type Workflow = Workflows[number];
+type Workflow = FunctionReturnType<typeof api.workflows.list>[number];
+
 export function CommunityWorkflows() {
-  const token = useLiveSession();
-  const query = useLiveQuery(api.workflows.list, token === undefined ? "skip" : { sessionToken: token });
+  const query = useLiveQuery(api.workflows.list, whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken })));
 
   return (
     <PageColumn>
@@ -26,35 +27,33 @@ export function CommunityWorkflows() {
   );
 }
 
+/** A package's page, none for an address that isn't a plain https one. */
+const getSafeAddress = (address: string): Option.Option<string> => Option.map(
+  Option.filter(Option.liftThrowable((text: string) => new URL(text))(address), ({ protocol, username, password }) => protocol === "https:" && username === "" && password === ""),
+  ({ href }) => href,
+);
+
 function WorkflowRow({ workflow: { name, npmUrl } }: { readonly workflow: Workflow }) {
-  const [problem, setProblem] = useState<string>();
-  const link = () => {
-    let address: string | undefined;
-    try {
-      const parsed = new URL(npmUrl);
-      if (parsed.protocol === "https:" && parsed.username === "" && parsed.password === "") address = parsed.href;
-    } catch {
-      // An invalid package address cannot be opened.
-    }
-    if (Platform.OS === "web" && address !== undefined) {
-      return { render: <a href={address} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }} /> };
-    }
-    return {
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
+  const maybeAddress = getSafeAddress(npmUrl);
+  const fail = () => setProblem(Option.some("Open failed"));
+  const link = Platform.OS === "web" && Option.isSome(maybeAddress)
+    ? { render: <a href={maybeAddress.value} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }} /> }
+    : {
       role: "link" as const,
       tabIndex: 0 as const,
       onPress: () => {
-        setProblem(undefined);
-        if (address === undefined) setProblem("Open failed");
-        else void Linking.openURL(address).catch(() => setProblem("Open failed"));
+        setProblem(Option.none());
+        if (Option.isNone(maybeAddress)) fail();
+        else Linking.openURL(maybeAddress.value).catch(fail);
       },
     };
-  };
   return (
     <Row role="group" aria-label={name}>
-      <YStack {...link()} aria-label={name} cursor="pointer" minH={40} justify="center">
+      <YStack {...link} aria-label={name} cursor="pointer" minH={40} justify="center">
         <RowName textDecorationLine="underline">{name}</RowName>
       </YStack>
-      {problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>}
+      <RowProblem maybeProblem={maybeProblem} />
     </Row>
   );
 }

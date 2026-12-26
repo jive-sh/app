@@ -1,0 +1,81 @@
+const SESSION = "src/session.test.ts";
+const STATE = "src/sessionState.test.ts src/place/session.test.ts src/passkeyProvider/sessionBridge.test.ts";
+const CONVEX = "src/convex";
+
+export const breaks = [
+  // Sessions
+  { what: "a signed-out call goes on without a token", file: "src/session.ts", from: `Option.getOrThrowWith(await getSessionToken(), () => new Problem("Sign in"))`, to: `Option.getOrElse(await getSessionToken(), () => "")`, tests: SESSION },
+  { what: "signing out forgets the session before the server is told", file: "src/session.ts", from: `  await serverWithoutRenewal.mutation(api.sessions.signOut, { sessionToken: maybeToken.value });\n  await endSession(maybeToken.value);`, to: `  await endSession(maybeToken.value);\n  await serverWithoutRenewal.mutation(api.sessions.signOut, { sessionToken: maybeToken.value });`, tests: SESSION },
+  { what: "an approval goes on after another account signed in", file: "src/session.ts", from: `  const response = await askForPasskey(options);\n  if (!await sessionIsCurrent(sessionToken)) throw new Problem("Sign in");\n  await serverWithoutRenewal`, to: `  const response = await askForPasskey(options);\n  await serverWithoutRenewal`, tests: SESSION },
+  { what: "Session admin is turned on after another account signed in", file: "src/session.ts", from: `  if (!await sessionIsCurrent(sessionToken)) throw new Problem("Sign in");\n  await server.action(api.linkedDevices.turnOnSessionAdmin`, to: `  await server.action(api.linkedDevices.turnOnSessionAdmin`, tests: SESSION },
+  { what: "a claim that isn't approved is kept", file: "src/session.ts", from: `if (claimed.status !== "approved") {`, to: `if (claimed.status === "gone") {`, tests: SESSION },
+  { what: "a session without an account isn't ended", file: "src/session.ts", from: `    if (Option.isNone(maybeAccount)) {\n      await endSession(token);\n      continue;`, to: `    if (Option.isNone(maybeAccount)) {\n      return Option.none();`, tests: SESSION },
+  { what: "nobody signed in leaves the earlier session's copies", file: "src/session.ts", from: `      await forgetCachesIfSignedOut();\n      return Option.none();`, to: `      return Option.none();`, tests: SESSION },
+  { what: "a passkey already here counts as an error", file: "src/session.ts", from: `if (isAlreadyHere(cause)) return NewPasskey.AlreadyHere();`, to: ``, tests: SESSION },
+  { what: "being out of reach reads as a refused passkey", file: "src/session.ts", from: `if (cause instanceof ConvexError) return Result.fail(failureOf(cause));`, to: `if (cause instanceof Error) return Result.fail(failureOf(cause));`, tests: SESSION },
+  { what: "a machine is trusted without being asked for", file: "src/signInRequest/approval.ts", from: `onNone: () => ({}), onSome`, to: `onNone: () => ({ trustedMachineName: "" }), onSome`, tests: "src/session.test.ts src/signInRequest" },
+  { what: "a trusted machine is offered again", file: "src/signInRequest/approval.ts", from: `({ trusted }) => !trusted`, to: `() => true`, tests: "src/signInRequest" },
+  { what: "an earlier session's late end clears the new one", file: "src/sessionState.ts", from: `    if (!await isStored(token)) return;\n    for`, to: `    for`, tests: STATE },
+  { what: "the saved copies outlive a replaced session", file: "src/sessionState.ts", from: `  if (!await isStored(token)) await forgetSessionCaches();\n`, to: ``, tests: STATE },
+  { what: "the saved copies outlive a sign-out", file: "src/sessionState.ts", from: `    for (const listener of listeners) listener();\n    await forgetSessionCaches();`, to: `    for (const listener of listeners) listener();`, tests: STATE },
+  { what: "copies are deleted while someone is signed in", file: "src/sessionState.ts", from: `  if (Option.isSome(await deviceCredentials.getStoredToken())) return;\n`, to: ``, tests: STATE },
+  { what: "work for a session runs after it was replaced", file: "src/sessionState.ts", from: `await isStored(token) ? Option.some(await run()) : Option.none()`, to: `Option.some(await run())`, tests: STATE },
+  { what: "a renewed expiry is stored for another session", file: "src/sessionState.ts", from: `  if (await isStored(token)) await deviceCredentials.storeSessionExpiry(expiresAt);`, to: `  await deviceCredentials.storeSessionExpiry(expiresAt);`, tests: STATE },
+  { what: "a renewal without an answer keeps the session", file: "src/sessionRenewal.ts", from: `onNone: () => input.end(token),`, to: `onNone: async () => {},`, tests: "src/sessionRenewal.test.ts src/server.test.ts" },
+  { what: "a renewal is sent for every poll", file: "src/sessionRenewal.ts", from: `if (trigger === "activity" && now < startedAt + RENEWAL_INTERVAL_MS) return;`, to: ``, tests: "src/sessionRenewal.test.ts" },
+  { what: "two renewals run side by side", file: "src/sessionRenewal.ts", from: `if (Option.isSome(maybePending)) return maybePending.value;`, to: ``, tests: "src/sessionRenewal.test.ts" },
+  { what: "a refused call keeps the session", file: "src/server.ts", from: `    await endIf(isSessionEnded(cause));\n`, to: ``, tests: "src/server.test.ts" },
+  { what: "an answer that says refused keeps the session", file: "src/server.ts", from: `    await endIf(saysSessionEnded(answer));\n`, to: ``, tests: "src/server.test.ts" },
+  { what: "any refusal ends the session", file: "src/server.ts", from: `({ reason }) => isSessionEndedReason(reason)`, to: `() => true`, tests: "src/server.test.ts" },
+  { what: "a poll renews the session", file: "src/server.ts", from: `if (renewOnActivity && Option.isSome(maybeToken))`, to: `if (Option.isSome(maybeToken))`, tests: "src/server.test.ts" },
+  // The device
+  { what: "a closed prompt on a phone counts as a passkey", file: "src/device/index.ts", from: `pipe(Option.fromNullOr(await Passkeys.get(options)), Option.getOrThrowWith(cancelled))`, to: `Option.getOrElse(Option.fromNullOr(await Passkeys.get(options)), () => ({}))`, tests: "src/device src/session.test.ts" },
+  { what: "what else the server asks a passkey for is dropped", file: "src/device/passkeyOptions.ts", from: `Schema.StructWithRest(Schema.Struct(fields), [Schema.Record(Schema.String, Schema.Unknown)])`, to: `Schema.Struct(fields)`, tests: "src/device" },
+  { what: "a blocked browser fails instead of being signed out", file: "src/device/index.web.ts", from: `      return Option.none();\n    }`, to: `      throw new Error("Storage is blocked");\n    }`, tests: "src/device" },
+  // Errors
+  { what: "a refused token reads as out of reach", file: "src/convex/index.ts", from: `isRefusal(cause) ? new AccessTokenRefused({ cause }) : new AccessTokenUnreachable({ cause })`, to: `new AccessTokenUnreachable({ cause })`, tests: CONVEX },
+  { what: "being out of reach reads as refused", file: "src/convex/index.ts", from: `isRefusal(cause) ? new AccessTokenRefused({ cause }) : new AccessTokenUnreachable({ cause })`, to: `new AccessTokenRefused({ cause })`, tests: CONVEX },
+  { what: "an ended session has a problem label", file: "src/problem.ts", from: `  if (isSessionEnded(cause)) return Option.none();\n`, to: ``, tests: "src/problem.test.ts" },
+  { what: "a closed prompt has a problem label", file: "src/problem.ts", from: `  if (isCancelled(cause)) return Option.none();\n`, to: ``, tests: "src/problem.test.ts" },
+  // The Convex wrapper
+  { what: "an expired token is trusted", file: "src/convex/signedInServers/signedInClient.ts", from: `            if (isTrusted()) super.send(data);`, to: `            super.send(data);`, tests: "src/convex/signedInServers" },
+  { what: "a token that ran out on its way counts as good", file: "src/convex/accessToken.ts", from: `  if (trustedUntil <= Date.now()) return`, to: `  if (trustedUntil <= 0) return`, tests: "src/convex/signedInServers" },
+  { what: "leaving an organization keeps its copies", file: "src/convex/index.ts", from: `  for (const name of lost) yield* loseServer(name);`, to: `  for (const name of lost) yield* signedInServers.close(name);`, tests: CONVEX },
+  { what: "signing out keeps the copies", file: "src/convex/index.ts", from: `  yield* liveData.forget();\n`, to: ``, tests: "src/convex src/session.test.ts" },
+  { what: "a missing key reads as an empty text", file: "src/convex/liveData/deviceStore/storedText.ts", from: `Effect.sync(Function.constUndefined)`, to: `Effect.succeed("")`, tests: "src/convex src/session.test.ts" },
+  { what: "a saved answer's name changes", file: "src/convex/liveData/savedCopies/impl.ts", from: `segment(JSON.stringify(valueJson.write(named)))`, to: `segment(JSON.stringify([valueJson.write(named)]))`, tests: "src/session.test.ts src/convex" },
+  // Sign-in links
+  { what: "a link to another page names a request", file: "src/signInRequestLink/parse.ts", from: `  Option.filter(([, linkPath = ""]) => linkPath === path),\n`, to: ``, tests: "src/signInRequestLink" },
+  { what: "a link's request opens as a tapped notification", file: "src/signInRequestLink/visitOfUrl.ts", from: `openedFrom: "link"`, to: `openedFrom: "notification"`, tests: "src/signInRequestLink" },
+  { what: "any notification names a request", file: "src/signInRequestLink/parse.ts", from: `kind: Schema.Literal("signInRequest"), requestId`, to: `kind: Schema.String, requestId`, tests: "src/signInRequestLink" },
+  // The passkey provider
+  { what: "a page inside another site's frame reads as its own", file: "src/passkeyProvider/webauthn.ts", from: `    crossOrigin: input.crossOrigin,`, to: `    crossOrigin: false,`, tests: "src/passkeyProvider" },
+  { what: "the origin leaves the signed data", file: "src/passkeyProvider/webauthn.ts", from: `    origin: input.origin,\n`, to: ``, tests: "src/passkeyProvider" },
+  { what: "the site's hash leaves the authenticator data", file: "src/passkeyProvider/webauthn.ts", from: `  return concatBytes([rpIdHash, new Uint8Array([flags, 0, 0, 0, 0])]);`, to: `  return concatBytes([new Uint8Array(rpIdHash.length), new Uint8Array([flags, 0, 0, 0, 0])]);`, tests: "src/passkeyProvider" },
+  { what: "passkeys are written for a session that ended", file: "src/passkeyProvider/sync.ts", from: `        return { syncedOrganizations: cachedOrgs.length, syncedIdentities: 0, failedOrganizations, aborted: true };`, to: ``, tests: "src/passkeyProvider" },
+  { what: "an older build's module counts as able to check", file: "src/passkeyProvider/index.ts", from: `Option.filter(getNativeModule(), (native) => hasFunction(native, name))`, to: `getNativeModule()`, tests: "src/passkeyProvider" },
+  { what: "an unsupported phone reads as disabled", file: "src/passkeyProvider/index.ts", from: `Option.contains(maybeSupported, false) ? "unsupported-os" : "disabled"`, to: `"disabled"`, tests: "src/passkeyProvider" },
+  { what: "the credential service loses its permission", file: "plugins/passkeyProvider/android.js", from: `      "android:permission": "android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE",\n`, to: ``, tests: "src/passkeyProvider/plugin.test.ts" },
+  // Check-ins
+  { what: "a check-in is made for a session that ended meanwhile", file: "src/deviceCheckIn/checkIn.ts", from: `if (!Option.contains(await getSessionToken(), sessionToken) || !isVisible()) return;`, to: `if (!isVisible()) return;`, tests: "src/deviceCheckIn" },
+  { what: "a refused check-in keeps the session", file: "src/deviceCheckIn/checkIns.ts", from: `    if (Option.exists(maybeRefusal, ({ reason }) => isSessionEndedReason(reason))) await endSession(body.sessionToken);\n`, to: ``, tests: "src/deviceCheckIn" },
+  { what: "any 403 ends the session", file: "src/deviceCheckIn/checkIns.ts", from: `Option.exists(maybeRefusal, ({ reason }) => isSessionEndedReason(reason))`, to: `true`, tests: "src/deviceCheckIn" },
+  { what: "a text that is no secret is kept as one", file: "src/deviceCheckIn/secret.ts", from: `Option.filter((text) => /^[A-Za-z0-9_-]{43}$/.test(text))`, to: `Option.filter(() => true)`, tests: "src/deviceCheckIn" },
+  { what: "the push token leaves a phone that may not notify", file: "src/phoneApproval/index.ts", from: `mayNotify ? Option.some(await expoPushToken()) : Option.none()`, to: `Option.some(await expoPushToken())`, tests: "src/phoneApproval src/session.test.ts" },
+  // Crash reports and updates
+  { what: "a crash report is sent for another session", file: "src/crashReports/index.ts", from: `    if (!await sessionIsCurrent(sessionToken)) return;\n`, to: ``, tests: "src/crashReports" },
+  { what: "a report the server didn't take is forgotten", file: "src/crashReports/index.ts", from: `report: Schema.encodeSync(CrashReport)(report) }, { skipQueue: true })) return;`, to: `report: Schema.encodeSync(CrashReport)(report) }, { skipQueue: true })) continue;`, tests: "src/crashReports" },
+  { what: "an update restarts while something holds it", file: "src/appUpdate/updater.ts", from: `      if (holds.held()) {\n        onStatus({ kind: "waiting" });\n        return;\n      }\n      restarting = true;`, to: `      restarting = true;`, tests: "src/appUpdate" },
+  { what: "an update that failed is restarted into again", file: "src/appUpdate/updater.ts", from: `if (restarted.includes(updateId)) {`, to: `if (restarted.length > 99) {`, tests: "src/appUpdate" },
+  { what: "install links that can't be read take the update page away", file: "src/appBuildUpdate/buildUpdater.ts", from: `if (reading._tag === "Unreachable") return;`, to: `if (reading._tag === "Unreachable") return onState({ kind: "none" });`, tests: "src/appBuildUpdate" },
+  // The pages
+  {"what":"the status is reported for another session","file":"src/passkeyProvider/sync.ts","from":"        if (!await deps.isCurrentSession(sessionToken)) return false;\n        if (callEpoch !== epoch) return false;\n        await deps.report","to":"        await deps.report","tests":"src/passkeyProvider"},
+  {"what":"a link's request is approved without a tap","file":"src/pages/ApproveSignInRequestPage.tsx","from":"openedFrom !== \"notification\" || !isAdmin","to":"!isAdmin","tests":"src/pages/accountPages.test.tsx"},
+  {"what":"a tapped notification approves on a device that is no session admin","file":"src/pages/ApproveSignInRequestPage.tsx","from":"openedFrom !== \"notification\" || !isAdmin","to":"openedFrom !== \"notification\"","tests":"src/pages/accountPages.test.tsx"},
+  {"what":"a closed prompt is opened again by itself","file":"src/pages/ApproveSignInRequestPage.tsx","from":" || autoStarted) return;","to":") return;","tests":"src/pages/accountPages.test.tsx"},
+  {"what":"a tapped notification trusts the machine","file":"src/pages/ApproveSignInRequestPage.tsx","from":"    approve(state.request, Option.none());","to":"    approve(state.request, Option.some(machineName));","tests":"src/pages/accountPages.test.tsx"},
+  {"what":"a machine is trusted without its box ticked","file":"src/pages/ApproveSignInRequestPage.tsx","from":"isTrustOffered && trustChoice.trusted ? ","to":"isTrustOffered ? ","tests":"src/pages/accountPages.test.tsx"},
+  {"what":"any device offers to approve","file":"src/pages/ApproveSignInRequestPage.tsx","from":"const canApprove = isAdmin || Option.isSome(maybeApprovalLinkSecret);","to":"const canApprove = true;","tests":"src/pages/accountPages.test.tsx"},
+  {"what":"an account the server no longer has stays signed in","file":"src/App.tsx","from":"    if (isRefused && Option.isSome(maybeToken)) endSession(maybeToken.value);","to":"","tests":"src/pages/accountPages.test.tsx"},
+  {"what":"logging out leaves before the server is told","file":"src/App.tsx","from":"setState({ status: \"signedIn\", session, maybeProblem: Option.some(`Log out: ${failureOf(cause)}`) })","to":"setState({ status: \"signedOut\" })","tests":"src/pages/accountPages.test.tsx"},
+];

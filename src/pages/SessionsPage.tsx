@@ -1,18 +1,20 @@
 import { api } from "@jive-sh/server-client";
+import { Array as Arr, Option } from "effect";
 import { useRef, useState } from "react";
-import { hasData, useLiveQuery, useLiveSession } from "../liveQueries";
+import { hasData, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
 import { forgetDevice, renameDevice, signOutDevice, trustDevice, turnOffSessionAdmin, turnOnSessionAdmin, untrustDevice, type Device } from "../session";
-import { failureOf, problemOf } from "../problem";
+import { failureOf, getProblemLabel } from "../problem";
 import { thisDeviceName } from "../thisDevice";
 import { ErrorText, NotTrustedLabel, Text, TextField, TrustedLabel } from "../theme/components";
+import { drawSome } from "../theme/drawSome";
 import { Dim, PageColumn, Row, RowAction, RowActions, RowName, RowTop, Setting, Switch, Tag } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
 import { AddPhonePanel } from "./AddPhonePanel";
 import { DeviceHistory } from "./DeviceHistory";
-import { activeText, deviceDetail, deviceNameOf, momentText } from "./deviceTexts";
+import { deviceNameOf, getActiveText, getDeviceDetail, momentText } from "./deviceTexts";
 import { InstallAppPanel } from "./InstallAppPanel";
 import { WEIGHT_STRONG, WEIGHT_TEXT } from "../theme/shape";
 
@@ -25,64 +27,65 @@ interface Editing {
 
 /** Account, Sessions: the current device first, with the server deciding which device holds Session admin. */
 export function SessionsPage({ onLogOut }: { readonly onLogOut: () => void }) {
-  const token = useLiveSession();
-  const query = useLiveQuery(api.linkedDevices.list, token === undefined ? "skip" : { sessionToken: token });
+  const query = useLiveQuery(api.linkedDevices.list, whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken })));
   const devices = hasData(query) ? query.data.devices : [];
-  const [openHistory, setOpenHistory] = useState<string>();
-  const [editing, setEditing] = useState<Editing>();
+  const [maybeOpenHistory, setOpenHistory] = useState(Option.none<string>());
+  const [maybeEditing, setEditing] = useState(Option.none<Editing>());
   const busy = useRef(false);
-  const [working, setWorking] = useState<string>();
-  const [forgetting, setForgetting] = useState<string>();
-  const [problem, setProblem] = useState<string>();
-  useHoldRestart(working !== undefined || forgetting !== undefined || editing !== undefined);
+  const [maybeWorking, setWorking] = useState(Option.none<string>());
+  const [maybeForgetting, setForgetting] = useState(Option.none<string>());
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
+  useHoldRestart(Option.isSome(maybeWorking) || Option.isSome(maybeForgetting) || Option.isSome(maybeEditing));
 
   const change = async (deviceId: string, action: () => Promise<void>) => {
     if (busy.current) return;
     busy.current = true;
-    setWorking(deviceId);
-    setProblem(undefined);
+    setWorking(Option.some(deviceId));
+    setProblem(Option.none());
     try {
       await action();
-      setEditing((draft) => draft?.deviceId === deviceId ? undefined : draft);
+      setEditing(Option.filter((draft) => draft.deviceId !== deviceId));
     } catch (cause) {
-      setProblem(problemOf(cause));
+      setProblem(getProblemLabel(cause));
     } finally {
       busy.current = false;
-      setWorking(undefined);
+      setWorking(Option.none());
     }
   };
 
-  const here = devices.find(({ thisDevice }) => thisDevice);
-  const canManage = here?.sessionAdmin === true;
+  const maybeHere = Arr.findFirst(devices, ({ thisDevice }) => thisDevice);
+  const canManage = Option.exists(maybeHere, ({ sessionAdmin }) => sessionAdmin);
   const rowOf = (device: Device) => {
-    const changeRow = (action: () => Promise<void>) => void change(device.deviceId, action);
+    const { deviceId } = device;
+    const changeRow = (action: () => Promise<void>) => { change(deviceId, action); };
+    const historyOpen = Option.contains(maybeOpenHistory, deviceId);
     return (
       <DeviceRow
-        key={device.deviceId}
+        key={deviceId}
         device={device}
         now={Date.now()}
         onLogOut={onLogOut}
         canManage={canManage}
-        forgetting={forgetting === device.deviceId}
-        working={working === device.deviceId}
-        editing={editing?.deviceId === device.deviceId ? editing : undefined}
-        historyOpen={openHistory === device.deviceId}
-        onHistory={() => setOpenHistory(openHistory === device.deviceId ? undefined : device.deviceId)}
-        onEdit={(draft) => {
-          setForgetting(undefined);
-          setEditing(draft);
+        forgetting={Option.contains(maybeForgetting, deviceId)}
+        working={Option.contains(maybeWorking, deviceId)}
+        maybeEditing={Option.filter(maybeEditing, (draft) => draft.deviceId === deviceId)}
+        historyOpen={historyOpen}
+        onHistory={() => setOpenHistory(historyOpen ? Option.none() : Option.some(deviceId))}
+        onEdit={(maybeDraft) => {
+          setForgetting(Option.none());
+          setEditing(maybeDraft);
         }}
         onSave={(editing) => changeRow(() => editing.change === "trust"
           ? trustDevice({ deviceId: editing.deviceId, nickname: editing.name })
           : renameDevice({ deviceId: editing.deviceId, name: editing.name }))}
-        onUntrust={() => changeRow(() => untrustDevice(device.deviceId))}
-        onLogOutDevice={() => changeRow(() => signOutDevice(device.deviceId))}
-        onSessionAdmin={() => changeRow(device.sessionAdmin ? () => turnOffSessionAdmin(device.deviceId) : turnOnSessionAdmin)}
-        onForget={() => setForgetting(device.deviceId)}
-        onCancelForget={() => setForgetting(undefined)}
+        onUntrust={() => changeRow(() => untrustDevice(deviceId))}
+        onLogOutDevice={() => changeRow(() => signOutDevice(deviceId))}
+        onSessionAdmin={() => changeRow(device.sessionAdmin ? () => turnOffSessionAdmin(deviceId) : turnOnSessionAdmin)}
+        onForget={() => setForgetting(Option.some(deviceId))}
+        onCancelForget={() => setForgetting(Option.none())}
         onConfirmForget={() => {
-          setForgetting(undefined);
-          changeRow(() => forgetDevice(device.deviceId));
+          setForgetting(Option.none());
+          changeRow(() => forgetDevice(deviceId));
         }}
       />
     );
@@ -90,13 +93,13 @@ export function SessionsPage({ onLogOut }: { readonly onLogOut: () => void }) {
 
   return (
     <PageColumn>
-      {here === undefined ? <ThisDeviceAlone onLogOut={onLogOut} /> : rowOf(here)}
-      {query._tag === "Loading" ? <Row items="center"><Spinner color="color" /></Row> : null}
-      {query._tag === "Failed" ? <Row><ErrorText mt="0">{failureOf(query.error)}</ErrorText></Row> : null}
+      {Option.match(maybeHere, { onNone: () => <ThisDeviceAlone onLogOut={onLogOut} />, onSome: rowOf })}
+      {query._tag === "Loading" && <Row items="center"><Spinner color="color" /></Row>}
+      {query._tag === "Failed" && <Row><ErrorText mt="0">{failureOf(query.error)}</ErrorText></Row>}
       {devices.filter(({ thisDevice }) => !thisDevice).map(rowOf)}
-      {problem === undefined ? null : <Row><ErrorText mt="0">{problem}</ErrorText></Row>}
-      {phoneApproval.supported ? null : <AddPhonePanel />}
-      {Platform.OS === "web" ? <InstallAppPanel /> : null}
+      {drawSome(maybeProblem, (problem) => <Row><ErrorText mt="0">{problem}</ErrorText></Row>)}
+      {!phoneApproval.supported && <AddPhonePanel />}
+      {Platform.OS === "web" && <InstallAppPanel />}
     </PageColumn>
   );
 }
@@ -119,14 +122,14 @@ function ThisDeviceAlone({ onLogOut }: { readonly onLogOut: () => void }) {
 function DeviceRow(props: {
   readonly device: Device;
   readonly now: number;
-  readonly editing: Editing | undefined;
+  readonly maybeEditing: Option.Option<Editing>;
   readonly historyOpen: boolean;
   readonly onLogOut: () => void;
   readonly canManage: boolean;
   readonly forgetting: boolean;
   readonly working: boolean;
   readonly onHistory: () => void;
-  readonly onEdit: (editing: Editing | undefined) => void;
+  readonly onEdit: (maybeEditing: Option.Option<Editing>) => void;
   readonly onSave: (editing: Editing) => void;
   readonly onUntrust: () => void;
   readonly onLogOutDevice: () => void;
@@ -135,62 +138,69 @@ function DeviceRow(props: {
   readonly onCancelForget: () => void;
   readonly onConfirmForget: () => void;
 }) {
-  const { device, editing } = props;
+  const { device, maybeEditing } = props;
+  const { deviceId, thisDevice } = device;
   const name = deviceNameOf(device);
-  const active = activeText({ activeNow: device.activeNow, lastActiveAt: device.lastActiveAt, now: props.now });
-  const detail = deviceDetail(device);
-  const edit = (change: Editing["change"]) => props.onEdit({ deviceId: device.deviceId, change, name: device.name ?? "" });
+  /** None for a device whose trust nobody is asked about, such as a phone. */
+  const maybeTrusted = Option.fromUndefinedOr(device.trusted);
+  const canTrust = Option.contains(maybeTrusted, false);
+  const canUntrust = Option.contains(maybeTrusted, true);
+  const canEnd = !thisDevice && props.canManage;
+  const edit = (change: Editing["change"]) => props.onEdit(Option.some({ deviceId, change, name: Option.getOrElse(Option.fromUndefinedOr(device.name), () => "") }));
+  const historyLabel = props.historyOpen ? "Hide history" : "History";
   return (
-    <Row role="group" aria-label={device.thisDevice ? "This device" : `Device ${name}`}>
+    <Row role="group" aria-label={thisDevice ? "This device" : `Device ${name}`}>
       <RowTop>
         <RowName>{name}</RowName>
-        {device.thisDevice ? <Tag>This device</Tag> : null}
-        {!device.thisDevice && device.sessionAdmin ? <Tag>Session admin</Tag> : null}
-        {device.trusted === undefined ? null : device.trusted ? <TrustedLabel>✓ Trusted</TrustedLabel> : <NotTrustedLabel self="center">⚠ Not trusted</NotTrustedLabel>}
+        {thisDevice && <Tag>This device</Tag>}
+        {!thisDevice && device.sessionAdmin && <Tag>Session admin</Tag>}
+        {canUntrust && <TrustedLabel>✓ Trusted</TrustedLabel>}
+        {canTrust && <NotTrustedLabel self="center">⚠ Not trusted</NotTrustedLabel>}
         <YStack grow={1} />
-        {active === undefined ? null : <Text fontSize={13} color={device.activeNow ? "color" : "muted-color"} fontWeight={device.activeNow ? WEIGHT_STRONG : WEIGHT_TEXT}>{active}</Text>}
+        {drawSome(getActiveText({ device, now: props.now }), (active) => (
+          <Text fontSize={13} color={device.activeNow ? "color" : "muted-color"} fontWeight={device.activeNow ? WEIGHT_STRONG : WEIGHT_TEXT}>{active}</Text>
+        ))}
       </RowTop>
-      {detail === undefined ? null : <Dim>{detail}</Dim>}
-      {device.sessionStartedAt === undefined ? null : <Dim>{`Started ${momentText(device.sessionStartedAt)}`}</Dim>}
-      {device.thisDevice ? (
+      {drawSome(getDeviceDetail(device), (detail) => <Dim>{detail}</Dim>)}
+      {drawSome(Option.fromUndefinedOr(device.sessionStartedAt), (at) => <Dim>{`Started ${momentText(at)}`}</Dim>)}
+      {thisDevice && (
         <Setting name="Session admin">
           {props.working ? <Spinner color="color" /> : <Switch name="Session admin" on={device.sessionAdmin} onPress={props.onSessionAdmin} />}
         </Setting>
-      ) : null}
-      {editing !== undefined ? (
-        <>
-          <TextField aria-label={`Name for ${name}`} placeholder={name} value={editing.name} onChangeText={(typed: string) => props.onEdit({ ...editing, name: typed })} maxLength={80} />
-          <RowActions>
-            <RowAction onPress={() => props.onSave(editing)}>{editing.change === "trust" ? "Trust" : "Save"}</RowAction>
-            <RowAction onPress={() => props.onEdit(undefined)}>Cancel</RowAction>
-          </RowActions>
-        </>
-      ) : (
-        <RowActions>
-          {device.trusted === false ? <RowAction label={`Trust ${name}`} onPress={() => edit("trust")}>Trust</RowAction> : null}
-          <RowAction label={`Rename ${name}`} onPress={() => edit("rename")}>Rename</RowAction>
-          <RowAction label={`${props.historyOpen ? "Hide history" : "History"} of ${name}`} onPress={props.onHistory}>{props.historyOpen ? "Hide history" : "History"}</RowAction>
-          {device.trusted === true ? <RowAction label={`Untrust ${name}`} onPress={props.onUntrust}>Untrust</RowAction> : null}
-          {device.thisDevice ? <RowAction onPress={props.onLogOut}>Log out</RowAction> : null}
-          {!device.thisDevice && props.canManage ? (
-            <>
-              <RowAction label={`Log out ${name}`} onPress={props.onLogOutDevice}>Log out</RowAction>
-              {props.forgetting ? null : <RowAction label={`Forget ${name}`} onPress={props.onForget}>Forget</RowAction>}
-            </>
-          ) : null}
-        </RowActions>
       )}
-      {device.thisDevice && editing !== undefined ? <RowActions><RowAction onPress={props.onLogOut}>Log out</RowAction></RowActions> : null}
-      {!device.thisDevice && props.canManage && props.forgetting ? (
+      {Option.match(maybeEditing, {
+        onSome: (editing) => (
+          <>
+            <TextField aria-label={`Name for ${name}`} placeholder={name} value={editing.name} onChangeText={(typed: string) => props.onEdit(Option.some({ ...editing, name: typed }))} maxLength={80} />
+            <RowActions>
+              <RowAction onPress={() => props.onSave(editing)}>{editing.change === "trust" ? "Trust" : "Save"}</RowAction>
+              <RowAction onPress={() => props.onEdit(Option.none())}>Cancel</RowAction>
+            </RowActions>
+          </>
+        ),
+        onNone: () => (
+          <RowActions>
+            {canTrust && <RowAction aria-label={`Trust ${name}`} onPress={() => edit("trust")}>Trust</RowAction>}
+            <RowAction aria-label={`Rename ${name}`} onPress={() => edit("rename")}>Rename</RowAction>
+            <RowAction aria-label={`${historyLabel} of ${name}`} onPress={props.onHistory}>{historyLabel}</RowAction>
+            {canUntrust && <RowAction aria-label={`Untrust ${name}`} onPress={props.onUntrust}>Untrust</RowAction>}
+            {thisDevice && <RowAction onPress={props.onLogOut}>Log out</RowAction>}
+            {canEnd && <RowAction aria-label={`Log out ${name}`} onPress={props.onLogOutDevice}>Log out</RowAction>}
+            {canEnd && !props.forgetting && <RowAction aria-label={`Forget ${name}`} onPress={props.onForget}>Forget</RowAction>}
+          </RowActions>
+        ),
+      })}
+      {thisDevice && Option.isSome(maybeEditing) && <RowActions><RowAction onPress={props.onLogOut}>Log out</RowAction></RowActions>}
+      {canEnd && props.forgetting && (
         <>
           <Text>{`Forget ${name}?`}</Text>
           <RowActions>
-            <RowAction label={`Confirm forget ${name}`} onPress={props.onConfirmForget}>Forget</RowAction>
+            <RowAction aria-label={`Confirm forget ${name}`} onPress={props.onConfirmForget}>Forget</RowAction>
             <RowAction onPress={props.onCancelForget}>Cancel</RowAction>
           </RowActions>
         </>
-      ) : null}
-      {props.historyOpen ? <DeviceHistory deviceId={device.deviceId} /> : null}
+      )}
+      {props.historyOpen && <DeviceHistory deviceId={deviceId} />}
     </Row>
   );
 }

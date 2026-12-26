@@ -1,9 +1,11 @@
 import { SpendingLimit } from "@jive-sh/workflow-platform";
+import { Option } from "effect";
 import { useState } from "react";
 import { setOrganizationSpendingLimit, useOrganizationSpendingLimit } from "../organizationWorkflowView";
 import { failureOf } from "../problem";
 import type { Organization } from "../session";
-import { ActionButton, ErrorText, TextField, Value } from "../theme/components";
+import { SmallButton, TextField, Value } from "../theme/components";
+import { drawSome, RowProblem } from "../theme/drawSome";
 import { Dim, Row, RowName } from "../theme/rows";
 import { XStack, YStack } from "../theme/tamagui";
 
@@ -18,59 +20,69 @@ export function OrganizationSpendingLimit({ organization, canManage, admissionOp
   readonly admissionOpen: boolean;
 }) {
   const read = useOrganizationSpendingLimit(organization);
-  const [draft, setDraft] = useState<string>();
+  /** What an owner is typing, none while they aren't changing the limit. */
+  const [maybeDraft, setDraft] = useState(Option.none<string>());
   const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string>();
-  const edit = canManage && draft !== undefined;
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
 
   const save = async (input: string) => {
     if (saving || !canManage) return;
     const raw = input.trim();
     const limit = Number(raw);
     if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) || !SpendingLimit.isValidSpendingLimit(limit)) {
-      setProblem("Enter a non-negative number without commas.");
+      setProblem(Option.some("Enter a non-negative number without commas."));
       return;
     }
     setSaving(true);
-    setProblem(undefined);
+    setProblem(Option.none());
     try {
       await setOrganizationSpendingLimit(organization, limit);
-      setDraft(undefined);
+      setDraft(Option.none());
     } catch (cause) {
-      setProblem(failureOf(cause));
+      setProblem(Option.some(failureOf(cause)));
     } finally {
       setSaving(false);
     }
   };
 
-  if (read._tag === "Loading") return null;
+  if (read._tag === "Loading") return <></>;
   if (read._tag === "Failed") return <Row role="group" aria-label={heading}>
     <RowName>{heading}</RowName><Dim>Spending limit unavailable</Dim>
   </Row>;
-  const { limit, reading, failedSince, holds } = read.data;
+  const { holds } = read.data;
+  const maybeLimit = Option.map(Option.fromNullOr(read.data.limit), ({ limit }) => limit);
+  const typing = (draft: string) => <>
+    <YStack gap="2">
+      <Dim>Limit</Dim>
+      <TextField aria-label="Limit" value={draft} onChangeText={(typed: string) => setDraft(Option.some(typed))} keyboardType="decimal-pad" disabled={saving} />
+      <XStack gap="2">
+        <SmallButton emphasis="primary" disabled={saving} onPress={() => { save(draft); }}>
+          {saving ? "Saving…" : "Save limit"}
+        </SmallButton>
+        <SmallButton emphasis="secondary" disabled={saving} onPress={() => { setDraft(Option.none()); setProblem(Option.none()); }}>Cancel</SmallButton>
+      </XStack>
+    </YStack>
+    <RowProblem maybeProblem={maybeProblem} />
+  </>;
   return <Row role="group" aria-label={heading}>
     <RowName>{heading}</RowName>
-    <Value>{limit === null ? "No spending limit set" : `Limit: ${amount(limit.limit)}`}</Value>
-    {reading === null ? <Dim>Waiting for the first spending reading</Dim> : <>
-      <Value>{`Spent: ${amount(reading.used)}`}</Value>
-      <Dim>{`Read ${date(reading.readAt)}${reading.resetsAt === undefined ? "" : ` · Resets ${date(reading.resetsAt)}`}`}</Dim>
-    </>}
-    {failedSince === null ? null : <Dim>{`⚠ Latest reading failed · ${date(failedSince.at)}`}</Dim>}
-    {holds ? <Value>{admissionOpen ? "⏸ New agent steps held · Code steps continue" : "⏸ Spending limit holds new agent steps"}</Value> : null}
-    {!canManage ? null : edit ? <YStack gap="2">
-      <Dim>Limit</Dim>
-      <TextField aria-label="Limit" value={draft} onChangeText={setDraft} keyboardType="decimal-pad" disabled={saving} />
-      <XStack gap="2">
-        <ActionButton emphasis="primary" size="small" disabled={saving} onPress={() => void save(draft)}>
-          {saving ? "Saving…" : "Save limit"}
-        </ActionButton>
-        <ActionButton emphasis="secondary" size="small" disabled={saving} onPress={() => { setDraft(undefined); setProblem(undefined); }}>Cancel</ActionButton>
-      </XStack>
-    </YStack> : <XStack>
-      <ActionButton emphasis="secondary" size="small" onPress={() => setDraft(limit === null ? "" : String(limit.limit))}>
-        {limit === null ? "Set spending limit" : "Change spending limit"}
-      </ActionButton>
-    </XStack>}
-    {edit && problem !== undefined ? <ErrorText mt="0" text="left">{problem}</ErrorText> : null}
+    <Value>{Option.match(maybeLimit, { onNone: () => "No spending limit set", onSome: (limit) => `Limit: ${amount(limit)}` })}</Value>
+    {Option.match(Option.fromNullOr(read.data.reading), {
+      onNone: () => <Dim>Waiting for the first spending reading</Dim>,
+      onSome: (reading) => <>
+        <Value>{`Spent: ${amount(reading.used)}`}</Value>
+        <Dim>{`Read ${date(reading.readAt)}` + Option.match(Option.fromUndefinedOr(reading.resetsAt), { onNone: () => "", onSome: (at) => ` · Resets ${date(at)}` })}</Dim>
+      </>,
+    })}
+    {drawSome(Option.fromNullOr(read.data.failedSince), ({ at }) => <Dim>{`⚠ Latest reading failed · ${date(at)}`}</Dim>)}
+    {holds && <Value>{admissionOpen ? "⏸ New agent steps held · Code steps continue" : "⏸ Spending limit holds new agent steps"}</Value>}
+    {canManage && Option.match(maybeDraft, {
+      onSome: typing,
+      onNone: () => <XStack>
+        <SmallButton emphasis="secondary" onPress={() => setDraft(Option.some(Option.match(maybeLimit, { onNone: () => "", onSome: String })))}>
+          {Option.isNone(maybeLimit) ? "Set spending limit" : "Change spending limit"}
+        </SmallButton>
+      </XStack>,
+    })}
   </Row>;
 }

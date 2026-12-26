@@ -2,8 +2,8 @@ import { Option } from "effect";
 import { Linking, Platform } from "react-native";
 import type { BillingCard } from "./billingTexts";
 import { billingServerAt, callsTo } from "./convex";
-import { makeFunctionReference } from "./convex/functions";
-import { useServerQuery, type LiveRead } from "./liveQueries";
+import { makeFunctionReference, type OrNothing } from "./convex/functions";
+import { dataOf, useServerQuery } from "./liveQueries";
 
 /**
  * Billing details before a managed organization. Jive's billing organization's own server (jive-sh's) holds the payment
@@ -16,16 +16,20 @@ import { useServerQuery, type LiveRead } from "./liveQueries";
  * - `billing:manageCard({ returnUrl })`: the provider's page to change the saved card.
  */
 
-const card = makeFunctionReference<"query", Record<string, never>, BillingCard | null>("billing:card");
+/** The server answers with nothing for an account that saved no card. */
+const card = makeFunctionReference<"query", Record<string, never>, OrNothing<BillingCard>>("billing:card");
 const setupCard = makeFunctionReference<"action", { returnUrl: string }, { url: string }>("billing:setupCard");
 const manageCard = makeFunctionReference<"action", { returnUrl: string }, { url: string }>("billing:manageCard");
 
-/** The signed-in account's saved card, live from the billing server at `url` (from `billing:mine`), and never saved. */
-export const useBillingCard = (url: string | undefined): LiveRead<BillingCard | null> =>
-  useServerQuery(Option.map(Option.fromUndefinedOr(url), billingServerAt), { query: card, args: {}, cache: false });
+/**
+ * The signed-in account's saved card, live from the billing server at that address (from `billing:mine`), and never kept.
+ * None without one, and while it isn't known.
+ */
+export const useBillingCard = (maybeUrl: Option.Option<string>): Option.Option<BillingCard> =>
+  Option.flatMap(dataOf(useServerQuery(Option.map(maybeUrl, billingServerAt), { query: card, args: {}, cache: false })), Option.fromNullOr);
 
 /** Where the provider sends the person back to: this page on the web, jive.sh's home in the app. */
-const returnUrl = (): string => Platform.OS === "web" && typeof window !== "undefined" ? window.location.href : "https://jive.sh/";
+const returnUrl = (): string => Platform.OS === "web" && "window" in globalThis ? window.location.href : "https://jive.sh/";
 
 const openProviderPage = async (url: string, action: typeof setupCard | typeof manageCard): Promise<void> => {
   const page = await callsTo(billingServerAt(url)).action(action, { returnUrl: returnUrl() });

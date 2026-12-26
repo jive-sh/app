@@ -1,6 +1,8 @@
+import { Option, Schema } from "effect";
 import { useEffect, useState } from "react";
 import { Linking } from "react-native";
-import { ActionButton, Heading, Note, Panel } from "../theme/components";
+import { Heading, Note, PageButton, Panel } from "../theme/components";
+import { drawSome } from "../theme/drawSome";
 import { QrCode } from "./QrCode";
 
 /**
@@ -9,6 +11,7 @@ import { QrCode } from "./QrCode";
  * code, and a new build moves it on the next deploy.
  */
 const INSTALL_LINKS_PATH = "/install-links.json";
+const InstallLinks = Schema.Struct({ android: Schema.Struct({ url: Schema.String }) });
 
 type Device = "android" | "iphone" | "computer";
 
@@ -18,11 +21,11 @@ function deviceOf(userAgent: string): Device {
   return "computer";
 }
 
-async function androidInstallUrl(): Promise<string | undefined> {
+/** None for a deploy that wrote no Android link. */
+async function getAndroidInstallUrl(): Promise<Option.Option<string>> {
   const response = await fetch(INSTALL_LINKS_PATH, { cache: "no-store" });
-  if (!response.ok) return undefined;
-  const links = await response.json() as { android?: { url?: unknown } };
-  return typeof links.android?.url === "string" ? links.android.url : undefined;
+  if (!response.ok) return Option.none();
+  return Option.map(Schema.decodeUnknownOption(InstallLinks)(await response.json()), ({ android }) => android.url);
 }
 
 /**
@@ -30,28 +33,19 @@ async function androidInstallUrl(): Promise<string | undefined> {
  * gets the same link as a QR code to scan with the phone. Shown only when the deploy wrote an Android link.
  */
 export function InstallAppPanel() {
-  const [url, setUrl] = useState<string | undefined>(undefined);
-  const device = deviceOf(typeof navigator === "undefined" ? "" : navigator.userAgent);
+  const [maybeUrl, setUrl] = useState(Option.none<string>());
+  const device = deviceOf("navigator" in globalThis ? navigator.userAgent : "");
 
   useEffect(() => {
-    androidInstallUrl().then(setUrl, () => setUrl(undefined));
+    getAndroidInstallUrl().then(setUrl, () => setUrl(Option.none()));
   }, []);
 
-  if (url === undefined) return null;
-  return (
+  return drawSome(maybeUrl, (url) => (
     <Panel>
       <Heading>The Jive app</Heading>
-      {device === "android" ? (
-        <>
-          <ActionButton emphasis="primary" role="link" onPress={() => void Linking.openURL(url)}>Install the Jive app</ActionButton>
-        </>
-      ) : null}
-      {device === "computer" ? (
-        <>
-          <QrCode text={url} label="QR code to install the Jive app on Android" />
-        </>
-      ) : null}
-      {device === "iphone" ? <Note>Android only</Note> : null}
+      {device === "android" && <PageButton emphasis="primary" role="link" onPress={() => { Linking.openURL(url); }}>Install the Jive app</PageButton>}
+      {device === "computer" && <QrCode text={url} label="QR code to install the Jive app on Android" />}
+      {device === "iphone" && <Note>Android only</Note>}
     </Panel>
-  );
+  ));
 }

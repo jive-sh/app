@@ -1,515 +1,276 @@
 import { describe, expect, test } from "bun:test";
-import { getFunctionName } from "./convex/functions";
+import { Option } from "effect";
+import { readFileSync } from "node:fs";
 import {
-  completePasskeySetupOnClient,
-  completeSetupStepRef,
-  decodeAccountSetup,
-  decodePasskeySetup,
-  interpretPasskeyVerifyReply,
-  markPasskeyVerifiedRef,
-  passkeyProviderStepView,
-  passkeySetupUrl,
-  passkeySetupView,
-  readyPasskeyDeviceLabel,
-  resolvePasskeyProviderGate,
-  safeAndroidInstallUrl,
-  type PasskeyVerifyReply,
-  type PasskeySetup,
+  completePasskeySetupOnClient, completeSetupStepRef, decodeAccountSetup, getAndroidInstallUrl, getPasskeySetupUrl, getReadyDeviceName, interpretPasskeyVerifyReply,
+  markPasskeyVerifiedRef, passkeyProviderStepView, passkeySetupView, resolvePasskeyProviderGate, SetupCompletion, webProvidersOf,
+  type CompleteSetupStepResult, type MarkPasskeyVerifiedResult, type PasskeySetup,
 } from "./connectorPasskeySetup";
+import { ConvexError, getFunctionName } from "./convex/functions";
+import { LiveRead } from "./convex/liveRead";
+import { ABSENT } from "./testDoubles/absent";
 
-const unverifiedSetup = (overrides: Partial<PasskeySetup> = {}): PasskeySetup => ({
-  completion: { _tag: "MarkVerified" },
+const PENDING: PasskeySetup = {
+  completion: SetupCompletion.MarkVerified(),
   rpId: "example.com",
-  tfaSetupUrl: "https://example.com/settings/alice/tfa",
+  maybeSetupUrl: Option.some("https://example.com/settings/alice/tfa"),
   instructions: "Click Add Security Key and choose Jive (acme)",
   signerConfigured: true,
   verified: false,
-  verifiedAt: null,
-  ...overrides,
-});
+};
 
-describe("passkeySetupUrl", () => {
-  test("accepts clean https URLs whose origin matches rpId", () => {
-    expect(passkeySetupUrl({ rpId: "www.npmjs.com", tfaSetupUrl: "https://www.npmjs.com/settings/jive-bot/tfa" }))
-      .toBe("https://www.npmjs.com/settings/jive-bot/tfa");
-    expect(passkeySetupUrl({ rpId: "WWW.NPMJS.COM", tfaSetupUrl: "https://www.npmjs.com/settings/jive-bot/tfa?tab=keys" }))
-      .toBe("https://www.npmjs.com/settings/jive-bot/tfa?tab=keys");
-    expect(passkeySetupUrl({ rpId: "github.com", tfaSetupUrl: "https://github.com:443/settings/security#passkeys" }))
-      .toBe("https://github.com/settings/security#passkeys");
+describe("the address a setup step opens", () => {
+  test.each([
+    { rpId: "www.npmjs.com", address: "https://www.npmjs.com/settings/jive-bot/tfa", opens: "https://www.npmjs.com/settings/jive-bot/tfa" },
+    { rpId: "WWW.NPMJS.COM", address: "https://www.npmjs.com/settings/jive-bot/tfa?tab=keys", opens: "https://www.npmjs.com/settings/jive-bot/tfa?tab=keys" },
+    { rpId: "github.com", address: "https://github.com:443/settings/security#passkeys", opens: "https://github.com/settings/security#passkeys" },
+  ])("is a clean https address on the step's own site: $address", ({ rpId, address, opens }) => {
+    expect(getPasskeySetupUrl({ rpId, maybeSetupUrl: Option.some(address) })).toEqual(Option.some(opens));
+  });
+
+  test("is none when the server sends none", () => {
+    expect(getPasskeySetupUrl({ rpId: "example.com", maybeSetupUrl: Option.none() })).toEqual(Option.none());
   });
 
   test.each([
-    { name: "null URL", rpId: "example.com", tfaSetupUrl: null },
-    { name: "empty URL", rpId: "example.com", tfaSetupUrl: "" },
-    { name: "leading whitespace", rpId: "example.com", tfaSetupUrl: " https://example.com/tfa" },
-    { name: "control character", rpId: "example.com", tfaSetupUrl: "https://example.com/tfa\n" },
-    { name: "http scheme", rpId: "example.com", tfaSetupUrl: "http://example.com/tfa" },
-    { name: "javascript scheme", rpId: "example.com", tfaSetupUrl: "javascript:alert(1)" },
-    { name: "data scheme", rpId: "example.com", tfaSetupUrl: "data:text/html,hi" },
-    { name: "different host", rpId: "example.com", tfaSetupUrl: "https://evil.com/tfa" },
-    { name: "suffix spoof host", rpId: "example.com", tfaSetupUrl: "https://example.com.evil.com/tfa" },
-    { name: "subdomain mismatch", rpId: "www.npmjs.com", tfaSetupUrl: "https://sub.www.npmjs.com/tfa" },
-    { name: "apex when rpId has www", rpId: "www.npmjs.com", tfaSetupUrl: "https://npmjs.com/tfa" },
-    { name: "non-default port", rpId: "example.com", tfaSetupUrl: "https://example.com:8443/tfa" },
-    { name: "embedded username", rpId: "example.com", tfaSetupUrl: "https://user@example.com/tfa" },
-    { name: "embedded credentials", rpId: "example.com", tfaSetupUrl: "https://user:pass@example.com/tfa" },
-    { name: "invalid URL syntax", rpId: "example.com", tfaSetupUrl: "not-a-url" },
-    { name: "empty rpId", rpId: "", tfaSetupUrl: "https://example.com/tfa" },
-    { name: "single-label rpId", rpId: "localhost", tfaSetupUrl: "https://localhost/tfa" },
-    { name: "path in rpId", rpId: "example.com/tfa", tfaSetupUrl: "https://example.com/tfa" },
-    { name: "port in rpId", rpId: "example.com:443", tfaSetupUrl: "https://example.com/tfa" },
-  ])("rejects $name", ({ rpId, tfaSetupUrl }) => {
-    expect(passkeySetupUrl({ rpId, tfaSetupUrl })).toBeUndefined();
+    { name: "empty URL", rpId: "example.com", address: "" },
+    { name: "leading whitespace", rpId: "example.com", address: " https://example.com/tfa" },
+    { name: "control character at the end", rpId: "example.com", address: "https://example.com/tfa\n" },
+    { name: "control character inside", rpId: "example.com", address: "https://example.com/\ttfa" },
+    { name: "delete character", rpId: "example.com", address: `https://example.com/${String.fromCharCode(127)}tfa` },
+    { name: "http scheme", rpId: "example.com", address: "http://example.com/tfa" },
+    { name: "javascript scheme", rpId: "example.com", address: "javascript:alert(1)" },
+    { name: "data scheme", rpId: "example.com", address: "data:text/html,hi" },
+    { name: "different host", rpId: "example.com", address: "https://evil.com/tfa" },
+    { name: "suffix spoof host", rpId: "example.com", address: "https://example.com.evil.com/tfa" },
+    { name: "subdomain mismatch", rpId: "www.npmjs.com", address: "https://sub.www.npmjs.com/tfa" },
+    { name: "apex when rpId has www", rpId: "www.npmjs.com", address: "https://npmjs.com/tfa" },
+    { name: "non-default port", rpId: "example.com", address: "https://example.com:8443/tfa" },
+    { name: "embedded username", rpId: "example.com", address: "https://user@example.com/tfa" },
+    { name: "embedded credentials", rpId: "example.com", address: "https://user:pass@example.com/tfa" },
+    { name: "invalid URL syntax", rpId: "example.com", address: "not-a-url" },
+    { name: "empty rpId", rpId: "", address: "https://example.com/tfa" },
+    { name: "single-label rpId", rpId: "localhost", address: "https://localhost/tfa" },
+    { name: "path in rpId", rpId: "example.com/tfa", address: "https://example.com/tfa" },
+    { name: "port in rpId", rpId: "example.com:443", address: "https://example.com/tfa" },
+  ])("is never $name", ({ rpId, address }) => {
+    expect(getPasskeySetupUrl({ rpId, maybeSetupUrl: Option.some(address) })).toEqual(Option.none());
   });
 });
 
-describe("decodePasskeySetup", () => {
-  test("returns undefined when omitted or null for backward compatibility with older org servers", () => {
-    expect(decodePasskeySetup(undefined)).toBeUndefined();
-    expect(decodePasskeySetup(null)).toBeUndefined();
-    expect(decodePasskeySetup("invalid")).toBeUndefined();
-    expect(decodePasskeySetup({ rpId: "example.com" })).toBeUndefined();
-  });
-
-  test("decodes valid verified and unverified payloads", () => {
-    const pending = unverifiedSetup();
-    expect(decodePasskeySetup(pending)).toEqual(pending);
-
-    const verified: PasskeySetup = {
-      completion: { _tag: "MarkVerified" },
-      rpId: "www.npmjs.com",
-      tfaSetupUrl: null,
-      instructions: "Click Add Security Key and choose Jive (jive-sh)",
-      signerConfigured: true,
-      verified: true,
-      verifiedAt: 1_700_000_000_000,
-    };
-    expect(decodePasskeySetup(verified)).toEqual(verified);
-  });
-});
-
-describe("decodeAccountSetup", () => {
+describe("an account's setup", () => {
   const step = { _tag: "OrganizationPasskey", step: "passkey", rpId: "www.npmjs.com", instructions: "Add the key", url: "https://www.npmjs.com/settings/bot/tfa", signerConfigured: true };
+  const older = { rpId: "example.com", tfaSetupUrl: "https://example.com/settings/alice/tfa", instructions: "Click Add Security Key and choose Jive (acme)", signerConfigured: true, verified: false, verifiedAt: ABSENT };
+  const none = { maybeSetup: Option.none(), maybePasskeySetup: Option.none() };
 
-  test("reads each step the server sends, done or not, and completes it by its name", () => {
-    expect(decodeAccountSetup({ setup: [step, { ...step, step: "second", url: undefined, completedAt: 1_700_000_000_000 }] })).toEqual([
-      { completion: { _tag: "CompleteStep", step: "passkey" }, rpId: "www.npmjs.com", tfaSetupUrl: step.url, instructions: "Add the key", signerConfigured: true, verified: false, verifiedAt: null },
-      { completion: { _tag: "CompleteStep", step: "second" }, rpId: "www.npmjs.com", tfaSetupUrl: null, instructions: "Add the key", signerConfigured: true, verified: true, verifiedAt: 1_700_000_000_000 },
+  test("is each step the server sends, done or not, completed by its name", () => {
+    const { url: _, ...withoutUrl } = step;
+    expect(decodeAccountSetup({ ...none, maybeSetup: Option.some([step, { ...withoutUrl, step: "second", completedAt: 1_700_000_000_000 }]) })).toEqual([
+      { completion: SetupCompletion.CompleteStep({ step: "passkey" }), rpId: "www.npmjs.com", maybeSetupUrl: Option.some(step.url), instructions: "Add the key", signerConfigured: true, verified: false },
+      { completion: SetupCompletion.CompleteStep({ step: "second" }), rpId: "www.npmjs.com", maybeSetupUrl: Option.none(), instructions: "Add the key", signerConfigured: true, verified: true },
     ]);
   });
 
-  test("prefers the steps to the older field beside them, and leaves out a kind of step it doesn't know", () => {
-    expect(decodeAccountSetup({ setup: [{ ...step, _tag: "Something newer" }, step], passkeySetup: unverifiedSetup() })).toHaveLength(1);
-    expect(decodeAccountSetup({ setup: [] })).toEqual([]);
+  test("takes an address or a time that is none for none, and leaves the step to do", () => {
+    expect(decodeAccountSetup({ ...none, maybeSetup: Option.some([{ ...step, url: ABSENT, completedAt: ABSENT }]) })).toMatchObject([{ maybeSetupUrl: Option.none(), verified: false }]);
   });
 
-  test("reads an older server's one passkeySetup, and nothing from an account without any", () => {
-    expect(decodeAccountSetup({ passkeySetup: unverifiedSetup() })).toEqual([unverifiedSetup()]);
-    expect(decodeAccountSetup({})).toEqual([]);
+  test("is the steps rather than the older field beside them, without a kind of step it doesn't know", () => {
+    expect(decodeAccountSetup({ maybeSetup: Option.some([{ ...step, _tag: "Something newer" }, step]), maybePasskeySetup: Option.some(older) })).toHaveLength(1);
+    expect(decodeAccountSetup({ maybeSetup: Option.some([]), maybePasskeySetup: Option.some(older) })).toEqual([]);
+  });
+
+  test("is an older server's one passkeySetup, to do or done", () => {
+    expect(decodeAccountSetup({ ...none, maybePasskeySetup: Option.some(older) })).toEqual([PENDING]);
+    expect(decodeAccountSetup({ ...none, maybePasskeySetup: Option.some({ ...older, tfaSetupUrl: ABSENT, verified: true, verifiedAt: 1_700_000_000_000 }) }))
+      .toEqual([{ ...PENDING, maybeSetupUrl: Option.none(), verified: true }]);
+  });
+
+  test.each([
+    { name: "nothing", given: none },
+    { name: "JSON's null", given: { ...none, maybePasskeySetup: Option.some(ABSENT) } },
+    { name: "a text", given: { ...none, maybePasskeySetup: Option.some("invalid") } },
+    { name: "half of it", given: { ...none, maybePasskeySetup: Option.some({ rpId: "example.com" }) } },
+  ])("is none from $name", ({ given }) => {
+    expect(decodeAccountSetup(given)).toEqual([]);
   });
 });
 
-describe("completePasskeySetupOnClient", () => {
-  const recording = (reply: PasskeyVerifyReply) => {
+describe("a person who says that the key is added", () => {
+  const recording = ({ completed, marked }: { readonly completed: CompleteSetupStepResult; readonly marked: MarkPasskeyVerifiedResult }) => {
     const calls: Array<{ readonly name: string; readonly args: unknown }> = [];
-    const answer = async (ref: unknown, args: unknown) => { calls.push({ name: getFunctionName(ref as never), args }); return reply as never; };
-    return { calls, client: { action: answer, mutation: answer } };
+    return {
+      calls,
+      client: {
+        action: async (reference: typeof completeSetupStepRef, args: unknown) => { calls.push({ name: getFunctionName(reference), args }); return completed; },
+        mutation: async (reference: typeof markPasskeyVerifiedRef, args: unknown) => { calls.push({ name: getFunctionName(reference), args }); return marked; },
+      },
+    };
   };
+  const refused = { status: "refused", reason: "No passkey found for www.npmjs.com yet. Add a security key first." } as const;
+  const completed = { status: "completed" } as const;
 
   test("has the server check a step, and returns its answer", async () => {
-    const { calls, client } = recording({ status: "completed" });
-    expect(await completePasskeySetupOnClient(client, { connectionId: "npm:conn-1", completion: { _tag: "CompleteStep", step: "passkey" } })).toEqual({ status: "completed" });
+    const { calls, client } = recording({ completed, marked: refused });
+    expect(await completePasskeySetupOnClient(client, { connectionId: "npm:conn-1", completion: SetupCompletion.CompleteStep({ step: "passkey" }) })).toEqual(completed);
     expect(calls).toEqual([{ name: "connectors:completeSetupStep", args: { connectionId: "npm:conn-1", step: "passkey" } }]);
-    expect(getFunctionName(completeSetupStepRef)).toBe("connectors:completeSetupStep");
   });
 
   test("calls markPasskeyVerified on an older server, and keeps why it refused", async () => {
-    const refused = { status: "refused", reason: "No passkey found for www.npmjs.com yet. Add a security key first." } as const;
-    const { calls, client } = recording(refused);
-    expect(await completePasskeySetupOnClient(client, { connectionId: "npm:conn-1", completion: { _tag: "MarkVerified" } })).toEqual(refused);
+    const { calls, client } = recording({ completed, marked: refused });
+    expect(await completePasskeySetupOnClient(client, { connectionId: "npm:conn-1", completion: SetupCompletion.MarkVerified() })).toEqual(refused);
     expect(calls).toEqual([{ name: "connectors:markPasskeyVerified", args: { connectionId: "npm:conn-1" } }]);
-    expect(getFunctionName(markPasskeyVerifiedRef)).toBe("connectors:markPasskeyVerified");
   });
 
-  test("a completed step reads as verified", () => {
-    expect(interpretPasskeyVerifyReply({ status: "completed" })).toEqual({ verified: true });
-  });
-
-  test("interprets verified, refused with reason, and blank refusal replies", () => {
-    expect(interpretPasskeyVerifyReply({
-      status: "verified",
-      connectionId: "npm:conn-1",
-      account: "jive-bot",
-      passkeyId: "pk_1",
-      verifiedAt: 123,
-    })).toEqual({ verified: true });
-
-    expect(interpretPasskeyVerifyReply({
-      status: "refused",
-      reason: "No passkey found for example.com yet.",
-    })).toEqual({ verified: false, error: "No passkey found for example.com yet." });
-
-    expect(interpretPasskeyVerifyReply({
-      status: "refused",
-      reason: "   ",
-    })).toEqual({ verified: false, error: "Passkey not verified" });
+  test("is right only when the server says so", () => {
+    expect(interpretPasskeyVerifyReply(completed)).toEqual({ verified: true });
+    expect(interpretPasskeyVerifyReply({ status: "verified", connectionId: "npm:conn-1", account: "jive-bot", passkeyId: "pk_1", verifiedAt: 123 })).toEqual({ verified: true });
+    expect(interpretPasskeyVerifyReply({ status: "refused", reason: "No passkey found for example.com yet." })).toEqual({ verified: false, error: "No passkey found for example.com yet." });
+    expect(interpretPasskeyVerifyReply({ status: "refused", reason: "   " })).toEqual({ verified: false, error: "Passkey not verified" });
   });
 });
 
-describe("passkeySetupView", () => {
-  test("returns verified status indicator when passkeySetup.verified is true", () => {
+/** A step with nothing to press. */
+const PLAIN = { title: "Enable Jive as a passkey provider", maybeSettingsLabel: Option.none(), showRecheck: false, maybeConfirmLabel: Option.none() } as const;
+const ENABLED = { ...PLAIN, ready: true, checking: false, statusLabel: "✓ Enabled" } as const;
+const REQUIRED = { ...PLAIN, ready: false, checking: false, statusLabel: "Required first" } as const;
+
+describe("the setup card", () => {
+  const GITHUB = { ...PENDING, rpId: "github.com", maybeSetupUrl: Option.some("https://github.com/settings/security"), instructions: "Click Add passkey and choose Jive (acme)" };
+  const CARD = {
+    mode: "setup",
+    title: "Register passkey for automated 2FA",
+    maybeSetupUrl: Option.some("https://github.com/settings/security"),
+    openLabel: "Open GitHub 2FA settings",
+    maybeInstructions: Option.some("Click Add passkey and choose Jive (acme)"),
+    maybeCrossDeviceHint: Option.none(),
+    maybeSignerWarning: Option.none(),
+    confirmLabel: "I've added the key",
+  } as const;
+
+  test("only says that a registered passkey is", () => {
+    expect(passkeySetupView({ connectorName: "Registry", passkeySetup: { ...PENDING, verified: true }, canConnect: true, providerGate: { kind: "web-blocked" } }))
+      .toEqual({ mode: "verified", badge: "✓ Passkey registered", detail: "Automated 2FA ready" });
+  });
+
+  test("offers nothing to who isn't an owner", () => {
+    expect(passkeySetupView({ connectorName: "Registry", passkeySetup: PENDING, canConnect: false, providerGate: { kind: "enabled" } }))
+      .toEqual({ mode: "member-pending", status: "Not registered", detail: "Owners only" });
+  });
+
+  test("keeps its actions locked until the provider is enabled", () => {
+    expect(passkeySetupView({ connectorName: "GitHub", passkeySetup: GITHUB, canConnect: true, providerGate: { kind: "disabled", platform: "android", canOpenSettings: true } })).toEqual({
+      ...CARD, actionsUnlocked: false,
+      prerequisite: {
+        ...REQUIRED, maybeDetail: Option.some("Turn on Jive under Passwords, passkeys & accounts, then return here."), maybeSettingsLabel: Option.some("Open Passkey Settings"), showRecheck: true,
+      },
+    });
+    expect(passkeySetupView({ connectorName: "GitHub", passkeySetup: GITHUB, canConnect: true, providerGate: { kind: "enabled" } }))
+      .toEqual({ ...CARD, actionsUnlocked: true, prerequisite: { ...ENABLED, maybeDetail: Option.none() } });
+    expect(passkeySetupView({ connectorName: "GitHub", passkeySetup: GITHUB, canConnect: true, providerGate: { kind: "web-ready", maybeDeviceName: Option.some("Pocket phone") } })).toEqual({
+      ...CARD, actionsUnlocked: true, prerequisite: { ...ENABLED, maybeDetail: Option.some("Passkey provider ready on Pocket phone") },
+      maybeCrossDeviceHint: Option.some("Pick Jive on Pocket phone, or choose “Use a phone or tablet” and scan the QR code from a computer."),
+    });
+  });
+
+  test("has no link to another site, and says when no signer is configured", () => {
     expect(passkeySetupView({
-      connectorName: "Registry",
-      passkeySetup: unverifiedSetup({ verified: true, verifiedAt: 123 }),
-      canConnect: true,
-    })).toEqual({
-      mode: "verified",
-      badge: "✓ Passkey registered",
-      detail: "Automated 2FA ready",
+      connectorName: "  ", passkeySetup: { ...PENDING, maybeSetupUrl: Option.some("https://evil.com/phish"), signerConfigured: false }, canConnect: true, providerGate: { kind: "enabled" },
+    })).toMatchObject({
+      mode: "setup", maybeSetupUrl: Option.none(), actionsUnlocked: true, openLabel: "Open 2FA settings",
+      maybeInstructions: Option.some("Click Add Security Key and choose Jive (acme)"),
+      maybeSignerWarning: Option.some("Passkey signer isn’t configured on this organization’s server yet."),
     });
   });
 
-  test("returns read-only pending state for non-owners when unverified", () => {
-    expect(passkeySetupView({
-      connectorName: "Registry",
-      passkeySetup: unverifiedSetup(),
-      canConnect: false,
-    })).toEqual({
-      mode: "member-pending",
-      status: "Not registered",
-      detail: "Owners only",
-    });
+  test("names no connector in its code, and nothing is for the extension only", () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+    expect(read("./pages/ConnectorPasskeySetup.tsx").toLowerCase()).not.toContain("npm");
+    expect(read("./connectorPasskeySetup.ts").toLowerCase()).not.toContain("npm");
+    expect(read("./pages/AddConnector.tsx")).not.toContain("Extension only");
   });
+});
 
-  test("builds generic setup card model gated on Step 1 until provider is enabled", () => {
-    const blocked = passkeySetupView({
-      connectorName: "GitHub",
-      passkeySetup: unverifiedSetup({
-        rpId: "github.com",
-        tfaSetupUrl: "https://github.com/settings/security",
-        instructions: "Click Add passkey and choose Jive (acme)",
-      }),
-      canConnect: true,
-      providerGate: { kind: "disabled", platform: "android", canOpenSettings: true },
-    });
-    expect(blocked).toEqual({
-      mode: "setup",
-      title: "Register passkey for automated 2FA",
-      prerequisite: {
-        title: "Enable Jive as a passkey provider",
-        ready: false,
-        checking: false,
-        statusLabel: "Required first",
-        detail: "Turn on Jive under Passwords, passkeys & accounts, then return here.",
-        settingsButtonLabel: "Open Passkey Settings",
-        showRecheck: true,
-        confirmButtonLabel: undefined,
-      },
-      actionsUnlocked: false,
-      setupUrl: "https://github.com/settings/security",
-      openLabel: "Open GitHub 2FA settings",
-      instructions: "Click Add passkey and choose Jive (acme)",
-      crossDeviceHint: undefined,
-      signerWarning: undefined,
-      confirmLabel: "I've added the key",
-    });
 
-    const unlocked = passkeySetupView({
-      connectorName: "GitHub",
-      passkeySetup: unverifiedSetup({
-        rpId: "github.com",
-        tfaSetupUrl: "https://github.com/settings/security",
-        instructions: "Click Add passkey and choose Jive (acme)",
-      }),
-      canConnect: true,
-      providerGate: { kind: "enabled" },
-    });
-    expect(unlocked).toEqual({
-      mode: "setup",
-      title: "Register passkey for automated 2FA",
-      prerequisite: {
-        title: "Enable Jive as a passkey provider",
-        ready: true,
-        checking: false,
-        statusLabel: "✓ Enabled",
-        detail: undefined,
-        settingsButtonLabel: undefined,
-        showRecheck: false,
-        confirmButtonLabel: undefined,
-      },
-      actionsUnlocked: true,
-      setupUrl: "https://github.com/settings/security",
-      openLabel: "Open GitHub 2FA settings",
-      instructions: "Click Add passkey and choose Jive (acme)",
-      crossDeviceHint: undefined,
-      signerWarning: undefined,
-      confirmLabel: "I've added the key",
-    });
+describe("the step before", () => {
+  const PHONE = { platform: "android", canCheckProviderStatus: true, canOpenProviderSettings: true, manuallyConfirmed: false, webProviders: { status: "loading" } } as const;
+  const WEB = { platform: "web", canCheckProviderStatus: false, canOpenProviderSettings: false, status: "unavailable", manuallyConfirmed: false } as const;
+  const stepOf = (gate: Parameters<typeof resolvePasskeyProviderGate>[0]) => passkeyProviderStepView(resolvePasskeyProviderGate(gate));
 
-    const webReady = passkeySetupView({
-      connectorName: "GitHub",
-      passkeySetup: unverifiedSetup({
-        rpId: "github.com",
-        tfaSetupUrl: "https://github.com/settings/security",
-        instructions: "Click Add passkey and choose Jive (acme)",
-      }),
-      canConnect: true,
-      providerGate: { kind: "web-ready", deviceName: "Pixel 9" },
-    });
-    expect(webReady).toEqual({
-      mode: "setup",
-      title: "Register passkey for automated 2FA",
-      prerequisite: {
-        title: "Enable Jive as a passkey provider",
-        ready: true,
-        checking: false,
-        statusLabel: "✓ Enabled",
-        detail: "Passkey provider ready on Pixel 9",
-        settingsButtonLabel: undefined,
-        showRecheck: false,
-        confirmButtonLabel: undefined,
-      },
-      actionsUnlocked: true,
-      setupUrl: "https://github.com/settings/security",
-      openLabel: "Open GitHub 2FA settings",
-      instructions: "Click Add passkey and choose Jive (acme)",
-      crossDeviceHint: "Pick Jive on Pixel 9, or choose “Use a phone or tablet” and scan the QR code from a computer.",
-      signerWarning: undefined,
-      confirmLabel: "I've added the key",
-    });
-  });
-
-  test("omits invalid deep links and surfaces signer warning when signerConfigured is false", () => {
-    const view = passkeySetupView({
-      connectorName: "Example",
-      passkeySetup: unverifiedSetup({
-        rpId: "example.com",
-        tfaSetupUrl: "https://evil.com/phish",
-        signerConfigured: false,
-      }),
-      canConnect: true,
-      providerGate: { kind: "enabled" },
-    });
-    expect(view.mode).toBe("setup");
-    if (view.mode === "setup") {
-      expect(view.setupUrl).toBeUndefined();
-      expect(view.actionsUnlocked).toBe(true);
-      expect(view.instructions).toBe("Click Add Security Key and choose Jive (acme)");
-      expect(view.signerWarning).toBe("Passkey signer isn’t configured on this organization’s server yet.");
+  test("can't be confirmed by hand on a phone that says the provider is off", () => {
+    expect(resolvePasskeyProviderGate({ ...PHONE, status: "disabled", manuallyConfirmed: true })).toEqual({ kind: "disabled", platform: "android", canOpenSettings: true });
+    for (const { platform, says } of [
+      { platform: "android", says: "Turn on Jive under Passwords, passkeys & accounts, then return here." },
+      { platform: "ios", says: "Turn on Jive under Settings › General › AutoFill & Passwords, then return here." },
+      { platform: "macos", says: "Turn on Jive under System Settings › General › AutoFill & Passwords, then return here." },
+      { platform: "other", says: "Turn on Jive under Passwords & Passkeys settings, then return here." },
+    ] as const) {
+      expect(stepOf({ ...PHONE, platform, status: "disabled", manuallyConfirmed: true })).toEqual({ ...REQUIRED, maybeDetail: Option.some(says), maybeSettingsLabel: Option.some("Open Passkey Settings"), showRecheck: true });
     }
   });
-});
 
-describe("resolvePasskeyProviderGate and passkeyProviderStepView", () => {
-  test("enforces OS detection on native Android/iOS/macOS without a manual bypass when disabled", () => {
-    const androidDisabled = resolvePasskeyProviderGate({
-      platform: "android",
-      canCheckProviderStatus: true,
-      canOpenProviderSettings: true,
-      status: "disabled",
-      manuallyConfirmed: true, // ignored on OS-verified disabled!
-    });
-    expect(androidDisabled).toEqual({ kind: "disabled", platform: "android", canOpenSettings: true });
-    expect(passkeyProviderStepView(androidDisabled)).toEqual({
-      title: "Enable Jive as a passkey provider",
-      ready: false,
-      checking: false,
-      statusLabel: "Required first",
-      detail: "Turn on Jive under Passwords, passkeys & accounts, then return here.",
-      settingsButtonLabel: "Open Passkey Settings",
-      showRecheck: true,
-      confirmButtonLabel: undefined,
-    });
-
-    const iosDisabled = resolvePasskeyProviderGate({
-      platform: "ios",
-      canCheckProviderStatus: true,
-      canOpenProviderSettings: true,
-      status: "disabled",
-      manuallyConfirmed: false,
-    });
-    expect(passkeyProviderStepView(iosDisabled).detail).toContain("Settings › General › AutoFill & Passwords");
-    expect(passkeyProviderStepView(iosDisabled).confirmButtonLabel).toBeUndefined();
-
-    const macDisabled = resolvePasskeyProviderGate({
-      platform: "macos",
-      canCheckProviderStatus: true,
-      canOpenProviderSettings: true,
-      status: "disabled",
-      manuallyConfirmed: false,
-    });
-    expect(passkeyProviderStepView(macDisabled).detail).toContain("System Settings › General › AutoFill & Passwords");
-
-    const checking = resolvePasskeyProviderGate({
-      platform: "android",
-      canCheckProviderStatus: true,
-      canOpenProviderSettings: true,
-      status: "checking",
-      manuallyConfirmed: false,
-    });
-    expect(passkeyProviderStepView(checking)).toMatchObject({ ready: false, checking: true, statusLabel: "Checking…" });
-
-    const enabled = resolvePasskeyProviderGate({
-      platform: "android",
-      canCheckProviderStatus: true,
-      canOpenProviderSettings: true,
-      status: "enabled",
-      manuallyConfirmed: false,
-    });
-    expect(passkeyProviderStepView(enabled)).toMatchObject({ ready: true, checking: false, statusLabel: "✓ Enabled" });
+  test("waits for the phone's answer, and is done once the provider is on", () => {
+    expect(stepOf({ ...PHONE, status: "checking" })).toMatchObject({ ready: false, checking: true, statusLabel: "Checking…" });
+    expect(stepOf({ ...PHONE, status: "enabled" })).toMatchObject({ ready: true, checking: false, statusLabel: "✓ Enabled" });
   });
 
-  test("reactively gates web on sessions:passkeyProviders with hard block at 0 devices and automatic unlock at ≥1 device", () => {
-    const webLoading = resolvePasskeyProviderGate({
-      platform: "web",
-      canCheckProviderStatus: false,
-      canOpenProviderSettings: false,
-      status: "unavailable",
-      manuallyConfirmed: true,
-      webProviders: { status: "loading" },
+  test("waits on the website for the account's devices, whatever the person says", () => {
+    const loading = resolvePasskeyProviderGate({ ...WEB, manuallyConfirmed: true, webProviders: { status: "loading" } });
+    expect(loading).toEqual({ kind: "checking", scope: "account" });
+    expect(passkeyProviderStepView(loading)).toEqual({
+      ...PLAIN, ready: false, checking: true, statusLabel: "Checking…", maybeDetail: Option.some("Checking whether Jive is enabled as a passkey provider on your devices…"),
     });
-    expect(webLoading).toEqual({ kind: "checking", scope: "account" });
-    expect(passkeyProviderStepView(webLoading)).toEqual({
-      title: "Enable Jive as a passkey provider",
-      ready: false,
-      checking: true,
-      statusLabel: "Checking…",
-      detail: "Checking whether Jive is enabled as a passkey provider on your devices…",
-      settingsButtonLabel: undefined,
-      showRecheck: false,
-      confirmButtonLabel: undefined,
+    const blocked = resolvePasskeyProviderGate({ ...WEB, manuallyConfirmed: true, webProviders: { status: "live", devices: [] } });
+    expect(blocked).toEqual({ kind: "web-blocked" });
+    expect(passkeyProviderStepView(blocked)).toEqual({
+      ...REQUIRED, maybeDetail: Option.some("Install and open the Jive app on a signed-in device, then enable Jive as a passkey provider in its system settings. This step unlocks automatically once enabled."),
     });
-
-    const webBlocked = resolvePasskeyProviderGate({
-      platform: "web",
-      canCheckProviderStatus: false,
-      canOpenProviderSettings: false,
-      status: "unavailable",
-      manuallyConfirmed: true, // ignored when live session status has 0 ready devices!
-      webProviders: { status: "live", devices: [] },
-    });
-    expect(webBlocked).toEqual({ kind: "web-blocked" });
-    expect(passkeyProviderStepView(webBlocked)).toEqual({
-      title: "Enable Jive as a passkey provider",
-      ready: false,
-      checking: false,
-      statusLabel: "Required first",
-      detail: "Install and open the Jive app on a signed-in device, then enable Jive as a passkey provider in its system settings. This step unlocks automatically once enabled.",
-      settingsButtonLabel: undefined,
-      showRecheck: false,
-      confirmButtonLabel: undefined,
-    });
-
-    const webReadyNamed = resolvePasskeyProviderGate({
-      platform: "web",
-      canCheckProviderStatus: false,
-      canOpenProviderSettings: false,
-      status: "unavailable",
-      manuallyConfirmed: false,
-      webProviders: { status: "live", devices: [{ name: "Pixel 9", osName: "Android" }] },
-    });
-    expect(webReadyNamed).toEqual({ kind: "web-ready", deviceName: "Pixel 9" });
-    expect(passkeyProviderStepView(webReadyNamed)).toEqual({
-      title: "Enable Jive as a passkey provider",
-      ready: true,
-      checking: false,
-      statusLabel: "✓ Enabled",
-      detail: "Passkey provider ready on Pixel 9",
-      settingsButtonLabel: undefined,
-      showRecheck: false,
-      confirmButtonLabel: undefined,
-    });
-
-    const webReadyUnnamed = resolvePasskeyProviderGate({
-      platform: "web",
-      canCheckProviderStatus: false,
-      canOpenProviderSettings: false,
-      status: "unavailable",
-      manuallyConfirmed: false,
-      webProviders: { status: "live", devices: [{}] },
-    });
-    expect(webReadyUnnamed).toEqual({ kind: "web-ready", deviceName: undefined });
-    expect(passkeyProviderStepView(webReadyUnnamed)).toMatchObject({
-      ready: true,
-      statusLabel: "✓ Enabled",
-      detail: "Passkey provider ready on your device",
-    });
-
-    // Older servers / unavailable query falls back to explicit confirmation.
-    const webFallback = resolvePasskeyProviderGate({
-      platform: "web",
-      canCheckProviderStatus: false,
-      canOpenProviderSettings: false,
-      status: "unavailable",
-      manuallyConfirmed: false,
-      webProviders: { status: "unavailable" },
-    });
-    expect(passkeyProviderStepView(webFallback)).toEqual({
-      title: "Enable Jive as a passkey provider",
-      ready: false,
-      checking: false,
-      statusLabel: "Required first",
-      detail: "Make sure the Jive app is installed and enabled as a passkey provider on your device.",
-      settingsButtonLabel: undefined,
-      showRecheck: false,
-      confirmButtonLabel: "I've enabled it",
-    });
-
-    const webFallbackConfirmed = resolvePasskeyProviderGate({
-      platform: "web",
-      canCheckProviderStatus: false,
-      canOpenProviderSettings: false,
-      status: "unavailable",
-      manuallyConfirmed: true,
-      webProviders: { status: "unavailable" },
-    });
-    expect(passkeyProviderStepView(webFallbackConfirmed)).toMatchObject({ ready: true, statusLabel: "✓ Enabled" });
-
-    const olderNative = resolvePasskeyProviderGate({
-      platform: "android",
-      canCheckProviderStatus: false,
-      canOpenProviderSettings: true,
-      status: "unavailable",
-      manuallyConfirmed: false,
-    });
-    expect(passkeyProviderStepView(olderNative)).toMatchObject({
-      ready: false,
-      settingsButtonLabel: "Open Settings",
-      confirmButtonLabel: "I've enabled it",
-    });
-
-    const unsupportedOs = resolvePasskeyProviderGate({
-      platform: "android",
-      canCheckProviderStatus: true,
-      canOpenProviderSettings: true,
-      status: "unsupported-os",
-      manuallyConfirmed: false,
-    });
-    expect(passkeyProviderStepView(unsupportedOs)).toMatchObject({
-      ready: false,
-      settingsButtonLabel: undefined,
-      confirmButtonLabel: "I've enabled it",
-    });
-    expect(passkeyProviderStepView(unsupportedOs).detail).toContain("Android 14+");
   });
 
-  test("readyPasskeyDeviceLabel prefers name, falls back to osName, and handles unnamed devices", () => {
-    expect(readyPasskeyDeviceLabel([{ name: "  Pixel 9  ", osName: "Android" }])).toBe("Pixel 9");
-    expect(readyPasskeyDeviceLabel([{ name: "   ", osName: "Android" }])).toBe("Android");
-    expect(readyPasskeyDeviceLabel([{}, { name: "iPhone 16" }])).toBe("iPhone 16");
-    expect(readyPasskeyDeviceLabel([{}])).toBeUndefined();
-    expect(readyPasskeyDeviceLabel([])).toBeUndefined();
+  test("is done on the website once a device is ready, with its name if it has one", () => {
+    const named = resolvePasskeyProviderGate({ ...WEB, webProviders: { status: "live", devices: [{ name: "Pocket phone", osName: "Android" }] } });
+    expect(named).toEqual({ kind: "web-ready", maybeDeviceName: Option.some("Pocket phone") });
+    expect(passkeyProviderStepView(named)).toEqual({ ...ENABLED, maybeDetail: Option.some("Passkey provider ready on Pocket phone") });
+    const unnamed = resolvePasskeyProviderGate({ ...WEB, webProviders: { status: "live", devices: [{}] } });
+    expect(unnamed).toEqual({ kind: "web-ready", maybeDeviceName: Option.none() });
+    expect(passkeyProviderStepView(unnamed)).toMatchObject({ ready: true, statusLabel: "✓ Enabled", maybeDetail: Option.some("Passkey provider ready on your device") });
+  });
+
+  test("takes the person's word where nothing else can tell", () => {
+    const unknown = { ...WEB, webProviders: { status: "unavailable" } } as const;
+    expect(stepOf(unknown)).toEqual({
+      ...REQUIRED, maybeDetail: Option.some("Make sure the Jive app is installed and enabled as a passkey provider on your device."), maybeConfirmLabel: Option.some("I've enabled it"),
+    });
+    expect(stepOf({ ...unknown, manuallyConfirmed: true })).toMatchObject({ ready: true, statusLabel: "✓ Enabled" });
+    expect(stepOf({ ...PHONE, canCheckProviderStatus: false, status: "unavailable" })).toMatchObject({
+      ready: false, maybeSettingsLabel: Option.some("Open Settings"), maybeConfirmLabel: Option.some("I've enabled it"),
+    });
+    const tooOld = stepOf({ ...PHONE, status: "unsupported-os" });
+    expect(tooOld).toMatchObject({ ready: false, maybeSettingsLabel: Option.none(), maybeConfirmLabel: Option.some("I've enabled it") });
+    expect(Option.getOrThrow(tooOld.maybeDetail)).toContain("Android 14+");
+  });
+
+  test("knows the account's devices from the server, and takes an ended session for no answer", () => {
+    expect(webProvidersOf(LiveRead.Loading())).toEqual({ status: "loading" });
+    expect(webProvidersOf(LiveRead.Live({ data: [] }))).toEqual({ status: "live", devices: [] });
+    expect(webProvidersOf(LiveRead.Saved({ data: [] }))).toEqual({ status: "live", devices: [] });
+    expect(webProvidersOf(LiveRead.Failed({ error: new ConvexError("The session token opens no live session. Sign in again.") }))).toEqual({ status: "loading" });
+    expect(webProvidersOf(LiveRead.Failed({ error: new Error("Could not find public function") }))).toEqual({ status: "unavailable" });
+  });
+
+  test("calls a device by its name, or else by its system's", () => {
+    expect(getReadyDeviceName([{ name: "  Pocket phone  ", osName: "Android" }])).toEqual(Option.some("Pocket phone"));
+    expect(getReadyDeviceName([{ name: "   ", osName: "Android" }])).toEqual(Option.some("Android"));
+    expect(getReadyDeviceName([{}, { name: "Desk phone" }])).toEqual(Option.some("Desk phone"));
+    expect(getReadyDeviceName([{ osName: "Android" }, { name: "Desk phone" }])).toEqual(Option.some("Android"));
+    expect(getReadyDeviceName([{}])).toEqual(Option.none());
+    expect(getReadyDeviceName([])).toEqual(Option.none());
   });
 });
 
-describe("safeAndroidInstallUrl", () => {
-  test("accepts clean https install links and rejects unsafe schemes or malformed values", () => {
-    expect(safeAndroidInstallUrl("https://expo.dev/artifacts/eas/abc123.apk")).toBe("https://expo.dev/artifacts/eas/abc123.apk");
-    expect(safeAndroidInstallUrl("http://expo.dev/app.apk")).toBeUndefined();
-    expect(safeAndroidInstallUrl("javascript:alert(1)")).toBeUndefined();
-    expect(safeAndroidInstallUrl("https://user:pass@expo.dev/app.apk")).toBeUndefined();
-    expect(safeAndroidInstallUrl(" https://expo.dev/app.apk")).toBeUndefined();
-    expect(safeAndroidInstallUrl(null)).toBeUndefined();
-    expect(safeAndroidInstallUrl(undefined)).toBeUndefined();
-  });
+test("the Android app installs only from a clean https address", () => {
+  expect(getAndroidInstallUrl("https://expo.dev/artifacts/eas/abc123.apk")).toEqual(Option.some("https://expo.dev/artifacts/eas/abc123.apk"));
+  for (const address of ["http://expo.dev/app.apk", "javascript:alert(1)", "https://user:pass@expo.dev/app.apk", " https://expo.dev/app.apk", "", ABSENT, 7]) {
+    expect(getAndroidInstallUrl(address)).toEqual(Option.none());
+  }
 });

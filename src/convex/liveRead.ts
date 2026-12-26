@@ -1,4 +1,4 @@
-import { Data, Option } from "effect";
+import { Data, Option, Result } from "effect";
 
 /**
  * A live query as a component reads it:
@@ -26,6 +26,15 @@ export const dataOf = <T>(read: LiveRead<T>): Option.Option<T> => hasData(read) 
 export const mapRead = <T, U>(read: LiveRead<T>, change: (data: T) => U): LiveRead<U> => {
   if (read._tag === "Live") return LiveRead.Live({ data: change(read.data) });
   return read._tag === "Saved" ? LiveRead.Saved({ data: change(read.data) }) : read;
+};
+
+/** The read with its data decoded. An answer that isn't what this version knows is a failed read. */
+export const decodeRead = <T, U>(read: LiveRead<T>, decode: (data: T) => Result.Result<U, Error>): LiveRead<U> => {
+  if (!hasData(read)) return read;
+  return Result.match(decode(read.data), {
+    onFailure: (error): LiveRead<U> => LiveRead.Failed({ error }),
+    onSuccess: (data) => mapRead(read, () => data),
+  });
 };
 
 /** Every read's data once all have some. The first without data stands for them all, and one saved makes the whole saved. */

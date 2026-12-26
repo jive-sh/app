@@ -1,10 +1,14 @@
+import type { WorkflowGraph } from "@jive-sh/workflow-platform";
 import type { DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
-import { useState, type ReactElement } from "react";
+import { Option, pipe } from "effect";
+import { useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { PUBLIC_REVIEWS, type PublicReview } from "../reviews";
 import { useAppearance } from "../theme";
-import { pathOfPlace } from "../place/parse";
-import { ActionButton, Value } from "../theme/components";
+import { currentWorkflow, pathOfPlace } from "../place/parse";
+import { SmallButton, Value } from "../theme/components";
+import type { Content } from "../theme/content";
+import { drawSome } from "../theme/drawSome";
 import { elementWords } from "../pages/CommentSheet";
 import { Dim, PageColumn, Row, RowName, Segmented } from "../theme/rows";
 import { XStack, YStack } from "../theme/tamagui";
@@ -13,37 +17,51 @@ import { OVER_DIAGRAM, useFullscreenDiagram } from "../workflowDiagram/fullscree
 
 const REVIEW_PATH = "/review/";
 
-/** The public review a website address names (`/review/skill-refinement`), drawn with no sign-in; null for any other address. */
-export function usePublicReview(): ReactElement | null {
-  const name = window.location.pathname.startsWith(REVIEW_PATH) ? window.location.pathname.slice(REVIEW_PATH.length).replace(/\/$/, "") : undefined;
-  const review = name === undefined ? undefined : PUBLIC_REVIEWS[name];
-  return name === undefined ? null : review === undefined ? <Row><Dim>No such review</Dim></Row> : <PublicReviewPage review={review} />;
+/** A review with the workflow it is about in both versions. */
+interface ReviewedVersions {
+  readonly review: PublicReview;
+  readonly current: WorkflowGraph;
+  readonly proposed: WorkflowGraph;
+}
+const getVersions = (review: PublicReview): Option.Option<ReviewedVersions> => Option.map(Option.all({
+  current: Option.fromUndefinedOr(review.today[review.workflow]),
+  proposed: Option.fromUndefinedOr(review.proposed[review.workflow]),
+}), (versions) => ({ review, ...versions }));
+
+/** The public review a website address names (`/review/skill-refinement`), drawn with no sign-in; none for any other address. */
+export function usePublicReview(): Option.Option<Content> {
+  const { pathname } = window.location;
+  if (!pathname.startsWith(REVIEW_PATH)) return Option.none();
+  const name = pathname.slice(REVIEW_PATH.length).replace(/\/$/, "");
+  return Option.some(pipe(Option.fromUndefinedOr(PUBLIC_REVIEWS[name]), Option.flatMap(getVersions), Option.match({
+    onNone: () => <Row><Dim>No such review</Dim></Row>,
+    onSome: (versions) => <PublicReviewPage {...versions} />,
+  })));
 }
 
 /** Wide enough for the two versions side by side. */
 const WIDE = 1000;
 
-type Showing = "today" | "proposed" | "both";
-type ReviewSelection = TappedElement & { readonly side: "today" | "proposed" };
+type Side = "today" | "proposed";
+type Showing = Side | "both";
+type ReviewSelection = TappedElement & { readonly side: Side };
 
 /**
  * One workflow's design for review: today's version and the proposed one, drawn by the workflow platform's renderer from
  * their graphs, with what the proposal adds, removes and changes marked by tag and outline.
  */
-function PublicReviewPage({ review }: { readonly review: PublicReview }) {
+function PublicReviewPage({ review, current, proposed }: ReviewedVersions) {
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
   const { scheme } = useAppearance();
   const [chosen, setChosen] = useState<Showing>("proposed");
   const [panGroup] = useState<DiagramPanGroup>(() => new Set());
-  const [tapped, setTapped] = useState<ReviewSelection>();
-  const fullscreen = useFullscreenDiagram();
+  const [maybeTapped, setTapped] = useState(Option.none<ReviewSelection>());
+  const isFullscreen = Option.isSome(useFullscreenDiagram());
   const showing: Showing = chosen === "both" && !wide ? "proposed" : chosen;
-  const current = review.today[review.workflow]!;
-  const proposed = review.proposed[review.workflow]!;
-  const sides: ReadonlyArray<"today" | "proposed"> = showing === "both" ? ["today", "proposed"] : [showing];
-  const close = () => setTapped(undefined);
-  const bar = tapped === undefined ? null : <CommentBar review={review} tapped={tapped} onClose={close} />;
+  const sides: ReadonlyArray<Side> = showing === "both" ? ["today", "proposed"] : [showing];
+  const close = () => setTapped(Option.none());
+  const maybeBar = Option.map(maybeTapped, (tapped) => <CommentBar review={review} tapped={tapped} onClose={close} />);
   return (
     <PageColumn wide>
       <YStack px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
@@ -55,17 +73,18 @@ function PublicReviewPage({ review }: { readonly review: PublicReview }) {
       <XStack flexWrap={wide ? "nowrap" : "wrap"} items="flex-start">
         {sides.map((side) => (
           <YStack key={side} flex={1} minW={wide ? 0 : "100%"} borderRightWidth={sides.length > 1 && side === "today" ? 1 : 0} borderColor="line-color">
-            {sides.length > 1 ? <Row><Value>{side === "today" ? "Today" : "Proposed"}</Value></Row> : null}
+            {sides.length > 1 && <Row><Value>{side === "today" ? "Today" : "Proposed"}</Value></Row>}
             <WorkflowDiagram workflow={review.workflow} source={{ kind: "static", graphs: side === "today" ? review.today : review.proposed }}
-              compare={{ current, proposed, side: side === "today" ? "current" : "proposed", otherGraphs: side === "today" ? review.proposed : review.today }}
-              {...(showing === "both" ? { panGroup } : {})}
-              {...(fullscreen && bar !== null ? { panel: { content: bar, close } } : {})}
+              maybeOrganization={Option.none()} maybeOnOpenSubWorkflow={Option.none()} startFullscreen={false} path={<></>}
+              maybeCompare={Option.some({ current, proposed, side: side === "today" ? "current" : "proposed", otherGraphs: side === "today" ? review.proposed : review.today })}
+              maybePanGroup={showing === "both" ? Option.some(panGroup) : Option.none()}
+              maybePanel={pipe(maybeBar, Option.filter(() => isFullscreen), Option.map((content) => ({ content, close })))}
               commentCounts={NO_COMMENTS} dark={scheme === "dark"} address={window.location.href}
-              onElement={(element) => { if (element.workflow === review.workflow || element.subSteps) setTapped({ ...element, side }); }} />
+              onElement={(element) => { if (element.workflow === review.workflow || element.subSteps.length > 0) setTapped(Option.some({ ...element, side })); }} />
           </YStack>
         ))}
       </XStack>
-      {fullscreen ? null : bar}
+      {!isFullscreen && drawSome(maybeBar, (bar) => bar)}
     </PageColumn>
   );
 }
@@ -81,19 +100,22 @@ function CommentBar({ review, tapped, onClose }: {
   readonly tapped: ReviewSelection;
   readonly onClose: () => void;
 }) {
+  const { key, label, side, subSteps } = tapped;
   const address = pathOfPlace({
     page: "organization", name: review.comments.organization, tab: "workflows",
-    workflow: { workflow: review.workflow, version: tapped.side === "today" ? review.comments.today : review.comments.proposed, element: tapped.key, subSteps: tapped.subSteps },
+    maybeWorkflow: Option.some({
+      ...currentWorkflow(review.workflow), version: side === "today" ? review.comments.today : review.comments.proposed, subSteps, maybeElement: Option.some(key),
+    }),
   });
   return (
     <XStack role="region" aria-label="Tapped element" style={{ ...OVER_DIAGRAM, left: 0, right: 0, bottom: 0 }}
       bg="background" borderTopWidth={2} borderColor="border-color" px="4" py="3" gap="3" items="center">
       <YStack flex={1}>
-        <Value>{elementWords(tapped.key)}</Value>
-        <Dim>{tapped.side === "today" ? "Today" : "Proposed"}</Dim>
+        <Value>{elementWords(key)}</Value>
+        <Dim>{side === "today" ? "Today" : "Proposed"}</Dim>
       </YStack>
-      <ActionButton emphasis="primary" size="small" role="link" label={`Comment on ${tapped.label}`} onPress={() => { window.location.href = address; }}>Comment</ActionButton>
-      <ActionButton emphasis="secondary" size="small" label="Close" onPress={onClose}>Close</ActionButton>
+      <SmallButton emphasis="primary" role="link" aria-label={`Comment on ${label}`} onPress={() => { window.location.href = address; }}>Comment</SmallButton>
+      <SmallButton emphasis="secondary" aria-label="Close" onPress={onClose}>Close</SmallButton>
     </XStack>
   );
 }

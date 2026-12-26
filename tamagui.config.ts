@@ -1,16 +1,23 @@
 import { defaultConfig } from "@tamagui/config/v6";
 import { FAMILIES } from "./src/theme/families";
-import { LOOK_NAMES, LOOKS, type LookName, type ThemeName } from "./src/theme/palettes";
+import { LOOKS, type LookName, type ThemeName } from "./src/theme/palettes";
 import { createTamagui } from "./src/theme/tamagui";
+import type { RADIUS_CONTROL, RADIUS_SMALL } from "./src/theme/shape";
 
 const inkLight = { ...defaultConfig.themes.light, ...LOOKS.ink.palettes.light, ...LOOKS.ink.shape };
 const inkDark = { ...defaultConfig.themes.dark, ...LOOKS.ink.palettes.dark, ...LOOKS.ink.shape };
 
-/** Each look in each scheme: Tamagui's own theme of that scheme with the look's palette and shape over it (`src/theme/palettes.ts`). */
-const lookThemes = Object.fromEntries(LOOK_NAMES.flatMap((look) => [
-  [`light_${look}`, { ...inkLight, ...LOOKS[look].palettes.light, ...LOOKS[look].shape }],
-  [`dark_${look}`, { ...inkDark, ...LOOKS[look].palettes.dark, ...LOOKS[look].shape }],
-])) as Record<ThemeName, typeof inkLight>;
+/** A look in one scheme: Tamagui's own theme of that scheme with the look's palette and shape over it (`src/theme/palettes.ts`). */
+const light = (look: LookName) => ({ ...inkLight, ...LOOKS[look].palettes.light, ...LOOKS[look].shape });
+const dark = (look: LookName) => ({ ...inkDark, ...LOOKS[look].palettes.dark, ...LOOKS[look].shape });
+const lookThemes = {
+  light_ink: light("ink"), dark_ink: dark("ink"),
+  light_slate: light("slate"), dark_slate: dark("slate"),
+  light_paper: light("paper"), dark_paper: dark("paper"),
+  light_terminal: light("terminal"), dark_terminal: dark("terminal"),
+  light_bloom: light("bloom"), dark_bloom: dark("bloom"),
+  light_bold: light("bold"), dark_bold: dark("bold"),
+} satisfies Readonly<Record<ThemeName, object>>;
 
 /** A look's face and weights, over the body font's sizes. */
 const bodyFont = (look: LookName) => {
@@ -20,8 +27,14 @@ const bodyFont = (look: LookName) => {
 };
 
 /** The same font in each look, which Tamagui's FontLanguage switches between. */
-const lookFonts = Object.fromEntries(LOOK_NAMES.map((look) => [`body_${look}`, bodyFont(look)])) as Record<`body_${LookName}`, ReturnType<typeof bodyFont>>;
-
+const lookFonts = {
+  body_ink: bodyFont("ink"),
+  body_slate: bodyFont("slate"),
+  body_paper: bodyFont("paper"),
+  body_terminal: bodyFont("terminal"),
+  body_bloom: bodyFont("bloom"),
+  body_bold: bodyFont("bold"),
+} satisfies Readonly<Record<`body_${LookName}`, object>>;
 
 /**
  * Tamagui's default configuration (https://tamagui.dev/docs/core/config-v6) with a monospace font and a theme for each of
@@ -39,7 +52,11 @@ export const tamaguiConfig = createTamagui({
 export default tamaguiConfig;
 
 type AppTamaguiConfig = typeof tamaguiConfig;
+/** Every look's theme carries these radii. Tamagui finds a theme's value by its name, and its types take the names of tokens only. */
+type LookRadii = Readonly<Record<typeof RADIUS_CONTROL | typeof RADIUS_SMALL, unknown>>;
 
 declare module "@tamagui/core" {
-  interface TamaguiCustomConfig extends AppTamaguiConfig {}
+  interface TamaguiCustomConfig extends AppTamaguiConfig {
+    readonly tokens: AppTamaguiConfig["tokens"] & { readonly radius: LookRadii };
+  }
 }

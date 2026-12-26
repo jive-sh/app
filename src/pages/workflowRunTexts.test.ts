@@ -1,24 +1,25 @@
 import { expect, test } from "bun:test";
+import { Option } from "effect";
 import { newestRuns } from "../workflowRuns";
 import { endedText, limitText, runOutcomeText, runText, taskPartsText, taskTotalText, taskTotalsOf, whenText } from "./workflowRunTexts";
 
-const spendless = { task: "t", call: 1 };
+const run = { task: "t", call: 1, status: "ended", maybeEndedAt: Option.none(), maybeEndState: Option.none(), maybeError: Option.none() };
 const now = Date.UTC(2026, 11, 8, 19, 30);
 
 test("a run's outcome is a mark and a word", () => {
-  expect(runOutcomeText({ status: "running" })).toBe("▶ Running");
-  expect(runOutcomeText({ status: "ended", error: "boom" })).toBe("✗ Failed");
-  expect(runOutcomeText({ status: "ended", endState: "installed" })).toBe("■ installed");
-  expect(runOutcomeText({ status: "skipped" })).toBe("■ skipped");
+  expect(runOutcomeText({ ...run, status: "running" })).toBe("▶ Running");
+  expect(runOutcomeText({ ...run, maybeError: Option.some("boom") })).toBe("✗ Failed");
+  expect(runOutcomeText({ ...run, maybeEndState: Option.some("installed") })).toBe("■ installed");
+  expect(runOutcomeText({ ...run, status: "skipped" })).toBe("■ skipped");
 });
 
 test("a time today shows its clock time, an older one its date, and both how long ago", () => {
-  expect(whenText({ at: now - 3 * 60_000, now, timeZone: "UTC" })).toBe("7:27 PM · 3 minutes ago");
-  expect(whenText({ at: now - 2 * 86_400_000, now, timeZone: "UTC" })).toBe("Dec 6, 7:30 PM · 2 days ago");
+  expect(whenText({ at: now - 3 * 60_000, now })).toBe("7:27 PM · 3 minutes ago");
+  expect(whenText({ at: now - 2 * 86_400_000, now })).toBe("Dec 6, 7:30 PM · 2 days ago");
 });
 
 test("a run line names its step, outcome and start", () => {
-  expect(runText({ run: { ...spendless, step: "judge", status: "running", startedAt: now - 60_000 }, now, timeZone: "UTC" })).toBe("judge · ▶ Running · 7:29 PM · 1 minute ago");
+  expect(runText({ run: { ...run, step: "judge", status: "running", startedAt: now - 60_000 }, now })).toBe("judge · ▶ Running · 7:29 PM · 1 minute ago");
 });
 
 test("task counts and end states read as one line each", () => {
@@ -36,8 +37,8 @@ test("the newest runs of all steps come first, cut to the count", () => {
   const runs = newestRuns({
     count: 3,
     byStep: [
-      { step: "a", runs: [{ ...spendless, status: "ended", startedAt: 5 }, { ...spendless, status: "ended", startedAt: 1 }] },
-      { step: "b", runs: [{ ...spendless, status: "running", startedAt: 9 }, { ...spendless, status: "ended", startedAt: 3 }] },
+      { step: "a", runs: [{ ...run, startedAt: 5 }, { ...run, startedAt: 1 }] },
+      { step: "b", runs: [{ ...run, status: "running", startedAt: 9 }, { ...run, startedAt: 3 }] },
       { step: "c", runs: [] },
     ],
   });

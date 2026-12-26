@@ -1,10 +1,12 @@
+import { Array as Arr, Option, pipe } from "effect";
 import { useEffect, useState } from "react";
-import { organizationCalls } from "./convex";
+import { callsTo, organizationCalls, organizationServerAt } from "./convex";
 import { makeFunctionReference } from "./convex/functions";
-import { hasData, LiveRead, useOrganizationQuery } from "./liveQueries";
+import { hasData, LiveRead, mapRead, useOrganizationQuery } from "./liveQueries";
 import { CONNECTORS_UNAVAILABLE, type ConnectorGroups } from "./organizationConnectorsData";
 import { Problem } from "./problem";
 import type { Organization } from "./session";
+import { useStableOption } from "./stableOption";
 
 /**
  * Adding a connector or a workflow package to an organization: its own server commits the package to the organization's
@@ -33,30 +35,48 @@ type AddAnswer =
 export type InstallAvailability = { readonly available: true } | { readonly available: false; readonly reason: string };
 const checkInstallAvailability = makeFunctionReference<"action", Record<string, never>, InstallAvailability>("dependencies:installAvailability");
 
-const checkAvailability = async (organization: Organization) =>
-  await organizationCalls(organization, CONNECTORS_UNAVAILABLE).action(checkInstallAvailability, {});
+const checkAvailability = async ({ name, maybeUrl }: { readonly name: string; readonly maybeUrl: Option.Option<string> }) => {
+  const url = Option.getOrThrowWith(maybeUrl, () => new Problem(CONNECTORS_UNAVAILABLE));
+  return await callsTo(organizationServerAt({ organization: name, url })).action(checkInstallAvailability, {});
+};
 
-export function useInstallAvailability(organization: Organization, groups: ConnectorGroups | undefined, enabled: boolean): InstallAvailability {
-  const gitHosts = groups?.categories.find(({ kind }) => kind === "git-host")?.connectors ?? [];
-  const pins = JSON.stringify(gitHosts.map(({ mount, connections, repositories }) => [
-    mount, connections.map(({ connectionId }) => connectionId), repositories,
-  ]));
-  const [result, setResult] = useState<{ readonly pins: string; readonly answer: InstallAvailability }>();
-  const repository = gitHosts.flatMap(({ repositories }) => repositories ?? [])[0]?.name;
-  const unavailable = groups?.installBlocked ?? (repository === undefined ? "The organization’s deployment repository is unavailable."
-    : `Needs a git-host account that can write to ${repository}`);
+/** Whether the organization's server can commit a package now, asked again whenever its git accounts change. */
+export function useCanInstall({ organization, maybeGroups, enabled }: {
+  readonly organization: Organization;
+  readonly maybeGroups: Option.Option<ConnectorGroups>;
+  readonly enabled: boolean;
+}): InstallAvailability {
+  const { name } = organization;
+  const maybeUrl = useStableOption(Option.map(Option.fromUndefinedOr(organization.convexServer), ({ url }) => url));
+  const gitHosts = pipe(
+    maybeGroups,
+    Option.flatMap(({ categories }) => Arr.findFirst(categories, ({ kind }) => kind === "git-host")),
+    Option.match({ onNone: () => [], onSome: ({ connectors }) => connectors }),
+  ).map((connector) => ({ ...connector, reached: Option.getOrElse(connector.maybeRepositories, () => []) }));
+  const pins = JSON.stringify(gitHosts.map(({ mount, connections, reached }) => [mount, connections.map(({ connectionId }) => connectionId), reached]));
+  const [maybeResult, setResult] = useState(Option.none<{ readonly pins: string; readonly answer: InstallAvailability }>());
+  const unavailable = pipe(
+    maybeGroups,
+    Option.flatMap(({ maybeInstallBlocked }) => maybeInstallBlocked),
+    Option.getOrElse(() => Option.match(Arr.head(gitHosts.flatMap(({ reached }) => reached)), {
+      onNone: () => "The organization’s deployment repository is unavailable.",
+      onSome: (repository) => `Needs a git-host account that can write to ${repository.name}`,
+    })),
+  );
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) return () => {};
     let active = true;
-    setResult(undefined);
-    void checkAvailability(organization).then(
-      (answer) => { if (active) setResult({ pins, answer }); },
-      () => { if (active) setResult({ pins, answer: { available: false, reason: unavailable } }); },
-    );
+    const settle = (answer: InstallAvailability) => { if (active) setResult(Option.some({ pins, answer })); };
+    setResult(Option.none());
+    checkAvailability({ name, maybeUrl }).then(settle, () => settle({ available: false, reason: unavailable }));
     return () => { active = false; };
-  }, [organization.name, organization.convexServer?.url, enabled, pins, unavailable]);
-  return result?.pins === pins ? result.answer : { available: false, reason: "Checking repository write access…" };
+  }, [name, maybeUrl, enabled, pins, unavailable]);
+  return pipe(maybeResult, Option.filter((result) => result.pins === pins), Option.match({
+    onNone: () => ({ available: false, reason: "Checking repository write access…" }),
+    onSome: ({ answer }) => answer,
+  }));
 }
+
 
 const add = makeFunctionReference<"action", { package: string }, AddAnswer>("dependencies:add");
 const additions = makeFunctionReference<"query", Record<string, never>, { readonly status: "read"; readonly additions: ReadonlyArray<DependencyAddition> } | { readonly status: "refused"; readonly reason: string }>("dependencies:additions");
@@ -76,12 +96,15 @@ export async function addDependency(input: { readonly organization: Pick<Organiz
   return answer;
 }
 
+const newestOf = (additions: ReadonlyArray<DependencyAddition>): ReadonlyMap<string, DependencyAddition> => {
+  const newest = new Map<string, DependencyAddition>();
+  for (const addition of additions) if (!newest.has(addition.package)) newest.set(addition.package, addition);
+  return newest;
+};
+
 /** The newest addition of each package, as the organization's server reads them. */
 export function useDependencyAdditions(input: { readonly organization: Pick<Organization, "name" | "convexServer">; readonly enabled: boolean }): LiveRead<ReadonlyMap<string, DependencyAddition>> {
   const read = useOrganizationQuery(input.organization, { query: additions, args: input.enabled ? {} : "skip", unavailable: CONNECTORS_UNAVAILABLE });
-  if (!hasData(read)) return read;
-  if (read.data.status === "refused") return LiveRead.Failed({ error: new Problem("Not allowed") });
-  const newest = new Map<string, DependencyAddition>();
-  for (const addition of read.data.additions) if (!newest.has(addition.package)) newest.set(addition.package, addition);
-  return { ...read, data: newest };
+  if (hasData(read) && read.data.status === "refused") return LiveRead.Failed({ error: new Problem("Not allowed") });
+  return mapRead(read, (answer) => newestOf(answer.status === "read" ? answer.additions : []));
 }

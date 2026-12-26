@@ -1,0 +1,25 @@
+name: Code quality check
+on: push
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [{"number":0,"command":"node_modules/.bin/tsc --noEmit -p tsconfig.json --pretty false"},{"number":1,"command":"bun test src"},{"number":2,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/connectorAccounts.e2e.ts"},{"number":3,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/keptCopies.e2e.ts"},{"number":4,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/npmTrustedPublishing.e2e.ts"},{"number":5,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/publicReview.e2e.ts"},{"number":6,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/workflowPage.e2e.ts"},{"number":7,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/returnToApp.e2e.ts"},{"number":8,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/sessionEnded.e2e.ts"},{"number":9,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/sessionRenewal.e2e.ts"},{"number":10,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/workflowDiagram.e2e.ts"},{"number":11,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/workflowFullscreen.e2e.ts"},{"number":12,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/accountPreferences.e2e.ts ./e2e/communityWorkflows.e2e.ts ./e2e/connectorGroups.e2e.ts"},{"number":13,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/connectorSignIn.e2e.ts"},{"number":14,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/feedback.e2e.ts ./e2e/labels.e2e.ts"},{"number":15,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/layout.e2e.ts ./e2e/liveSync.e2e.ts"},{"number":16,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/organizationGitHub.e2e.ts ./e2e/organizationSession.e2e.ts"},{"number":17,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/profile.e2e.ts ./e2e/sessions.e2e.ts"},{"number":18,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/signedOutAppearance.e2e.ts ./e2e/workflowSetup.e2e.ts"},{"number":19,"command":"bun run jive:cicd:build && bun run test:browser ./e2e/signIn.e2e.ts"},{"number":20,"command":"bash .ci/emulator.sh"},{"number":21,"command":"bun .ci/mutate.ts ./breaks-7.ts 0 1 browser"},{"number":22,"command":"bun .ci/mutate.ts ./breaks-7.ts 0 3"},{"number":23,"command":"bun .ci/mutate.ts ./breaks-7.ts 1 3"},{"number":24,"command":"bun .ci/mutate.ts ./breaks-7.ts 2 3"}]
+    name: "${{ matrix.job.number }}"
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.5.0 }
+      # What --with brought is no part of the repository, so no audit reads it.
+      - run: test ! -d .ci || (echo .ci >> .git/info/exclude && git rm -r --quiet --cached .ci)
+      - run: bun install --frozen-lockfile
+      - run: |
+          bash -c "$COMMAND"
+        env:
+          COMMAND: "${{ matrix.job.command }}"

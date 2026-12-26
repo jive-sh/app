@@ -1,14 +1,16 @@
+import { Option } from "effect";
 import { useCallback, useState } from "react";
 import { Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
-import { problemOf } from "../problem";
+import { getProblemLabel } from "../problem";
 import { createAccount, signIn } from "../session";
-import { ActionButton, ErrorText, Note, PageContent, Panel } from "../theme/components";
+import { ErrorText, Note, PageButton, PageContent, Panel } from "../theme/components";
+import { drawSome } from "../theme/drawSome";
 import { Spinner } from "../theme/tamagui";
 import { InstallAppPanel } from "./InstallAppPanel";
 
 type State =
-  | { readonly status: "ready"; readonly problem?: string | undefined }
+  | { readonly status: "ready"; readonly maybeProblem: Option.Option<string> }
   | { readonly status: "working"; readonly label: string };
 
 /**
@@ -16,7 +18,7 @@ type State =
  * and its handle is derived on the server.
  */
 export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<void> }) {
-  const [state, setState] = useState<State>({ status: "ready" });
+  const [state, setState] = useState<State>({ status: "ready", maybeProblem: Option.none() });
   useHoldRestart(state.status === "working");
 
   const run = useCallback(async (label: string, action: () => Promise<unknown>) => {
@@ -25,7 +27,7 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
       await action();
       await onSignedIn();
     } catch (cause) {
-      setState({ status: "ready", problem: problemOf(cause) });
+      setState({ status: "ready", maybeProblem: getProblemLabel(cause) });
     }
   }, [onSignedIn]);
 
@@ -38,12 +40,12 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
         </Panel>
       ) : (
         <Panel>
-          <ActionButton emphasis="primary" onPress={() => void run("Creating passkey", () => createAccount())}>Create an account</ActionButton>
-          <ActionButton emphasis="secondary" onPress={() => void run("Signing in", () => signIn())}>Sign in</ActionButton>
-          {state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
+          <PageButton emphasis="primary" onPress={() => { run("Creating passkey", createAccount); }}>Create an account</PageButton>
+          <PageButton emphasis="secondary" onPress={() => { run("Signing in", signIn); }}>Sign in</PageButton>
+          {drawSome(state.maybeProblem, (problem) => <ErrorText>{problem}</ErrorText>)}
         </Panel>
       )}
-      {Platform.OS === "web" ? <InstallAppPanel /> : null}
+      {Platform.OS === "web" && <InstallAppPanel />}
     </PageContent>
   );
 }

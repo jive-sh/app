@@ -1,13 +1,15 @@
-import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
+import { convexSiteUrl, convexUrl, type api } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import type { Page } from "playwright";
-import type { Preferences } from "../src/preferences";
+import type { FunctionReturnType } from "../src/convex/functions";
 import { LEGACY_KEYS } from "../src/preferenceStorage/interface";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { setForeground } from "./support/foreground";
 import { serveWebsite } from "./support/website";
+
+type Preferences = FunctionReturnType<typeof api.accounts.preferences>;
 
 type Account = "first" | "second" | "legacy";
 const DEAD_SESSION = "The session token opens no live session. Sign in again.";

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { cardText, showsBilling, type MyBilling } from "./billingTexts";
+import { Option } from "effect";
+import { cardText, getShownBilling, type MyBilling } from "./billingTexts";
 
 test.each([
   { name: "billing not required", billing: { required: false, managed: { status: "comingSoon" } }, shows: false },
@@ -8,11 +9,11 @@ test.each([
   { name: "a failed payment", billing: { required: true, managed: { status: "paymentFailed" }, status: "paymentFailed" }, shows: true },
   { name: "a saved card", billing: { required: true, managed: { status: "allowed" }, status: "cardOnFile" }, shows: true },
 ] satisfies ReadonlyArray<{ name: string; billing: MyBilling; shows: boolean }>)("New organization shows Billing for $name: $shows", ({ billing, shows }) => {
-  expect(showsBilling(billing)).toBe(shows);
+  expect(getShownBilling(Option.some(billing))).toEqual(shows ? Option.some(billing) : Option.none());
 });
 
 test("signed out or loading shows no Billing field", () => {
-  expect(showsBilling(undefined)).toBe(false);
+  expect(getShownBilling(Option.none())).toEqual(Option.none());
 });
 
 test("a card reads as its brand and last four digits", () => {

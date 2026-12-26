@@ -145,6 +145,8 @@ test.each([{ width: 390, height: 844 }, { width: 1280, height: 800 }])("only the
       })) {
         await clickInDiagram(target);
         await comments.waitFor();
+        // A screen reader starts reading what opened: the layer drawn over the diagram has the focus, not the diagram under it.
+        expect({ name, focused: await comments.evaluate((sheet) => sheet.matches("[tabindex='-1']:focus *")) }).toEqual({ name, focused: true });
         await stays(name);
         const before = await viewportOf(canvas);
         const close = comments.getByRole("button", { name: "Close comments" });

@@ -35,14 +35,15 @@ export interface MachineSignInRequest {
 
 /**
  * Opens a sign-in request at `POST /sign-in-requests` the way `jive-daemon` does, for the account `previousSessionToken`
- * belongs to (so the request shows how that account knows the machine), on behalf of one program chain.
+ * belongs to (so the request shows how that account knows the machine), on behalf of one program chain, named by its
+ * executables with the direct caller last.
  */
 export const openMachineSignInRequest = Effect.fn(function* (input: {
   readonly siteUrl: string;
   readonly key: MachineKey;
   readonly osName: string;
   readonly previousSessionToken: string;
-  readonly programs: ReadonlyArray<string>;
+  readonly executableNames: ReadonlyArray<string>;
 }) {
   const signedAt = Date.now();
   const signature = yield* input.key.sign(`jive-sign-in-open\n${input.key.publicKey}\n${signedAt}`);
@@ -54,7 +55,8 @@ export const openMachineSignInRequest = Effect.fn(function* (input: {
       machine: { publicKey: input.key.publicKey, osName: input.osName, keyStorage: "file" },
       signedAt,
       signature,
-      callers: [{ programs: input.programs }],
+      // The server never shows `programs`, which older daemons filled from command lines, but still requires the field.
+      callers: [{ programs: [], executableNames: input.executableNames }],
     }),
   }));
   const body: unknown = yield* Effect.promise(() => response.json());

@@ -8,7 +8,7 @@ import { approveSignInRequest, refuseSignInRequest, signInApproving } from "../s
 import { failureOf, getProblemLabel } from "../problem";
 import { getTrustOffer } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";
-import { ActionButton, ErrorText, Heading, Note, PageContent, Panel } from "../theme/components";
+import { PageButton, ErrorText, Heading, Note, PageContent, Panel } from "../theme/components";
 import { Page } from "./Screen";
 import { SignInRequestDetails, type SignInRequestShown } from "./SignInRequestDetails";
 import { TrustThisMachine, type TrustChoice } from "./TrustThisMachine";
@@ -118,8 +118,8 @@ export function ApproveSignInRequestPage({ visit, maybeSessionToken, onApproved 
             {canApprove && isTrustOffered && <TrustThisMachine choice={trustChoice} onChange={setTrustChoice} />}
             {state.status === "working" ? <Spinner color="color" /> : (
               <>
-                {canApprove && <ActionButton emphasis="primary" onPress={() => { approve(request, maybeTrustedMachineName); }}>Approve</ActionButton>}
-                {isAdmin && <ActionButton emphasis="secondary" onPress={() => { refuse(request); }}>Refuse</ActionButton>}
+                {canApprove && <PageButton emphasis="primary" onPress={() => { approve(request, maybeTrustedMachineName); }}>Approve</PageButton>}
+                {isAdmin && <PageButton emphasis="secondary" onPress={() => { refuse(request); }}>Refuse</PageButton>}
                 {!canApprove && (isSignedIn && Option.isNone(maybeIsAdmin) ? <Spinner color="color" /> : <Note>{isSignedIn ? "Session admin required" : "Sign in required"}</Note>)}
               </>
             )}

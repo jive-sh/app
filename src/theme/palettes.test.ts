@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { LOOK_NAMES, LOOKS, type Palette } from "./palettes";
 
-/** WCAG's relative luminance: what is left of a colour in grayscale. */
-const luminance = (hex: string): number => {
-  const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+/** How bright one of a colour's three parts is, from 0 to 1. Its two digits start at `at`. */
+const brightness = (hex: string, at: number): number => {
+  const part = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+  return part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
 };
-const contrast = (a: string, b: string): number => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi! + 0.05) / (lo! + 0.05); };
+/** WCAG's relative luminance: what is left of a colour in grayscale. */
+const luminance = (hex: string): number => 0.2126 * brightness(hex, 1) + 0.7152 * brightness(hex, 3) + 0.0722 * brightness(hex, 5);
+const contrast = (a: string, b: string): number => {
+  const both = [luminance(a), luminance(b)];
+  return (Math.max(...both) + 0.05) / (Math.min(...both) + 0.05);
+};
 
 const TEXTS: ReadonlyArray<{ readonly text: keyof Palette; readonly on: keyof Palette }> = [
   { text: "color", on: "background" }, { text: "muted-color", on: "background" }, { text: "placeholder-color", on: "background" },

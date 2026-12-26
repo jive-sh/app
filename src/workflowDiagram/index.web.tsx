@@ -1,31 +1,28 @@
-import { useContext, useRef, type ComponentRef } from "react";
+import { Option, pipe } from "effect";
+import { useRef, type ComponentRef } from "react";
 import type { View } from "react-native";
-import { PageViewportContext } from "../pages/Screen";
+import type { ActivityView } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { openDiagramClient } from "../convex";
+import { useElementRef } from "../elementRef";
 import { DiagramCanvas } from "./DiagramCanvas";
+import { useSetFullscreen } from "./fullscreen";
 import type { WorkflowDiagramProps } from "./interface";
 
-export type { TappedElement, WorkflowDiagramProps } from "./interface";
+export type { DiagramPanel, TappedElement, WorkflowComparison, WorkflowDiagramProps, WorkflowGraphs } from "./interface";
 
 /** On the website, the diagram drawn in the page itself, its organization's server signed in with the page's session. */
-export function WorkflowDiagram(props: WorkflowDiagramProps) {
-  const url = props.organization?.convexServer?.url;
-  const organizationName = props.organization?.name;
-  const connection = url !== undefined && organizationName !== undefined
-    ? { key: `${organizationName} ${url}`, open: () => openDiagramClient({ organization: organizationName, url }) }
-    : undefined;
-  const setFullscreen = useContext(PageViewportContext)?.setFullscreen;
+export function WorkflowDiagram({ maybeOrganization, address, ...drawn }: WorkflowDiagramProps) {
+  const maybeConnection = pipe(maybeOrganization, Option.flatMap((organization) => Option.map(Option.fromUndefinedOr(organization.convexServer), ({ url }) => ({
+    key: `${organization.name} ${url}`, open: () => openDiagramClient({ organization: organization.name, url }),
+  }))));
+  const setFullscreen = useSetFullscreen();
   /** Only tells the page which diagram is fullscreen. The browser fills the window with it. */
-  const frame = useRef<ComponentRef<typeof View>>(null);
+  const frame = useElementRef<ComponentRef<typeof View>>();
+  const view = useRef(Option.none<ActivityView>());
   return (
     <div className="jive-workflow-diagram" style={{ display: "flex", flexDirection: "column", gap: 12, padding: "8px 16px" }}>
-      <DiagramCanvas workflow={props.workflow} source={props.source} {...(props.compare === undefined ? {} : { compare: props.compare })}
-        commentCounts={props.commentCounts} onElement={props.onElement}
-        {...(props.panGroup === undefined ? {} : { panGroup: props.panGroup })}
-        {...(props.onOpenSubWorkflow === undefined ? {} : { onOpenSubWorkflow: props.onOpenSubWorkflow })}
-        startFullscreen={props.startFullscreen} path={props.path} panel={props.panel}
-        onFullscreenChange={async (open) => setFullscreen?.(open ? { frame, address: props.address } : undefined)}
-        dark={props.dark} connection={connection} />
+      <DiagramCanvas {...drawn} maybeConnection={maybeConnection} view={view} maybeGetVisibleRange={Option.none()}
+        onFullscreenChange={async (open) => setFullscreen(open ? Option.some({ frame, address }) : Option.none())} />
     </div>
   );
 }

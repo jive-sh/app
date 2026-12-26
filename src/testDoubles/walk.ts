@@ -1,15 +1,22 @@
 import { expect } from "bun:test";
 import { ConvexError } from "../convex/functions";
+import { changesBetween } from "./changes";
 import type { DrawnApp } from "./drawnApp";
 
 /** What a person does on a page, and the name its drawing is kept under. */
 export type Step = readonly [what: string, step: () => Promise<void>];
 
-/** Does each step, compares what the page then shows with what it always showed, and closes the app. */
+/**
+ * Does each step, compares what the page then shows with what it always showed, and closes the app. The first drawing is
+ * kept whole, and each after it as what changed since the one before.
+ */
 export const walk = async (app: DrawnApp, steps: ReadonlyArray<Step>): Promise<void> => {
+  let drawn = "";
   for (const [what, step] of steps) {
     await step();
-    expect(app.page()).toMatchSnapshot(what);
+    const page = app.page();
+    expect(drawn === "" ? page : changesBetween(drawn, page)).toMatchSnapshot(what);
+    drawn = page;
   }
   await app.close();
 };

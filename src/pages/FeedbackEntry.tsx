@@ -1,78 +1,91 @@
-import { useState, type ReactNode } from "react";
+import { Option } from "effect";
+import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { failureOf } from "../problem";
-import { ErrorText, Text } from "../theme/components";
+import { Text } from "../theme/components";
+import { drawSome, RowProblem } from "../theme/drawSome";
 import { Dim, Row, RowAction, RowActions, RowName, RowTop } from "../theme/rows";
 import { momentText } from "./deviceTexts";
-import { FeedbackComposer, type FeedbackDraft } from "./FeedbackComposer";
+import { FeedbackComposer, type FeedbackDraft, type FeedbackKind, type FeedbackOriginal, type PackageField } from "./FeedbackComposer";
 import { FeedbackText } from "./FeedbackText";
 import { FeedbackVotes, type FeedbackVote } from "./FeedbackVotes";
+import type { Content } from "../theme/content";
 
-export interface FeedbackEntryData extends FeedbackDraft {
+export interface FeedbackEntryData extends FeedbackOriginal {
   readonly author: string;
   readonly postedAt: number;
   readonly score: number;
   readonly ownVote: FeedbackVote;
 }
 
-export function FeedbackEntry({ entry, kind, allowPackage, packages, edit, remove, vote, children }: {
+export function FeedbackEntry({ entry, kind, packageField, maybeEdit, maybeRemove, vote, children }: {
   readonly entry: FeedbackEntryData;
-  readonly kind: "post" | "comment";
-  readonly allowPackage?: boolean;
-  readonly packages?: ReadonlyArray<string>;
-  readonly edit?: (draft: FeedbackDraft) => Promise<void>;
-  readonly remove?: () => Promise<void>;
+  readonly kind: FeedbackKind;
+  readonly packageField: PackageField;
+  /** None for an entry this account may not edit. */
+  readonly maybeEdit: Option.Option<(draft: FeedbackDraft) => Promise<void>>;
+  /** None for an entry this account may not delete. */
+  readonly maybeRemove: Option.Option<() => Promise<void>>;
   readonly vote: (value: FeedbackVote) => Promise<void>;
-  readonly children?: ReactNode;
+  readonly children: Content;
 }) {
   const [mode, setMode] = useState<"read" | "edit" | "delete">("read");
   const [pending, setPending] = useState(false);
-  const [problem, setProblem] = useState<string>();
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
   useHoldRestart(pending || mode !== "read");
 
   const run = async (action: () => Promise<void>) => {
     if (pending) return;
     setPending(true);
-    setProblem(undefined);
+    setProblem(Option.none());
     try {
       await action();
       setMode("read");
     } catch (cause) {
-      setProblem(failureOf(cause));
+      setProblem(Option.some(failureOf(cause)));
     } finally {
       setPending(false);
     }
   };
+  const read = () => setMode("read");
 
+  const actions = (
+    <RowActions>
+      {Option.isSome(maybeEdit) && <RowAction aria-label={"Edit " + kind} onPress={() => setMode("edit")}>Edit</RowAction>}
+      {Option.isSome(maybeRemove) && <RowAction aria-label={"Delete " + kind} onPress={() => setMode("delete")}>Delete</RowAction>}
+    </RowActions>
+  );
+  const shown = (
+    <>
+      {kind === "post" && <RowName>{entry.title}</RowName>}
+      <FeedbackText text={entry.text} />
+      <FeedbackVotes score={entry.score} ownVote={entry.ownVote} pending={pending} onVote={(value) => { run(() => vote(value)); }} />
+      {Option.match(Option.filter(maybeRemove, () => mode === "delete"), {
+        onNone: () => actions,
+        onSome: (remove) => (
+          <>
+            <Text>{kind === "post" ? "Delete post?" : "Delete comment?"}</Text>
+            <RowActions>
+              <RowAction aria-label={"Confirm delete " + kind} onPress={() => { run(remove); }}>Delete</RowAction>
+              <RowAction onPress={read}>Cancel</RowAction>
+            </RowActions>
+          </>
+        ),
+      })}
+    </>
+  );
   return (
     <Row role={kind === "post" ? "article" : "group"} aria-label={entry.author}>
       <RowTop><RowName>{entry.author}</RowName><Dim>{momentText(entry.postedAt)}</Dim></RowTop>
-      {entry.packageName === undefined ? null : <Dim>{entry.packageName}</Dim>}
-      {mode === "edit" && edit !== undefined ? (
-        <FeedbackComposer original={entry} kind={kind} allowPackage={allowPackage} packages={packages} submitLabel="Save"
-          onCancel={() => setMode("read")} onSubmit={async (draft) => { await edit(draft); setMode("read"); }} />
-      ) : (
-        <>
-          {entry.title === undefined ? null : <RowName>{entry.title}</RowName>}
-          <FeedbackText text={entry.text} />
-          <FeedbackVotes score={entry.score} ownVote={entry.ownVote} pending={pending} onVote={(value) => void run(() => vote(value))} />
-          {mode === "delete" && remove !== undefined ? (
-            <>
-              <Text>{kind === "post" ? "Delete post?" : "Delete comment?"}</Text>
-              <RowActions>
-                <RowAction label={"Confirm delete " + kind} onPress={() => void run(remove)}>Delete</RowAction>
-                <RowAction onPress={() => setMode("read")}>Cancel</RowAction>
-              </RowActions>
-            </>
-          ) : (
-            <RowActions>
-              {edit === undefined ? null : <RowAction label={"Edit " + kind} onPress={() => setMode("edit")}>Edit</RowAction>}
-              {remove === undefined ? null : <RowAction label={"Delete " + kind} onPress={() => setMode("delete")}>Delete</RowAction>}
-            </RowActions>
-          )}
-        </>
-      )}
-      {problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>}
+      {drawSome(entry.maybePackageName, (packageName) => <Dim>{packageName}</Dim>)}
+      {Option.match(Option.filter(maybeEdit, () => mode === "edit"), {
+        onNone: () => shown,
+        onSome: (edit) => (
+          <FeedbackComposer original={entry} kind={kind} packageField={packageField} submitLabel="Save"
+            onCancel={read} onSubmit={async (draft) => { await edit(draft); read(); }} />
+        ),
+      })}
+      <RowProblem maybeProblem={maybeProblem} />
       {children}
     </Row>
   );

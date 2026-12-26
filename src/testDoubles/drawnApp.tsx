@@ -1,7 +1,7 @@
 import { mock } from "bun:test";
 import { api } from "@jive-sh/server-client";
 import { Effect, Option, Predicate, Queue, Stream } from "effect";
-import { act, createElement, useLayoutEffect, useRef, type ReactElement } from "react";
+import { act, createElement, isValidElement, useLayoutEffect, useRef, type ReactElement } from "react";
 import type { Root } from "react-dom/client";
 import { getFunctionName } from "../convex/functions";
 import { Answer, type LiveCall, type LiveServer } from "../convex/liveServer";
@@ -34,7 +34,9 @@ const box = (name: string) => {
   return Box;
 };
 type BoxComponent = (props: Props) => ReactElement;
-const styled = (Base: BoxComponent, defaults: Props) => (props: Props) => createElement(Base, { ...defaults, ...props });
+/** As Tamagui does: a prop that is given as undefined leaves the default. */
+const styled = (Base: BoxComponent, defaults: Props) => (props: Props) =>
+  createElement(Base, { ...defaults, ...Object.fromEntries(Object.entries(props).filter(([name, value]) => !(name in defaults) || Option.isSome(Option.fromUndefinedOr(value)))) });
 const provider = ({ children }: Props) => createElement("app-provider", { children });
 
 const Checkbox = Object.assign(box("checkbox"), { Indicator: box("indicator") });
@@ -59,26 +61,47 @@ await mock.module("@tamagui/config/v6", () => ({
   defaultConfig: { themes: { light: {}, dark: {} }, fonts: { body: { family: "System", weight: {} } }, settings: {} },
 }));
 
+/** The phone's screen, in its own pixels. */
+const PHONE_SCREEN = { width: 412, height: 915 };
+export const screen = { ...PHONE_SCREEN };
+
 const nothingToRemove = { remove() {} };
+/** What the app runs on, read each time a page is drawn. */
+export const platform = { OS: "android" };
+/** The addresses the app opened, and the texts it copied. */
 export const opened: Array<string> = [];
+/** Whether the phone opens anything outside the app. */
+export const links = { canOpen: true };
+const openURL = async (url: string) => {
+  if (!links.canOpen) throw new Error("Nothing opens " + url);
+  opened.push(url);
+};
+const appStateListeners = new Set<(state: string) => void>();
+/** The person leaves the app and comes back to it. */
+export const returnToApp = (): Promise<void> => act(async () => {
+  for (const state of ["background", "active"]) for (const listener of appStateListeners) listener(state);
+});
 await mock.module("react-native", () => ({
   AccessibilityInfo: { addEventListener: () => nothingToRemove, isScreenReaderEnabled: async () => false },
-  AppState: { currentState: "active", addEventListener: () => nothingToRemove },
-  Clipboard: { setString: (text: string) => opened.push("copied " + text) },
-  Keyboard: { addListener: () => nothingToRemove },
-  Linking: {
-    openURL: async (url: string) => {
-      opened.push(url);
+  AppState: {
+    currentState: "active",
+    addEventListener(_: string, listener: (state: string) => void) {
+      appStateListeners.add(listener);
+      return { remove: () => { appStateListeners.delete(listener); } };
     },
   },
-  Platform: { OS: "android" },
+  BackHandler: { addEventListener: () => nothingToRemove },
+  Clipboard: { setString: (text: string) => opened.push("copied " + text) },
+  Keyboard: { addListener: () => nothingToRemove },
+  Linking: { openURL, openSettings: () => openURL("the app's settings") },
+  Platform: platform,
   StatusBar: Object.assign(box("statusbar"), { currentHeight: 24 }),
   TextInput: { State: { currentlyFocusedInput: () => ABSENT } },
   UIManager: { hasViewManagerConfig: () => false },
   View: box("view"),
   requireNativeComponent: () => box("native"),
-  useColorScheme: () => "light",
-  useWindowDimensions: () => ({ width: 412, height: 915, scale: 2, fontScale: 1 }),
+  Appearance: { getColorScheme: () => "light", addChangeListener: () => nothingToRemove },
+  useWindowDimensions: () => ({ ...screen, scale: 2, fontScale: 1 }),
 }));
 
 /** The link Android opened the app with, and the notification the person tapped. */
@@ -86,7 +109,8 @@ export const arrival = { maybeUrl: Option.none<string>(), maybeResponse: Option.
 await mock.module("expo-linking", () => ({
   addEventListener: () => nothingToRemove,
   clearInitialURL() {},
-  getLinkingURL: () => ABSENT,
+  openURL,
+  getLinkingURL: () => orAbsent(arrival.maybeUrl),
   useLinkingURL: () => orAbsent(arrival.maybeUrl),
 }));
 await mock.module("expo-notifications", () => ({
@@ -97,7 +121,28 @@ await mock.module("expo-notifications", () => ({
   getPermissionsAsync: async () => ({ granted: false }),
   useLastNotificationResponse: () => orAbsent(arrival.maybeResponse),
 }));
-await mock.module("../workflowDiagram/WorkflowDiagramDom", () => ({ default: box("diagram") }));
+const DiagramBox = box("diagram");
+/** What the app called in the diagrams' webviews. */
+export const diagramCalls: Array<string> = [];
+const webview = {
+  dismiss: () => { diagramCalls.push("dismiss"); },
+  pan: (dx: number, dy: number) => { diagramCalls.push(`pan ${dx} ${dy}`); },
+};
+/**
+ * The diagram, without what says that there is nothing: no other graphs, no diagram beside it, and no server to ask a
+ * token for. As Expo does, it gives its functions only to a ref object that is still empty.
+ */
+const Diagram = ({ ref, compare, isPanShared, onPan, getAccessToken, ...props }: Props) => {
+  if (Predicate.hasProperty(ref, "current") && Option.isNone(Option.fromNullishOr(ref.current))) Reflect.set(ref, "current", webview);
+  const comparison = Predicate.isObject(compare) ? Object.entries(compare).filter(([name, value]) => name !== "otherGraphs" || JSON.stringify(value) !== "{}") : [];
+  return createElement(DiagramBox, {
+    ...props,
+    ...(comparison.length === 0 ? {} : { compare: Object.fromEntries(comparison) }),
+    ...(isPanShared === false ? {} : { onPan }),
+    ...("server" in props ? { getAccessToken } : {}),
+  });
+};
+await mock.module("../workflowDiagram/WorkflowDiagramDom", () => ({ default: Diagram }));
 
 /** Every Convex server, by the function's name, whichever server is asked. */
 export class PlayedServers {
@@ -125,6 +170,10 @@ export class PlayedServers {
   private give(name: string, answer: (args: Readonly<Record<string, unknown>>) => Answer): void {
     this.answers.set(name, answer);
     for (const follower of this.followers) if (follower.name === name) follower.give(answer(follower.args));
+  }
+  /** Leaves a query unanswered, for who follows it from now on. */
+  forget(name: string): void {
+    this.answers.delete(name);
   }
   /** What a mutation or an action comes to. */
   reply(name: string, answer: () => Promise<unknown>): void {
@@ -205,12 +254,13 @@ await mock.module("../convex/signedInServers/signedInServer", () => ({
     }),
 }));
 
-/** The addresses the app fetched. Each answers that all is well, and nothing leaves this process. */
+/** The addresses the app fetched. Each answers that all is well unless `sites` says otherwise, and nothing leaves this process. */
 export const fetched: Array<string> = [];
+export const sites = new Map<string, () => Response>();
 Object.assign(globalThis, {
   fetch: async (address: unknown) => {
     fetched.push(String(address));
-    return new Response("{}");
+    return Option.getOrElse(Option.fromUndefinedOr(sites.get(String(address))), () => () => new Response("{}"))();
   },
 });
 
@@ -225,11 +275,13 @@ export const ACCOUNT = { username: "amber-river-stone", createdAt: 7, passkeys: 
 export const TOKEN = "first";
 const SESSION_MS = 60 * 60_000;
 
-/** What a component was given, as text: functions by their being there, in the order of their names. */
+/** What a component was given, as text: functions by their being there, and an element by what it was given itself. */
+const describeValue = (value: unknown): unknown => Predicate.isFunction(value) ? "ƒ" : isValidElement(value) ? { [String(value.type)]: value.props } : value;
+/** Every prop, in the order of their names. */
 const describeProps = (props: Props): string => {
   const shown = Object.entries(props)
     .filter(([, value]) => Option.isSome(Option.fromUndefinedOr(value)))
-    .map(([name, value]): readonly [string, unknown] => [name, Predicate.isFunction(value) ? "ƒ" : value])
+    .map(([name, value]): readonly [string, unknown] => [name, describeValue(value)])
     .sort(([left], [right]) => (left < right ? -1 : 1));
   return shown.length === 0 ? "" : " " + JSON.stringify(Object.fromEntries(shown));
 };
@@ -259,6 +311,8 @@ export interface DrawnApp {
   type(field: string, text: string): Promise<void>;
   /** Ticks a checkbox. */
   tick(name: string): Promise<void>;
+  /** What the last component of a kind, such as the diagram, tells the page by one of its props. */
+  tell(kind: string, handler: string, ...args: ReadonlyArray<unknown>): Promise<void>;
   /** Waits for what the app is doing, such as an answer on its way. */
   settle(): Promise<void>;
   close(): Promise<void>;
@@ -312,6 +366,14 @@ export async function openApp({ signedIn }: { readonly signedIn: boolean } = { s
     press: (name) => actOn(handlersOf(name, "onPress").slice(0, 1)),
     pressLast: (name) => actOn(handlersOf(name, "onPress").slice(-1)),
     type: (field, text) => actOn(handlersOf(field, "onChangeText").slice(0, 1), text),
+    tell: (kind, handler, ...args) => actOn(
+      elementsIn(container)
+        .filter(({ nodeName }) => nodeName === "app-" + kind)
+        .flatMap((element) => Option.toArray(Option.liftPredicate(Predicate.isFunction)(element.props[handler])))
+        .slice(-1)
+        .map((run) => (...given: ReadonlyArray<unknown>): unknown => Reflect.apply(run, {}, given)),
+      ...args,
+    ),
     tick: (name) => actOn(handlersOf(name, "onCheckedChange").slice(0, 1), true),
     settle,
     async close() {
@@ -328,8 +390,13 @@ export async function resetApp(): Promise<void> {
   resetPhone();
   keystore.clear();
   servers.reset();
+  Object.assign(screen, PHONE_SCREEN);
   opened.length = 0;
+  diagramCalls.length = 0;
   fetched.length = 0;
+  sites.clear();
+  platform.OS = "android";
+  links.canOpen = true;
   arrival.maybeUrl = Option.none();
   arrival.maybeResponse = Option.none();
   const sessionExpiresAt = Date.now() + SESSION_MS;

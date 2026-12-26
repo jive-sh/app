@@ -1,53 +1,78 @@
+import { Data, Option, pipe } from "effect";
 import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { failureOf } from "../problem";
-import { ErrorText, TextField } from "../theme/components";
-import { Dropdown } from "../theme/Dropdown";
+import { TextField } from "../theme/components";
+import { RowProblem } from "../theme/drawSome";
+import { Dropdown, type DropdownOption } from "../theme/Dropdown";
 import { Row, RowAction, RowActions } from "../theme/rows";
+
+export type FeedbackKind = "post" | "comment";
+
+/** What a post or a comment said before somebody writes in it. A comment's title is empty. */
+export interface FeedbackOriginal {
+  readonly text: string;
+  readonly title: string;
+  readonly maybePackageName: Option.Option<string>;
+}
+export const BLANK: FeedbackOriginal = { text: "", title: "", maybePackageName: Option.none() };
+
+/** What becomes of the package a post is about. */
+export type PackageChange = Data.TaggedEnum<{ Kept: {}; Cleared: {}; Named: { readonly name: string } }>;
+export const PackageChange = Data.taggedEnum<PackageChange>();
 
 export interface FeedbackDraft {
   readonly text: string;
-  readonly title?: string;
-  readonly packageName?: string | null | undefined;
+  readonly title: string;
+  readonly packageChange: PackageChange;
 }
 
-export function FeedbackComposer({ original, kind, allowPackage, packages, submitLabel, onCancel, onSubmit }: {
-  readonly original?: FeedbackDraft;
-  readonly kind: "post" | "comment";
-  readonly allowPackage?: boolean;
-  readonly packages?: ReadonlyArray<string>;
+/** How a post names its package: not at all, in words while the public ones aren't known, or as one of them. */
+export type PackageField = Data.TaggedEnum<{ Absent: {}; Typed: {}; Chosen: { readonly names: ReadonlyArray<string> } }>;
+export const PackageField = Data.taggedEnum<PackageField>();
+
+const isSameText = Option.makeEquivalence<string>((left, right) => left === right);
+
+const changeOf = (maybeBefore: Option.Option<string>, maybeAfter: Option.Option<string>): PackageChange => {
+  const maybeName = pipe(maybeAfter, Option.map((name) => name.trim()), Option.filter((name) => name !== ""));
+  if (isSameText(maybeBefore, maybeName)) return PackageChange.Kept();
+  return Option.match(maybeName, { onNone: () => PackageChange.Cleared(), onSome: (name) => PackageChange.Named({ name }) });
+};
+
+export function FeedbackComposer({ original, kind, packageField, submitLabel, onCancel, onSubmit }: {
+  readonly original: FeedbackOriginal;
+  readonly kind: FeedbackKind;
+  readonly packageField: PackageField;
   readonly submitLabel: string;
   readonly onCancel: () => void;
   readonly onSubmit: (draft: FeedbackDraft) => Promise<void>;
 }) {
-  const [text, setText] = useState(original?.text ?? "");
-  const [title, setTitle] = useState(original?.title ?? "");
-  const originalPackage = original?.packageName ?? undefined;
-  const [packageName, setPackageName] = useState(originalPackage);
+
+  const [text, setText] = useState(original.text);
+  const [title, setTitle] = useState(original.title);
+  const [maybePackageName, setPackageName] = useState(original.maybePackageName);
   const [picking, setPicking] = useState(false);
   const [working, setWorking] = useState(false);
-  const [problem, setProblem] = useState<string>();
-  useHoldRestart(working || text !== (original?.text ?? "") || title !== (original?.title ?? "") || packageName !== originalPackage);
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
+  useHoldRestart(working || text !== original.text || title !== original.title || !isSameText(maybePackageName, original.maybePackageName));
   const label = kind === "post" ? "Post" : "Comment";
   const ready = text.trim() !== "" && (kind === "comment" || title.trim() !== "");
 
-  const pick = (name: string | undefined) => {
-    setPackageName(name);
-    setPicking(false);
-  };
+  const optionOf = (key: string, label: string, maybeName: Option.Option<string>): DropdownOption => ({
+    key, label, maybeDetail: Option.none(), accent: false, selected: isSameText(maybePackageName, maybeName),
+    onPress: () => {
+      setPackageName(maybeName);
+      setPicking(false);
+    },
+  });
   const submit = async () => {
     if (!ready || working) return;
-    setProblem(undefined);
+    setProblem(Option.none());
     setWorking(true);
     try {
-      const chosenPackage = packageName?.trim() || undefined;
-      await onSubmit({
-        text,
-        ...(kind === "post" ? { title } : {}),
-        ...(chosenPackage === originalPackage ? {} : { packageName: chosenPackage ?? null }),
-      });
+      await onSubmit({ text, title, packageChange: changeOf(original.maybePackageName, maybePackageName) });
     } catch (cause) {
-      setProblem(failureOf(cause));
+      setProblem(Option.some(failureOf(cause)));
     } finally {
       setWorking(false);
     }
@@ -55,21 +80,24 @@ export function FeedbackComposer({ original, kind, allowPackage, packages, submi
 
   return (
     <Row role="group" aria-label={label}>
-      {kind === "post" ? <TextField aria-label="Title" placeholder="Title" disabled={working} value={title} onChangeText={setTitle} maxLength={160} /> : null}
-      {!allowPackage ? null : packages === undefined ? (
-        <TextField aria-label="Package" placeholder="Package" disabled={working} value={packageName ?? ""} onChangeText={setPackageName} autoCapitalize="none" />
-      ) : (
-        <Dropdown label="Package" listLabel="Public packages" shown={packageName ?? "Package"}
-          open={picking} onToggle={() => setPicking(!picking)} options={[
-            { key: "none", label: "None", selected: packageName === undefined, onPress: () => pick(undefined) },
-            ...packages.map((name) => ({ key: "package:" + name, label: name, selected: packageName === name, onPress: () => pick(name) })),
-          ]} />
-      )}
+      {kind === "post" && <TextField aria-label="Title" placeholder="Title" disabled={working} value={title} onChangeText={setTitle} maxLength={160} />}
+      {PackageField.$match(packageField, {
+        Absent: () => <></>,
+        Typed: () => (
+          <TextField aria-label="Package" placeholder="Package" disabled={working} value={Option.getOrElse(maybePackageName, () => "")}
+            onChangeText={(typed: string) => setPackageName(Option.some(typed))} autoCapitalize="none" />
+        ),
+        Chosen: ({ names }) => (
+          <Dropdown label="Package" listLabel="Public packages" shown={Option.getOrElse(maybePackageName, () => "Package")} maybeShownDetail={Option.none()}
+            open={picking} onToggle={() => setPicking(!picking)}
+            options={[optionOf("none", "None", Option.none()), ...names.map((name) => optionOf("package:" + name, name, Option.some(name)))]} />
+        ),
+      })}
       <TextField aria-label={label} placeholder={label} render="textarea" multiline minH={100} disabled={working} value={text} onChangeText={setText} maxLength={kind === "post" ? 8_000 : 4_000} />
-      {problem === undefined ? null : <ErrorText mt="0" text="left">{problem}</ErrorText>}
-      {working ? null : (
+      <RowProblem maybeProblem={maybeProblem} />
+      {!working && (
         <RowActions>
-          {ready ? <RowAction onPress={() => void submit()}>{submitLabel}</RowAction> : null}
+          {ready && <RowAction onPress={() => { submit(); }}>{submitLabel}</RowAction>}
           <RowAction onPress={onCancel}>Cancel</RowAction>
         </RowActions>
       )}

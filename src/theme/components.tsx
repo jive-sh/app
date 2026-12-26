@@ -1,7 +1,9 @@
-import type { ReactNode } from "react";
+import { Option } from "effect";
+import type { PressableProps } from "react-native";
 import { useReveal } from "../keyboard/context";
-import { Button, CoreText, Input, XStack, YStack, styled, type InputProps } from "./tamagui";
-import { BORDER_WIDTH, FAMILY, RADIUS_CONTROL, RADIUS_SMALL, WEIGHT_STRONG, WEIGHT_TEXT } from "./shape";
+import { Button, CoreText, Input, XStack, YStack, styled, type ButtonProps, type InputProps } from "./tamagui";
+import { FAMILY, OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, WEIGHT_STRONG, WEIGHT_TEXT } from "./shape";
+import type { Content } from "./content";
 
 /**
  * The pages' building blocks, Tamagui components styled once in the theme's values (`palettes.ts`), so no page writes
@@ -48,17 +50,19 @@ export const CardTitle = styled(Text, { color: "color", fontSize: 16, fontWeight
 /** A row of buttons, wrapping when the screen is narrow. */
 export const Actions = styled(XStack, { flexWrap: "wrap", gap: "2" });
 
+const isOn = Option.contains(true);
+
 export const TextField = (props: InputProps) => {
   const reveal = useReveal();
   return (
   <Input
     onFocus={() => { setTimeout(reveal, REVEAL_AFTER_MS); }}
     borderColor="border-color"
-    borderWidth={BORDER_WIDTH}
+    {...OUTLINE}
     rounded={RADIUS_CONTROL}
     fontFamily={FAMILY}
     fontWeight={WEIGHT_TEXT}
-    color={props.disabled === true ? "disabled-color" : "color"}
+    color={isOn(Option.fromNullishOr(props.disabled)) ? "disabled-color" : "color"}
     bg="background"
     placeholderTextColor="placeholder-color"
     fontSize={16}
@@ -77,53 +81,44 @@ const SIZES: Readonly<Record<ActionSize, { readonly px: "5" | "3"; readonly py: 
   small: { px: "3", py: "1-5", fontSize: 14 },
 };
 
-/**
- * A button: `primary` filled with the theme's text colour, `secondary` outlined, so the two differ in lightness and
- * in shape. `label` is the accessible name when the visible text alone would be ambiguous ("Trust E2E laptop").
- */
-export function ActionButton(props: {
+/** `aria-label` names a button when its text alone would be ambiguous ("Trust E2E laptop"). */
+interface PageButtonProps extends Pick<ButtonProps, "aria-label" | "aria-checked" | "aria-expanded" | "role">, Pick<PressableProps, "disabled"> {
   readonly emphasis: ActionEmphasis;
-  readonly size?: ActionSize;
-  readonly label?: string;
-  readonly role?: "button" | "link" | "radio" | "tab";
-  /** A radio's state. */
-  readonly checked?: boolean;
-  /** A tab's state. */
-  readonly selected?: boolean;
-  /** A dropdown's trigger: whether its list is open. */
-  readonly expanded?: boolean;
-  /** Takes an equal share of its row's width, as each top tab does. */
-  readonly grow?: boolean;
-  readonly disabled?: boolean;
   readonly onPress: () => void;
-  readonly children: ReactNode;
-}) {
-  const size = SIZES[props.size ?? "regular"];
-  const primary = props.emphasis === "primary";
+  readonly children: Content;
+}
+
+function SizedButton({ size, props }: { readonly size: ActionSize; readonly props: PageButtonProps }) {
+  const { emphasis, onPress, children, disabled: _, ...state } = props;
+  const { px, py, fontSize } = SIZES[size];
+  const primary = emphasis === "primary";
+  const maybeDisabled = Option.fromNullishOr(props.disabled);
   return (
     <Button
       size={false}
-      role={props.role ?? "button"}
-      {...(props.label === undefined ? {} : { "aria-label": props.label })}
-      {...(props.checked === undefined ? {} : { "aria-checked": props.checked })}
-      {...(props.selected === undefined ? {} : { "aria-selected": props.selected })}
-      {...(props.expanded === undefined ? {} : { "aria-expanded": props.expanded })}
-      {...(props.grow === true ? { flex: 1 } : {})}
-      onPress={props.disabled ? undefined : props.onPress}
-      disabled={props.disabled}
-      aria-disabled={props.disabled}
-      opacity={props.disabled ? 0.55 : undefined}
+      role="button"
+      {...state}
+      {...Option.match(maybeDisabled, { onNone: () => ({}), onSome: (disabled) => ({ disabled, "aria-disabled": disabled }) })}
+      {...(isOn(maybeDisabled) ? { opacity: 0.55 } : { onPress })}
       bg={primary ? "primary-background" : "transparent"}
       borderColor={primary ? "primary-background" : "border-color"}
-      borderWidth={BORDER_WIDTH}
+      {...OUTLINE}
       rounded={RADIUS_CONTROL}
       flexDirection="column"
       items="stretch"
       maxW="100%"
-      px={size.px}
-      py={size.py}
+      px={px}
+      py={py}
     >
-      <Text color={primary ? "primary-color" : "color"} fontSize={size.fontSize} fontWeight={primary ? WEIGHT_STRONG : WEIGHT_TEXT} text="center">{props.children}</Text>
+      <Text color={primary ? "primary-color" : "color"} fontSize={fontSize} fontWeight={primary ? WEIGHT_STRONG : WEIGHT_TEXT} text="center">{children}</Text>
     </Button>
   );
 }
+
+/**
+ * A button: `primary` filled with the theme's text colour, `secondary` outlined, so the two differ in lightness and
+ * in shape.
+ */
+export const PageButton = (props: PageButtonProps) => <SizedButton size="regular" props={props} />;
+/** A button inside a row or a panel. */
+export const SmallButton = (props: PageButtonProps) => <SizedButton size="small" props={props} />;

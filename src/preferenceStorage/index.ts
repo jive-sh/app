@@ -1,15 +1,18 @@
+import { Option } from "effect";
 import * as SecureStore from "expo-secure-store";
 import { OLD_CACHE_KEY, LEGACY_KEYS, type PreferenceStorage } from "./interface";
 
 export const withLegacyMigration = <A>(migrate: () => Promise<A>): Promise<A> => migrate();
 
+const getItem = async (key: string) => Option.fromNullOr(await SecureStore.getItemAsync(key));
+
 export const preferenceStorage: PreferenceStorage = {
   forgetOldCache: () => SecureStore.deleteItemAsync(OLD_CACHE_KEY),
-  async readLegacy() {
-    const [appearance, theme, tabStyle] = await Promise.all([
-      SecureStore.getItemAsync(LEGACY_KEYS.appearance), SecureStore.getItemAsync(LEGACY_KEYS.theme), SecureStore.getItemAsync(LEGACY_KEYS.tabStyle),
+  async getLegacy() {
+    const [maybeAppearance, maybeTheme, maybeTabStyle] = await Promise.all([
+      getItem(LEGACY_KEYS.appearance), getItem(LEGACY_KEYS.theme), getItem(LEGACY_KEYS.tabStyle),
     ]);
-    return { appearance, theme, tabStyle };
+    return { maybeAppearance, maybeTheme, maybeTabStyle };
   },
   async forgetLegacy() {
     await Promise.all(Object.values(LEGACY_KEYS).map((key) => SecureStore.deleteItemAsync(key)));

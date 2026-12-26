@@ -1,15 +1,17 @@
 import { api } from "@jive-sh/server-client";
-import { hasData, useLiveQuery } from "../liveQueries";
+import { Option } from "effect";
+import { dataOf, useLiveQuery } from "../liveQueries";
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
-import { problemOf } from "../problem";
+import { getProblemLabel } from "../problem";
 import { openPhoneLink, type PhoneLink } from "../session";
 import { phoneLinkUrl } from "../signInRequestLink/parse";
-import { ActionButton, ErrorText, Note, Panel } from "../theme/components";
+import { ErrorText, Note, PageButton, Panel } from "../theme/components";
+import { drawSome } from "../theme/drawSome";
 import { QrCode } from "./QrCode";
 
 type State =
-  | { readonly status: "idle"; readonly problem?: string | undefined }
+  | { readonly status: "idle"; readonly maybeProblem: Option.Option<string> }
   | { readonly status: "working" }
   | { readonly status: "showing"; readonly link: PhoneLink; readonly expiresAt: number }
   | { readonly status: "added" };
@@ -20,7 +22,7 @@ type State =
  * which claims the session, makes a passkey of its own and turns on phone approval (`AddThisPhonePage`).
  */
 export function AddPhonePanel() {
-  const [state, setState] = useState<State>({ status: "idle" });
+  const [state, setState] = useState<State>({ status: "idle", maybeProblem: Option.none() });
 
   const start = useCallback(async () => {
     setState({ status: "working" });
@@ -28,38 +30,39 @@ export function AddPhonePanel() {
       const { expiresAt, ...link } = await openPhoneLink();
       setState({ status: "showing", link, expiresAt });
     } catch (cause) {
-      setState({ status: "idle", problem: problemOf(cause) });
+      setState({ status: "idle", maybeProblem: getProblemLabel(cause) });
     }
   }, []);
 
-  const claim = useLiveQuery(api.signInRequests.describe, state.status === "showing" ? { requestId: state.link.requestId } : "skip", { cache: false });
-  const claimed = hasData(claim) && claim.data === null;
+  const request = useLiveQuery(api.signInRequests.describe, state.status === "showing" ? { requestId: state.link.requestId } : "skip", { cache: false });
+  /** The server forgets a request once a phone has claimed it. */
+  const claimed = Option.exists(dataOf(request), (answer) => Option.isNone(Option.fromNullOr(answer)));
   useEffect(() => {
-    if (state.status !== "showing") return;
+    if (state.status !== "showing") return () => {};
     if (claimed && Date.now() < state.expiresAt) {
       setState({ status: "added" });
-      return;
+      return () => {};
     }
-    const timer = setTimeout(() => setState({ status: "idle", problem: "Expired" }), Math.max(0, state.expiresAt - Date.now()));
+    const timer = setTimeout(() => setState({ status: "idle", maybeProblem: Option.some("Expired") }), Math.max(0, state.expiresAt - Date.now()));
     return () => clearTimeout(timer);
   }, [state, claimed]);
 
   return (
     <Panel>
-      {state.status === "idle" ? (
+      {state.status === "idle" && (
         <>
-          <ActionButton emphasis="secondary" onPress={() => void start()}>Add a phone</ActionButton>
-          {state.problem !== undefined ? <ErrorText>{state.problem}</ErrorText> : null}
+          <PageButton emphasis="secondary" onPress={() => { start(); }}>Add a phone</PageButton>
+          {drawSome(state.maybeProblem, (problem) => <ErrorText>{problem}</ErrorText>)}
         </>
-      ) : null}
-      {state.status === "working" ? <Spinner color="color" /> : null}
-      {state.status === "showing" ? (
+      )}
+      {state.status === "working" && <Spinner color="color" />}
+      {state.status === "showing" && (
         <>
           <QrCode text={phoneLinkUrl(window.location.origin, state.link)} label="QR code that signs in the Jive app on your phone" />
           <Note>Expires {new Date(state.expiresAt).toLocaleString("en-US", { hour: "numeric", minute: "2-digit" })}</Note>
         </>
-      ) : null}
-      {state.status === "added" ? <Note>✓ Phone signed in</Note> : null}
+      )}
+      {state.status === "added" && <Note>✓ Phone signed in</Note>}
     </Panel>
   );
 }

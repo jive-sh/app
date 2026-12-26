@@ -1,24 +1,30 @@
+import { Array as Arr, Option } from "effect";
 import type { BillingLine } from "../organizationReads";
 import { isCurrencyUnit, usageFigure } from "../usageFigure/format";
-
-export const UNKNOWN = "unknown";
-
-const figureOf = ({ unit, value }: { readonly unit: string; readonly value: number | undefined }): string =>
-  value === undefined ? UNKNOWN : usageFigure({ unit, currentMonth: value });
+import { UNKNOWN } from "./deviceTexts";
 
 const dollars = (value: number): string => usageFigure({ unit: "dollars", currentMonth: value });
 
+export interface BillingLineTexts {
+  readonly used: string;
+  readonly maybeIncluded: Option.Option<string>;
+  readonly maybeProjected: Option.Option<string>;
+}
 /** A line of the month: what was used, what the plan includes of it, and what the month will come to, as used so far. */
-export function billingLineTexts({ unit, value, included, projectedValue, projectedCost }: BillingLine): { readonly used: string; readonly included?: string; readonly projected?: string } {
-  const projected = [...(projectedValue === undefined || (isCurrencyUnit(unit) && projectedCost !== undefined) ? [] : [figureOf({ unit, value: projectedValue })]), ...(projectedCost === undefined ? [] : [dollars(projectedCost)])];
+export function billingLineTexts(line: BillingLine): BillingLineTexts {
+  const figureOf = (value: number) => usageFigure({ unit: line.unit, currentMonth: value });
+  const maybeCost = Option.fromUndefinedOr(line.projectedCost);
+  // A line that is money says its projection once.
+  const maybeProjectedValue = Option.filter(Option.fromUndefinedOr(line.projectedValue), () => !isCurrencyUnit(line.unit) || Option.isNone(maybeCost));
+  const projected = Arr.getSomes([Option.map(maybeProjectedValue, figureOf), Option.map(maybeCost, dollars)]);
   return {
-    used: figureOf({ unit, value }),
-    ...(included === undefined ? {} : { included: `Included ${figureOf({ unit, value: included })}` }),
-    ...(projected.length === 0 ? {} : { projected: `Projected ${projected.join(" · ")}` }),
+    used: Option.match(Option.fromUndefinedOr(line.value), { onNone: () => UNKNOWN, onSome: figureOf }),
+    maybeIncluded: Option.map(Option.fromUndefinedOr(line.included), (included) => `Included ${figureOf(included)}`),
+    maybeProjected: projected.length === 0 ? Option.none() : Option.some(`Projected ${projected.join(" · ")}`),
   };
 }
 
-export const costText = (cost: number | undefined): string => cost === undefined ? UNKNOWN : dollars(cost);
+export const costText = (maybeCost: Option.Option<number>): string => Option.match(maybeCost, { onNone: () => UNKNOWN, onSome: dollars });
 
 /** `Jan 1`, the day a month ends by its own calendar, UTC. */
 export const monthEndText = (at: number): string => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });

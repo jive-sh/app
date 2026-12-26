@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { usageLines, usageLoading } from "./format";
+import { Option } from "effect";
+import { getUsageLoading, usageLines } from "./format";
 
 test.each([
   { metric: "functionCalls", unit: "calls", currentMonth: 1_234_567, label: "Function calls", figure: "1,234,567" },
@@ -17,11 +18,12 @@ test.each([
 });
 
 test("no label is a field name of Convex's", () => {
-  for (const metric of ["functionCalls", "databaseIoGb", "queryMutationComputeGbHours", "actionComputeConvexGbHours", "actionComputeCpuGbHours", "aiGatewayCostDollars", "databaseStorageGb"]) {
-    expect(usageLines([{ metric, unit: "GB", currentMonth: 1 }])[0]!.label).not.toMatch(/[a-z][A-Z]|_/);
-  }
+  const metrics = ["functionCalls", "databaseIoGb", "queryMutationComputeGbHours", "actionComputeConvexGbHours", "actionComputeCpuGbHours", "aiGatewayCostDollars", "databaseStorageGb"];
+  const lines = usageLines(metrics.map((metric) => ({ metric, unit: "GB", currentMonth: 1 })));
+  expect(lines.length).toBe(metrics.length);
+  for (const { label } of lines) expect(label).not.toMatch(/[a-z][A-Z]|_/);
 });
 
 test("how much of the month is loaded", () => {
-  expect(["complete", "pending", "partial", "failed"].map(usageLoading)).toEqual([undefined, "Loading", "Loading", "Incomplete"]);
+  expect(["complete", "pending", "partial", "failed"].map(getUsageLoading)).toEqual([Option.none(), Option.some("Loading"), Option.some("Loading"), Option.some("Incomplete")]);
 });

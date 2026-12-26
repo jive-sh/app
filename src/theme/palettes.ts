@@ -3,7 +3,7 @@ import type { LookName } from "../preferences";
 /**
  * Every colour the app draws, one palette per theme, keyed by the Tamagui theme value each one becomes
  * (`tamagui.config.ts`): `background`, `color` and `border-color` are Tamagui's own names, which its components read,
- * and the rest are this app's. Alex is colourblind, so meaning never rests on colour alone (the trust labels carry ✓ or
+ * and the rest are this app's. Not everyone sees colours apart, so meaning never rests on colour alone (the trust labels carry ✓ or
  * ⚠ and words, the selected appearance carries ✓) and colours drawn side by side differ in lightness: text against
  * the background, the not-trusted box against the page, a filled button against an outlined one.
  */

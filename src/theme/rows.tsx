@@ -1,7 +1,9 @@
-import type { ReactNode } from "react";
+import { Option } from "effect";
+import type { PressableProps } from "react-native";
 import { Text } from "./components";
-import { Checkbox, XStack, YStack, styled } from "./tamagui";
-import { BORDER_WIDTH, RADIUS_CONTROL, RADIUS_SMALL, WEIGHT_STRONG, WEIGHT_TEXT } from "./shape";
+import { Checkbox, XStack, YStack, styled, type XStackProps } from "./tamagui";
+import { OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, WEIGHT_STRONG, WEIGHT_TEXT } from "./shape";
+import type { Content } from "./content";
 
 /** The pieces a page under the tabs is built from: full-width rows between lines, with plain text actions. */
 
@@ -31,14 +33,14 @@ export const RowLabel = styled(Text, { color: "muted-color", fontSize: 14, px: "
 
 export function Tag({ children }: { readonly children: string }) {
   return (
-    <XStack borderColor="border-color" borderWidth={BORDER_WIDTH} rounded={RADIUS_SMALL} px="1-5">
+    <XStack borderColor="border-color" {...OUTLINE} rounded={RADIUS_SMALL} px="1-5">
       <Text fontSize={12}>{children}</Text>
     </XStack>
   );
 }
 
 /** A setting inside a row: its name on the left, its control on the right. */
-export function Setting({ name, children }: { readonly name: string; readonly children: ReactNode }) {
+export function Setting({ name, children }: { readonly name: string; readonly children: Content }) {
   return (
     <XStack items="center" justify="space-between" flexWrap="wrap" gap="2" minH={40}>
       <Text fontSize={15}>{name}</Text>
@@ -50,24 +52,29 @@ export function Setting({ name, children }: { readonly name: string; readonly ch
 /** A row's actions, underlined words side by side. */
 export const RowActions = styled(XStack, { flexWrap: "wrap", columnGap: "5" });
 
-/** `label` is the accessible name when the word alone would be ambiguous ("Rename agenticloud"). */
-export function RowAction({ label, onPress, children }: { readonly label?: string; readonly onPress: () => void; readonly children: string }) {
+interface RowActionProps extends Pick<XStackProps, "aria-label"> {
+  readonly onPress: () => void;
+  readonly children: string;
+}
+/** Named by its own word. Give it an `aria-label` when the word alone would be ambiguous ("Rename agenticloud"). */
+export function RowAction(props: RowActionProps) {
   return (
-    <XStack role="button" tabIndex={0} aria-label={label === undefined ? children : label} onPress={onPress} cursor="pointer" minH={40} items="center">
-      <Text fontSize={15} textDecorationLine="underline">{children}</Text>
+    <XStack role="button" tabIndex={0} aria-label={Option.getOrElse(Option.fromNullishOr(props["aria-label"]), () => props.children)}
+      onPress={props.onPress} cursor="pointer" minH={40} items="center">
+      <Text fontSize={15} textDecorationLine="underline">{props.children}</Text>
     </XStack>
   );
 }
 
 /** One choice out of a few, side by side in one outline; the chosen one is filled, bold and marked ✓. */
-export function Segmented<Option extends string>(props: {
+export function Segmented<Choice extends string>(props: {
   readonly name: string;
-  readonly options: ReadonlyArray<{ readonly option: Option; readonly label: string }>;
-  readonly chosen: Option;
-  readonly onChoose: (option: Option) => void;
+  readonly options: ReadonlyArray<{ readonly option: Choice; readonly label: string }>;
+  readonly chosen: Choice;
+  readonly onChoose: (option: Choice) => void;
 }) {
   return (
-    <XStack role="radiogroup" aria-label={props.name} self="flex-start" borderColor="border-color" borderWidth={BORDER_WIDTH} rounded={RADIUS_CONTROL} overflow="hidden">
+    <XStack role="radiogroup" aria-label={props.name} self="flex-start" borderColor="border-color" {...OUTLINE} rounded={RADIUS_CONTROL} overflow="hidden">
       {props.options.map(({ option, label }) => {
         const chosen = option === props.chosen;
         return (
@@ -92,39 +99,42 @@ export function Switch({ name, on, onPress }: { readonly name: string; readonly 
   );
 }
 
-/** A checkbox drawn as a full-width row. */
-export function CheckboxRow({ name, checked, disabled, onPress }: {
+interface CheckboxRowProps extends Pick<PressableProps, "disabled"> {
   readonly name: string;
   readonly checked: boolean;
-  readonly disabled?: boolean;
   readonly onPress: () => void;
-}) {
+}
+/** A checkbox drawn as a full-width row. */
+export function CheckboxRow({ name, checked, onPress, ...state }: CheckboxRowProps) {
+  const maybeDisabled = Option.fromNullishOr(state.disabled);
+  const disabled = Option.contains(maybeDisabled, true);
   return (
-    <Checkbox aria-label={name} aria-disabled={disabled} checked={checked} disabled={disabled}
-      onCheckedChange={onPress} cursor={disabled ? "default" : "pointer"} bg="transparent"
+    <Checkbox aria-label={name} {...Option.match(maybeDisabled, { onNone: () => ({}), onSome: (given) => ({ disabled: given, "aria-disabled": given }) })}
+      checked={checked} onCheckedChange={onPress} cursor={disabled ? "default" : "pointer"} bg="transparent"
       w="100%" maxW="100%" rounded={0} borderWidth={0} borderBottomWidth={1} borderColor="line-color"
       px="4" minH={48} flexDirection="row" items="center" justify="flex-start" gap="3">
       <XStack w={22} h={22} rounded={RADIUS_SMALL} borderWidth={2} borderColor={checked ? "primary-background" : "border-color"}
         bg={checked ? "primary-background" : "transparent"} items="center" justify="center" opacity={disabled ? 0.55 : 1}>
-        {checked ? <Text color="primary-color" fontSize={14} fontWeight={WEIGHT_STRONG}>✓</Text> : null}
+        {checked && <Text color="primary-color" fontSize={14} fontWeight={WEIGHT_STRONG}>✓</Text>}
       </XStack>
       <Text fontSize={16} flex={1} text="left">{name}</Text>
     </Checkbox>
   );
 }
 
-/** One fact of an organization: its name, and what it is beside it. A dense one is a line of a list, its figure at the right edge. */
-export function Fact({ name, dense, children }: { readonly name: string; readonly dense?: boolean; readonly children: ReactNode }) {
+/** One fact of an organization: its name, and what it is beside it. */
+export function Fact({ name, children }: { readonly name: string; readonly children: Content }) {
   return (
-    <XStack role="group" aria-label={name} borderBottomWidth={1} borderColor="line-color" px="4" py={dense === true ? "1-5" : "3"} gap="3">
-      <Text color={dense === true ? "color" : "muted-color"} fontSize={15} {...(dense === true ? { flex: 1 } : { w: 108 })}>{name}</Text>
-      <YStack {...(dense === true ? {} : { flex: 1 })}>{children}</YStack>
+    <XStack role="group" aria-label={name} borderBottomWidth={1} borderColor="line-color" px="4" py="3" gap="3">
+      <Text color="muted-color" fontSize={15} w={108}>{name}</Text>
+      <YStack flex={1}>{children}</YStack>
     </XStack>
   );
 }
 
+
 /** One field of a form, under its name. */
-export function Field({ name, children }: { readonly name: string; readonly children: ReactNode }) {
+export function Field({ name, children }: { readonly name: string; readonly children: Content }) {
   return (
     <YStack gap="1-5" mt="3" mx="4">
       <Text color="muted-color" fontSize={14}>{name}</Text>

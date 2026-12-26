@@ -1,7 +1,8 @@
+import { Option } from "effect";
 import { useEffect, useRef, useState } from "react";
-import { CURRENT_VERSION, isAccountPlace, isCommunityPlace, usePlace, type AccountPlace, type CommunityPlace, type CurrentPlace, type OrganizationsPlace, type OrganizationTab, type Place } from "../place";
+import { currentWorkflow, isAccountPlace, isCommunityPlace, usePlace, type AccountPlace, type CommunityPlace, type CurrentPlace, type OrganizationsPlace, type OrganizationTab, type Place } from "../place";
 import { type Account } from "../session";
-import { TabStrip } from "../theme/TabStrip";
+import { plainTab, TabStrip } from "../theme/TabStrip";
 import { KeychainPage } from "./KeychainPage";
 import { Spinner, YStack } from "../theme/tamagui";
 import { SessionsPage } from "./SessionsPage";
@@ -10,7 +11,8 @@ import { PreferencesPage } from "./PreferencesPage";
 import { ProfilePage } from "./ProfilePage";
 import { CommunityHome } from "./CommunityHome";
 import type { ConnectorSelection } from "./OrganizationConnectors";
-import { Page } from "./Screen";
+import { Page, PageUnder } from "./Screen";
+import type { Content } from "../theme/content";
 
 
 interface HomeProps {
@@ -18,10 +20,10 @@ interface HomeProps {
   readonly onLogOut: () => void;
 }
 
-export function HomePage(props: HomeProps) {
-  const current = usePlace(props.account);
-  return current === undefined ? <Page><Spinner color="color" /></Page> : <HomeTabs {...props} {...current} />;
-}
+export const HomePage = (props: HomeProps) => Option.match(usePlace(props.account), {
+  onNone: () => <Page><Spinner color="color" /></Page>,
+  onSome: (current) => <HomeTabs {...props} {...current} />,
+});
 
 function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & CurrentPlace) {
   const accountPlace = isAccountPlace(place);
@@ -39,14 +41,14 @@ function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & Curren
     else if (isCommunityPlace(place)) lastPlace.current.community = place;
     else lastPlace.current.organizations = place;
     if (place.page === "organization" && place.tab === "workflows") {
-      if (place.workflow === undefined) workflowSelections.current.delete(place.name);
-      else workflowSelections.current.set(place.name, place.workflow.workflow);
+      if (Option.isNone(place.maybeWorkflow)) workflowSelections.current.delete(place.name);
+      else workflowSelections.current.set(place.name, place.maybeWorkflow.value.workflow);
     }
   }, [place]);
 
   const openOrganization = (name: string, tab: OrganizationTab) => {
-    const workflow = tab === "workflows" ? workflowSelections.current.get(name) : undefined;
-    go({ page: "organization", name, tab, ...(workflow === undefined ? {} : { workflow: { workflow, version: CURRENT_VERSION } }) });
+    const maybeWorkflow = tab === "workflows" ? Option.fromUndefinedOr(workflowSelections.current.get(name)) : Option.none();
+    go({ page: "organization", name, tab, maybeWorkflow: Option.map(maybeWorkflow, currentWorkflow) });
   };
   const rememberConnector = (name: string, selection: ConnectorSelection) =>
     setConnectorSelections((previous) => new Map(previous).set(name, selection));
@@ -54,11 +56,12 @@ function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & Curren
     <TabStrip
       label="Sections"
       first
+      compact={false}
       tabs={[
-        { key: "account", label: "Account", selected: accountPlace, onPress: () => { if (!accountPlace) go(lastPlace.current.account); } },
-        { key: "organizations", label: "Organizations", selected: !accountPlace && !communityPlace,
-          onPress: () => { if (accountPlace || communityPlace) go(lastPlace.current.organizations); } },
-        { key: "community", label: "Community", selected: communityPlace, onPress: () => { if (!communityPlace) go(lastPlace.current.community); } },
+        plainTab({ key: "account", label: "Account", selected: accountPlace, onPress: () => { if (!accountPlace) go(lastPlace.current.account); } }),
+        plainTab({ key: "organizations", label: "Organizations", selected: !accountPlace && !communityPlace,
+          onPress: () => { if (accountPlace || communityPlace) go(lastPlace.current.organizations); } }),
+        plainTab({ key: "community", label: "Community", selected: communityPlace, onPress: () => { if (!communityPlace) go(lastPlace.current.community); } }),
       ]}
     />
   );
@@ -70,34 +73,35 @@ function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & Curren
       {sections}
       <TabStrip
         label="Account"
+        first={false}
         compact
         tabs={[
-          { key: "linkedDevices", label: "Sessions", selected: place.page === "linkedDevices", onPress: () => go({ page: "linkedDevices" }) },
-          { key: "keychain", label: "Keychain", selected: place.page === "keychain", onPress: () => go({ page: "keychain" }) },
-          { key: "preferences", label: "Preferences", selected: place.page === "preferences", onPress: () => go({ page: "preferences" }) },
-          { key: "profile", label: "Profile", selected: place.page === "profile", onPress: () => go({ page: "profile" }) },
+          plainTab({ key: "linkedDevices", label: "Sessions", selected: place.page === "linkedDevices", onPress: () => go({ page: "linkedDevices" }) }),
+          plainTab({ key: "keychain", label: "Keychain", selected: place.page === "keychain", onPress: () => go({ page: "keychain" }) }),
+          plainTab({ key: "preferences", label: "Preferences", selected: place.page === "preferences", onPress: () => go({ page: "preferences" }) }),
+          plainTab({ key: "profile", label: "Profile", selected: place.page === "profile", onPress: () => go({ page: "profile" }) }),
         ]}
       />
     </YStack>
   );
 
   return (
-    <Page header={header}>
+    <PageUnder maybeHeader={Option.some(header)} keepDiagramInPlace={false}>
       {place.page === "linkedDevices" ? <SessionsPage onLogOut={onLogOut} />
         : place.page === "keychain" ? <KeychainPage />
           : place.page === "profile" ? <ProfilePage account={account} />
             : <PreferencesPage />}
-    </Page>
+    </PageUnder>
   );
 }
 
 /** Leaving Organizations discards its snapshot. Reopening the section reads the current memberships. */
 function OrganizationsHome({ place, restored, go, openOrganization, sections, connectorSelections, onConnectorSelectionChange }: {
   readonly place: OrganizationsPlace;
-  readonly restored?: boolean;
+  readonly restored: boolean;
   readonly go: (place: Place) => void;
   readonly openOrganization: (name: string, tab: OrganizationTab) => void;
-  readonly sections: React.ReactNode;
+  readonly sections: Content;
   readonly connectorSelections: ReadonlyMap<string, ConnectorSelection>;
   readonly onConnectorSelectionChange: (name: string, selection: ConnectorSelection) => void;
 }) {
