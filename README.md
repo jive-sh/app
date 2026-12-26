@@ -56,7 +56,7 @@ and `index.ts` for the app, which Metro picks by platform:
 | `src/appBuildUpdate` | Nothing to do | On launch and each return to the front: reads `https://jive.sh/install-links.json`, and when the build it names runs a newer runtime than the installed APK, so no over-the-air update can reach it, every page is replaced by **Please update the app** and one button, **Download the update** (`src/pages/UpdateRequiredPage.tsx`). The app hands that build's APK to the browser with `Linking.openURL` once by itself (the device's check-in then reports `newBuildFetched`) and again on each tap; the browser downloads it and opens its download page, where installing it is one tap. When the browser can't be handed it, the page says so under the button. An install-links file that names no newer build, or doesn't decode, shows the app; one that can't be read leaves the screen as it was |
 | `src/runningVersion` | This package's version | This package's version, the runtime version and channel, and the running update's id and publish time (`expo-updates`) |
 | `src/siteHeader` | Jive's header above every page: the mark (`jiveMark.ts`) and "Jive" link to the homepage in the theme's text colour | None: Android shows the mark as the app's icon |
-| `src/passkeyProvider` | No-op (`index.web.ts`) | Native OS Passkey Provider bridge (`modules/passkey-provider`) syncing the session token, server URL, cached organizations, and org passkey identities (`keys:listPasskeys`) into shared native storage and `ASCredentialIdentityStore`, checking OS enablement (`isProviderEnabled`), reporting live `passkeyProviderEnabled` readiness to `@jive-sh/server` (`sessions:reportPasskeyProvider`), opening OS passkey settings (`openProviderSettings`), and clearing all shared storage on sign-out |
+| `src/passkeyProvider` | No-op (`index.web.ts`) | Native OS Passkey Provider bridge (`modules/passkey-provider`) syncing the session token, server URL, the organizations the account owns, and their passkey identities (`keys:listPasskeys`) into shared native storage and `ASCredentialIdentityStore`, checking OS enablement (`isProviderEnabled`), reporting live `passkeyProviderEnabled` readiness to `@jive-sh/server` (`sessions:reportPasskeyProvider`), opening OS passkey settings (`openProviderSettings`), and clearing all shared storage on sign-out |
 
 ## OS Passkey Provider (iOS 17+, macOS 14+, Android 14+)
 
@@ -66,7 +66,11 @@ passkey sheets across mobile browsers, desktop Mac browsers, and apps.
 
 - **Shared session and org bridge:** `src/sessionState.ts` mirrors the signed-in `sessionToken` and `@jive-sh/server`
   `convexUrl` into native shared storage on sign-in, and `src/passkeyProvider/usePasskeyProviderSync.ts` syncs the
-  account's organizations (`organizations:list`) and registered passkeys (`keys:listPasskeys`). On sign-out
+  organizations the account owns (`organizations:list`, and the account's role in each from
+  `organizationMemberships:list`) and their registered passkeys (`keys:listPasskeys`), since only an owner may create or
+  sign with one. It does so when the app opens, when the account's organizations change and each time the app comes to
+  the front, so a passkey made on another device is there once Jive has been opened on this one. An organization that
+  can't be read then keeps what this run of the app last read of it. On sign-out
   (`endSession` / `clearPreferencesIfSignedOut`), all shared tokens, cached organizations, cached passkeys, and
   `ASCredentialIdentityStore` entries are cleared.
   - **iOS 17+ / macOS 14+:** `sessionToken` is stored in the shared Data Protection Keychain

@@ -199,6 +199,7 @@ export class PlayedServers {
     const name = getFunctionName(reference);
     const maybeAnswer = Option.map(Option.fromUndefinedOr(this.answers.get(name)), (answer) => answer(args));
     if (Option.isSome(maybeAnswer) && maybeAnswer.value._tag === "Answered") return maybeAnswer.value.data;
+    if (Option.isSome(maybeAnswer) && maybeAnswer.value._tag === "Failed") throw maybeAnswer.value.error;
     throw new Error("Nothing plays " + name);
   };
   follow(name: string): LiveServer {

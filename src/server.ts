@@ -69,6 +69,12 @@ export const getSessionAccount = async (sessionToken: string) => {
   return Option.fromNullOr(await observe({ args, renewOnActivity: false, call: () => coreCalls.query(api.accounts.me, args) }));
 };
 
+/** The session's account's role in an organization, asked afresh. Refuses an account that isn't one of its users. */
+export const getOrganizationRole = async ({ sessionToken, organization }: { readonly sessionToken: string; readonly organization: string }) => {
+  const args = { sessionToken, name: organization };
+  return (await observe({ args, renewOnActivity: false, call: () => coreCalls.query(api.organizationMemberships.list, args) })).role;
+};
+
 export const server = observedServer(true);
 /** Actions used by polls and by sign-out observe refusals without requesting session renewal. */
 export const serverWithoutRenewal = observedServer(false);

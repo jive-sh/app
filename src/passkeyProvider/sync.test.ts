@@ -162,6 +162,7 @@ describe("createPasskeyProviderSync", () => {
       bridge: mem.bridge,
       serverUrl: "https://server.jive.sh",
       isCurrentSession: async (token) => token === "sess-1",
+      isOwner: async () => true,
       async listOrgPasskeys(org): Promise<ReadonlyArray<OrgServerPasskey>> {
         if (org.name === "broken") throw new Error("unreachable");
         return [{ credentialId: `cred-${org.name}`, publicKeySpki: "spki", rpId: "github.com" }];
@@ -195,6 +196,7 @@ describe("createPasskeyProviderSync", () => {
       bridge: mem.bridge,
       serverUrl: "https://server.jive.sh",
       isCurrentSession: async (token) => Option.contains(maybeActiveSession, token),
+      isOwner: async () => true,
       async listOrgPasskeys() {
         // Simulate sign-out occurring while org server queries are in flight.
         maybeActiveSession = Option.none();
@@ -220,6 +222,10 @@ describe("createPasskeyProviderSync", () => {
       bridge: mem.bridge,
       serverUrl: "https://server.jive.sh",
       isCurrentSession: async () => true,
+      async isOwner() {
+        queried = true;
+        return true;
+      },
       async listOrgPasskeys() {
         queried = true;
         return [];
@@ -237,6 +243,94 @@ describe("createPasskeyProviderSync", () => {
       aborted: false,
     });
     expect(queried).toBe(false);
+  });
+
+  const passkeyOf = (name: string): OrgServerPasskey => ({ credentialId: `cred-${name}`, publicKeySpki: "spki", rpId: "github.com" });
+  const listed = (...names: ReadonlyArray<string>) => names.map((name) => ({ name, maybeServerUrl: Option.some(`https://${name}.convex.cloud`) }));
+
+  test("offers only the organizations the account owns, and asks no other for its passkeys", async () => {
+    const mem = makeMemoryBridge();
+    const asked: Array<string> = [];
+    const sync = createPasskeyProviderSync({
+      bridge: mem.bridge,
+      serverUrl: "https://server.jive.sh",
+      isCurrentSession: async () => true,
+      isOwner: async ({ sessionToken, organization }) => {
+        if (organization === "unknown") throw new Error("unreachable");
+        return sessionToken === "sess-1" && organization === "owned";
+      },
+      async listOrgPasskeys({ name }) {
+        asked.push(name);
+        return [passkeyOf(name)];
+      },
+    });
+    const outcome = await sync.syncAll({ sessionToken: "sess-1", organizations: listed("member-of", "owned", "unknown") });
+    expect(outcome).toEqual({ syncedOrganizations: 1, syncedIdentities: 1, failedOrganizations: ["unknown"], aborted: false });
+    expect(mem.snapshot().organizations.map(({ name }) => name)).toEqual(["owned"]);
+    expect(mem.snapshot().passkeys.map(({ organization }) => organization)).toEqual(["owned"]);
+    expect(asked).toEqual(["owned"]);
+  });
+
+  test("a later sync picks up a new passkey and a lost role, and one that can't read keeps this session's last answers", async () => {
+    const mem = makeMemoryBridge();
+    let online = true;
+    let owned: ReadonlyArray<string> = ["alpha", "beta"];
+    let ids: ReadonlyArray<string> = ["first"];
+    const answering = <A>(answer: A) => {
+      if (!online) throw new Error("offline");
+      return answer;
+    };
+    const sync = createPasskeyProviderSync({
+      bridge: mem.bridge,
+      serverUrl: "https://server.jive.sh",
+      isCurrentSession: async () => true,
+      isOwner: async ({ organization }) => answering(owned.includes(organization)),
+      listOrgPasskeys: async () => answering(ids.map(passkeyOf)),
+    });
+    const syncAs = (sessionToken: string) => sync.syncAll({ sessionToken, organizations: listed("alpha", "beta") });
+    const offered = () => ({ organizations: mem.snapshot().organizations.map(({ name }) => name), passkeys: mem.snapshot().passkeys.map(({ recordIdentifier }) => recordIdentifier) });
+
+    await syncAs("sess-1");
+    expect(offered()).toEqual({ organizations: ["alpha", "beta"], passkeys: ["alpha:cred-first", "beta:cred-first"] });
+
+    owned = ["alpha"];
+    ids = ["first", "second"];
+    await syncAs("sess-1");
+    const latest = { organizations: ["alpha"], passkeys: ["alpha:cred-first", "alpha:cred-second"] };
+    expect(offered()).toEqual(latest);
+
+    online = false;
+    expect((await syncAs("sess-1")).failedOrganizations).toEqual(["alpha", "beta"]);
+    expect(offered()).toEqual(latest);
+
+    // Another session starts from nothing: what this one could read says nothing of the next account.
+    await syncAs("sess-2");
+    expect(offered()).toEqual({ organizations: [], passkeys: [] });
+  });
+
+  test("a sync overtaken by a later one writes nothing more", async () => {
+    const mem = makeMemoryBridge();
+    const slow = Promise.withResolvers<ReadonlyArray<OrgServerPasskey>>();
+    const slowAsked = Promise.withResolvers<void>();
+    let reads = 0;
+    const sync = createPasskeyProviderSync({
+      bridge: mem.bridge,
+      serverUrl: "https://server.jive.sh",
+      isCurrentSession: async () => true,
+      isOwner: async () => true,
+      async listOrgPasskeys() {
+        if (++reads > 1) return [passkeyOf("new")];
+        slowAsked.resolve();
+        return await slow.promise;
+      },
+    });
+    const organizations = listed("alpha");
+    const first = sync.syncAll({ sessionToken: "sess-1", organizations });
+    await slowAsked.promise;
+    expect((await sync.syncAll({ sessionToken: "sess-1", organizations })).aborted).toBe(false);
+    slow.resolve([passkeyOf("old")]);
+    expect((await first).aborted).toBe(true);
+    expect(mem.snapshot().passkeys.map(({ credentialId }) => credentialId)).toEqual(["cred-new"]);
   });
 });
 

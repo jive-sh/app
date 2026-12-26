@@ -127,6 +127,8 @@ export interface PasskeyProviderSyncDeps {
   readonly bridge: PasskeyProviderBridge;
   readonly serverUrl: string;
   readonly isCurrentSession: (sessionToken: string) => Promise<boolean>;
+  /** Whether the session's account owns the organization now. Fails when Jive's server doesn't say. */
+  readonly isOwner: (input: { readonly sessionToken: string; readonly organization: string }) => Promise<boolean>;
   readonly listOrgPasskeys: (organization: CachedOrganization) => Promise<ReadonlyArray<OrgServerPasskey>>;
 }
 
@@ -137,59 +139,84 @@ export interface PasskeySyncResult {
   readonly aborted: boolean;
 }
 
+/** What the last finished sync gave the native store: the passkeys of each organization the account owned. */
+interface SyncedPasskeys {
+  readonly sessionToken: string;
+  readonly byOrganization: ReadonlyMap<string, ReadonlyArray<OrgServerPasskey>>;
+}
+
 /**
- * Synchronizes the current session's organizations and their registered passkeys (`keys:listPasskeys`) into the native
- * OS Passkey Provider store and `ASCredentialIdentityStore`.
+ * Synchronizes the organizations the current session's account owns and their registered passkeys (`keys:listPasskeys`)
+ * into the native OS Passkey Provider store and `ASCredentialIdentityStore`. Only an owner may create or sign with an
+ * organization's passkey, so the system never hears of the others.
  *
  * Every native write checks `isCurrentSession(sessionToken)` first so an in-flight sync for a previous session can
- * never overwrite a signed-out or newly signed-in state. Per-org fetch failures are isolated so one unreachable org
- * server does not prevent other orgs' passkeys from syncing.
+ * never overwrite a signed-out or newly signed-in state, and a sync that a later one overtook writes nothing. Per-org
+ * fetch failures are isolated so one unreachable org server does not prevent other orgs' passkeys from syncing: that org
+ * keeps what the last sync of this session read, since a phone coming to the front may not be online yet.
  */
 export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
+  let latestSync = 0;
+  let maybeLastSync = Option.none<SyncedPasskeys>();
+
   return {
     async syncAll(input: {
       readonly sessionToken: string;
       readonly organizations: ReadonlyArray<OrganizationLike>;
     }): Promise<PasskeySyncResult> {
-      if (!deps.bridge.isSupported) {
-        return { syncedOrganizations: 0, syncedIdentities: 0, failedOrganizations: [], aborted: false };
-      }
-      if (!await deps.isCurrentSession(input.sessionToken)) {
-        return { syncedOrganizations: 0, syncedIdentities: 0, failedOrganizations: [], aborted: true };
-      }
+      const { sessionToken } = input;
+      const failed = new Set<string>();
+      const resultOf = (counts: Partial<PasskeySyncResult>): PasskeySyncResult =>
+        ({ syncedOrganizations: 0, syncedIdentities: 0, failedOrganizations: [...failed], aborted: false, ...counts });
+      if (!deps.bridge.isSupported) return resultOf({});
 
-      const cachedOrgs = extractCachedOrganizations(input.organizations);
-      await deps.bridge.syncSession({ sessionToken: input.sessionToken, serverUrl: deps.serverUrl });
-      if (!await deps.isCurrentSession(input.sessionToken)) {
-        return { syncedOrganizations: 0, syncedIdentities: 0, failedOrganizations: [], aborted: true };
-      }
-      await deps.bridge.syncOrganizations(cachedOrgs);
-
-      const failedOrganizations: string[] = [];
-      const fetched = await Promise.all(
-        cachedOrgs.map(async (org) => {
-          try {
-            const passkeys = await deps.listOrgPasskeys(org);
-            return { organization: org.name, passkeys };
-          } catch {
-            failedOrganizations.push(org.name);
-            return { organization: org.name, passkeys: [] };
-          }
-        }),
+      const thisSync = ++latestSync;
+      const mayWrite = async () => await deps.isCurrentSession(sessionToken) && thisSync === latestSync;
+      const lastPasskeysOf = (organization: string) => pipe(
+        maybeLastSync,
+        Option.filter((last) => last.sessionToken === sessionToken),
+        Option.flatMapNullishOr(({ byOrganization }) => byOrganization.get(organization)),
       );
+      const readOrLast = async <A>({ organization, read, last }: {
+        readonly organization: string; readonly read: () => Promise<A>; readonly last: () => A;
+      }): Promise<A> => {
+        try {
+          return await read();
+        } catch {
+          failed.add(organization);
+          return last();
+        }
+      };
 
-      if (!await deps.isCurrentSession(input.sessionToken)) {
-        return { syncedOrganizations: cachedOrgs.length, syncedIdentities: 0, failedOrganizations, aborted: true };
-      }
+      if (!await mayWrite()) return resultOf({ aborted: true });
+      await deps.bridge.syncSession({ sessionToken, serverUrl: deps.serverUrl });
+
+      const reachable = await Promise.all(extractCachedOrganizations(input.organizations).map(async (org) => ({
+        org,
+        isOwned: await readOrLast({
+          organization: org.name,
+          read: () => deps.isOwner({ sessionToken, organization: org.name }),
+          last: () => Option.isSome(lastPasskeysOf(org.name)),
+        }),
+      })));
+      const owned = reachable.filter(({ isOwned }) => isOwned).map(({ org }) => org);
+      if (!await mayWrite()) return resultOf({ aborted: true });
+      await deps.bridge.syncOrganizations(owned);
+
+      const fetched = await Promise.all(owned.map(async (org) => ({
+        organization: org.name,
+        passkeys: await readOrLast({
+          organization: org.name,
+          read: () => deps.listOrgPasskeys(org),
+          last: () => Option.getOrElse(lastPasskeysOf(org.name), () => []),
+        }),
+      })));
+      if (!await mayWrite()) return resultOf({ syncedOrganizations: owned.length, aborted: true });
 
       const identities = buildPasskeyIdentities(fetched);
       await deps.bridge.syncPasskeys(identities);
-      return {
-        syncedOrganizations: cachedOrgs.length,
-        syncedIdentities: identities.length,
-        failedOrganizations,
-        aborted: false,
-      };
+      maybeLastSync = Option.some({ sessionToken, byOrganization: new Map(fetched.map(({ organization, passkeys }) => [organization, passkeys])) });
+      return resultOf({ syncedOrganizations: owned.length, syncedIdentities: identities.length });
     },
   };
 }
