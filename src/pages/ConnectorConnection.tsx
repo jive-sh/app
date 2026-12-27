@@ -15,6 +15,7 @@ import {
 } from "../connectorSignIn";
 import { connectorSignIn } from "../organizationConnectorsData";
 import { onForeground } from "../foreground";
+import { inAppBrowser } from "../inAppBrowser";
 import type { Organization } from "../session";
 import { Problem, failureOf } from "../problem";
 import { Actions, SmallButton, TextField, Value } from "../theme/components";
@@ -186,6 +187,10 @@ export function ConnectorSignIn({
     const { step } = state.request;
     const maybeCode = step.kind === "device-code" && step.userCode !== "" ? Option.some(step.userCode) : Option.none();
     const succeed = () => setProblem(Option.none());
+    /** Inside the app where it can, so a sign-in and a passkey added after it share Android's Firefox; else the phone's own browser. */
+    const openApproval = async (url: string) => {
+      if ((await inAppBrowser.openOutsidePage(url))._tag !== "Ready") await Linking.openURL(url);
+    };
     return (
       <>
         <RowName>{title}</RowName>
@@ -200,7 +205,7 @@ export function ConnectorSignIn({
           <SmallButton
             emphasis="primary"
             onPress={() => {
-              Linking.openURL(connectorApprovalUrl(step)).then(succeed, () => setProblem(Option.some("Open failed")));
+              openApproval(connectorApprovalUrl(step)).then(succeed, () => setProblem(Option.some("Open failed")));
             }}
           >{`Open ${name}`}</SmallButton>
           {drawSome(maybeCode, (code) => (

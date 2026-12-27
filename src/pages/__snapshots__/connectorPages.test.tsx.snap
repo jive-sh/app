@@ -1889,7 +1889,13 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
             y {"gap":"1-5"}
               x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                  "1. Enable Jive as a passkey provider"
+                  "1. Install Firefox"
+                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "✓ Installed"
+            y {"gap":"1-5"}
+              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "2. Enable Jive as a passkey provider"
                 text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                   "Required first"
               text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -1903,7 +1909,7 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
                     "Check again"
             y {"gap":"1-5","opacity":0.45}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "2. Open Registry 2FA settings"
+                "3. Open Registry 2FA settings"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "Click Add Security Key and choose Jive (studio)"
               x {"flexWrap":"wrap","gap":"2"}
@@ -1912,7 +1918,7 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
                     "Open Registry 2FA settings"
             y {"gap":"1-5","opacity":0.45}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "3. Return here and verify"
+                "4. Return here and verify"
               x {"flexWrap":"wrap","gap":"2"}
                 button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                   text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -1934,7 +1940,7 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: still off 1`] = `""`;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: on 1`] = `
-"@ 24
+"@ 30
 -                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                  "Required first"
 -              text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -1950,13 +1956,13 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 +                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                  "✓ Enabled"
 +            y {"gap":"1-5","opacity":1}
-@ 32
+@ 38
 -                button {"aria-disabled":true,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
-@ 35
+@ 41
 -            y {"gap":"1-5","opacity":0.45}
 +            y {"gap":"1-5","opacity":1}
-@ 39
+@ 45
 -                button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}"
 `;
@@ -1964,25 +1970,25 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: the registry's page opened 1`] = `""`;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: not added yet 1`] = `
-"@ 42
+"@ 48
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +              "No passkey found for registry.example.org yet.""
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: refused without a reason 1`] = `
-"@ 43
+"@ 49
 -              "No passkey found for registry.example.org yet."
 +              "Passkey not verified""
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: out of reach 1`] = `
-"@ 43
+"@ 49
 -              "Passkey not verified"
 +              "Offline""
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: the registry's page can't be opened 1`] = `
-"@ 43
+"@ 49
 -              "Offline"
 +              "Open failed""
 `;
@@ -1996,12 +2002,18 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 -            y {"gap":"1-5"}
 -              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
--                  "1. Enable Jive as a passkey provider"
+-                  "1. Install Firefox"
+-                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+-                  "✓ Installed"
+-            y {"gap":"1-5"}
+-              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+-                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+-                  "2. Enable Jive as a passkey provider"
 -                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 -                  "✓ Enabled"
 -            y {"gap":"1-5","opacity":1}
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
--                "2. Open Registry 2FA settings"
+-                "3. Open Registry 2FA settings"
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                "Click Add Security Key and choose Jive (studio)"
 -              x {"flexWrap":"wrap","gap":"2"}
@@ -2010,7 +2022,7 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 -                    "Open Registry 2FA settings"
 -            y {"gap":"1-5","opacity":1}
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
--                "3. Return here and verify"
+-                "4. Return here and verify"
 -              x {"flexWrap":"wrap","gap":"2"}
 -                button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 -                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -2025,6 +2037,151 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 +              "✓ Passkey registered"
 +          text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 +            "Automated 2FA ready""
+`;
+
+exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: no Firefox 1`] = `
+"scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
+  y {"grow":1,"shrink":0}
+    y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
+      y {"aria-label":"Organization studio","role":"group"}
+        y {"gap":"1","pt":"3","px":"4"}
+          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0}
+            text {"color":"muted-color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+              "‹ Connectors"
+          text {"color":"color","fontFamily":"body","fontSize":22,"fontWeight":"strong"}
+            "Registry"
+        x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
+          text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text"}
+            "Account"
+          text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            "bot · Setup incomplete"
+        y {"borderBottomWidth":1,"borderColor":"line-color","px":"4","py":"3"}
+          y {"borderColor":"border-color","borderWidth":"border-width","gap":"3","p":"3","rounded":"radius-control"}
+            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
+              "Register passkey for automated 2FA"
+            y {"gap":"1-5"}
+              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "1. Install Firefox"
+                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+                  "Required first"
+              x {"flexWrap":"wrap","gap":"2"}
+                button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
+                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+                    "Open Play Store"
+            y {"gap":"1-5"}
+              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "2. Enable Jive as a passkey provider"
+                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "✓ Enabled"
+            y {"gap":"1-5","opacity":0.45}
+              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                "3. Open Registry 2FA settings"
+              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+                "Click Add Security Key and choose Jive (studio)"
+              x {"flexWrap":"wrap","gap":"2"}
+                button {"aria-disabled":true,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                  text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                    "Open Registry 2FA settings"
+            y {"gap":"1-5","opacity":0.45}
+              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                "4. Return here and verify"
+              x {"flexWrap":"wrap","gap":"2"}
+                button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+                    "I've added the key"
+        y {"gap":"3","px":"4","py":"3"}
+          x {"flexWrap":"wrap","gap":"2"}
+            button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                "+ Connect another account"
+            button {"aria-label":"Disconnect Registry","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                "Disconnect"
+  text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
+    "0.0.0""
+`;
+
+exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: its store page opened 1`] = `""`;
+
+exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: an old one installed 1`] = `
+"@ 23
+-                  "1. Install Firefox"
++                  "1. Update Firefox"
+@ 26
++              text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++                "Installed 142.0 · Needs 143+""
+`;
+
+exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: turned off 1`] = `
+"@ 23
+-                  "1. Update Firefox"
++                  "1. Turn on Firefox"
+@ 26
+-              text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+-                "Installed 142.0 · Needs 143+""
+`;
+
+exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: the phone can't say 1`] = `
+"@ 23
+-                  "1. Turn on Firefox"
++                  "1. Check Firefox"
+@ 25
+-                  "Required first"
++                  "Couldn’t check""
+`;
+
+exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: ready 1`] = `
+"@ 23
+-                  "1. Check Firefox"
+-                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+-                  "Couldn’t check"
+-              x {"flexWrap":"wrap","gap":"2"}
+-                button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
+-                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+-                    "Open Play Store"
++                  "1. Install Firefox"
++                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
++                  "✓ Installed"
+@ 32
+-            y {"gap":"1-5","opacity":0.45}
++            y {"gap":"1-5","opacity":1}
+@ 38
+-                button {"aria-disabled":true,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
++                button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
+@ 41
+-            y {"gap":"1-5","opacity":0.45}
++            y {"gap":"1-5","opacity":1}
+@ 45
+-                button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
++                button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}"
+`;
+
+exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: the registry's page opened in it 1`] = `""`;
+
+exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: uninstalled meanwhile 1`] = `
+"@ 24
+-                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+-                  "✓ Installed"
++                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++                  "Required first"
++              x {"flexWrap":"wrap","gap":"2"}
++                button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
++                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
++                    "Open Play Store"
+@ 36
+-            y {"gap":"1-5","opacity":1}
++            y {"gap":"1-5","opacity":0.45}
+@ 42
+-                button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
++                button {"aria-disabled":true,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+@ 45
+-            y {"gap":"1-5","opacity":1}
++            y {"gap":"1-5","opacity":0.45}
+@ 49
+-                button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
++                button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}"
 `;
 
 exports[`a connector's passkey waits for the provider to be turned on, and then opens the registry's page: iOS: iOS 1`] = `
@@ -2329,7 +2486,13 @@ exports[`a connector's passkey can't be registered from a phone too old for it b
             y {"gap":"1-5"}
               x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                  "1. Enable Jive as a passkey provider"
+                  "1. Install Firefox"
+                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "✓ Installed"
+            y {"gap":"1-5"}
+              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "2. Enable Jive as a passkey provider"
                 text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                   "Required first"
               text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -2340,7 +2503,7 @@ exports[`a connector's passkey can't be registered from a phone too old for it b
                     "I've enabled it"
             y {"gap":"1-5","opacity":0.45}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "2. Open Registry 2FA settings"
+                "3. Open Registry 2FA settings"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "Click Add Security Key and choose Jive (studio)"
               x {"flexWrap":"wrap","gap":"2"}
@@ -2349,7 +2512,7 @@ exports[`a connector's passkey can't be registered from a phone too old for it b
                     "Open Registry 2FA settings"
             y {"gap":"1-5","opacity":0.45}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "3. Return here and verify"
+                "4. Return here and verify"
               x {"flexWrap":"wrap","gap":"2"}
                 button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                   text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -2367,7 +2530,7 @@ exports[`a connector's passkey can't be registered from a phone too old for it b
 `;
 
 exports[`a connector's passkey can't be registered from a phone too old for it before the person says another device is ready: another device is ready 1`] = `
-"@ 24
+"@ 30
 -                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                  "Required first"
 -              text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -2380,13 +2543,13 @@ exports[`a connector's passkey can't be registered from a phone too old for it b
 +                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                  "✓ Enabled"
 +            y {"gap":"1-5","opacity":1}
-@ 32
+@ 38
 -                button {"aria-disabled":true,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
-@ 35
+@ 41
 -            y {"gap":"1-5","opacity":0.45}
 +            y {"gap":"1-5","opacity":1}
-@ 39
+@ 45
 -                button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}"
 `;
@@ -2414,7 +2577,13 @@ exports[`a connector's passkey goes by the person's word on a build that can't t
             y {"gap":"1-5"}
               x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                  "1. Enable Jive as a passkey provider"
+                  "1. Install Firefox"
+                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "✓ Installed"
+            y {"gap":"1-5"}
+              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "2. Enable Jive as a passkey provider"
                 text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                   "Required first"
               text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -2428,7 +2597,7 @@ exports[`a connector's passkey goes by the person's word on a build that can't t
                     "I've enabled it"
             y {"gap":"1-5","opacity":0.45}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "2. Open Registry 2FA settings"
+                "3. Open Registry 2FA settings"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "Click Add Security Key and choose Jive (studio)"
               x {"flexWrap":"wrap","gap":"2"}
@@ -2437,7 +2606,7 @@ exports[`a connector's passkey goes by the person's word on a build that can't t
                     "Open Registry 2FA settings"
             y {"gap":"1-5","opacity":0.45}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "3. Return here and verify"
+                "4. Return here and verify"
               x {"flexWrap":"wrap","gap":"2"}
                 button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                   text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -2457,13 +2626,13 @@ exports[`a connector's passkey goes by the person's word on a build that can't t
 exports[`a connector's passkey goes by the person's word on a build that can't tell: the app's settings opened 1`] = `""`;
 
 exports[`a connector's passkey goes by the person's word on a build that can't tell: they can't be opened 1`] = `
-"@ 51
+"@ 57
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +              "Open failed""
 `;
 
 exports[`a connector's passkey goes by the person's word on a build that can't tell: the person says so 1`] = `
-"@ 24
+"@ 30
 -                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                  "Required first"
 -              text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -2479,16 +2648,16 @@ exports[`a connector's passkey goes by the person's word on a build that can't t
 +                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                  "✓ Enabled"
 +            y {"gap":"1-5","opacity":1}
-@ 32
+@ 38
 -                button {"aria-disabled":true,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
-@ 35
+@ 41
 -            y {"gap":"1-5","opacity":0.45}
 +            y {"gap":"1-5","opacity":1}
-@ 39
+@ 45
 -                button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-@ 42
+@ 48
 -            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 -              "Open failed""
 `;
@@ -2748,17 +2917,23 @@ exports[`a connector's passkey never links to what isn't its own site: another s
             y {"gap":"1-5"}
               x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                  "1. Enable Jive as a passkey provider"
+                  "1. Install Firefox"
+                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "✓ Installed"
+            y {"gap":"1-5"}
+              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "2. Enable Jive as a passkey provider"
                 text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
                   "✓ Enabled"
             y {"gap":"1-5","opacity":1}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "2. Add a security key"
+                "3. Add a security key"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "Click Add Security Key and choose Jive (studio)"
             y {"gap":"1-5","opacity":1}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "3. Return here and verify"
+                "4. Return here and verify"
               x {"flexWrap":"wrap","gap":"2"}
                 button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                   text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -2798,17 +2973,23 @@ exports[`a connector's passkey never links to what isn't its own site: no addres
             y {"gap":"1-5"}
               x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                  "1. Enable Jive as a passkey provider"
+                  "1. Install Firefox"
+                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "✓ Installed"
+            y {"gap":"1-5"}
+              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "2. Enable Jive as a passkey provider"
                 text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
                   "✓ Enabled"
             y {"gap":"1-5","opacity":1}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "2. Add a security key"
+                "3. Add a security key"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "Click Add Security Key and choose Jive (studio)"
             y {"gap":"1-5","opacity":1}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "3. Return here and verify"
+                "4. Return here and verify"
               x {"flexWrap":"wrap","gap":"2"}
                 button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                   text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -2848,19 +3029,25 @@ exports[`a connector's passkey never links to what isn't its own site: no signer
             y {"gap":"1-5"}
               x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                  "1. Enable Jive as a passkey provider"
+                  "1. Install Firefox"
+                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "✓ Installed"
+            y {"gap":"1-5"}
+              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "2. Enable Jive as a passkey provider"
                 text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
                   "✓ Enabled"
             y {"gap":"1-5","opacity":1}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "2. Open Registry 2FA settings"
+                "3. Open Registry 2FA settings"
               x {"flexWrap":"wrap","gap":"2"}
                 button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
                   text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
                     "Open Registry 2FA settings"
             y {"gap":"1-5","opacity":1}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "3. Return here and verify"
+                "4. Return here and verify"
               x {"flexWrap":"wrap","gap":"2"}
                 button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                   text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -2910,12 +3097,18 @@ exports[`a connector's passkey shows each step it knows: both 1`] = `
             y {"gap":"1-5"}
               x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                  "1. Enable Jive as a passkey provider"
+                  "1. Install Firefox"
+                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "✓ Installed"
+            y {"gap":"1-5"}
+              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "2. Enable Jive as a passkey provider"
                 text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
                   "✓ Enabled"
             y {"gap":"1-5","opacity":1}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "2. Open Registry 2FA settings"
+                "3. Open Registry 2FA settings"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "Click Add Security Key and choose Jive (studio)"
               x {"flexWrap":"wrap","gap":"2"}
@@ -2924,7 +3117,7 @@ exports[`a connector's passkey shows each step it knows: both 1`] = `
                     "Open Registry 2FA settings"
             y {"gap":"1-5","opacity":1}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "3. Return here and verify"
+                "4. Return here and verify"
               x {"flexWrap":"wrap","gap":"2"}
                 button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                   text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -2950,12 +3143,18 @@ exports[`a connector's passkey shows each step it knows: the second done 1`] = `
 -            y {"gap":"1-5"}
 -              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
--                  "1. Enable Jive as a passkey provider"
+-                  "1. Install Firefox"
+-                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+-                  "✓ Installed"
+-            y {"gap":"1-5"}
+-              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+-                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+-                  "2. Enable Jive as a passkey provider"
 -                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 -                  "✓ Enabled"
 -            y {"gap":"1-5","opacity":1}
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
--                "2. Open Registry 2FA settings"
+-                "3. Open Registry 2FA settings"
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                "Click Add Security Key and choose Jive (studio)"
 -              x {"flexWrap":"wrap","gap":"2"}
@@ -2964,7 +3163,7 @@ exports[`a connector's passkey shows each step it knows: the second done 1`] = `
 -                    "Open Registry 2FA settings"
 -            y {"gap":"1-5","opacity":1}
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
--                "3. Return here and verify"
+-                "4. Return here and verify"
 -              x {"flexWrap":"wrap","gap":"2"}
 -                button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 -                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -3002,12 +3201,18 @@ exports[`a connector's passkey is marked on a server older than the steps: to do
             y {"gap":"1-5"}
               x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                  "1. Enable Jive as a passkey provider"
+                  "1. Install Firefox"
+                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "✓ Installed"
+            y {"gap":"1-5"}
+              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "2. Enable Jive as a passkey provider"
                 text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
                   "✓ Enabled"
             y {"gap":"1-5","opacity":1}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "2. Open Registry 2FA settings"
+                "3. Open Registry 2FA settings"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "Add it"
               x {"flexWrap":"wrap","gap":"2"}
@@ -3016,7 +3221,7 @@ exports[`a connector's passkey is marked on a server older than the steps: to do
                     "Open Registry 2FA settings"
             y {"gap":"1-5","opacity":1}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                "3. Return here and verify"
+                "4. Return here and verify"
               x {"flexWrap":"wrap","gap":"2"}
                 button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                   text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -3034,7 +3239,7 @@ exports[`a connector's passkey is marked on a server older than the steps: to do
 `;
 
 exports[`a connector's passkey is marked on a server older than the steps: refused 1`] = `
-"@ 42
+"@ 48
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +              "Owners only""
 `;
@@ -3048,12 +3253,18 @@ exports[`a connector's passkey is marked on a server older than the steps: done 
 -            y {"gap":"1-5"}
 -              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
--                  "1. Enable Jive as a passkey provider"
+-                  "1. Install Firefox"
+-                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+-                  "✓ Installed"
+-            y {"gap":"1-5"}
+-              x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+-                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+-                  "2. Enable Jive as a passkey provider"
 -                text {"color":"trusted-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 -                  "✓ Enabled"
 -            y {"gap":"1-5","opacity":1}
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
--                "2. Open Registry 2FA settings"
+-                "3. Open Registry 2FA settings"
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                "Add it"
 -              x {"flexWrap":"wrap","gap":"2"}
@@ -3062,7 +3273,7 @@ exports[`a connector's passkey is marked on a server older than the steps: done 
 -                    "Open Registry 2FA settings"
 -            y {"gap":"1-5","opacity":1}
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
--                "3. Return here and verify"
+-                "4. Return here and verify"
 -              x {"flexWrap":"wrap","gap":"2"}
 -                button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 -                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}

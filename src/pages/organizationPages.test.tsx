@@ -211,7 +211,7 @@ describe("the resources an organization requires", () => {
         },
       ],
     ]);
-    expect(opened).toEqual(["https://example.com/device", "copied ABCD-1234"]);
+    expect(opened).toEqual(["org.mozilla.firefox: https://example.com/device", "copied ABCD-1234"]);
     const started = { mount: "github", inputs: {}, requested: [{ provider: "git-host", resourceType: "repository" }] };
     expect(servers.callsOf("connectors:startSignIn")).toEqual([started, started]);
   });

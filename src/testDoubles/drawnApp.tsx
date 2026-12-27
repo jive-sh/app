@@ -129,6 +129,43 @@ await mock.module("expo-notifications", () => ({
   getPermissionsAsync: async () => ({ granted: false }),
   useLastNotificationResponse: () => orAbsent(arrival.maybeResponse),
 }));
+
+const FIREFOX = "org.mozilla.firefox";
+/**
+ * Firefox on the phone: the version Android reports for it, whether Android lists it as opening Custom Tabs, and what
+ * a check of its version waits for before it answers what it read.
+ */
+export const firefox = { maybeVersion: Option.some("143.0.1"), opensTabs: true, maybeHeld: Option.none<Promise<void>>(), checkFails: false };
+await mock.module("../../modules/installed-app-version", () => ({
+  MIN_FIREFOX_PASSKEY_MAJOR: 143,
+  getInstalledAppVersion: async (packageName: string) => {
+    const maybeVersion = packageName === FIREFOX ? firefox.maybeVersion : Option.none();
+    if (Option.isSome(firefox.maybeHeld)) await firefox.maybeHeld.value;
+    // As a build without the module's native half does: it can't say, which isn't saying Firefox is missing.
+    if (firefox.checkFails) throw new Error("Cannot find native module 'InstalledAppVersion'");
+    return maybeVersion;
+  },
+  parseMajorVersion: (versionName: string) => Option.liftPredicate(Number.parseInt(versionName, 10), Number.isInteger),
+}));
+/**
+ * A page opened inside the app is listed as the browser it opened in and its address: "in the app" when none was named,
+ * and the browser's package, saying so when it opened in a task of its own, when one was.
+ */
+await mock.module("expo-web-browser", () => ({
+  getCustomTabsSupportingBrowsersAsync: async () => {
+    const packages = firefox.opensTabs ? ["com.android.chrome", FIREFOX] : ["com.android.chrome"];
+    return { browserPackages: packages, servicePackages: packages };
+  },
+  openBrowserAsync: async (url: string, ...options: ReadonlyArray<{ readonly browserPackage: string; readonly createTask: boolean }>) => {
+    if (!links.canOpen) throw new Error("Nothing opens " + url);
+    const browser = Option.match(Option.fromUndefinedOr(options[0]), {
+      onNone: () => "in the app",
+      onSome: ({ browserPackage, createTask }) => (createTask ? `${browserPackage} in a task of its own` : browserPackage),
+    });
+    opened.push(`${browser}: ${url}`);
+    return { type: "opened" };
+  },
+}));
 const DiagramBox = box("diagram");
 /** What the app called in the diagrams' webviews. */
 export const diagramCalls: Array<string> = [];
@@ -425,6 +462,7 @@ export async function resetApp(): Promise<void> {
   sites.clear();
   platform.OS = "android";
   links.canOpen = true;
+  Object.assign(firefox, { maybeVersion: Option.some("143.0.1"), opensTabs: true, maybeHeld: Option.none(), checkFails: false });
   arrival.maybeUrl = Option.none();
   arrival.maybeResponse = Option.none();
   const sessionExpiresAt = Date.now() + SESSION_MS;

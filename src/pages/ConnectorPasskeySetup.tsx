@@ -9,10 +9,12 @@ import {
   passkeySetupView,
   resolvePasskeyProviderGate,
   webProvidersOf,
+  type FirefoxGate,
   type PasskeyPlatform,
   type PasskeySetup,
 } from "../connectorPasskeySetup";
 import { onForeground } from "../foreground";
+import { FIREFOX_STORE_URL, inAppBrowser, type OutsidePageBrowser } from "../inAppBrowser";
 import { useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { completePasskeySetup } from "../organizationConnectorsData";
 import { passkeyProviderBridge } from "../passkeyProvider";
@@ -75,11 +77,13 @@ const PasskeyState = ({ state, detail }: { readonly state: Content; readonly det
 
 /**
  * Generic deep-link passkey setup card for one passkey step of a connector account.
- * Shows a subtle verified indicator once registered, or a gated 3-step setup flow:
+ * Shows a subtle verified indicator once registered, or a gated 3-step setup flow. On Android a step comes first, which
+ * numbers the others one later: Firefox 143+, the only browser there whose passkey sheet lists Jive, which the 2FA page
+ * opens in as a Custom Tab (re-checked automatically on returning from **Open Play Store**).
  * 1. Blocking prerequisite to enable Jive as the OS passkey provider (OS-verified on Android 14+ /
  *    iOS 17+ / macOS 14+ with automatic foreground re-check and session reporting; reactively gated on web via
  *    `sessions:passkeyProviders` so Steps 2 & 3 unlock automatically as soon as a signed-in device enables Jive).
- * 2. Validated HTTPS deep link + instructions to register the passkey on the provider's 2FA page.
+ * 2. Validated HTTPS deep link + instructions to register the passkey on the provider's 2FA page, opened inside the app.
  * 3. "I've added the key" button, which has the connector check the key at its own system (`connectors:completeSetupStep`).
  */
 export function ConnectorPasskeySetup({ organization, connectorName, connectionId, passkeySetup, canConnect }: ConnectorPasskeySetupProps) {
@@ -87,7 +91,11 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
   const maybeToken = useSessionToken();
   const canCheckStatus = platform !== "web" && passkeyProviderBridge.canCheckProviderStatus;
   const canOpenSettings = platform !== "web";
+  const { needsFirefox } = inAppBrowser;
 
+  const [maybeBrowser, setBrowser] = useState(Option.none<OutsidePageBrowser>());
+  /** Counts Firefox's checks, so only the newest one's answer is taken. */
+  const browserSeq = useRef(0);
   const [providerStatus, setProviderStatus] = useState<"checking" | PasskeyProviderStatus>(canCheckStatus ? "checking" : "unavailable");
   const [manuallyConfirmed, setManuallyConfirmed] = useState(false);
   const [checkingProvider, setCheckingProvider] = useState(false);
@@ -121,9 +129,35 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
     manuallyConfirmed,
     webProviders: webProvidersOf(webProviders),
   });
-  const view = passkeySetupView({ connectorName, passkeySetup: { ...passkeySetup, verified }, canConnect, providerGate });
+  const firefoxGate: FirefoxGate = needsFirefox
+    ? Option.match(maybeBrowser, { onNone: () => ({ kind: "checking" }), onSome: (browser) => ({ kind: "checked", browser }) })
+    : { kind: "not-needed" };
+  const view = passkeySetupView({ connectorName, passkeySetup: { ...passkeySetup, verified }, canConnect, providerGate, firefoxGate });
   const isSettingUp = view.mode === "setup";
   const isReady = view.mode === "setup" && view.prerequisite.ready;
+
+  /** Shows what `check` finds of Firefox, unless a newer check has started meanwhile. */
+  const takeNewest = useCallback(async (check: () => Promise<OutsidePageBrowser>) => {
+    const seq = ++browserSeq.current;
+    const next = await check();
+    if (seq === browserSeq.current) setBrowser(Option.some(next));
+  }, []);
+  const refreshBrowser = useCallback(() => takeNewest(() => inAppBrowser.getBrowser()), [takeNewest]);
+  const dropBrowserChecks = useCallback(() => {
+    browserSeq.current++;
+  }, []);
+
+  useEffect(() => {
+    if (!isSettingUp || !needsFirefox) return () => {};
+    refreshBrowser();
+    const stopForeground = onForeground(() => {
+      refreshBrowser();
+    });
+    return () => {
+      dropBrowserChecks();
+      stopForeground();
+    };
+  }, [isSettingUp, needsFirefox, refreshBrowser, dropBrowserChecks]);
 
   const refreshProviderStatus = useCallback(async () => {
     if (!canCheckStatus) return;
@@ -210,7 +244,7 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
         emphasis="secondary"
         role="link"
         onPress={() => {
-          Linking.openURL(href).then(
+          takeNewest(() => inAppBrowser.openOutsidePage(href)).then(
             () => setProblem(Option.none()),
             () => setProblem(Option.some("Open failed")),
           );
@@ -221,10 +255,12 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
     );
   };
 
-  const { prerequisite } = view;
+  const { prerequisite, maybeFirefoxStep } = view;
   const { maybeSettingsLabel, maybeConfirmLabel, showRecheck } = prerequisite;
   const hasPrerequisiteActions = showRecheck || [maybeSettingsLabel, maybeInstallUrl, maybeConfirmLabel].some(Option.isSome);
   const opacity = view.actionsUnlocked ? 1 : 0.45;
+  /** The provider's step comes after Firefox's where that is shown. */
+  const providerStep = Option.isSome(maybeFirefoxStep) ? 2 : 1;
 
   return (
     <YStack borderBottomWidth={1} borderColor="line-color" px="4" py="3">
@@ -233,9 +269,37 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
           {view.title}
         </Text>
 
+        {drawSome(maybeFirefoxStep, (firefox) => (
+          <YStack gap="1-5">
+            <XStack items="center" justify="space-between" flexWrap="wrap" gap="2">
+              <Text fontSize={14} fontWeight={WEIGHT_STRONG}>{`1. ${firefox.title}`}</Text>
+              {firefox.ready ? <TrustedLabel>{firefox.statusLabel}</TrustedLabel> : <Dim>{firefox.statusLabel}</Dim>}
+            </XStack>
+            {drawSome(firefox.maybeDetail, (detail) => (
+              <Dim>{detail}</Dim>
+            ))}
+            {drawSome(firefox.maybeStoreLabel, (label) => (
+              <Actions>
+                <SmallButton
+                  emphasis="primary"
+                  role="link"
+                  onPress={() => {
+                    Linking.openURL(FIREFOX_STORE_URL).then(
+                      () => setProblem(Option.none()),
+                      () => setProblem(Option.some("Open failed")),
+                    );
+                  }}
+                >
+                  {label}
+                </SmallButton>
+              </Actions>
+            ))}
+          </YStack>
+        ))}
+
         <YStack gap="1-5">
           <XStack items="center" justify="space-between" flexWrap="wrap" gap="2">
-            <Text fontSize={14} fontWeight={WEIGHT_STRONG}>{`1. ${prerequisite.title}`}</Text>
+            <Text fontSize={14} fontWeight={WEIGHT_STRONG}>{`${providerStep}. ${prerequisite.title}`}</Text>
             {prerequisite.ready ? <TrustedLabel>{prerequisite.statusLabel}</TrustedLabel> : <Dim>{prerequisite.statusLabel}</Dim>}
           </XStack>
           {drawSome(prerequisite.maybeDetail, (detail) => (
@@ -284,7 +348,7 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
 
         <YStack gap="1-5" opacity={opacity}>
           <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
-            {Option.isNone(view.maybeSetupUrl) ? "2. Add a security key" : `2. ${view.openLabel}`}
+            {`${providerStep + 1}. ${Option.isNone(view.maybeSetupUrl) ? "Add a security key" : view.openLabel}`}
           </Text>
           {drawSome(view.maybeInstructions, (instructions) => (
             <Value>{instructions}</Value>
@@ -298,9 +362,7 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
         </YStack>
 
         <YStack gap="1-5" opacity={opacity}>
-          <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
-            3. Return here and verify
-          </Text>
+          <Text fontSize={14} fontWeight={WEIGHT_STRONG}>{`${providerStep + 2}. Return here and verify`}</Text>
           <Actions>
             <SmallButton
               emphasis="primary"

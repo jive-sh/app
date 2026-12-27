@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, setSystemTime, test 
 import { Option } from "effect";
 import { ConvexError } from "../convex/functions";
 import { ABSENT } from "../testDoubles/absent";
-import { links, openApp, opened, platform, resetApp, returnToApp, servers, sites, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
+import { firefox, links, openApp, opened, platform, resetApp, returnToApp, servers, sites, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
 import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
 
 /** An organization's Connectors tab, drawn whole in each of its states. */
@@ -357,6 +357,36 @@ describe("a connector without resources to choose", () => {
     ]);
   });
 
+  test.each([
+    { name: "in Firefox on Android", OS: "android", maybeFirefox: Option.some("143.0.1"), opens: "org.mozilla.firefox: https://example.com/device" },
+    { name: "in the phone's own browser without Firefox", OS: "android", maybeFirefox: Option.none(), opens: "https://example.com/device" },
+    { name: "in the phone's own browser with an old Firefox", OS: "android", maybeFirefox: Option.some("142.0"), opens: "https://example.com/device" },
+    {
+      name: "in the phone's own browser where Firefox can't be checked",
+      OS: "android",
+      maybeFirefox: Option.some("143.0.1"),
+      checkFails: true,
+      opens: "https://example.com/device",
+    },
+    { name: "in Safari's view on iOS", OS: "ios", maybeFirefox: Option.none(), opens: "in the app: https://example.com/device" },
+  ])("opens the sign-in's page $name", async (row) => {
+    const { OS, maybeFirefox, opens } = row;
+    listed([JIRA]);
+    servers.reply("connectors:startSignIn", async () => WAITING);
+    Object.assign(firefox, { maybeVersion: maybeFirefox, checkFails: "checkFails" in row });
+    const app = await openConnectors();
+    platform.OS = OS;
+    await app.press("Open Jira, Not connected");
+    await app.press("Sign in to Jira");
+    await app.press("Open Jira");
+    expect(opened).toEqual([opens]);
+    expect(app.texts()).not.toContain("Open failed");
+    links.canOpen = false;
+    await app.press("Open Jira");
+    expect(app.texts()).toContain("Open failed");
+    await app.close();
+  });
+
   test("offers a member nothing", async () => {
     listed([JIRA], { canConnect: false });
     const app = await openConnectors();
@@ -533,6 +563,7 @@ describe("a connector's passkey", () => {
   const ENABLED = "I've enabled it";
   const ADDED = "I've added the key";
   const OPEN_SITE = "Open Registry 2FA settings";
+  const IN_FIREFOX = "org.mozilla.firefox: " + SITE;
   const DEVICE = { sessionId: "s1", thisDevice: false, thisSession: false, passkeyProviderEnabled: true };
 
   /** The phone's own passkey provider, as the native module answers for it. */
@@ -608,7 +639,7 @@ describe("a connector's passkey", () => {
         },
       ],
     ]);
-    expect(opened).toEqual([SITE]);
+    expect(opened).toEqual([IN_FIREFOX]);
     expect(new Set(servers.callsOf("connectors:completeSetupStep").map((args) => JSON.stringify(args)))).toEqual(
       new Set([JSON.stringify({ connectionId: "registry:one", step: "passkey" })]),
     );
@@ -616,6 +647,81 @@ describe("a connector's passkey", () => {
       { sessionToken: TOKEN, enabled: false },
       { sessionToken: TOKEN, enabled: true },
     ]);
+  });
+
+  test("opens on Android only in Firefox, once it is installed and new enough", async () => {
+    provider.isEnabled = async () => true;
+    install(current);
+    firefox.maybeVersion = Option.none();
+    const app = await openConnectors();
+    await walk(app, [
+      ["no Firefox", () => app.press(OPEN)],
+      ["its store page opened", () => app.press("Open Play Store")],
+      [
+        "an old one installed",
+        async () => {
+          firefox.maybeVersion = Option.some("142.0");
+          await returnToApp();
+          await app.settle();
+        },
+      ],
+      [
+        "turned off",
+        async () => {
+          Object.assign(firefox, { maybeVersion: Option.some("143.0.1"), opensTabs: false });
+          await returnToApp();
+          await app.settle();
+        },
+      ],
+      [
+        "the phone can't say",
+        async () => {
+          firefox.checkFails = true;
+          await returnToApp();
+          await app.settle();
+        },
+      ],
+      [
+        "ready",
+        async () => {
+          Object.assign(firefox, { opensTabs: true, checkFails: false });
+          await returnToApp();
+          await app.settle();
+        },
+      ],
+      ["the registry's page opened in it", () => app.press(OPEN_SITE)],
+      [
+        "uninstalled meanwhile",
+        async () => {
+          firefox.maybeVersion = Option.none();
+          await app.press(OPEN_SITE);
+        },
+      ],
+    ]);
+    expect(opened).toEqual(["https://play.google.com/store/apps/details?id=org.mozilla.firefox", IN_FIREFOX]);
+  });
+
+  test("goes by the newest check of Firefox, not by the last to answer", async () => {
+    provider.isEnabled = async () => true;
+    install(current);
+    const app = await openConnectors();
+    let answerFirst = (): void => {};
+    firefox.maybeVersion = Option.none();
+    firefox.maybeHeld = Option.some(
+      new Promise<void>((resolve) => {
+        answerFirst = resolve;
+      }),
+    );
+    await app.press(OPEN);
+    firefox.maybeHeld = Option.none();
+    firefox.maybeVersion = Option.some("143.0.1");
+    await returnToApp();
+    await app.settle();
+    expect(offered(app)).toEqual([ADDED, OPEN_SITE]);
+    answerFirst();
+    await app.settle();
+    expect(offered(app)).toEqual([ADDED, OPEN_SITE]);
+    await app.close();
   });
 
   test("goes by the newest check of the phone's provider, not by the last to answer", async () => {
@@ -658,7 +764,7 @@ describe("a connector's passkey", () => {
       ],
       [name + ", the page opened", () => app.press(OPEN_SITE)],
     ]);
-    expect(opened).toEqual([SITE]);
+    expect(opened).toEqual(["in the app: " + SITE]);
     expect(reported()).toEqual([
       { sessionToken: TOKEN, enabled: false },
       { sessionToken: TOKEN, enabled: true },

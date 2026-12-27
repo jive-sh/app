@@ -1,7 +1,8 @@
 import type { api } from "@jive-sh/server-client";
-import { Array as Arr, Data, Option, pipe, Predicate, Schema } from "effect";
+import { Array as Arr, Data, Match, Option, pipe, Predicate, Schema } from "effect";
 import { makeFunctionReference, type FunctionReturnType } from "./convex/functions";
 import { hasData, type LiveRead } from "./convex/liveRead";
+import type { OutsidePageBrowser } from "./inAppBrowser/interface";
 import type { PasskeyProviderStatus } from "./passkeyProvider/interface";
 import { isSessionEnded } from "./problem";
 
@@ -319,6 +320,64 @@ export function passkeyProviderStepView(gate: PasskeyProviderGate): PasskeyProvi
   }
 }
 
+/** Android opens the 2FA page only in Firefox, so its first step checks Firefox. Elsewhere there is no such step. */
+export type FirefoxGate = { readonly kind: "not-needed" } | { readonly kind: "checking" } | { readonly kind: "checked"; readonly browser: OutsidePageBrowser };
+
+export interface FirefoxStepView {
+  readonly title: "Install Firefox" | "Update Firefox" | "Turn on Firefox" | "Check Firefox";
+  readonly ready: boolean;
+  readonly checking: boolean;
+  readonly statusLabel: "✓ Installed" | "Checking…" | "Required first" | "Couldn’t check";
+  readonly maybeDetail: Option.Option<string>;
+  readonly maybeStoreLabel: Option.Option<"Open Play Store">;
+}
+
+const FIREFOX_INSTALL: Pick<FirefoxStepView, "title" | "maybeDetail"> = { title: "Install Firefox", maybeDetail: Option.none() };
+/** A step that the Play Store finishes. */
+const FIREFOX_REQUIRED: Omit<FirefoxStepView, "title" | "maybeDetail"> = {
+  ready: false,
+  checking: false,
+  statusLabel: "Required first",
+  maybeStoreLabel: Option.some("Open Play Store"),
+};
+
+const firefoxStepOf = (browser: OutsidePageBrowser): FirefoxStepView =>
+  pipe(
+    Match.value(browser),
+    Match.tag("Ready", (): FirefoxStepView => ({
+      ...FIREFOX_INSTALL,
+      ready: true,
+      checking: false,
+      statusLabel: "✓ Installed",
+      maybeStoreLabel: Option.none(),
+    })),
+    Match.tag("FirefoxMissing", (): FirefoxStepView => ({ ...FIREFOX_INSTALL, ...FIREFOX_REQUIRED })),
+    Match.tag("FirefoxTooOld", ({ version, minimumMajorVersion }): FirefoxStepView => ({
+      ...FIREFOX_REQUIRED,
+      title: "Update Firefox",
+      maybeDetail: Option.some(`Installed ${version} · Needs ${minimumMajorVersion}+`),
+    })),
+    Match.tag("FirefoxTurnedOff", (): FirefoxStepView => ({ ...FIREFOX_REQUIRED, title: "Turn on Firefox", maybeDetail: Option.none() })),
+    Match.tag("FirefoxUnchecked", (): FirefoxStepView => ({
+      ...FIREFOX_REQUIRED,
+      title: "Check Firefox",
+      statusLabel: "Couldn’t check",
+      maybeDetail: Option.none(),
+    })),
+    Match.exhaustive,
+  );
+
+export function firefoxStepView(gate: FirefoxGate): Option.Option<FirefoxStepView> {
+  switch (gate.kind) {
+    case "not-needed":
+      return Option.none();
+    case "checking":
+      return Option.some({ ...FIREFOX_INSTALL, ready: false, checking: true, statusLabel: "Checking…", maybeStoreLabel: Option.none() });
+    case "checked":
+      return Option.some(firefoxStepOf(gate.browser));
+  }
+}
+
 export type PasskeySetupView =
   | {
       readonly mode: "verified";
@@ -333,6 +392,8 @@ export type PasskeySetupView =
   | {
       readonly mode: "setup";
       readonly title: "Register passkey for automated 2FA";
+      /** Android's step before the provider's: Firefox, the only browser the 2FA page opens in there. */
+      readonly maybeFirefoxStep: Option.Option<FirefoxStepView>;
       readonly prerequisite: PasskeyProviderStepView;
       readonly actionsUnlocked: boolean;
       readonly maybeSetupUrl: Option.Option<string>;
@@ -343,27 +404,31 @@ export type PasskeySetupView =
       readonly confirmLabel: "I've added the key";
     };
 
-/** Pure view-model for `ConnectorPasskeySetup`, driven strictly by `connectorName`, `passkeySetup`, and `providerGate`. */
+/** Pure view-model for `ConnectorPasskeySetup`, driven strictly by `connectorName`, `passkeySetup`, `providerGate` and `firefoxGate`. */
 export function passkeySetupView({
   connectorName,
   passkeySetup,
   canConnect,
   providerGate,
+  firefoxGate,
 }: {
   readonly connectorName: string;
   readonly passkeySetup: PasskeySetup;
   readonly canConnect: boolean;
   readonly providerGate: PasskeyProviderGate;
+  readonly firefoxGate: FirefoxGate;
 }): PasskeySetupView {
   if (passkeySetup.verified) return { mode: "verified", badge: "✓ Passkey registered", detail: "Automated 2FA ready" };
   if (!canConnect) return { mode: "member-pending", status: "Not registered", detail: "Owners only" };
+  const maybeFirefoxStep = firefoxStepView(firefoxGate);
   const prerequisite = passkeyProviderStepView(providerGate);
   const trimmedName = connectorName.trim();
   return {
     mode: "setup",
     title: "Register passkey for automated 2FA",
+    maybeFirefoxStep,
     prerequisite,
-    actionsUnlocked: prerequisite.ready,
+    actionsUnlocked: prerequisite.ready && Option.match(maybeFirefoxStep, { onNone: () => true, onSome: (step) => step.ready }),
     maybeSetupUrl: getPasskeySetupUrl(passkeySetup),
     openLabel: trimmedName === "" ? "Open 2FA settings" : `Open ${trimmedName} 2FA settings`,
     maybeInstructions: getText(Option.some(passkeySetup.instructions)),

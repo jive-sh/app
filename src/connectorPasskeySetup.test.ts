@@ -5,6 +5,7 @@ import {
   completePasskeySetupOnClient,
   completeSetupStepRef,
   decodeAccountSetup,
+  firefoxStepView,
   getAndroidInstallUrl,
   getPasskeySetupUrl,
   getReadyDeviceName,
@@ -21,6 +22,7 @@ import {
 } from "./connectorPasskeySetup";
 import { ConvexError, getFunctionName } from "./convex/functions";
 import { LiveRead } from "./convex/liveRead";
+import { OutsidePageBrowser } from "./inAppBrowser/interface";
 import { ABSENT } from "./testDoubles/absent";
 
 const PENDING: PasskeySetup = {
@@ -189,6 +191,8 @@ describe("a person who says that the key is added", () => {
   });
 });
 
+/** iOS and the website, which open the 2FA page with no browser to set up first. */
+const NO_FIREFOX = { kind: "not-needed" } as const;
 /** A step with nothing to press. */
 const PLAIN = { title: "Enable Jive as a passkey provider", maybeSettingsLabel: Option.none(), showRecheck: false, maybeConfirmLabel: Option.none() } as const;
 const ENABLED = { ...PLAIN, ready: true, checking: false, statusLabel: "✓ Enabled" } as const;
@@ -204,6 +208,7 @@ describe("the setup card", () => {
   const CARD = {
     mode: "setup",
     title: "Register passkey for automated 2FA",
+    maybeFirefoxStep: Option.none(),
     maybeSetupUrl: Option.some("https://github.com/settings/security"),
     openLabel: "Open GitHub 2FA settings",
     maybeInstructions: Option.some("Click Add passkey and choose Jive (acme)"),
@@ -214,12 +219,20 @@ describe("the setup card", () => {
 
   test("only says that a registered passkey is", () => {
     expect(
-      passkeySetupView({ connectorName: "Registry", passkeySetup: { ...PENDING, verified: true }, canConnect: true, providerGate: { kind: "web-blocked" } }),
+      passkeySetupView({
+        connectorName: "Registry",
+        passkeySetup: { ...PENDING, verified: true },
+        canConnect: true,
+        providerGate: { kind: "web-blocked" },
+        firefoxGate: NO_FIREFOX,
+      }),
     ).toEqual({ mode: "verified", badge: "✓ Passkey registered", detail: "Automated 2FA ready" });
   });
 
   test("offers nothing to who isn't an owner", () => {
-    expect(passkeySetupView({ connectorName: "Registry", passkeySetup: PENDING, canConnect: false, providerGate: { kind: "enabled" } })).toEqual({
+    expect(
+      passkeySetupView({ connectorName: "Registry", passkeySetup: PENDING, canConnect: false, providerGate: { kind: "enabled" }, firefoxGate: NO_FIREFOX }),
+    ).toEqual({
       mode: "member-pending",
       status: "Not registered",
       detail: "Owners only",
@@ -233,6 +246,7 @@ describe("the setup card", () => {
         passkeySetup: GITHUB,
         canConnect: true,
         providerGate: { kind: "disabled", platform: "android", canOpenSettings: true },
+        firefoxGate: NO_FIREFOX,
       }),
     ).toEqual({
       ...CARD,
@@ -244,7 +258,9 @@ describe("the setup card", () => {
         showRecheck: true,
       },
     });
-    expect(passkeySetupView({ connectorName: "GitHub", passkeySetup: GITHUB, canConnect: true, providerGate: { kind: "enabled" } })).toEqual({
+    expect(
+      passkeySetupView({ connectorName: "GitHub", passkeySetup: GITHUB, canConnect: true, providerGate: { kind: "enabled" }, firefoxGate: NO_FIREFOX }),
+    ).toEqual({
       ...CARD,
       actionsUnlocked: true,
       prerequisite: { ...ENABLED, maybeDetail: Option.none() },
@@ -255,6 +271,7 @@ describe("the setup card", () => {
         passkeySetup: GITHUB,
         canConnect: true,
         providerGate: { kind: "web-ready", maybeDeviceName: Option.some("Pocket phone") },
+        firefoxGate: NO_FIREFOX,
       }),
     ).toEqual({
       ...CARD,
@@ -271,6 +288,7 @@ describe("the setup card", () => {
         passkeySetup: { ...PENDING, maybeSetupUrl: Option.some("https://evil.com/phish"), signerConfigured: false },
         canConnect: true,
         providerGate: { kind: "enabled" },
+        firefoxGate: NO_FIREFOX,
       }),
     ).toMatchObject({
       mode: "setup",
@@ -282,11 +300,105 @@ describe("the setup card", () => {
     });
   });
 
+  test("on Android, keeps its actions locked until Firefox is ready too", () => {
+    const android = { connectorName: "GitHub", passkeySetup: GITHUB, canConnect: true, providerGate: { kind: "enabled" } } as const;
+    for (const firefoxGate of [
+      { kind: "checking" },
+      { kind: "checked", browser: OutsidePageBrowser.FirefoxMissing() },
+      { kind: "checked", browser: OutsidePageBrowser.FirefoxTooOld({ version: "142.0", minimumMajorVersion: 143 }) },
+      { kind: "checked", browser: OutsidePageBrowser.FirefoxTurnedOff() },
+      { kind: "checked", browser: OutsidePageBrowser.FirefoxUnchecked() },
+    ] as const) {
+      expect(passkeySetupView({ ...android, firefoxGate })).toMatchObject({ actionsUnlocked: false, maybeFirefoxStep: firefoxStepView(firefoxGate) });
+    }
+    const ready = { kind: "checked", browser: OutsidePageBrowser.Ready() } as const;
+    expect(passkeySetupView({ ...android, firefoxGate: ready })).toEqual({
+      ...CARD,
+      actionsUnlocked: true,
+      maybeFirefoxStep: firefoxStepView(ready),
+      prerequisite: { ...ENABLED, maybeDetail: Option.none() },
+    });
+    expect(passkeySetupView({ ...android, providerGate: { kind: "disabled", platform: "android", canOpenSettings: true }, firefoxGate: ready })).toMatchObject({
+      actionsUnlocked: false,
+    });
+  });
+
   test("names no connector in its code, and nothing is for the extension only", () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
     expect(read("./pages/ConnectorPasskeySetup.tsx").toLowerCase()).not.toContain("npm");
     expect(read("./connectorPasskeySetup.ts").toLowerCase()).not.toContain("npm");
     expect(read("./pages/AddConnector.tsx")).not.toContain("Extension only");
+  });
+});
+
+describe("Android's Firefox step", () => {
+  const maybeStoreLabel = Option.some("Open Play Store" as const);
+
+  test("isn't there where the 2FA page opens without Firefox", () => {
+    expect(firefoxStepView(NO_FIREFOX)).toEqual(Option.none());
+  });
+
+  test("waits for the phone's answer", () => {
+    expect(firefoxStepView({ kind: "checking" })).toEqual(
+      Option.some({
+        title: "Install Firefox",
+        ready: false,
+        checking: true,
+        statusLabel: "Checking…",
+        maybeDetail: Option.none(),
+        maybeStoreLabel: Option.none(),
+      }),
+    );
+  });
+
+  test.each([
+    {
+      name: "missing",
+      browser: OutsidePageBrowser.FirefoxMissing(),
+      title: "Install Firefox",
+      maybeDetail: Option.none(),
+    },
+    {
+      name: "too old",
+      browser: OutsidePageBrowser.FirefoxTooOld({ version: "142.0", minimumMajorVersion: 143 }),
+      title: "Update Firefox",
+      maybeDetail: Option.some("Installed 142.0 · Needs 143+"),
+    },
+    {
+      name: "unnumbered",
+      browser: OutsidePageBrowser.FirefoxTooOld({ version: "Nightly", minimumMajorVersion: 143 }),
+      title: "Update Firefox",
+      maybeDetail: Option.some("Installed Nightly · Needs 143+"),
+    },
+    {
+      name: "turned off",
+      browser: OutsidePageBrowser.FirefoxTurnedOff(),
+      title: "Turn on Firefox",
+      maybeDetail: Option.none(),
+    },
+  ])("sends Firefox $name to the Play Store first", ({ browser, title, maybeDetail }) => {
+    expect(firefoxStepView({ kind: "checked", browser })).toEqual(
+      Option.some({ title, ready: false, checking: false, statusLabel: "Required first", maybeDetail, maybeStoreLabel }),
+    );
+  });
+
+  test("says that it couldn't check, never that Firefox is missing, and sends it to the Play Store too", () => {
+    expect(firefoxStepView({ kind: "checked", browser: OutsidePageBrowser.FirefoxUnchecked() })).toEqual(
+      Option.some({ title: "Check Firefox", ready: false, checking: false, statusLabel: "Couldn’t check", maybeDetail: Option.none(), maybeStoreLabel }),
+    );
+  });
+
+  test("is done once Firefox is ready", () => {
+    expect(firefoxStepView({ kind: "checked", browser: OutsidePageBrowser.Ready() })).toEqual(
+      Option.some({
+        title: "Install Firefox",
+        ready: true,
+        checking: false,
+        statusLabel: "✓ Installed",
+        maybeDetail: Option.none(),
+        maybeStoreLabel: Option.none(),
+      }),
+    );
   });
 });
 
