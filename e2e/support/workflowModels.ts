@@ -8,13 +8,14 @@ const accessTo = ({ maybeAccess, resources }: { readonly maybeAccess: Option.Opt
   return { ...access, resources: [...Option.getOrElse(Option.fromUndefinedOr(access.resources), () => []), ...resources] };
 };
 
-/** The same model is installed on two accounts. Only the second can take new work. */
-export function withAgentModels(graph: WorkflowGraph): WorkflowGraph {
+/** The same model is installed on two accounts. Only the backup can take new work. */
+export function withAgentModels(graph: WorkflowGraph, order: "primary-first" | "backup-first" = "primary-first"): WorkflowGraph {
   const inference = { provider: "agentic", type: "generative-inference", permissions: ["generate"] };
-  const choices = [
+  const priority = [
     { resource: "primaryInference", model: "claude-opus-5-5" },
     { resource: "backupInference", model: "claude-opus-5-5" },
   ];
+  const choices = order === "primary-first" ? priority : priority.toReversed();
   return {
     ...graph,
     resources: { ...Option.getOrElse(Option.fromUndefinedOr(graph.resources), () => ({})), primaryInference: inference, backupInference: inference },

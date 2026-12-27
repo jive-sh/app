@@ -159,7 +159,7 @@ test.each([
             for (const [name, icon] of Object.entries({
               trigger: flow.locator(".trigger").first(),
               kind: judge.locator(".kind"),
-              models: judge.locator(".model-stack"),
+              models: judge.locator(".model-stack .model[data-active=true]"),
               effect: judge.locator(".effect").first(),
             })) {
               await clickInDiagram(icon);

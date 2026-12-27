@@ -2,7 +2,7 @@ import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { activityOfGraph, finishedActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import type { StepStatsResult } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { expect, test } from "bun:test";
-import { Array as Arr, Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { mkdirSync } from "node:fs";
 import type { CDPSession, Locator } from "playwright";
 import { ABSENT, orAbsent } from "../src/testDoubles/absent";
@@ -223,7 +223,7 @@ async function checkStaticModels(activity: Locator) {
   await panels.getByText("Connector unavailable", { exact: true }).first().waitFor();
   expect(await textOf(panels)).not.toMatch(/First account|Second account|62\.5%/);
   expect(await activity.locator(".model[data-active=true], .model-choice[aria-current=true]").count()).toBe(0);
-  expect(await labelOf(activity.locator(".flow:not(.measuring) .model-stack").first())).toContain("Active choice unknown");
+  expect(await labelOf(activity.locator(".flow:not(.measuring) .model-stack .model").first())).toContain("Active choice unknown");
 }
 
 async function checkModelDetails({
@@ -280,8 +280,8 @@ async function checkModelDetails({
   expect(await textOf(activity.locator("#definition pre"))).not.toMatch(/First account|Second account|primaryInference|backupInference|remainingPercent/);
 
   const kind = card.locator(".badges > button.kind");
-  const stack = card.locator(".badges > button.model-stack");
-  const models = stack.locator(".model");
+  const stack = card.locator(".badges > .model-stack");
+  const models = stack.locator("button.model");
   expect(await stack.count()).toBe(1);
   expect(await models.count()).toBe(2);
   expect(await getAttribute(models.first(), "data-active")).toEqual(Option.none());
@@ -304,8 +304,9 @@ async function checkModelDetails({
       const task = node.getBoundingClientRect();
       return (
         first.right < title.left &&
-        first.bottom < second.top &&
-        first.width > second.width &&
+        first.top < second.top &&
+        first.bottom > second.top &&
+        first.width < second.width &&
         second.bottom < comment.top &&
         [first, second].every((logo) => Math.abs(logo.left + logo.width / 2 - task.left) < 1)
       );
@@ -315,33 +316,61 @@ async function checkModelDetails({
   await panTo(kind);
   await kind.hover();
   await hint.getByText("Agentic work", { exact: true }).waitFor();
-  const borders = () => models.evaluateAll((icons) => icons.map((icon) => getComputedStyle(icon).borderTopColor));
-  const neutral = await borders();
+  const geometry = () =>
+    models.evaluateAll((icons) =>
+      icons.map((icon) => ({
+        top: Math.round(icon.getBoundingClientRect().top - window.inPage.around(icon, ".model-stack").getBoundingClientRect().top),
+        size: Math.round(icon.getBoundingClientRect().width),
+        dot: getComputedStyle(icon, "::after").content !== "none",
+      })),
+    );
+  const original = await geometry();
+  expect(original.map(({ dot }) => dot)).toEqual([false, true]);
+  const checkSelection = async (index: number) => {
+    expect(await getAttribute(models.nth(index), "aria-describedby")).toEqual(Option.some("hint"));
+    expect(await stack.locator(".model[aria-describedby=hint]").count()).toBe(1);
+    expect(await geometry()).toEqual(original);
+    expect(await models.evaluateAll((icons) => icons.map((icon) => icon.matches("[data-active=true]")))).toEqual([false, true]);
+    expect(await stack.evaluate((group) => [getComputedStyle(group).boxShadow, getComputedStyle(group).outlineStyle])).toEqual(["none", "none"]);
+    const layers = await models.evaluateAll((icons) => icons.map((icon) => Number(getComputedStyle(icon).zIndex)));
+    expect(layers.indexOf(Math.max(...layers))).toBe(index);
+    expect(new Set(layers).size).toBe(2);
+    expect(await textOf(hint.locator("strong").first())).toBe("Writing · 2 models");
+    expect(await textOf(hint)).toContain(index === 0 ? "First account" : "Second account");
+    expect(await textOf(hint)).not.toContain(index === 0 ? "Second account" : "First account");
+    expect(await hint.locator(".usage-window").count()).toBe(2);
+    expect(await hint.locator(".usage-percent").allTextContents()).toEqual(index === 0 ? ["100%", "Unknown"] : ["37.5%", "20%"]);
+  };
   await models.first().hover();
-  await hint.locator("strong", { hasText: /^Writing$/ }).waitFor();
-  const highlighted = await borders();
-  expect(Arr.zip(highlighted, neutral).every(([color, before]) => color !== before)).toBe(true);
-  const rows = hint.locator("tbody tr");
-  expect(await hint.locator("thead th").allTextContents()).toEqual(["Subscription", "Window", "Used", "Resets"]);
-  expect(await rows.evaluateAll((all) => all.map((row) => Array.from(row.children, (cell) => cell.textContent)))).toEqual([
-    ["Claude Max (First account)", "5 hr", "100%", "Unknown"],
-    ["1 week", "Unknown", "Unknown"],
-    ["Claude Max (Second account)", "5 hr", "37.5%", "Unknown"],
-    ["1 week", "20%", "3d 6h"],
-  ]);
+  await checkSelection(0);
+  expect(await hint.locator(".usage-fill").count()).toBe(1);
   const [panel, icons] = [await boxOf(hint), await boxOf(stack)];
   expect(panel.x + panel.width).toBeLessThanOrEqual(icons.x);
-  expect(await hint.evaluate((node) => window.inPage.pick(Element, "table", node).getBoundingClientRect().right < node.getBoundingClientRect().right)).toBe(
-    true,
-  );
+  expect(await hint.locator(".subscription-usage").evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   await models.last().hover();
-  expect(await borders()).toEqual(highlighted);
+  await checkSelection(1);
+  expect(await hint.locator(".usage-tick").count()).toBe(1);
+  const weekly = hint.locator(".usage-track").last();
+  const track = await boxOf(weekly);
+  const tick = await boxOf(weekly.locator(".usage-tick"));
+  expect((await boxOf(weekly.locator(".usage-fill"))).width / track.width).toBeCloseTo(0.2, 2);
+  expect((tick.x + tick.width / 2 - track.x) / track.width).toBeCloseTo(90 / 168, 2);
+  expect(await textOf(hint.locator(".usage-now"))).toContain("day 4 of 7");
+  expect(await textOf(hint)).toContain("3d 6h");
   await kind.press("Tab");
-  expect(await stack.evaluate((button) => button.matches(":focus-visible"))).toBe(true);
-  expect(await rows.count()).toBe(4);
-  await stack.press("Escape");
+  expect(await models.first().evaluate((button) => button.matches(":focus-visible"))).toBe(true);
+  await checkSelection(0);
+  await models.first().press("Tab");
+  await checkSelection(1);
+  await models.first().hover();
+  await checkSelection(0);
+  await activity.page().mouse.move(0, 0);
+  await checkSelection(1);
+  await models.last().press("Escape");
   await hint.waitFor({ state: "hidden" });
-  await stack.click();
+  await models.last().click();
+  await models.first().hover();
+  expect(await textOf(hint)).toContain("First account");
   await activity.page().mouse.move(0, 0);
   expect(await textOf(hint)).toContain("Second account");
   await shot("active-model");
@@ -357,7 +386,7 @@ async function checkModelDetails({
   const page = activity.page();
   const size = windowOf(page);
   if (size.width === 390) {
-    // A model group remains one touch target, and its tooltip is part of the diagram at any zoom.
+    // Tapping another chip switches subscriptions. Panning from the tooltip keeps it attached.
     await activity.getByRole("button", { name: "Expand workflow" }).click();
     await page.setViewportSize({ width: size.width, height: 300 });
     const out = activity.getByRole("button", { name: "Zoom out" });
@@ -379,8 +408,10 @@ async function checkModelDetails({
         await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
       }
     };
-    await touch(stack, 0);
-    await hint.locator("table").waitFor();
+    await touch(models.first(), 0);
+    await hint.locator(".usage-plan", { hasText: "First account" }).waitFor();
+    await touch(models.last(), 0);
+    await hint.locator(".usage-plan", { hasText: "Second account" }).waitFor();
     await page.waitForFunction(
       (node) => {
         const box = node.getBoundingClientRect();
@@ -1473,20 +1504,20 @@ test.each(views)(
               expect(await page.getByText("skillRefinement", { exact: true }).count()).toBe(0);
               const computeLimit = compute.getByRole("group", { name: "Run limit" });
               await compute.getByRole("button", { name: /Timer\. Every 1 minute/ }).waitFor();
-              const classifier = compute.locator(".flow:not(.measuring) [data-step=check] .badges > button.model-stack");
+              const classifier = compute.locator(".flow:not(.measuring) [data-step=check] .badges > .model-stack");
               await classifier.waitFor();
               const computeActivity = compute.locator(".jive-activity");
               if (scheme === "dark") {
                 await compute.getByText("Task counts and metrics unavailable", { exact: true }).waitFor();
                 await computeActivity.locator(".flow:not(.measuring) .copy").first().waitFor();
-                expect(await labelOf(classifier)).toContain("Connector unavailable");
+                expect(await labelOf(classifier.locator(".model"))).toContain("Connector unavailable");
                 expect(await textOf(computeActivity.locator(".model-panels"))).not.toMatch(/Review account|Second account|62\.5%/);
                 expect(await computeActivity.getByRole("button", { name: /[0-9]+ (waiting|queued|running)|^Finished$/ }).count()).toBe(0);
               } else {
                 await computeActivity.locator("#step-assignments .model-connector").filter({ hasText: "Review account" }).waitFor();
                 await classifier.locator('.model[data-active="true"]').waitFor();
                 expect(await getAttribute(classifier.locator(".model"), "data-icon")).toEqual(Option.some("typesafe"));
-                expect(await labelOf(classifier)).toMatch(/Jev.*Review account.*No usage windows/s);
+                expect(await labelOf(classifier.locator(".model"))).toMatch(/Jev.*Review account.*No usage windows/s);
                 await computeActivity.getByRole("button", { name: "Finished", exact: true }).click();
                 await computeActivity.locator(".flow:not(.measuring) [data-step=check]").getByText("0 ran · —", { exact: true }).waitFor();
                 expect(await textOf(computeActivity.locator(".workflow-summary .totals"))).toBe("0 finished");

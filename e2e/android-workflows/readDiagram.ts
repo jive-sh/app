@@ -18,7 +18,7 @@ const getRoot = (): Option.Option<ShadowRoot> =>
     Option.flatMap((host) => Option.fromNullOr(host.shadowRoot)),
   );
 const FLOW = ".flow:not(.measuring)";
-const getStack = (flow: Element) => first(HTMLElement, "[data-step=answer] .badges > button.model-stack", flow);
+const getStack = (flow: Element) => first(HTMLElement, "[data-step=answer] .badges > .model-stack", flow);
 
 /** Whether the answer step shows both accounts' models, with the second one active, and the panels say the same. */
 const isGrouped = (root: ShadowRoot, flow: Element): boolean =>
@@ -32,7 +32,8 @@ const isGrouped = (root: ShadowRoot, flow: Element): boolean =>
       const glyph = ".glyph[data-symbol=anthropic] > svg > path";
       const restingGlyph = yield* first(Element, glyph, resting);
       const activeGlyph = yield* first(Element, glyph, active);
-      const label = attribute(stack, "aria-label");
+      const firstBox = resting.getBoundingClientRect();
+      const secondBox = active.getBoundingClientRect();
       const chosen = ".model-choice[aria-current=true]";
       return (
         badges.length === 2 &&
@@ -41,9 +42,11 @@ const isGrouped = (root: ShadowRoot, flow: Element): boolean =>
         activeGlyph.getBoundingClientRect().width > 0 &&
         attribute(restingGlyph, "d") !== "" &&
         attribute(activeGlyph, "d") === attribute(restingGlyph, "d") &&
-        resting.getBoundingClientRect().bottom <= active.getBoundingClientRect().top &&
-        label.includes("Writing") &&
-        label.includes("Second account") &&
+        firstBox.top < secondBox.top &&
+        firstBox.bottom > secondBox.top &&
+        firstBox.width < secondBox.width &&
+        attribute(stack, "aria-label").includes("Writing") &&
+        attribute(active, "aria-label").includes("Second account") &&
         textIn(panels, `${chosen} .model-connector`) === "Second account" &&
         textIn(panels, `${chosen} .model-allowance`).includes("62.5% remaining") &&
         textIn(panels, "#step-assignments .model-connector") === "Second account" &&
@@ -138,7 +141,7 @@ const getDrawnDiagram = (): Option.Option<DrawnDiagram> =>
     const maybeEntry = boxOf(`${FLOW} [data-step=decide]`, root);
     const statistic = textIn(root, "[data-control=stat] [aria-pressed=true]");
     const mode = textIn(root, "[data-control=mode] [aria-pressed=true]");
-    const rows = all(Element, "#hint table tbody tr", root).map(wholeText);
+    const percentages = all(Element, "#hint .usage-percent", root).map(wholeText);
     const wires = all(SVGPathElement, ".wires > path", flow);
     const maybeInput = Arr.findFirst(wires, (wire) => attribute(wire, "data-from") === "node:task");
     // Tap the segment below the trigger. Its upper segment shares the waiting badge's touch target.
@@ -182,10 +185,18 @@ const getDrawnDiagram = (): Option.Option<DrawnDiagram> =>
       hasOutcomes: hasOutcomes(flow, wires),
       hasPanels: has(root, ".canvas + .model-panels :is(#model-groups, #step-assignments)"),
       grouped: isGrouped(root, flow),
+      maybeFirstChip: center(`${FLOW} [data-step=answer] .model-stack > .model:first-child`),
+      maybeActiveChip: center(`${FLOW} [data-step=answer] .model-stack > .model[data-active=true]`),
+      firstAccountOpen:
+        textIn(root, "#hint strong") === "Writing · 2 models" &&
+        textIn(root, "#hint .usage-plan") === "Claude Max (First account)" &&
+        percentages.join(" ") === "100% Unknown" &&
+        has(flow, "[data-step=answer] .model:first-child[aria-describedby=hint]"),
       groupOpen:
-        rows.length === 4 &&
-        Option.contains(Arr.get(rows, 2), "Claude Max (Second account)5 hr37.5%Unknown") &&
-        Option.exists(Arr.get(rows, 3), (row) => row.startsWith("1 week20%")),
+        textIn(root, "#hint strong") === "Writing · 2 models" &&
+        textIn(root, "#hint .usage-plan") === "Claude Max (Second account)" &&
+        percentages.join(" ") === "37.5% 20%" &&
+        textIn(root, "#hint .usage-now") === "Now: day 4 of 7",
       nativeScroll:
         scroller.scrollLeft !== 0 || scroller.scrollTop !== 0 || [style.overflowX, style.overflowY].some((value) => value === "auto" || value === "scroll"),
       light: has(root, ".editor.light"),
@@ -240,11 +251,12 @@ const jiveDiagram = {
         rootChildren: all(Element, "#root > *").length,
       })),
     ),
-  /** Opens the table of the models the answer step can use. */
+  /** Opens the subscription in use on the answer step. */
   openModels() {
     const stack = Option.getOrThrowWith(Option.flatMap(getFlow(), getStack), () => new Error("The answer step shows no models"));
-    stack.focus({ preventScroll: true });
-    stack.click();
+    const active = Option.getOrThrow(first(HTMLButtonElement, ".model[data-active=true]", stack));
+    active.focus({ preventScroll: true });
+    active.click();
   },
   /** Marks the open document and its drawing, so a later read tells whether they are still the same ones. */
   mark() {

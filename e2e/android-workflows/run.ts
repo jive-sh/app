@@ -492,6 +492,17 @@ async function checkOverDiagram(appearance: Appearance) {
     failure: "The model tooltip did not stay open and in view to the left of its icons in fullscreen",
   });
   const { press, screenX, screenY } = targetIn(await shot("model-tooltip"), full);
+  await press(need(full.maybeFirstChip, "the first model chip"));
+  const first = await requireDiagram({
+    ready: (frame) => frame.fullscreen && frame.grouped && frame.firstAccountOpen,
+    failure: "Tapping the first account did not show its limits with the second account still active",
+  });
+  await shot("first-account");
+  await press(need(first.maybeActiveChip, "the active model chip"));
+  await requireDiagram({
+    ready: (frame) => frame.fullscreen && frame.groupOpen,
+    failure: "Tapping the active account did not restore its limits",
+  });
   const { canvas } = full;
   const tooltip = need(full.maybeTooltip, "the model tooltip in fullscreen");
   await keep(appearance + "-over-model-tooltip.json", { tooltip, canvas, width: full.width });
@@ -951,7 +962,7 @@ async function checkDiagram(appearance: Appearance) {
     throw new Error("A page swipe changed the diagram");
   if (appearance === "light") {
     await callInDiagram("openModels");
-    await requireDiagram({ ready: (frame) => frame.groupOpen, failure: "Missing model group table or active allowance" });
+    await requireDiagram({ ready: (frame) => frame.groupOpen, failure: "Missing model group or active subscription usage" });
     await shot("active-model");
     await checkOverDiagram(appearance);
   }

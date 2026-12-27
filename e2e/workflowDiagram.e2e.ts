@@ -59,7 +59,8 @@ async function anchor(target: Locator) {
   });
   const box = await target.evaluate((node) => {
     const { left, top, right, bottom, width, height } = node.getBoundingClientRect();
-    return { left, top, right, bottom, x: left + width / 2, y: top + height / 2 };
+    const edge = node.matches(".model") ? window.inPage.around(node, ".model-stack").getBoundingClientRect().left : left;
+    return { left: edge, top, right, bottom, x: left + width / 2, y: top + height / 2 };
   });
   expect(panel.triangle).toBe(true);
   const beside = panel.side === "left";
@@ -87,7 +88,7 @@ for (const size of [
         const canvas = page.locator(".canvas");
         const targets = {
           kind: judge(page).locator(".kind"),
-          models: judge(page).locator(".model-stack"),
+          models: judge(page).locator(".model-stack .model[data-active=true]"),
           effect: page.locator(".stage > .flow .effect").first(),
           trigger: page.locator(".stage > .flow .trigger").first(),
         };
@@ -152,10 +153,29 @@ for (const size of [
 }
 
 test(
+  "a pinned subscription stays on its account when identical model icons change order",
+  () =>
+    withDiagram({ width: 1280, height: 800 }, async (page) => {
+      const models = judge(page).locator(".model-stack .model");
+      const hint = page.getByRole("tooltip");
+      await panTo(models.first());
+      await models.first().click();
+      await page.mouse.move(0, 0);
+      await hint.getByText("Claude Max (First account)", { exact: true }).waitFor();
+      await page.evaluate(() => window.swapAccounts());
+      await judge(page).locator(".model:last-child:not([data-active])[aria-describedby=hint]").waitFor();
+      expect(await hint.locator(".usage-plan").allTextContents()).toEqual(["Claude Max (First account)"]);
+      await models.last().click();
+      await hint.waitFor({ state: "hidden" });
+    }),
+  60_000,
+);
+
+test(
   "a tooltip past the edge is revealed by the smallest pan at the same zoom",
   () =>
     withDiagram({ width: 390, height: 844 }, async (page) => {
-      const models = judge(page).locator(".model-stack");
+      const models = judge(page).locator(".model-stack .model[data-active=true]");
       const hint = page.getByRole("tooltip");
       const canvas = page.locator(".canvas");
       await panTo(models);
@@ -215,7 +235,7 @@ test(
         element.style.margin = "0 16px";
       });
       await frames(page);
-      const models = judge(page).locator(".model-stack");
+      const models = judge(page).locator(".model-stack .model[data-active=true]");
       const hint = page.getByRole("tooltip");
       const canvas = page.locator(".canvas");
       await panTo(models);

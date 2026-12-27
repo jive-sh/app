@@ -9,6 +9,7 @@ import { memberModels, withAgentModels } from "./workflowModels";
 declare global {
   interface Window {
     showRunning(count: number): void;
+    swapAccounts(): void;
     showComments(count: number): void;
     readonly opened: string[];
   }
@@ -27,12 +28,12 @@ const graph = withAgentModels({
 });
 const workflow = activityOfGraph(graph);
 const asOf = Date.now();
-const snapshot = (running: number) =>
+const snapshot = (running: number, modelGroups = memberModels(graph)) =>
   finishedActivityRuntime(
     {
       workflow,
       asOf,
-      modelGroups: memberModels(graph),
+      modelGroups,
       queued: [],
       attempts: [],
       completions: [],
@@ -57,6 +58,11 @@ Object.assign(window, {
   opened,
   showRunning: (count: number) => {
     shown = { ...shown, maybeRuntime: Option.some(snapshot(count)) };
+    view.update(shown);
+  },
+  swapAccounts: () => {
+    const reordered = memberModels(withAgentModels(today, "backup-first"));
+    shown = { ...shown, maybeRuntime: Option.some(snapshot(1, reordered)) };
     view.update(shown);
   },
   showComments: (count: number) => {
