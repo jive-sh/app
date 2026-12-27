@@ -88,10 +88,11 @@ passkey sheets across mobile browsers, desktop Mac browsers, and apps.
     `prepareInterface(forPasskeyRegistration:)`, `prepareInterfaceToProvideCredential(for:)`,
     `prepareCredentialList(for:requestParameters:)`, and `prepareInterfaceForExtensionConfiguration()`.
   - Each ceremony exchanges `sessionToken` at `@jive-sh/server` (`/api/action` `organizations:accessToken`) for a
-    10-minute organization JWT, calls the organization's Convex server (`keys:createPasskey`, `keys:lookupPasskey`, or
+    10-minute organization JWT, calls the organization's Convex server (`keys:createPasskey` or
     `keys:signPasskeyAssertion` with `$bytes` encoding), converts the 64-byte raw ECDSA `r||s` assertion signature to
     ASN.1 DER required by `ASPasskeyAssertionCredential`, and returns `ASPasskeyRegistrationCredential` or
     `ASPasskeyAssertionCredential`.
+  - `JivePasskeyOffers.swift` decides what is offered and signed with, as `PasskeyRequests.kt` does on Android.
 - **Android 14+ Credential Provider Service (`modules/passkey-provider/android/`):**
   - The Expo config plugin wires `sh.jive.passkeyprovider.JiveCredentialProviderService`
     (`android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE`, `android.service.credentials.CredentialProviderService`
@@ -99,8 +100,21 @@ passkey sheets across mobile browsers, desktop Mac browsers, and apps.
     and `sh.jive.passkeyprovider.JivePasskeyActivity` into `AndroidManifest.xml`.
   - Handles `onBeginCreateCredentialRequest` and `onBeginGetCredentialRequest`, offers **Jive (\<org\>)** entries in
     the Android Credential Manager sheet, exchanges `sessionToken` via `organizations:accessToken`, calls
-    `keys:createPasskey` / `keys:lookupPasskey` / `keys:signPasskeyAssertion`, converts raw `r||s` to ASN.1 DER, and
+    `keys:createPasskey` / `keys:signPasskeyAssertion`, converts raw `r||s` to ASN.1 DER, and
     returns W3C WebAuthn JSON via `CreatePublicKeyCredentialResponse` / `GetCredentialResponse(PublicKeyCredential)`.
+  - `PasskeyRequests.kt` decides which passkeys a request may use: synced ones for the request's site, listed in its
+    `allowCredentials` when it lists any, of an organization the account owns. The sheet offers those and nothing else,
+    and `PasskeyCeremony.kt` checks the same again before it signs. Jive never offers a passkey it hasn't synced: one made
+    on another device appears after Jive has been opened on this one.
+  - `JivePasskeyActivity.kt` opens Android's own prompt (fingerprint or face, or the screen lock) before it asks any server
+    to make a passkey or sign with one, as the website's `userVerification` says (`UserVerification.kt`): "required",
+    "preferred" and no value prompt, "discouraged" doesn't. Without a screen lock, "required" is refused (`ConstraintError`
+    for a new passkey, `NotAllowedError` for signing in) and the others go on without it. The website is told the person was
+    verified only after the prompt succeeded for that request. A prompt that is cancelled, times out, or is still open when
+    the phone is locked or left cancels the request, and nothing is made or signed.
+  - `RequestCaller.kt` decides who is asking. A website's name is taken only from a browser on `TRUSTED_BROWSERS`, by its
+    vendor's published certificate; any other app that names a website is refused, and one that names none is known by its
+    own certificate. Another browser works with Jive once it is on that list.
 - **OS enablement check & settings deep link (`isProviderEnabled` / `openProviderSettings`, native runtime `0.11.0+`):**
   - **Android 14+ (API 34+):** `JivePasskeyProviderModule` checks `CredentialManager.isEnabledCredentialProviderService`
     for `JiveCredentialProviderService` and launches `Settings.ACTION_CREDENTIAL_PROVIDER` (`package:sh.jive.app`),
@@ -329,6 +343,13 @@ opens Jive with every server silent after Android ended it. `dark-kept.json` rec
 in each.
 In light mode it expands the workflow with the model tooltip open, types a comment with Android's keyboard up, and opens a
 sub-workflow and comes back, all without leaving fullscreen.
+The same job tests the passkey provider: the Kotlin rules (`modules/passkey-provider/android/src/test`), the Swift rule
+(`plugins/passkeyProvider/iosTests`), and then `e2e/android-workflows/passkeys.ts`, which makes Jive the emulator's passkey
+provider and opens a website in Firefox and in Chrome. In each, a site that lists an unknown credential must see no Jive
+entry, one that lists Jive's must see exactly one and be able to verify its signature, and a new passkey must be made. The
+test sets a PIN on the emulator, enters it in Android's prompt and reads from each answer whether the website is told the
+person was verified. It also cancels the prompt, turns and locks the phone while it is open, asks with "discouraged", and
+takes the PIN away. It removes the PIN at the end.
 The test compares the fullscreen canvas with the system bar bounds Android reports. Each launch checks the update ID,
 the first visible step and its connections, **In progress**, **Finished**, **Average**, path selection, fullscreen,
 comments and **Back** in fullscreen, pan, zoom, the key overlay, start and end navigation and scrolling beside the diagram. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
@@ -390,8 +411,11 @@ Build of the `production` profile when no build exists for the app version (`run
 version bump in `app.json` makes a new APK), then publishes the JavaScript as an EAS Update to channel `production`,
 which installed apps pick up. A project's first build generates the Android keystore EAS holds.
 
-The workflow diagram uses Expo’s own DOM WebView on Android. The app version, and so the runtime, is 0.11.0: its APK
-carries the native OS Passkey Provider (`modules/passkey-provider`, `JiveCredentialProviderService`,
+The workflow diagram uses Expo’s own DOM WebView on Android. The app version, and so the runtime, is 0.12.0, whose APK
+offers only passkeys a website accepts and asks for a fingerprint, a face or the screen lock before it uses one. It also
+adds two native modules no screen uses yet: `expo-web-browser`, which opens a web page in a browser tab over the app, and
+`modules/installed-app-version`, which reads the installed Firefox's version (`getInstalledAppVersion`); Firefox is the
+only app that module's manifest makes visible to Jive. Like 0.11.0's, it carries the native OS Passkey Provider (`modules/passkey-provider`, `JiveCredentialProviderService`,
 `JivePasskeyActivity`, plus `isProviderEnabled` and `openProviderSettings`), the DOM WebView, and Jive's icon and
 splash. 0.10.0 introduced the native OS Passkey Provider without the `isProviderEnabled` / `openProviderSettings`
 methods. 0.9.0 removed the app's own installer
@@ -405,6 +429,7 @@ uninstalled. A change of runtime reaches installed phones by itself (`src/appBui
 build, verifies the upgrade on an Android emulator, then names it in `/install-links.json`, and each phone still on the
 old runtime takes that file's word on its next launch: it shows only the page asking to update and hands the new APK to
 the browser.
+The last update for runtime 0.11.0 is 0.77.0.
 The last update for runtime 0.10.0 is 0.73.0, for runtime 0.9.0 is 0.72.0, for runtime 0.8.0 is 0.61.6, and for runtime 0.5.0 is 0.59.0. 0.11.0 to 0.13.0 were published for runtime 0.6.0, whose APK (EAS build
 dac8e237) gets no further updates.
 

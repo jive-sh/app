@@ -13,14 +13,15 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     case idle
     case configuration
     case register(rpId: String, clientDataHash: Data)
-    case assertChoice(rpId: String, clientDataHash: Data, allowedCredentialIds: Set<Data>)
+    case assertChoice(rpId: String, clientDataHash: Data)
   }
 
   private struct ChoiceRow {
     let title: String
     let subtitle: String
     let organization: JiveCachedOrganization
-    let credentialId: String?
+    /// The passkey to sign in with, and nil for a row that makes one.
+    let passkey: JiveCachedPasskey?
   }
 
   private let store = JiveSharedStore()
@@ -54,11 +55,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   override func provideCredentialWithoutUserInteraction(for credentialRequest: any ASCredentialRequest) {
     guard let passkeyRequest = credentialRequest as? ASPasskeyCredentialRequest,
           let identity = passkeyRequest.credentialIdentity as? ASPasskeyCredentialIdentity,
-          let recordId = identity.recordIdentifier,
-          let parsed = JiveSharedStore.parseRecordIdentifier(recordId),
           let sessionToken = store.readSessionToken(),
           let serverUrl = store.readServerUrl(),
-          let org = store.organization(named: parsed.organization)
+          let offer = offers(rpId: identity.relyingPartyIdentifier, acceptedCredentialIds: [identity.credentialID])
+            .first(where: { $0.passkey.recordIdentifier == identity.recordIdentifier })
     else {
       cancelWithUserInteractionRequired()
       return
@@ -69,9 +69,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         let credential = try await performAssertion(
           sessionToken: sessionToken,
           serverUrl: serverUrl,
-          org: org,
+          org: offer.organization,
           rpId: identity.relyingPartyIdentifier,
-          credentialId: parsed.credentialId,
+          credentialId: offer.passkey.credentialId,
           clientDataHash: passkeyRequest.clientDataHash,
           userHandle: identity.userHandle
         )
@@ -114,7 +114,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 
     choices = orgs.map { org in
-      ChoiceRow(title: org.displayName, subtitle: rpId, organization: org, credentialId: nil)
+      ChoiceRow(title: org.displayName, subtitle: rpId, organization: org, passkey: nil)
     }
     renderState(title: "Save Passkey for \(rpId)", status: "Choose the Jive organization that will hold this passkey.")
   }
@@ -130,25 +130,11 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
       return
     }
 
-    let rpId = identity.relyingPartyIdentifier
-    let orgs = store.readOrganizations()
-    let hasSession = store.readSessionToken() != nil && store.readServerUrl() != nil
-    if !hasSession {
-      choices = []
-      renderState(title: "Sign In with Jive", status: "Sign in to the Jive app first to use an organization passkey.")
-      return
-    }
-
-    if let recordId = identity.recordIdentifier,
-       let parsed = JiveSharedStore.parseRecordIdentifier(recordId),
-       let org = store.organization(named: parsed.organization) {
-      mode = .assertChoice(rpId: rpId, clientDataHash: passkeyRequest.clientDataHash, allowedCredentialIds: [])
-      choices = [ChoiceRow(title: org.displayName, subtitle: rpId, organization: org, credentialId: parsed.credentialId)]
-      renderState(title: "Sign In to \(rpId)", status: "Confirm using \(org.displayName).")
-      return
-    }
-
-    loadAssertionChoices(rpId: rpId, clientDataHash: passkeyRequest.clientDataHash, allowedCredentialIds: [], orgs: orgs)
+    loadAssertionChoices(
+      rpId: identity.relyingPartyIdentifier,
+      clientDataHash: passkeyRequest.clientDataHash,
+      acceptedCredentialIds: [identity.credentialID]
+    )
   }
 
   @available(iOS 17.0, macOS 14.0, *)
@@ -156,16 +142,11 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     for serviceIdentifiers: [ASCredentialServiceIdentifier],
     requestParameters: ASPasskeyCredentialRequestParameters
   ) {
-    let rpId = requestParameters.relyingPartyIdentifier
-    let allowed = Set(requestParameters.allowedCredentials)
-    let orgs = store.readOrganizations()
-    let hasSession = store.readSessionToken() != nil && store.readServerUrl() != nil
-    if !hasSession {
-      choices = []
-      renderState(title: "Sign In with Jive", status: "Sign in to the Jive app first to use an organization passkey.")
-      return
-    }
-    loadAssertionChoices(rpId: rpId, clientDataHash: requestParameters.clientDataHash, allowedCredentialIds: allowed, orgs: orgs)
+    loadAssertionChoices(
+      rpId: requestParameters.relyingPartyIdentifier,
+      clientDataHash: requestParameters.clientDataHash,
+      acceptedCredentialIds: requestParameters.allowedCredentials
+    )
   }
 
   // MARK: - Extension Configuration UI
@@ -184,40 +165,31 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
   // MARK: - Assertion & Registration Execution
 
-  @available(iOS 17.0, macOS 14.0, *)
-  private func loadAssertionChoices(
-    rpId: String,
-    clientDataHash: Data,
-    allowedCredentialIds: Set<Data>,
-    orgs: [JiveCachedOrganization]
-  ) {
-    mode = .assertChoice(rpId: rpId, clientDataHash: clientDataHash, allowedCredentialIds: allowedCredentialIds)
-    let normalizedRp = rpId.lowercased()
-    let cachedMatches = store.readPasskeys().filter { passkey in
-      guard passkey.rpId.lowercased() == normalizedRp else { return false }
-      if allowedCredentialIds.isEmpty { return true }
-      guard let credData = try? JiveWebAuthn.base64UrlDecode(passkey.credentialId) else { return false }
-      return allowedCredentialIds.contains(credData)
-    }
+  private func offers(rpId: String, acceptedCredentialIds: [Data]) -> [JivePasskeyOffer] {
+    jivePasskeyOffers(
+      rpId: rpId,
+      acceptedCredentialIds: Set(acceptedCredentialIds.map(JiveWebAuthn.base64UrlEncode)),
+      passkeys: store.readPasskeys(),
+      ownedOrganizations: store.readOrganizations()
+    )
+  }
 
-    if !cachedMatches.isEmpty {
-      choices = cachedMatches.compactMap { passkey in
-        guard let org = store.organization(named: passkey.organization) else { return nil }
-        return ChoiceRow(title: org.displayName, subtitle: rpId, organization: org, credentialId: passkey.credentialId)
-      }
-      renderState(title: "Sign In to \(rpId)", status: "Choose an organization passkey.")
+  @available(iOS 17.0, macOS 14.0, *)
+  private func loadAssertionChoices(rpId: String, clientDataHash: Data, acceptedCredentialIds: [Data]) {
+    guard store.readSessionToken() != nil, store.readServerUrl() != nil else {
+      choices = []
+      renderState(title: "Sign In with Jive", status: "Sign in to the Jive app first to use an organization passkey.")
       return
     }
-
-    // Fallback: offer each org so tapping checks `keys:lookupPasskey` live on the org server.
-    choices = orgs.map { org in
-      ChoiceRow(title: org.displayName, subtitle: rpId, organization: org, credentialId: nil)
+    mode = .assertChoice(rpId: rpId, clientDataHash: clientDataHash)
+    choices = offers(rpId: rpId, acceptedCredentialIds: acceptedCredentialIds).map { offer in
+      ChoiceRow(title: offer.organization.displayName, subtitle: rpId, organization: offer.organization, passkey: offer.passkey)
     }
     renderState(
       title: "Sign In to \(rpId)",
-      status: orgs.isEmpty
-        ? "No organizations synced. Open the Jive app first."
-        : "Choose an organization to look up and sign with its passkey."
+      status: choices.isEmpty
+        ? "Jive has no passkey this site accepts. One made on another device is here once Jive has been opened."
+        : "Choose an organization passkey."
     )
   }
 
@@ -252,7 +224,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
           }
         }
 
-      case .assertChoice(let rpId, let clientDataHash, let allowed):
+      case .assertChoice(let rpId, let clientDataHash):
+        guard let passkey = row.passkey else { return }
         setBusy(true, status: "Signing in with \(row.organization.displayName)…")
         Task {
           do {
@@ -261,31 +234,11 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
               sessionToken: sessionToken,
               organization: row.organization.name
             )
-            let resolvedCredentialId: String
-            if let known = row.credentialId {
-              resolvedCredentialId = known
-            } else {
-              guard let lookedUp = try await convex.lookupPasskey(
-                orgConvexUrl: row.organization.convexUrl,
-                accessToken: accessToken,
-                rpId: rpId
-              ) else {
-                throw JiveConvexError.convexError("No passkey found for \(rpId) in \(row.organization.displayName).")
-              }
-              if !allowed.isEmpty {
-                let credBytes = try JiveWebAuthn.base64UrlDecode(lookedUp.credentialId)
-                guard allowed.contains(credBytes) else {
-                  throw JiveConvexError.convexError("The passkey in \(row.organization.displayName) is not in the allowed list.")
-                }
-              }
-              resolvedCredentialId = lookedUp.credentialId
-            }
-
             let credential = try await performAssertionWithAccessToken(
               accessToken: accessToken,
               org: row.organization,
               rpId: rpId,
-              credentialId: resolvedCredentialId,
+              credentialId: passkey.credentialId,
               clientDataHash: clientDataHash,
               userHandle: JiveWebAuthn.organizationUserHandle(row.organization.name)
             )

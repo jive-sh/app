@@ -8,11 +8,13 @@ import java.security.MessageDigest
 
 /**
  * Pure Kotlin WebAuthn attestation, authenticatorData, COSE_Key, and ASN.1 DER signature helpers.
- * Mirrors `src/passkeyProvider/webauthn.ts` and `@jive-sh/jive/src/modules/security-key/webauthn.ts` byte-for-byte.
+ * Mirrors `src/passkeyProvider/webauthn.ts` and `@jive-sh/jive/src/modules/security-key/webauthn.ts` byte-for-byte,
+ * except that the flags here say whether the person was verified.
  */
 internal object JiveWebAuthn {
-  private const val FLAG_UP_UV: Int = 0x05
-  private const val FLAG_UP_UV_AT: Int = 0x45
+  private const val FLAG_USER_PRESENT: Int = 0x01
+  private const val FLAG_USER_VERIFIED: Int = 0x04
+  private const val FLAG_ATTESTED_CREDENTIAL: Int = 0x40
 
   fun sha256(bytes: ByteArray): ByteArray {
     return MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -113,15 +115,18 @@ internal object JiveWebAuthn {
     )
   }
 
-  fun buildAssertionAuthenticatorData(rpId: String): ByteArray {
+  private fun flagsOf(isUserVerified: Boolean): Int = if (isUserVerified) FLAG_USER_PRESENT or FLAG_USER_VERIFIED else FLAG_USER_PRESENT
+
+  fun buildAssertionAuthenticatorData(rpId: String, isUserVerified: Boolean): ByteArray {
     val rpIdHash = sha256(rpId.toByteArray(Charsets.UTF_8))
-    return concat(rpIdHash, byteArrayOf(FLAG_UP_UV.toByte(), 0, 0, 0, 0))
+    return concat(rpIdHash, byteArrayOf(flagsOf(isUserVerified).toByte(), 0, 0, 0, 0))
   }
 
   fun buildRegistrationAuthenticatorData(
     rpId: String,
     credentialId: ByteArray,
     publicKeySpki: ByteArray,
+    isUserVerified: Boolean,
   ): ByteArray {
     require(credentialId.isNotEmpty() && credentialId.size <= 1023) {
       "Invalid credentialId length: ${credentialId.size}"
@@ -130,7 +135,7 @@ internal object JiveWebAuthn {
     val cose = coseP256FromSpki(publicKeySpki)
     return concat(
       rpIdHash,
-      byteArrayOf(FLAG_UP_UV_AT.toByte(), 0, 0, 0, 0),
+      byteArrayOf((flagsOf(isUserVerified) or FLAG_ATTESTED_CREDENTIAL).toByte(), 0, 0, 0, 0),
       ByteArray(16),
       byteArrayOf(((credentialId.size shr 8) and 0xff).toByte(), (credentialId.size and 0xff).toByte()),
       credentialId,

@@ -14,7 +14,7 @@ jobs:
     name: Workflows diagram on Android
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/check/')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -28,6 +28,11 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - run: bun install --frozen-lockfile
+      - name: Test what the iOS and macOS passkey provider offers
+        run: |
+          mkdir -p .e2e
+          swiftc plugins/passkeyProvider/ios/JivePasskeyOffers.swift plugins/passkeyProvider/iosTests/main.swift -o .e2e/passkey-offers
+          .e2e/passkey-offers
       - name: Room for the build and the emulator
         run: |
           for directory in /usr/share/dotnet /opt/ghc /usr/local/.ghcup; do
@@ -36,6 +41,13 @@ jobs:
           df -h .
       - name: Build the fixture APK and OTA
         run: bash e2e/android-workflows/prepare.sh
+      - name: Test the Android passkey provider's own code
+        working-directory: android
+        run: ./gradlew :passkey-provider:testDebugUnitTest -PreactNativeArchitectures=x86_64 --no-daemon
+      - name: Firefox as Mozilla releases it
+        run: |
+          curl --fail --silent --show-error --location --retry 5 --output .e2e/firefox.apk https://archive.mozilla.org/pub/fenix/releases/162.0.2/android/fenix-162.0.2-android-x86_64/fenix-162.0.2.multi.android-x86_64.apk
+          echo "a7f496ad3bef9f7be8affc843010ce5ff9c1ba64161637116ab0b40b3bbda3d7  .e2e/firefox.apk" | sha256sum --check
       - name: Enable Android emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -51,7 +63,10 @@ jobs:
           cores: 4
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/runner-temp" bun e2e/android-workflows/run.ts
+          script: |
+            HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/runner-temp" bun e2e/android-workflows/run.ts
+            adb install .e2e/firefox.apk
+            HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/runner-temp" bun e2e/android-workflows/passkeys.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:

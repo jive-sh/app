@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Since Android 11 an app sees only the other apps it names here, so Jive can read Firefox's version and nothing else. -->
+  <queries>
+    <package android:name="org.mozilla.firefox" />
+  </queries>
+</manifest>

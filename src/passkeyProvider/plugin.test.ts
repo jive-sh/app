@@ -392,6 +392,7 @@ describe("Expo Config Plugin: withPasskeyProvider (Android)", () => {
         {
           $: {
             [name]: "sh.jive.passkeyprovider.JivePasskeyActivity",
+            "android:configChanges": "keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|density|uiMode",
             "android:exported": "false",
             "android:excludeFromRecents": "true",
             "android:theme": "@android:style/Theme.DeviceDefault.Dialog.NoActionBar",

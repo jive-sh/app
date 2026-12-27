@@ -85,6 +85,8 @@ function mergeAndroidManifest(androidManifest, options) {
   mainApplication.activity = withEntry(mainApplication.activity, {
     $: {
       "android:name": options.androidActivityName,
+      // It holds one request and one open prompt, so turning or folding the phone must not start it over.
+      "android:configChanges": "keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|density|uiMode",
       "android:exported": "false",
       "android:excludeFromRecents": "true",
       "android:theme": "@android:style/Theme.DeviceDefault.Dialog.NoActionBar",

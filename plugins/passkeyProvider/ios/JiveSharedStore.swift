@@ -1,25 +1,6 @@
 import Foundation
 import Security
 
-struct JiveCachedOrganization: Codable, Equatable {
-  let name: String
-  let convexUrl: String
-
-  var displayName: String {
-    "Jive (\(name))"
-  }
-}
-
-struct JiveCachedPasskey: Codable, Equatable {
-  let organization: String
-  let displayName: String
-  let rpId: String
-  let credentialId: String
-  let publicKeySpki: String
-  let userHandle: String
-  let recordIdentifier: String
-}
-
 /// Shared App Group + Data Protection Keychain reader/writer used inside the `JiveCredentialProvider` extension.
 final class JiveSharedStore {
   static let defaultAppGroup = "group.sh.jive.app"
@@ -80,10 +61,6 @@ final class JiveSharedStore {
     return decoded
   }
 
-  func organization(named name: String) -> JiveCachedOrganization? {
-    readOrganizations().first { $0.name == name }
-  }
-
   func readPasskeys() -> [JiveCachedPasskey] {
     guard let json = defaults?.string(forKey: Self.passkeysKey),
           let data = json.data(using: .utf8),
@@ -107,13 +84,5 @@ final class JiveSharedStore {
       defaults?.set(json, forKey: Self.passkeysKey)
       defaults?.synchronize()
     }
-  }
-
-  static func parseRecordIdentifier(_ recordIdentifier: String) -> (organization: String, credentialId: String)? {
-    guard let idx = recordIdentifier.firstIndex(of: ":") else { return nil }
-    let org = String(recordIdentifier[..<idx])
-    let cred = String(recordIdentifier[recordIdentifier.index(after: idx)...])
-    guard !org.isEmpty, !cred.isEmpty else { return nil }
-    return (org, cred)
   }
 }

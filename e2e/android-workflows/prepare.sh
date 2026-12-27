@@ -22,6 +22,11 @@ sed -i 's|^import { convexUrl } from "@jive-sh/server-client";|const convexUrl =
 grep -Fq '127.0.0.1:8765' src/convex/coreServer.ts
 sed -i 's|^import { convexSiteUrl } from "@jive-sh/server-client";|const convexSiteUrl = "http://127.0.0.1:8765";|' src/deviceCheckIn/checkIns.ts
 grep -Fq '127.0.0.1:8765' src/deviceCheckIn/checkIns.ts
+# The passkey provider's native code asks Jive's server by itself, at the address the app gives it.
+for file in src/sessionState.ts src/passkeyProvider/usePasskeyProviderSync.ts; do
+  sed -i 's|serverUrl: convexUrl|serverUrl: "http://127.0.0.1:8765"|' "$file"
+  grep -Fq 'serverUrl: "http://127.0.0.1:8765"' "$file"
+done
 # Without this the app opens signed out, and never asks the fixture for anything.
 sed -i '/getStoredToken: async () =>/c\  getStoredToken: async () => Option.some("android-workflows-fixture"),' src/device/index.ts
 grep -Fq 'android-workflows-fixture' src/device/index.ts

@@ -9,7 +9,13 @@ const ANDROID_SERVICE_NAME = "sh.jive.passkeyprovider.JiveCredentialProviderServ
 const ANDROID_ACTIVITY_NAME = "sh.jive.passkeyprovider.JivePasskeyActivity";
 const ANDROID_CREDENTIAL_PROVIDER_XML_NAME = "jive_credential_provider";
 
-const IOS_EXTENSION_SWIFT_FILES = ["JiveSharedStore.swift", "JiveWebAuthn.swift", "JiveConvexClient.swift", "CredentialProviderViewController.swift"];
+const IOS_EXTENSION_SWIFT_FILES = [
+  "JivePasskeyOffers.swift",
+  "JiveSharedStore.swift",
+  "JiveWebAuthn.swift",
+  "JiveConvexClient.swift",
+  "CredentialProviderViewController.swift",
+];
 
 /**
  * What the plugin works out for one app.

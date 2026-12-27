@@ -13,13 +13,21 @@ data class OrgPasskeyResult(
   val rpId: String,
 )
 
+/** What a passkey ceremony asks Jive's server and the organization's own. */
+internal interface PasskeyServer {
+  fun requestOrganizationAccessToken(serverUrl: String, sessionToken: String, organization: String): String
+  fun createPasskey(orgConvexUrl: String, accessToken: String, rpId: String, origin: String, challenge: String): OrgPasskeyResult
+  /** The 64-byte raw signature (`r || s`). */
+  fun signPasskeyAssertion(orgConvexUrl: String, accessToken: String, rpId: String, credentialId: String, signedBytes: ByteArray): ByteArray
+}
+
 /**
- * Minimal Convex HTTP API (`/api/action` and `/api/query`) client speaking `convex_encoded_json`
+ * Minimal Convex HTTP API (`/api/action`) client speaking `convex_encoded_json`
  * and `$bytes` wrappers for `@jive-sh/server` and organization Convex servers.
  */
-internal class JiveConvexClient(private val timeoutMs: Int = 15_000) {
+internal class JiveConvexClient(private val timeoutMs: Int = 15_000) : PasskeyServer {
 
-  fun requestOrganizationAccessToken(
+  override fun requestOrganizationAccessToken(
     serverUrl: String,
     sessionToken: String,
     organization: String,
@@ -39,16 +47,14 @@ internal class JiveConvexClient(private val timeoutMs: Int = 15_000) {
     return token
   }
 
-  fun createPasskey(
+  override fun createPasskey(
     orgConvexUrl: String,
     accessToken: String,
     rpId: String,
-    origin: String? = null,
-    challenge: String? = null,
+    origin: String,
+    challenge: String,
   ): OrgPasskeyResult {
-    val args = JSONObject().put("rpId", rpId)
-    if (origin != null) args.put("origin", origin)
-    if (challenge != null) args.put("challenge", challenge)
+    val args = JSONObject().put("rpId", rpId).put("origin", origin).put("challenge", challenge)
     val value = invoke(
       baseUrl = orgConvexUrl,
       endpoint = "api/action",
@@ -59,23 +65,7 @@ internal class JiveConvexClient(private val timeoutMs: Int = 15_000) {
     return parsePasskeyRecord(value)
   }
 
-  fun lookupPasskey(
-    orgConvexUrl: String,
-    accessToken: String,
-    rpId: String,
-  ): OrgPasskeyResult? {
-    val value = invoke(
-      baseUrl = orgConvexUrl,
-      endpoint = "api/query",
-      path = "keys:lookupPasskey",
-      args = JSONObject().put("rpId", rpId),
-      bearerToken = accessToken,
-    )
-    if (value == null || value === JSONObject.NULL) return null
-    return parsePasskeyRecord(value)
-  }
-
-  fun signPasskeyAssertion(
+  override fun signPasskeyAssertion(
     orgConvexUrl: String,
     accessToken: String,
     rpId: String,

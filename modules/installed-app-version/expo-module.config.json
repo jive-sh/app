@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["JiveInstalledAppVersionModule"]
+  },
+  "android": {
+    "modules": ["sh.jive.installedappversion.JiveInstalledAppVersionModule"]
+  }
+}

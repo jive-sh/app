@@ -26,7 +26,7 @@ struct JiveOrgPasskeyResult {
   let rpId: String
 }
 
-/// Minimal Convex HTTP API (`/api/action` and `/api/query`) client using `convex_encoded_json` and `$bytes`.
+/// Minimal Convex HTTP API (`/api/action`) client using `convex_encoded_json` and `$bytes`.
 final class JiveConvexClient {
   private let session: URLSession
 
@@ -67,21 +67,6 @@ final class JiveConvexClient {
       args: args,
       bearerToken: accessToken
     )
-    return try parsePasskeyRecord(value)
-  }
-
-  /// Calls `keys:lookupPasskey` on the organization's Convex server.
-  func lookupPasskey(orgConvexUrl: String, accessToken: String, rpId: String) async throws -> JiveOrgPasskeyResult? {
-    let value = try await invoke(
-      baseUrl: orgConvexUrl,
-      endpoint: "api/query",
-      path: "keys:lookupPasskey",
-      args: ["rpId": rpId],
-      bearerToken: accessToken
-    )
-    if value is NSNull {
-      return nil
-    }
     return try parsePasskeyRecord(value)
   }
 

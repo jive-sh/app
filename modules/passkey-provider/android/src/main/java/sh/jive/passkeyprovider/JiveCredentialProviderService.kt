@@ -17,12 +17,12 @@ import androidx.credentials.provider.BeginCreatePublicKeyCredentialRequest
 import androidx.credentials.provider.BeginGetCredentialRequest
 import androidx.credentials.provider.BeginGetCredentialResponse
 import androidx.credentials.provider.BeginGetPublicKeyCredentialOption
+import androidx.credentials.provider.CallingAppInfo
 import androidx.credentials.provider.CreateEntry
 import androidx.credentials.provider.CredentialEntry
 import androidx.credentials.provider.CredentialProviderService
 import androidx.credentials.provider.ProviderClearCredentialStateRequest
 import androidx.credentials.provider.PublicKeyCredentialEntry
-import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -45,7 +45,7 @@ class JiveCredentialProviderService : CredentialProviderService() {
 
     try {
       val store = JivePasskeyStore(applicationContext)
-      if (store.readSessionToken() == null || store.readServerUrl() == null) {
+      if (store.readSessionToken() == null || store.readServerUrl() == null || isRefused(request.callingAppInfo)) {
         callback.onResult(BeginCreateCredentialResponse(emptyList()))
         return
       }
@@ -76,65 +76,35 @@ class JiveCredentialProviderService : CredentialProviderService() {
   ) {
     try {
       val store = JivePasskeyStore(applicationContext)
-      if (store.readSessionToken() == null || store.readServerUrl() == null) {
+      if (store.readSessionToken() == null || store.readServerUrl() == null || isRefused(request.callingAppInfo)) {
         callback.onResult(BeginGetCredentialResponse())
         return
       }
 
-      val orgsByName = store.readOrganizations().associateBy { it.name }
+      val ownedOrganizations = store.readOrganizations()
       val cachedPasskeys = store.readPasskeys()
+      val caller = request.callingAppInfo?.let { identifyCaller(it) }
       val entries = mutableListOf<CredentialEntry>()
 
       for (option in request.beginGetCredentialOptions) {
         if (option !is BeginGetPublicKeyCredentialOption) continue
-
-        val reqJson = runCatching { JSONObject(option.requestJson) }.getOrNull()
-        val rpId = reqJson?.optString("rpId", "")?.trim()?.lowercase().orEmpty()
-        val allowedIds = parseAllowedCredentialIds(reqJson)
-
-        val matched = cachedPasskeys.filter { passkey ->
-          if (rpId.isNotEmpty() && passkey.rpId.lowercase() != rpId) return@filter false
-          if (allowedIds.isNotEmpty() && passkey.credentialId !in allowedIds) return@filter false
-          orgsByName.containsKey(passkey.organization)
-        }
-
-        if (matched.isNotEmpty()) {
-          for (passkey in matched) {
-            val pendingIntent = buildPendingIntent(
-              mode = JivePasskeyActivity.MODE_GET,
-              organization = passkey.organization,
-              credentialId = passkey.credentialId,
+        val signInRequest = readSignInRequest(option.requestJson, caller) ?: continue
+        for (passkey in passkeysFor(signInRequest, cachedPasskeys, ownedOrganizations)) {
+          val pendingIntent = buildPendingIntent(
+            mode = JivePasskeyActivity.MODE_GET,
+            organization = passkey.organization,
+            credentialId = passkey.credentialId,
+          )
+          entries.add(
+            PublicKeyCredentialEntry.Builder(
+              context = applicationContext,
+              username = passkey.displayName,
+              pendingIntent = pendingIntent,
+              beginGetPublicKeyCredentialOption = option,
             )
-            entries.add(
-              PublicKeyCredentialEntry.Builder(
-                context = applicationContext,
-                username = passkey.displayName,
-                pendingIntent = pendingIntent,
-                beginGetPublicKeyCredentialOption = option,
-              )
-                .setDisplayName(passkey.rpId)
-                .build(),
-            )
-          }
-        } else if (rpId.isNotEmpty()) {
-          // Offer synced organizations so tapping checks `keys:lookupPasskey` live on the org server.
-          for (org in orgsByName.values) {
-            val pendingIntent = buildPendingIntent(
-              mode = JivePasskeyActivity.MODE_GET,
-              organization = org.name,
-              credentialId = null,
-            )
-            entries.add(
-              PublicKeyCredentialEntry.Builder(
-                context = applicationContext,
-                username = org.displayName,
-                pendingIntent = pendingIntent,
-                beginGetPublicKeyCredentialOption = option,
-              )
-                .setDisplayName(rpId)
-                .build(),
-            )
-          }
+              .setDisplayName(passkey.rpId)
+              .build(),
+          )
         }
       }
 
@@ -152,15 +122,8 @@ class JiveCredentialProviderService : CredentialProviderService() {
     callback.onResult(null)
   }
 
-  private fun parseAllowedCredentialIds(reqJson: JSONObject?): Set<String> {
-    val array = reqJson?.optJSONArray("allowCredentials") ?: return emptySet()
-    val ids = mutableSetOf<String>()
-    for (i in 0 until array.length()) {
-      val id = array.optJSONObject(i)?.optString("id", "")?.trim().orEmpty()
-      if (id.isNotEmpty()) ids.add(id)
-    }
-    return ids
-  }
+  /** Whether the Activity would refuse this caller. Android leaves the caller out here when the caller asks it to. */
+  private fun isRefused(callingAppInfo: CallingAppInfo?): Boolean = callingAppInfo != null && identifyCaller(callingAppInfo) == null
 
   private fun buildPendingIntent(
     mode: String,

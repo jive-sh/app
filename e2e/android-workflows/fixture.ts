@@ -196,7 +196,14 @@ interface SocketState {
   maybeToken: Option.Option<string>;
 }
 
-export function startFixture() {
+/** What another test plays beside the workflows: pages of a website, and functions that answer what they are called with. */
+interface Played {
+  readonly pages: ReadonlyMap<string, (request: Request) => Promise<Response>>;
+  readonly functions: ReadonlyMap<string, (args: unknown) => Promise<unknown>>;
+}
+const NOTHING_MORE: Played = { pages: new Map(), functions: new Map() };
+
+export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
   let maybeRunningUpdate = Option.none<string>();
   let graphReads = 0;
   let activityReads = 0;
@@ -271,6 +278,13 @@ export function startFixture() {
     }
   }
 
+  const answerPosted = async (call: Call): Promise<Result> => {
+    const maybePlayed = Option.fromUndefinedOr(functions.get(pathOf(call)));
+    if (Option.isNone(maybePlayed)) return resolve(call, "HTTP");
+    console.log("HTTP", pathOf(call));
+    return { status: "success", value: await maybePlayed.value(Option.getOrElse(Arr.head(call.args), () => ({}))) };
+  };
+
   const server = Bun.serve<SocketState>({
     hostname: "127.0.0.1",
     port: 8765,
@@ -302,6 +316,8 @@ export function startFixture() {
         return Response.json({ status: "recorded" });
       }
       if (url.pathname === "/install-links.json") return Response.json({ android: ABSENT });
+      const maybePage = Option.fromUndefinedOr(pages.get(url.pathname));
+      if (Option.isSome(maybePage)) return await maybePage.value(request);
       if (request.method !== "POST") return notFound();
       const maybeCall = getPosted(await request.json());
       if (Option.isSome(maybeSessionCheck) && Option.exists(maybeCall, (call) => pathOf(call) === "accounts:me")) {
@@ -315,7 +331,8 @@ export function startFixture() {
         server.timeout(request, 120);
         await released.promise;
       }
-      return Option.match(maybeCall, { onNone: notFound, onSome: (call) => Response.json({ ...resolve(call, "HTTP"), logLines: [] }) });
+      if (Option.isNone(maybeCall)) return notFound();
+      return Response.json({ ...(await answerPosted(maybeCall.value)), logLines: [] });
     },
     websocket: {
       open(socket) {
@@ -380,6 +397,10 @@ export function startFixture() {
   }
   return {
     server,
+    /** What a function answers from now on, to live reads too. */
+    answer: (path: string, value: unknown) => {
+      answers.set(path, value);
+    },
     updateId: () => update.id,
     configure,
     holdSessionCheck,

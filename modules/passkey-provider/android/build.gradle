@@ -4,15 +4,35 @@ apply plugin: 'expo-module-gradle-plugin'
 group = 'sh.jive.passkeyprovider'
 version = '1.0.0'
 
+// Maven Central refuses GitHub's runners Robolectric's large files ("Too Many Requests"). This is Google's mirror of it.
+def mavenCentralMirror = 'https://maven-central.storage-download.googleapis.com/maven2'
+
+repositories {
+  exclusiveContent {
+    forRepository { maven { url = uri(mavenCentralMirror) } }
+    filter { includeGroup 'org.robolectric' }
+  }
+}
+
 android {
   namespace "sh.jive.passkeyprovider"
   defaultConfig {
     versionCode 1
     versionName "1.0.0"
   }
+  testOptions {
+    unitTests.includeAndroidResources = true
+    // Robolectric fetches the Android it runs the tests on by itself.
+    unitTests.all {
+      systemProperty 'robolectric.dependency.repo.id', 'maven-central-mirror'
+      systemProperty 'robolectric.dependency.repo.url', mavenCentralMirror
+    }
+  }
 }
 
 dependencies {
   implementation "androidx.credentials:credentials:1.3.0"
   implementation "androidx.security:security-crypto:1.1.0-alpha06"
+  testImplementation "junit:junit:4.13.2"
+  testImplementation "org.robolectric:robolectric:4.18.1"
 }
