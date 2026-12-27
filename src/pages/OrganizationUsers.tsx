@@ -1,12 +1,25 @@
 import { Option } from "effect";
 import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
+import { dataOf } from "../liveQueries";
+import {
+  defaultTeamsForNewUser,
+  derivedServerRole,
+  isLastAdminError,
+  removeMemberTeams,
+  setMemberTeams,
+  teamsForAccount,
+  toggleTeamSelection,
+  useOrganizationTeams,
+  type OrganizationTeamSummary,
+} from "../organizationTeamsData";
 import { addUser, removeUser, setUserRole, useOrganizationUsers, type OrganizationUser, type Role } from "../organizationUsersData";
 import { failureOf, getProblemLabel } from "../problem";
+import type { Organization } from "../session";
 import { ErrorText, PageButton, Text, TextField } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
-import { Field, Row, RowAction, RowActions, RowName, RowTop, Segmented, Tag } from "../theme/rows";
-import { Spinner, YStack } from "../theme/tamagui";
+import { CheckboxRow, Dim, Field, Row, RowAction, RowActions, RowName, RowTop, Segmented, Tag } from "../theme/rows";
+import { Spinner, XStack, YStack } from "../theme/tamagui";
 import type { OrganizationTabProps } from "./organizationTabs";
 
 const ROLES: ReadonlyArray<{ readonly option: Role; readonly label: string }> = [
@@ -16,13 +29,16 @@ const ROLES: ReadonlyArray<{ readonly option: Role; readonly label: string }> = 
 const labelOf = (role: Role): string => (role === "owner" ? "Owner" : "Member");
 const otherOf = (role: Role): Role => (role === "owner" ? "member" : "owner");
 
-/** Users: who is in the organization and as what. Only an owner sees a role's change, Remove and Add. */
-export function OrganizationUsers({ organization: { name }, onLeft }: OrganizationTabProps) {
+/** Users: who is in the organization and which teams (or role) they belong to. */
+export function OrganizationUsers({ organization, onLeft }: OrganizationTabProps) {
+  const { name } = organization;
   const query = useOrganizationUsers(name);
+  const teamsQuery = useOrganizationTeams(organization);
   const [maybeProblem, setProblem] = useState(Option.none<{ readonly username: string; readonly label: string }>());
   const [maybeWorking, setWorking] = useState(Option.none<string>());
   const [maybeRemoving, setRemoving] = useState(Option.none<string>());
-  useHoldRestart(Option.isSome(maybeWorking) || Option.isSome(maybeRemoving));
+  const [maybeEditing, setEditing] = useState(Option.none<{ readonly username: string; readonly teams: ReadonlyArray<string> }>());
+  useHoldRestart(Option.isSome(maybeWorking) || Option.isSome(maybeRemoving) || Option.isSome(maybeEditing));
 
   if (query._tag === "Loading")
     return (
@@ -39,6 +55,7 @@ export function OrganizationUsers({ organization: { name }, onLeft }: Organizati
       </Row>
     );
   const users = query.data;
+  const maybeTeamsData = Option.filter(dataOf(teamsQuery), ({ teams }) => teams.length > 0);
   const change = async ({ username }: OrganizationUser, action: () => Promise<void>, leaves: boolean) => {
     setWorking(Option.some(username));
     setProblem(Option.none());
@@ -53,12 +70,42 @@ export function OrganizationUsers({ organization: { name }, onLeft }: Organizati
     }
   };
   const isOwner = users.role === "owner";
+  const canManageTeams = Option.exists(maybeTeamsData, ({ canManage }) => canManage);
   const ownerCount = users.users.filter(({ role }) => role === "owner").length;
-  /** What an owner can do with a user. An organization keeps its last owner. */
-  const actionsOf = (user: OrganizationUser) => {
+  const canEditUserTeams = (user: OrganizationUser) => canManageTeams && Option.isSome(user.maybeAccountId);
+  const canRemoveUser = (user: OrganizationUser) => isOwner && !(user.role === "owner" && ownerCount === 1);
+
+  const saveTeams = async (user: OrganizationUser, nextTeams: ReadonlyArray<string>) => {
+    if (Option.isNone(user.maybeAccountId)) return;
+    const account = user.maybeAccountId.value;
+    await change(
+      user,
+      async () => {
+        await setMemberTeams({ organization, account, teams: nextTeams });
+        const nextRole = derivedServerRole(nextTeams);
+        if (isOwner && nextRole !== user.role) {
+          await setUserRole({ name, username: user.username, role: nextRole });
+        }
+        setEditing(Option.none());
+      },
+      false,
+    );
+  };
+
+  const removeOrgUser = async (user: OrganizationUser) => {
+    if (Option.isSome(maybeTeamsData) && Option.isSome(user.maybeAccountId)) {
+      try {
+        await removeMemberTeams({ organization, account: user.maybeAccountId.value });
+      } catch (cause) {
+        if (isLastAdminError(cause)) throw cause;
+      }
+    }
+    await removeUser({ name, username: user.username });
+  };
+
+  /** What the signed-in account can do with a user. An organization keeps its last owner / admin. */
+  const actionsOf = (user: OrganizationUser, maybeUserTeams: Option.Option<ReadonlyArray<string>>) => {
     const { username, role, you } = user;
-    const other = otherOf(role);
-    if (!isOwner || (role === "owner" && ownerCount === 1)) return <></>;
     if (Option.contains(maybeWorking, username)) return <Spinner color="color" self="flex-start" />;
     if (Option.contains(maybeRemoving, username))
       return (
@@ -66,7 +113,7 @@ export function OrganizationUsers({ organization: { name }, onLeft }: Organizati
           <RowAction
             aria-label={`Remove ${username} for good`}
             onPress={() => {
-              change(user, () => removeUser({ name, username }), you);
+              change(user, () => removeOrgUser(user), you);
             }}
           >
             Remove
@@ -74,6 +121,74 @@ export function OrganizationUsers({ organization: { name }, onLeft }: Organizati
           <RowAction onPress={() => setRemoving(Option.none())}>Cancel</RowAction>
         </RowActions>
       );
+    const maybeEditingUser = Option.filter(maybeEditing, (entry) => entry.username === username);
+    if (Option.isSome(maybeTeamsData) && Option.isSome(maybeEditingUser)) {
+      const editing = maybeEditingUser.value;
+      return (
+        <>
+          <YStack role="group" aria-label={`Teams for ${username}`} borderTopWidth={1} borderColor="line-color">
+            {maybeTeamsData.value.teams.map((team) => (
+              <CheckboxRow
+                key={team.name}
+                name={team.name}
+                checked={editing.teams.includes(team.name)}
+                onPress={() => setEditing(Option.some({ username, teams: toggleTeamSelection(editing.teams, team.name) }))}
+              />
+            ))}
+          </YStack>
+          <RowActions>
+            <RowAction
+              aria-label={`Save teams for ${username}`}
+              onPress={() => {
+                saveTeams(user, editing.teams);
+              }}
+            >
+              Save
+            </RowAction>
+            <RowAction
+              onPress={() => {
+                setEditing(Option.none());
+                setProblem(Option.none());
+              }}
+            >
+              Cancel
+            </RowAction>
+          </RowActions>
+        </>
+      );
+    }
+    if (Option.isSome(maybeTeamsData)) {
+      if (!canEditUserTeams(user) && !canRemoveUser(user)) return <></>;
+      return (
+        <RowActions>
+          {canEditUserTeams(user) && (
+            <RowAction
+              aria-label={`Edit teams for ${username}`}
+              onPress={() => {
+                setRemoving(Option.none());
+                setProblem(Option.none());
+                setEditing(Option.some({ username, teams: Option.getOrElse(maybeUserTeams, () => []) }));
+              }}
+            >
+              Edit teams
+            </RowAction>
+          )}
+          {canRemoveUser(user) && (
+            <RowAction
+              aria-label={`Remove ${username}`}
+              onPress={() => {
+                setEditing(Option.none());
+                setRemoving(Option.some(username));
+              }}
+            >
+              Remove
+            </RowAction>
+          )}
+        </RowActions>
+      );
+    }
+    const other = otherOf(role);
+    if (!isOwner || (role === "owner" && ownerCount === 1)) return <></>;
     return (
       <RowActions>
         <RowAction
@@ -88,43 +203,76 @@ export function OrganizationUsers({ organization: { name }, onLeft }: Organizati
       </RowActions>
     );
   };
+
   return (
     <>
-      {users.users.map((user) => (
-        <Row key={user.username} role="group" aria-label={`User ${user.username}`}>
-          <RowTop>
-            <RowName>{user.username}</RowName>
-            {user.you && <Tag>You</Tag>}
-            <YStack grow={1} />
-            <Text fontSize={14}>{labelOf(user.role)}</Text>
-          </RowTop>
-          <RowProblem
-            maybeProblem={Option.map(
-              Option.filter(maybeProblem, ({ username }) => username === user.username),
-              ({ label }) => label,
-            )}
-          />
-          {actionsOf(user)}
-        </Row>
-      ))}
-      {isOwner && <AddUser name={name} />}
+      {users.users.map((user) => {
+        const maybeUserTeams = Option.map(maybeTeamsData, ({ memberships }) => teamsForAccount(memberships, user.maybeAccountId, user.role));
+        return (
+          <Row key={user.username} role="group" aria-label={`User ${user.username}`}>
+            <RowTop>
+              <RowName>{user.username}</RowName>
+              {user.you && <Tag>You</Tag>}
+              <YStack grow={1} />
+              {Option.match(maybeUserTeams, {
+                onNone: () => <Text fontSize={14}>{labelOf(user.role)}</Text>,
+                onSome: (userTeams) =>
+                  userTeams.length > 0 ? (
+                    <XStack flexWrap="wrap" gap="1-5" justify="flex-end">
+                      {userTeams.map((team) => (
+                        <Tag key={team}>{team}</Tag>
+                      ))}
+                    </XStack>
+                  ) : (
+                    <Dim>No teams</Dim>
+                  ),
+              })}
+            </RowTop>
+            <RowProblem
+              maybeProblem={Option.map(
+                Option.filter(maybeProblem, ({ username }) => username === user.username),
+                ({ label }) => label,
+              )}
+            />
+            {actionsOf(user, maybeUserTeams)}
+          </Row>
+        );
+      })}
+      {isOwner && <AddUser organization={organization} maybeTeams={Option.map(maybeTeamsData, ({ teams }) => teams)} />}
     </>
   );
 }
 
-function AddUser({ name }: { readonly name: string }) {
+function AddUser({
+  organization,
+  maybeTeams,
+}: {
+  readonly organization: Organization;
+  readonly maybeTeams: Option.Option<ReadonlyArray<OrganizationTeamSummary>>;
+}) {
   const [username, setUsername] = useState("");
   const [role, setRole] = useState<Role>("member");
+  const [maybeSelectedTeams, setSelectedTeams] = useState(Option.none<ReadonlyArray<string>>());
   const [adding, setAdding] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
   useHoldRestart(adding || username !== "");
+
+  const chosenTeams: ReadonlyArray<string> = Option.match(maybeTeams, {
+    onNone: (): ReadonlyArray<string> => [],
+    onSome: (teams) => Option.getOrElse(maybeSelectedTeams, () => defaultTeamsForNewUser(teams)),
+  });
 
   const submit = async () => {
     setAdding(true);
     setProblem(Option.none());
     try {
-      await addUser({ name, username: username.trim(), role });
+      const assignedRole = Option.isSome(maybeTeams) ? derivedServerRole(chosenTeams) : role;
+      const maybeAdded = await addUser({ name: organization.name, username: username.trim(), role: assignedRole });
+      if (Option.isSome(maybeTeams) && Option.isSome(maybeAdded)) {
+        await setMemberTeams({ organization, account: maybeAdded.value.accountId, teams: chosenTeams });
+      }
       setUsername("");
+      setSelectedTeams(Option.none());
     } catch (cause) {
       setProblem(getProblemLabel(cause));
     }
@@ -136,9 +284,28 @@ function AddUser({ name }: { readonly name: string }) {
       <Field name="Username">
         <TextField aria-label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" maxLength={80} />
       </Field>
-      <Field name="Role">
-        <Segmented name="Role" options={ROLES} chosen={role} onChoose={setRole} />
-      </Field>
+      {Option.match(maybeTeams, {
+        onNone: () => (
+          <Field name="Role">
+            <Segmented name="Role" options={ROLES} chosen={role} onChoose={setRole} />
+          </Field>
+        ),
+        onSome: (teams) => (
+          <Field name="Teams">
+            <YStack role="group" aria-label="Teams" borderTopWidth={1} borderColor="line-color">
+              {teams.map((team) => (
+                <CheckboxRow
+                  key={team.name}
+                  name={team.name}
+                  checked={chosenTeams.includes(team.name)}
+                  disabled={adding}
+                  onPress={() => setSelectedTeams(Option.some(toggleTeamSelection(chosenTeams, team.name)))}
+                />
+              ))}
+            </YStack>
+          </Field>
+        ),
+      })}
       <YStack mx="4" my="4" items="stretch">
         {adding ? (
           <Spinner color="color" />
