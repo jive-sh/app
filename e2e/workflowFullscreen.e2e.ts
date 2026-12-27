@@ -218,9 +218,10 @@ test.each([
             await comments.getByRole("button", { name: "Close comments" }).click();
 
             const wire = flow.locator(".wires > path").first();
-            await panTo(wire);
+            // A straight SVG segment has a zero-width or zero-height box. Its stroke still takes a click.
+            await panTo(wire, "attached");
             const point = await wire.evaluate((path) => {
-              if (!(path instanceof SVGPathElement)) throw new Error("The wire is no path");
+              if (!(path instanceof SVGPathElement) || path.getTotalLength() === 0) throw new Error("The wire has no length");
               return window.inPage.along(path, 0.5);
             });
             await page.mouse.click(point.x, point.y);

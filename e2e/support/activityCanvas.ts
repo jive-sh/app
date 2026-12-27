@@ -33,8 +33,8 @@ async function panBy({ target, dx, dy, frame }: Movement) {
   }
 }
 
-export async function panTo(target: Locator) {
-  await target.waitFor();
+export async function panTo(target: Locator, state: "visible" | "attached" = "visible") {
+  await target.waitFor({ state });
   /** Empty when the target was replaced. */
   const measure = () =>
     target.evaluate((element) => {
