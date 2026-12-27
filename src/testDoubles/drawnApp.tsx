@@ -152,10 +152,10 @@ await mock.module("../../modules/installed-app-version", () => ({
  * and the browser's package, saying so when it opened in a task of its own, when one was.
  */
 await mock.module("expo-web-browser", () => ({
-  getCustomTabsSupportingBrowsersAsync: async () => {
-    const packages = firefox.opensTabs ? ["com.android.chrome", FIREFOX] : ["com.android.chrome"];
-    return { browserPackages: packages, servicePackages: packages };
-  },
+  getCustomTabsSupportingBrowsersAsync: async () => ({
+    browserPackages: ["com.android.chrome"],
+    servicePackages: firefox.opensTabs ? ["com.android.chrome", FIREFOX] : ["com.android.chrome"],
+  }),
   openBrowserAsync: async (url: string, ...options: ReadonlyArray<{ readonly browserPackage: string; readonly createTask: boolean }>) => {
     if (!links.canOpen) throw new Error("Nothing opens " + url);
     const browser = Option.match(Option.fromUndefinedOr(options[0]), {

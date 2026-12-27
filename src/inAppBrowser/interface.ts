@@ -16,7 +16,7 @@ export type OutsidePageBrowser = Data.TaggedEnum<{
   FirefoxMissing: {};
   /** `version` is Firefox's own, as Android reports it, such as "142.0". */
   FirefoxTooOld: { readonly version: string; readonly minimumMajorVersion: number };
-  /** New enough, but Android lists no Firefox that opens Custom Tabs, as when Firefox is turned off in the phone's settings. */
+  /** New enough, but Android lists no Firefox Custom Tabs service, as when Firefox is turned off in the phone's settings. */
   FirefoxTurnedOff: {};
   /** The phone couldn't say, as on a build without `modules/installed-app-version`: not a claim that Firefox is missing. */
   FirefoxUnchecked: {};

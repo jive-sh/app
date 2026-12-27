@@ -37,7 +37,8 @@ const phoneWith = ({ maybeVersion, browserPackages, servicePackages, failing, ta
     minimumMajorVersion: 143,
     async getCustomTabsSupportingBrowsersAsync() {
       if (tabsFailing) throw new Error("No activity to resolve with");
-      return { browserPackages, servicePackages };
+      const result = { browserPackages, servicePackages };
+      return result;
     },
     async openBrowserAsync(url, { browserPackage, createTask }) {
       opened.push({ url, browserPackage, createTask });
@@ -86,9 +87,9 @@ describe("Android's browser for outside pages", () => {
       browser: OutsidePageBrowser.FirefoxTurnedOff(),
     },
     {
-      name: "Firefox 143 that no Custom Tab resolves to",
-      given: { ...PHONE, maybeVersion: Option.some("143.0.1"), browserPackages: [CHROME] },
-      browser: OutsidePageBrowser.FirefoxTurnedOff(),
+      name: "Firefox 143 when another browser is the default",
+      given: { ...PHONE, maybeVersion: Option.some("143.0.1"), browserPackages: [CHROME], servicePackages: [CHROME, FIREFOX_PACKAGE] },
+      browser: OutsidePageBrowser.Ready(),
     },
   ])("is $browser._tag with $name", async ({ given, browser }) => {
     const { opened, browser: firefox } = phoneWith(given);
@@ -104,7 +105,7 @@ describe("Android's browser for outside pages", () => {
       getInstalledAppVersion: async () => Option.flatten(Option.fromUndefinedOr(versions.shift())),
       parseMajorVersion: () => Option.some(143),
       minimumMajorVersion: 143,
-      getCustomTabsSupportingBrowsersAsync: async () => ({ browserPackages: [FIREFOX_PACKAGE], servicePackages: [FIREFOX_PACKAGE] }),
+      getCustomTabsSupportingBrowsersAsync: async () => ({ servicePackages: [FIREFOX_PACKAGE] }),
       async openBrowserAsync(url) {
         opened.push(url);
       },
@@ -119,7 +120,7 @@ describe("Android's browser for outside pages", () => {
       getInstalledAppVersion: async () => Option.some("143.0.1"),
       parseMajorVersion: () => Option.some(143),
       minimumMajorVersion: 143,
-      getCustomTabsSupportingBrowsersAsync: async () => ({ browserPackages: [FIREFOX_PACKAGE], servicePackages: [FIREFOX_PACKAGE] }),
+      getCustomTabsSupportingBrowsersAsync: async () => ({ servicePackages: [FIREFOX_PACKAGE] }),
       openBrowserAsync: async () => {
         throw new Error("No matching browser activity found");
       },

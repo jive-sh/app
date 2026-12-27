@@ -7,7 +7,6 @@ export interface FirefoxPhone {
   readonly parseMajorVersion: (versionName: string) => Option.Option<number>;
   readonly minimumMajorVersion: number;
   readonly getCustomTabsSupportingBrowsersAsync: () => Promise<{
-    readonly browserPackages: ReadonlyArray<string>;
     readonly servicePackages: ReadonlyArray<string>;
   }>;
   readonly openBrowserAsync: (url: string, options: { readonly browserPackage: string; readonly createTask: boolean }) => Promise<unknown>;
@@ -22,11 +21,10 @@ export function createFirefoxBrowser(phone: FirefoxPhone): InAppBrowser {
     const { minimumMajorVersion } = phone;
     if (!Option.exists(phone.parseMajorVersion(version), (major) => major >= minimumMajorVersion))
       return OutsidePageBrowser.FirefoxTooOld({ version, minimumMajorVersion });
-    // expo-web-browser counts a browser as fully supporting Custom Tabs only when it is on both lists.
-    const { browserPackages, servicePackages } = await phone.getCustomTabsSupportingBrowsersAsync();
-    return browserPackages.includes(FIREFOX_PACKAGE) && servicePackages.includes(FIREFOX_PACKAGE)
-      ? OutsidePageBrowser.Ready()
-      : OutsidePageBrowser.FirefoxTurnedOff();
+    // `browserPackages` omits non-default browsers on Android because expo-web-browser queries without MATCH_ALL;
+    // `servicePackages` queries ACTION_CUSTOM_TABS_CONNECTION directly, so it lists Firefox whenever it is enabled.
+    const { servicePackages } = await phone.getCustomTabsSupportingBrowsersAsync();
+    return servicePackages.includes(FIREFOX_PACKAGE) ? OutsidePageBrowser.Ready() : OutsidePageBrowser.FirefoxTurnedOff();
   };
   const getBrowser = () => checkFirefox().catch(() => OutsidePageBrowser.FirefoxUnchecked());
   return {
