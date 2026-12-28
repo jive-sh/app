@@ -1002,3 +1002,71 @@ describe("a connector's passkey", () => {
     await app.close();
   });
 });
+
+describe("a connector's organization SSH key", () => {
+  const SSH_URL = "https://github.com/settings/ssh/new";
+  const SSH_PUBLIC_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILpL02tMiElRZxoVJGXM0cuw/iZybuLHh2fTo6k5a8Gf jive.sh";
+  const SSH_STEP = {
+    _tag: "OrganizationSshKey",
+    step: "sshKey",
+    keyTitle: "Jive - studio",
+    instructions:
+      'Add studio\'s SSH public key to your GitHub account twice — once as an Authentication Key and once as a Signing Key — using the title "Jive - studio" for both.',
+    url: SSH_URL,
+    sshPublicKey: SSH_PUBLIC_KEY,
+  };
+  const withSshSetup = (more: object, groupsToo: object = {}) =>
+    listed([{ ...GITHUB, connections: [account("github:one", "octocat", { ...more })] }], groupsToo);
+
+  test("shows title, public key, copy actions, SSH settings link, refusal error, and verifies completion", async () => {
+    withSshSetup({ status: { _tag: "SetupIncomplete", missing: ["sshKey"] }, setup: [SSH_STEP] });
+    servers.reply("connectors:completeSetupStep", async () => ({
+      status: "refused",
+      reason: "GitHub account octocat has studio's SSH key as an Authentication Key, but is missing it as a Signing Key.",
+    }));
+    const app = await openConnectors();
+    await app.press("Open GitHub octocat, Setup incomplete");
+    expect(app.texts()).toContain("Add organization SSH key");
+    expect(app.texts()).toContain("Jive - studio");
+    expect(app.texts()).toContain(SSH_PUBLIC_KEY);
+    expect(app.pressable()).toContain("Open GitHub SSH settings");
+    expect(app.pressable()).toContain("Verify SSH keys");
+
+    await app.press("Copy title");
+    await app.press("Copy public key");
+    expect(opened).toContain("copied Jive - studio");
+    expect(opened).toContain(`copied ${SSH_PUBLIC_KEY}`);
+
+    await app.press("Open GitHub SSH settings");
+    expect(opened).toContain(SSH_URL);
+
+    await app.press("Verify SSH keys");
+    expect(app.texts().some((text) => text.includes("missing it as a Signing Key"))).toBe(true);
+
+    servers.reply("connectors:completeSetupStep", async () => ({ status: "completed" }));
+    await app.press("Verify SSH keys");
+    expect(app.texts()).toContain("✓ SSH key verified");
+    expect(servers.callsOf("connectors:completeSetupStep")).toEqual([
+      { connectionId: "github:one", step: "sshKey" },
+      { connectionId: "github:one", step: "sshKey" },
+    ]);
+    await app.close();
+  });
+
+  test("shows member-pending state for non-owners and disables verification when SSH key is uninitialized", async () => {
+    withSshSetup({ status: { _tag: "SetupIncomplete", missing: ["sshKey"] }, setup: [SSH_STEP] }, { canConnect: false });
+    const memberApp = await openConnectors();
+    await memberApp.press("Open GitHub octocat, Setup incomplete");
+    expect(memberApp.texts()).toContain("Not configured");
+    expect(memberApp.texts()).toContain("Owners only");
+    expect(memberApp.pressable()).not.toContain("Verify SSH keys");
+    await memberApp.close();
+
+    withSshSetup({ status: { _tag: "SetupIncomplete", missing: ["sshKey"] }, setup: [{ ...SSH_STEP, sshPublicKey: ABSENT }] });
+    const ownerApp = await openConnectors();
+    await ownerApp.press("Open GitHub octocat, Setup incomplete");
+    expect(ownerApp.texts().some((text) => text.includes("isn’t initialized"))).toBe(true);
+    expect(ownerApp.pressable()).not.toContain("Verify SSH keys");
+    await ownerApp.close();
+  });
+});

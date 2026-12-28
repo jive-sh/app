@@ -26,6 +26,7 @@ import { OutsidePageBrowser } from "./inAppBrowser/interface";
 import { ABSENT } from "./testDoubles/absent";
 
 const PENDING: PasskeySetup = {
+  _tag: "OrganizationPasskey",
   completion: SetupCompletion.MarkVerified(),
   rpId: "example.com",
   maybeSetupUrl: Option.some("https://example.com/settings/alice/tfa"),
@@ -96,6 +97,7 @@ describe("an account's setup", () => {
     const { url: _, ...withoutUrl } = step;
     expect(decodeAccountSetup({ ...none, maybeSetup: Option.some([step, { ...withoutUrl, step: "second", completedAt: 1_700_000_000_000 }]) })).toEqual([
       {
+        _tag: "OrganizationPasskey",
         completion: SetupCompletion.CompleteStep({ step: "passkey" }),
         rpId: "www.npmjs.com",
         maybeSetupUrl: Option.some(step.url),
@@ -104,6 +106,7 @@ describe("an account's setup", () => {
         verified: false,
       },
       {
+        _tag: "OrganizationPasskey",
         completion: SetupCompletion.CompleteStep({ step: "second" }),
         rpId: "www.npmjs.com",
         maybeSetupUrl: Option.none(),

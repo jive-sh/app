@@ -1,5 +1,6 @@
 import type { api } from "@jive-sh/server-client";
 import { Array as Arr, Data, Match, Option, pipe, Predicate, Schema } from "effect";
+import { decodeSshKeySetupStep, type SshKeySetup } from "./connectorSshKeySetup";
 import { makeFunctionReference, type FunctionReturnType } from "./convex/functions";
 import { hasData, type LiveRead } from "./convex/liveRead";
 import type { OutsidePageBrowser } from "./inAppBrowser/interface";
@@ -21,6 +22,7 @@ export type SetupCompletion = Data.TaggedEnum<{
 export const SetupCompletion = Data.taggedEnum<SetupCompletion>();
 
 export interface PasskeySetup {
+  readonly _tag: "OrganizationPasskey";
   readonly completion: SetupCompletion;
   readonly rpId: string;
   /** Where the outside system takes the key, as the server sent it. `getPasskeySetupUrl` says whether it may be opened. */
@@ -29,6 +31,9 @@ export interface PasskeySetup {
   readonly signerConfigured: boolean;
   readonly verified: boolean;
 }
+
+/** One setup step of a connected account: either an organization passkey step or an organization SSH key step. */
+export type AccountSetupStep = PasskeySetup | SshKeySetup;
 
 export type PasskeyPlatform = "web" | "android" | "ios" | "macos" | "other";
 
@@ -158,6 +163,7 @@ const readStep = Schema.decodeUnknownOption(SetupStep);
 const readList = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown));
 
 const toSetup = ({ step, rpId, instructions, signerConfigured, maybeUrl, maybeCompletedAt }: typeof SetupStep.Type): PasskeySetup => ({
+  _tag: "OrganizationPasskey",
   completion: SetupCompletion.CompleteStep({ step }),
   rpId,
   maybeSetupUrl: Option.filter(maybeUrl, Predicate.isString),
@@ -166,6 +172,7 @@ const toSetup = ({ step, rpId, instructions, signerConfigured, maybeUrl, maybeCo
   verified: Option.exists(maybeCompletedAt, Predicate.isNumber),
 });
 const toOlderSetup = ({ rpId, maybeSetupUrl, instructions, signerConfigured, verified }: typeof OlderSetup.Type): PasskeySetup => ({
+  _tag: "OrganizationPasskey",
   completion: SetupCompletion.MarkVerified(),
   rpId,
   maybeSetupUrl,
@@ -174,8 +181,10 @@ const toOlderSetup = ({ rpId, maybeSetupUrl, instructions, signerConfigured, ver
   verified,
 });
 
+const decodeKnownStep = (raw: unknown): Option.Option<AccountSetupStep> => Option.orElse(Option.map(readStep(raw), toSetup), () => decodeSshKeySetupStep(raw));
+
 /**
- * The passkey steps of an account, from the server's `setup`, or from an older server's one `passkeySetup`. A kind of
+ * The setup steps of an account, from the server's `setup`, or from an older server's one `passkeySetup`. A kind of
  * step this app doesn't know is left out.
  */
 export const decodeAccountSetup = ({
@@ -184,10 +193,10 @@ export const decodeAccountSetup = ({
 }: {
   readonly maybeSetup: Option.Option<unknown>;
   readonly maybePasskeySetup: Option.Option<unknown>;
-}): ReadonlyArray<PasskeySetup> =>
+}): ReadonlyArray<AccountSetupStep> =>
   Option.match(Option.flatMap(maybeSetup, readList), {
     onNone: () => Option.toArray(Option.map(Option.flatMap(maybePasskeySetup, readOlderSetup), toOlderSetup)),
-    onSome: (steps) => Arr.getSomes(steps.map((step) => readStep(step))).map(toSetup),
+    onSome: (steps) => Arr.getSomes(steps.map(decodeKnownStep)),
   });
 
 const getText = (maybeText: Option.Option<string>) =>

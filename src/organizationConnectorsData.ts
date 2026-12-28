@@ -5,7 +5,15 @@ import { organizationCalls } from "./convex";
 import { makeFunctionReference, type OrNothing } from "./convex/functions";
 import { type AccountStatus, decodeAccountStatus } from "./connectorAccountStatus";
 import { mergePackageIndexReads } from "./connectorKinds";
-import { completePasskeySetupOnClient, decodeAccountSetup, type PasskeySetup, type PasskeyVerifyReply, type SetupCompletion } from "./connectorPasskeySetup";
+import {
+  completePasskeySetupOnClient,
+  completeSetupStepRef,
+  decodeAccountSetup,
+  type AccountSetupStep,
+  type CompleteSetupStepResult,
+  type PasskeyVerifyReply,
+  type SetupCompletion,
+} from "./connectorPasskeySetup";
 import type { ConnectorOffer, RequestedResource } from "./connectorResources";
 import { ConnectorConnectDeclaration, type WaitingForConnector } from "./connectorSignIn";
 import { type LiveRead, useDecodedRead, useLiveQuery, useOrganizationQuery } from "./liveQueries";
@@ -103,8 +111,8 @@ export interface ConnectorAccount {
   /** The resource types this connection's credential was signed in for, which the gate lets its functions act on. */
   readonly enabled: ReadonlyArray<RequestedResource>;
   readonly status: AccountStatus;
-  /** The passkey steps a person does at the connector's own system, done or not. */
-  readonly setup: ReadonlyArray<PasskeySetup>;
+  /** The setup steps a person does at the connector's own system (passkeys, SSH keys), done or not. */
+  readonly setup: ReadonlyArray<AccountSetupStep>;
 }
 export type RepositoryAccount = typeof RepositoryAccount.Type;
 /** `mount` is the name the organization's server mounts the connector's component under, which its sign-in calls name. */
@@ -289,4 +297,14 @@ export async function completePasskeySetup(input: {
 }): Promise<PasskeyVerifyReply> {
   const { organization, ...completed } = input;
   return await completePasskeySetupOnClient(organizationCalls(organization, CONNECTORS_UNAVAILABLE), completed);
+}
+
+/** Has the organization's server verify that the organization's SSH public key was added to this account. */
+export async function completeSshKeySetup(input: {
+  readonly organization: OrganizationServer;
+  readonly connectionId: string;
+  readonly step: string;
+}): Promise<CompleteSetupStepResult> {
+  const { organization, connectionId, step } = input;
+  return await organizationCalls(organization, CONNECTORS_UNAVAILABLE).action(completeSetupStepRef, { connectionId, step });
 }

@@ -32,6 +32,7 @@ import { CommitLink } from "./AddConnector";
 import { ConnectorSignIn } from "./ConnectorConnection";
 import { ChoiceField } from "./ConnectorField";
 import { ConnectorPasskeySetup } from "./ConnectorPasskeySetup";
+import { ConnectorSshKeySetup } from "./ConnectorSshKeySetup";
 import { NpmTrustedPublishing } from "./NpmTrustedPublishing";
 import type { OrganizationTabProps } from "./organizationTabs";
 
@@ -236,16 +237,27 @@ function ConnectorPage({
       {drawSome(maybeAccount, (account) => (
         <>
           <ConnectorAccounts connector={connector} account={account} onChoose={choose} />
-          {account.setup.map((step) => (
-            <ConnectorPasskeySetup
-              key={`${account.connectionId}/${step.rpId}`}
-              organization={organization}
-              connectorName={connector.name}
-              connectionId={account.connectionId}
-              passkeySetup={step}
-              canConnect={catalog.canConnect}
-            />
-          ))}
+          {account.setup.map((step) =>
+            step._tag === "OrganizationPasskey" ? (
+              <ConnectorPasskeySetup
+                key={`${account.connectionId}/${step.rpId}`}
+                organization={organization}
+                connectorName={connector.name}
+                connectionId={account.connectionId}
+                passkeySetup={step}
+                canConnect={catalog.canConnect}
+              />
+            ) : (
+              <ConnectorSshKeySetup
+                key={`${account.connectionId}/${step.step}`}
+                organization={organization}
+                connectorName={connector.name}
+                connectionId={account.connectionId}
+                sshKeySetup={step}
+                canConnect={catalog.canConnect}
+              />
+            ),
+          )}
         </>
       ))}
       <ResourceChoices

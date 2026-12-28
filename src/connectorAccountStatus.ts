@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect";
-import type { PasskeySetup } from "./connectorPasskeySetup";
+import type { AccountSetupStep } from "./connectorPasskeySetup";
 
 const AccountStatus = Schema.Literals(["Connected", "SetupIncomplete", "SignInExpired"]);
 /**
@@ -25,7 +25,7 @@ export const decodeAccountStatus = ({
   setup,
 }: {
   readonly maybeStatus: Option.Option<unknown>;
-  readonly setup: ReadonlyArray<PasskeySetup>;
+  readonly setup: ReadonlyArray<AccountSetupStep>;
 }): AccountStatus =>
   Option.match(Option.flatMap(maybeStatus, readStatus), {
     onNone: () => (setup.some(({ verified }) => !verified) ? "SetupIncomplete" : "Connected"),

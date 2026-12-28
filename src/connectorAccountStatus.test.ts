@@ -4,6 +4,7 @@ import { accountStatusLabel, decodeAccountStatus } from "./connectorAccountStatu
 import { SetupCompletion, type PasskeySetup } from "./connectorPasskeySetup";
 
 const setup = (verified: boolean): PasskeySetup => ({
+  _tag: "OrganizationPasskey",
   completion: SetupCompletion.MarkVerified(),
   rpId: "www.npmjs.com",
   maybeSetupUrl: Option.none(),
