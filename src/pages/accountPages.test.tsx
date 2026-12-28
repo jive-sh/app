@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun
 import { Option } from "effect";
 
 import { ABSENT } from "../testDoubles/absent";
-import { arrival, openApp, opened, resetApp, servers, TOKEN } from "../testDoubles/drawnApp";
+import { arrival, openApp, resetApp, servers, TOKEN } from "../testDoubles/drawnApp";
 import { files, keystore, passkeyPrompts, slowKeys } from "../testDoubles/phone";
 import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
 
@@ -214,19 +214,17 @@ describe("signing in", () => {
 });
 
 describe("Keychain", () => {
-  const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixture Jive - example";
   const passkeys = [
     { passkeyId: "p1", name: "iCloud Keychain", addedAt: NOW - 40 * DAY, lastUsedAt: NOW, usedByThisDevice: true },
     { passkeyId: "p2", addedAt: NOW - 3 * DAY, usedByThisDevice: false },
   ];
 
-  test("shows the key and the passkeys, and each of their changes", async () => {
-    servers.answer("keychain:list", { sshPublicKey: KEY, passkeys });
+  test("shows passkeys and their changes", async () => {
+    servers.answer("keychain:list", { passkeys });
     servers.reply("keychain:renamePasskey", async () => ABSENT);
     const app = await openApp();
     await walk(app, [
-      ["the key and the passkeys", () => app.press("Keychain")],
-      ["copied", () => app.press("Copy")],
+      ["passkeys", () => app.press("Keychain")],
       ["renaming", () => app.press("Rename Passkey")],
       ["a new name", () => app.type("Name for Passkey", "Phone")],
       ["renamed", () => app.press("Save")],
@@ -258,12 +256,11 @@ describe("Keychain", () => {
         },
       ],
     ]);
-    expect(opened).toEqual(["copied " + KEY]);
     expect(servers.callsOf("keychain:renamePasskey")).toEqual([{ sessionToken: TOKEN, passkeyId: "p2", name: "Phone" }]);
   });
 
   test("offers no Remove for the only passkey, and says when it can't be read", async () => {
-    servers.answer("keychain:list", { sshPublicKey: KEY, passkeys: passkeys.slice(0, 1) });
+    servers.answer("keychain:list", { passkeys: passkeys.slice(0, 1) });
     const app = await openApp();
     await walk(app, [
       ["one passkey", () => app.press("Keychain")],

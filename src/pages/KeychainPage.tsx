@@ -3,10 +3,9 @@ import { Option } from "effect";
 import { useState } from "react";
 import { useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { useHoldRestart } from "../appUpdate";
-import { clipboard } from "../clipboard";
 import { addPasskey, askToRemovePasskey, removePasskey, renamePasskey, type Passkey, type PasskeyRemoval } from "../session";
 import { failureOf, getProblemLabel } from "../problem";
-import { ErrorText, PageButton, PublicKeyText, TextField } from "../theme/components";
+import { ErrorText, PageButton, TextField } from "../theme/components";
 import { RowProblem } from "../theme/drawSome";
 import { Dim, PageColumn, Row, RowAction, RowActions, RowLabel, RowName } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
@@ -17,20 +16,14 @@ interface Naming {
   readonly name: string;
 }
 interface Interaction {
-  readonly copied: boolean;
   readonly maybeEditing: Option.Option<Naming>;
   /** A passkey about to be removed, and what that signs out. */
   readonly maybeRemoving: Option.Option<PasskeyRemoval>;
   readonly maybeProblem: Option.Option<string>;
 }
-const UNTOUCHED: Interaction = { copied: false, maybeEditing: Option.none(), maybeRemoving: Option.none(), maybeProblem: Option.none() };
+const UNTOUCHED: Interaction = { maybeEditing: Option.none(), maybeRemoving: Option.none(), maybeProblem: Option.none() };
 
-/**
- * Account, Keychain (`keychain:list`): the account's SSH public key, which the server holds and signs commits and pushes
- * with, shown in full as one OpenSSH line so the person can add it to GitHub, with Copy; and the account's passkeys, each
- * with its name, when it was added and last used, Rename and, when it isn't the only one, Remove, which says what it signs
- * out before another passkey says yes; and Add a passkey, which asks for one the account already has.
- */
+/** Adding a passkey requires an existing one. Removing a passkey asks for another and shows which devices will sign out. */
 export function KeychainPage() {
   const query = useLiveQuery(
     api.keychain.list,
@@ -56,7 +49,7 @@ export function KeychainPage() {
         </Row>
       </PageColumn>
     );
-  const { sshPublicKey, passkeys } = query.data;
+  const { passkeys } = query.data;
   /** With no passkey being named or removed. */
   const rest: Interaction = { ...state, maybeEditing: Option.none(), maybeRemoving: Option.none() };
 
@@ -71,15 +64,6 @@ export function KeychainPage() {
       setState({ ...before, maybeProblem: getProblemLabel(cause) });
     } finally {
       setWorking(false);
-    }
-  };
-
-  const copy = async () => {
-    try {
-      await clipboard.write(sshPublicKey);
-      setState((current) => ({ ...current, copied: true }));
-    } catch {
-      setState((current) => ({ ...current, maybeProblem: Option.some("Not copied") }));
     }
   };
 
@@ -169,21 +153,6 @@ export function KeychainPage() {
 
   return (
     <PageColumn>
-      <RowLabel>SSH key</RowLabel>
-      <Row role="group" aria-label="SSH key">
-        <PublicKeyText aria-label="SSH public key" select="text" maxW="100%">
-          {sshPublicKey}
-        </PublicKeyText>
-        <RowActions>
-          <RowAction
-            onPress={() => {
-              copy();
-            }}
-          >
-            {state.copied ? "Copied" : "Copy"}
-          </RowAction>
-        </RowActions>
-      </Row>
       <RowLabel>Passkeys</RowLabel>
       {passkeys.map((passkey) => {
         const name = Option.getOrElse(Option.fromUndefinedOr(passkey.name), () => "Passkey");

@@ -769,19 +769,10 @@ exports[`signing in creates an account, or signs in, and says why neither worked
 +              "Forget""
 `;
 
-exports[`Keychain shows the key and the passkeys, and each of their changes: the key and the passkeys 1`] = `
+exports[`Keychain shows passkeys and their changes: passkeys 1`] = `
 "scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
   y {"grow":1,"shrink":0}
     y {"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%"}
-      text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pt":"3","px":"4"}
-        "SSH key"
-      y {"aria-label":"SSH key","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
-        text {"aria-label":"SSH public key","color":"color","fontFamily":"mono","fontSize":13,"fontWeight":"text","maxW":"100%","select":"text"}
-          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixture Jive - example"
-        x {"columnGap":"5","flexWrap":"wrap"}
-          x {"aria-label":"Copy","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","textDecorationLine":"underline"}
-              "Copy"
       text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pt":"3","px":"4"}
         "Passkeys"
       y {"aria-label":"Passkey iCloud Keychain","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
@@ -816,99 +807,84 @@ exports[`Keychain shows the key and the passkeys, and each of their changes: the
     "0.0.0""
 `;
 
-exports[`Keychain shows the key and the passkeys, and each of their changes: copied 1`] = `
-"@ 10
--          x {"aria-label":"Copy","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-+          x {"aria-label":"Copied","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-@ 12
--              "Copy"
-+              "Copied""
-`;
-
-exports[`Keychain shows the key and the passkeys, and each of their changes: renaming 1`] = `
-"@ 32
+exports[`Keychain shows passkeys and their changes: renaming 1`] = `
+"@ 23
 +        input {"aria-label":"Name for Passkey","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":80,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Passkey","placeholderTextColor":"placeholder-color","px":"3","py":"2","rounded":"radius-control","value":""}
-@ 34
+@ 25
 -          x {"aria-label":"Rename Passkey","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
 +          x {"aria-label":"Save","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-@ 36
+@ 27
 -              "Rename"
 -          x {"aria-label":"Remove Passkey","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
 +              "Save"
 +          x {"aria-label":"Cancel","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-@ 39
+@ 30
 -              "Remove"
 +              "Cancel""
 `;
 
-exports[`Keychain shows the key and the passkeys, and each of their changes: a new name 1`] = `
-"@ 32
+exports[`Keychain shows passkeys and their changes: a new name 1`] = `
+"@ 23
 -        input {"aria-label":"Name for Passkey","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":80,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Passkey","placeholderTextColor":"placeholder-color","px":"3","py":"2","rounded":"radius-control","value":""}
 +        input {"aria-label":"Name for Passkey","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":80,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Passkey","placeholderTextColor":"placeholder-color","px":"3","py":"2","rounded":"radius-control","value":"Phone"}"
 `;
 
-exports[`Keychain shows the key and the passkeys, and each of their changes: renamed 1`] = `
-"@ 10
--          x {"aria-label":"Copied","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-+          x {"aria-label":"Copy","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-@ 12
--              "Copied"
-+              "Copy"
-@ 32
+exports[`Keychain shows passkeys and their changes: renamed 1`] = `
+"@ 23
 -        input {"aria-label":"Name for Passkey","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":80,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Passkey","placeholderTextColor":"placeholder-color","px":"3","py":"2","rounded":"radius-control","value":"Phone"}
-@ 33
+@ 24
 -          x {"aria-label":"Save","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
 +          x {"aria-label":"Rename Passkey","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-@ 35
+@ 26
 -              "Save"
 -          x {"aria-label":"Cancel","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
 +              "Rename"
 +          x {"aria-label":"Remove Passkey","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-@ 38
+@ 29
 -              "Cancel"
 +              "Remove""
 `;
 
-exports[`Keychain shows the key and the passkeys, and each of their changes: asking to remove one, refused 1`] = `
-"@ 43
+exports[`Keychain shows passkeys and their changes: asking to remove one, refused 1`] = `
+"@ 34
 +        text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +          "Needs another passkey""
 `;
 
-exports[`Keychain shows the key and the passkeys, and each of their changes: what removing one signs out 1`] = `
-"@ 32
+exports[`Keychain shows passkeys and their changes: what removing one signs out 1`] = `
+"@ 23
 +        text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 +          "Signs out: "
 +          "Pixel 10 Pro, unknown"
-@ 36
+@ 27
 -          x {"aria-label":"Rename Passkey","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
 -            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","textDecorationLine":"underline"}
 -              "Rename"
 -          x {"aria-label":"Remove Passkey","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
 +          x {"aria-label":"Remove Passkey for good","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-@ 39
+@ 30
 +          x {"aria-label":"Cancel","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
 +            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","textDecorationLine":"underline"}
 +              "Cancel"
-@ 46
+@ 37
 -        text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 -          "Needs another passkey""
 `;
 
-exports[`Keychain shows the key and the passkeys, and each of their changes: a closed prompt 1`] = `
-"@ 32
+exports[`Keychain shows passkeys and their changes: a closed prompt 1`] = `
+"@ 23
 -        text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -          "Signs out: "
 -          "Pixel 10 Pro, unknown"
-@ 33
+@ 24
 -          x {"aria-label":"Remove Passkey for good","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
 +          x {"aria-label":"Rename Passkey","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-@ 35
+@ 26
 -              "Remove"
 -          x {"aria-label":"Cancel","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
 +              "Rename"
 +          x {"aria-label":"Remove Passkey","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-@ 38
+@ 29
 -              "Cancel"
 +              "Remove""
 `;
@@ -917,15 +893,6 @@ exports[`Keychain offers no Remove for the only passkey, and says when it can't 
 "scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
   y {"grow":1,"shrink":0}
     y {"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%"}
-      text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pt":"3","px":"4"}
-        "SSH key"
-      y {"aria-label":"SSH key","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
-        text {"aria-label":"SSH public key","color":"color","fontFamily":"mono","fontSize":13,"fontWeight":"text","maxW":"100%","select":"text"}
-          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixture Jive - example"
-        x {"columnGap":"5","flexWrap":"wrap"}
-          x {"aria-label":"Copy","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
-            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","textDecorationLine":"underline"}
-              "Copy"
       text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pt":"3","px":"4"}
         "Passkeys"
       y {"aria-label":"Passkey iCloud Keychain","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
@@ -947,15 +914,6 @@ exports[`Keychain offers no Remove for the only passkey, and says when it can't 
 
 exports[`Keychain offers no Remove for the only passkey, and says when it can't be read: out of reach 1`] = `
 "@ 4
--      text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pt":"3","px":"4"}
--        "SSH key"
--      y {"aria-label":"SSH key","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
--        text {"aria-label":"SSH public key","color":"color","fontFamily":"mono","fontSize":13,"fontWeight":"text","maxW":"100%","select":"text"}
--          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixture Jive - example"
--        x {"columnGap":"5","flexWrap":"wrap"}
--          x {"aria-label":"Copy","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","role":"button","tabIndex":0}
--            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","textDecorationLine":"underline"}
--              "Copy"
 -      text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pt":"3","px":"4"}
 -        "Passkeys"
 -      y {"aria-label":"Passkey iCloud Keychain","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
