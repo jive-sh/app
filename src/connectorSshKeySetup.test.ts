@@ -56,17 +56,18 @@ describe("decodeSshKeySetupStep and decodeAccountSetup", () => {
       ]),
       maybePasskeySetup: Option.none(),
     });
-    expect(decoded).toHaveLength(2);
-    expect(decoded[0]).toEqual({
-      _tag: "OrganizationSshKey",
-      step: "sshKey",
-      keyTitle: "Jive - studio",
-      instructions: "Add the key twice.",
-      maybeSetupUrl: Option.some(URL),
-      maybeSshPublicKey: Option.some(KEY),
-      verified: false,
-    });
-    expect(decoded[1]).toMatchObject({ _tag: "OrganizationPasskey", rpId: "www.npmjs.com", verified: true });
+    expect(decoded).toEqual([
+      {
+        _tag: "OrganizationSshKey",
+        step: "sshKey",
+        keyTitle: "Jive - studio",
+        instructions: "Add the key twice.",
+        maybeSetupUrl: Option.some(URL),
+        maybeSshPublicKey: Option.some(KEY),
+        verified: false,
+      },
+      expect.objectContaining({ _tag: "OrganizationPasskey", rpId: "www.npmjs.com", verified: true }),
+    ]);
   });
 
   test("marks completed OrganizationSshKey steps as verified and omits blank public keys", () => {
