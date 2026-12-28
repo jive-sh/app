@@ -1,5 +1,6 @@
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { bundle } from "../support/bundle";
+import { createAdbClient } from "./adb";
 import { Frame, Marks, type DrawnDiagram, type Point } from "./drawnDiagram";
 import { startFixture } from "./fixture";
 
@@ -8,16 +9,11 @@ type Appearance = "light" | "dark";
 const evidence = ".e2e/android-workflows/evidence/";
 const app = "sh.jive.app";
 const fixture = startFixture();
+const device = createAdbClient({ timeoutSeconds: 60, diagnosticsPath: evidence + "adb-diagnostics.log" });
 
-async function adb(...args: string[]) {
-  const command = Bun.spawn(["timeout", "60", "adb", ...args], { stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, code] = await Promise.all([new Response(command.stdout).bytes(), new Response(command.stderr).text(), command.exited]);
-  if (code !== 0) throw new Error("adb " + args.join(" ") + " exited " + code + ": " + stderr);
-  return stdout;
-}
-
-const text = async (...args: string[]) => new TextDecoder().decode(await adb(...args));
-const shell = (...args: string[]) => text("shell", ...args);
+const adb = device.bytes;
+const text = device.text;
+const shell = device.shell;
 const capture = async (name: string) => {
   // Wait for Android to publish the accessibility tree for the new frame before taking its screenshot.
   const xml = await tree();
@@ -33,7 +29,7 @@ async function tree() {
   for (let attempt = 0; attempt < 3 && !xml.includes("</hierarchy>"); attempt++) {
     await shell("rm", "-f", file);
     await shell("uiautomator", "dump", file).catch(() => {});
-    xml = await text("exec-out", "cat", file).catch(() => "");
+    xml = await shell("cat", file).catch(() => "");
   }
   return xml;
 }
@@ -148,7 +144,7 @@ async function evaluate(socketAddress: string, expression: string): Promise<unkn
     // It says nothing but this answer, because no kind of event was asked for.
     socket.onmessage = (event) => {
       clearTimeout(timer);
-      socket.close();
+      socket.close(1000);
       resolve(String(event.data));
     };
     socket.onerror = () => {
@@ -177,16 +173,26 @@ const readPages = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ url: Sch
 /** Calls one of `readDiagram.ts`'s functions in the diagram's page, which gets that file the first time. */
 async function callInDiagram(name: "read" | "openModels" | "mark" | "marks"): Promise<unknown> {
   const endpoint = "webview_devtools_remote_" + need(await getProcessId(), "the app's process");
-  await adb("forward", "tcp:9222", "localabstract:" + endpoint);
-  const pages = readPages(await fetch("http://127.0.0.1:9222/json", { signal: AbortSignal.timeout(3000) }).then((response) => response.json()));
-  const maybePage = pipe(
-    Arr.findFirst(pages, ({ url }) => url.startsWith("file:")),
-    Option.orElse(() => Arr.head(pages)),
-  );
-  const { webSocketDebuggerUrl } = need(maybePage, "a page in the app's WebView");
-  if ((await evaluate(webSocketDebuggerUrl, "'jiveDiagram' in window")) !== true)
-    await evaluate(webSocketDebuggerUrl, await bundle("../android-workflows/readDiagram.ts", "iife"));
-  return await evaluate(webSocketDebuggerUrl, `window.jiveDiagram.${name}()`);
+  await device.forward("tcp:9222", "localabstract:" + endpoint);
+  try {
+    const pages = readPages(
+      await fetch("http://127.0.0.1:9222/json", {
+        headers: { connection: "close" },
+        signal: AbortSignal.timeout(3000),
+      }).then((response) => response.json()),
+    );
+    const maybePage = pipe(
+      Arr.findFirst(pages, ({ url }) => url.startsWith("file:")),
+      Option.orElse(() => Arr.head(pages)),
+    );
+    const { webSocketDebuggerUrl } = need(maybePage, "a page in the app's WebView");
+    if ((await evaluate(webSocketDebuggerUrl, "'jiveDiagram' in window")) !== true)
+      await evaluate(webSocketDebuggerUrl, await bundle("../android-workflows/readDiagram.ts", "iife"));
+    return await evaluate(webSocketDebuggerUrl, `window.jiveDiagram.${name}()`);
+  } catch (error) {
+    device.invalidateForward("tcp:9222");
+    throw error;
+  }
 }
 
 const readFrame = Schema.decodeUnknownSync(Frame);
@@ -741,14 +747,14 @@ async function checkKept(appearance: Appearance) {
 
   fixture.setTokenSeconds(45);
   const beforeOffline = await open("offline");
-  await adb("reverse", "--remove", "tcp:8765");
+  await device.removeReverse("tcp:8765");
   fixture.dropConnections();
   await Bun.sleep(20000);
   const offline = await read("offline", beforeOffline);
   await leaveJive();
   await Bun.sleep(15000);
   const reads = fixture.memberReads();
-  await adb("reverse", "tcp:8765", "tcp:8765");
+  await device.reverse("tcp:8765", "tcp:8765");
   await launch();
   const recoverBy = Date.now() + 40000;
   while (fixture.memberReads() === reads && Date.now() < recoverBy) await Bun.sleep(300);
@@ -801,7 +807,7 @@ try {
   await shell("wm", "size", "824x1830");
   await shell("wm", "density", "320");
   console.log(await shell("wm", "size"), await shell("wm", "density"), "(412 × 915 dp)");
-  await adb("reverse", "tcp:8765", "tcp:8765");
+  await device.reverse("tcp:8765", "tcp:8765");
   await adb("install", "-r", "android/app/build/outputs/apk/release/app-release.apk");
   await adb("logcat", "-c");
   for (const appearance of ["dark", "light"] as const) {
@@ -821,10 +827,11 @@ try {
   }
 } catch (error) {
   await capture("failure").catch(() => {});
+  await device.writeDiagnostics("run-failure");
   console.error(error);
   process.exitCode = 1;
 } finally {
-  await Bun.write(evidence + "logcat.txt", await text("logcat", "-d", "-v", "threadtime"));
+  await device.saveLogcat(evidence + "logcat.txt");
   fixture.server.stop(true);
 }
 

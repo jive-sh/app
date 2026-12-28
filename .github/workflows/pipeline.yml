@@ -54,19 +54,24 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ADB_MDNS: "0"
+          ADB_MDNS_OPENSCREEN: "0"
+          ANDROID_SERIAL: emulator-5554
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
-          cores: 4
+          cores: 2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/runner-temp" bun e2e/android-workflows/run.ts
+            ANDROID_USER_HOME="$HOME/.android" HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/runner-temp" bun e2e/android-workflows/run.ts
+            adb wait-for-device
             adb install .e2e/firefox.apk
-            HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/runner-temp" bun e2e/android-workflows/passkeys.ts
+            ANDROID_USER_HOME="$HOME/.android" HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/runner-temp" bun e2e/android-workflows/passkeys.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,8 +1,8 @@
 import { createHash, generateKeyPairSync, randomBytes, sign, verify } from "node:crypto";
-import { userInfo } from "node:os";
 import { resolve } from "node:path";
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { bundle } from "../support/bundle";
+import { createAdbClient } from "./adb";
 import { startFixture } from "./fixture";
 import { ASKS, WebsiteAnswer, type Ask } from "./websiteAnswer";
 
@@ -90,13 +90,9 @@ const fixture = startFixture({
 
 // ---- the phone -----------------------------------------------------------------------------------------------------------
 
-async function adb(...args: ReadonlyArray<string>) {
-  const command = Bun.spawn(["timeout", "120", "adb", ...args], { stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, code] = await Promise.all([new Response(command.stdout).bytes(), new Response(command.stderr).text(), command.exited]);
-  if (code !== 0) throw new Error(`adb ${args.join(" ")} exited ${code}: ${stderr}`);
-  return stdout;
-}
-const shell = async (...args: ReadonlyArray<string>) => new TextDecoder().decode(await adb("shell", ...args));
+const device = createAdbClient({ timeoutSeconds: 120, diagnosticsPath: EVIDENCE + "adb-diagnostics.log" });
+const adb = device.bytes;
+const shell = device.shell;
 
 interface Shown {
   readonly label: string;
@@ -137,12 +133,8 @@ const capture = async (name: string) => {
 };
 /** Android leaves its prompt out of its own screenshots, so the emulator takes this one of the whole display. */
 const captureDisplay = async (name: string) => {
-  // The emulator takes orders only from who can read its token, which it keeps in the user's own home.
-  const command = Bun.spawn(["timeout", "30", "adb", "emu", "screenrecord", "screenshot", resolve(EVIDENCE + name + ".png")], {
-    env: { ...process.env, HOME: userInfo().homedir },
-    stdout: "pipe",
-  });
-  console.log("The emulator's screenshot of", name, (await new Response(command.stdout).text()).trim());
+  const output = await device.textWithTimeout(30, "emu", "screenrecord", "screenshot", resolve(EVIDENCE + name + ".png"));
+  console.log("The emulator's screenshot of", name, output.trim());
   await Bun.write(EVIDENCE + name + ".json", JSON.stringify(await onScreen()));
 };
 
@@ -505,7 +497,7 @@ const versionOf = async (packageName: string) =>
   Option.getOrElse(getMatch(await shell("dumpsys", "package", packageName), /versionName=\S+/), () => "not installed");
 
 try {
-  await adb("reverse", "tcp:8765", "tcp:8765");
+  await device.reverse("tcp:8765", "tcp:8765");
   fixture.configure("light");
   fixture.answer("keys:listPasskeys", [saved]);
   await shell("settings", "put", "secure", "credential_service_primary", SERVICE);
@@ -539,10 +531,11 @@ try {
   // By preferred, required, discouraged, a turned phone and one without a screen lock.
   check(signatures === 5 * browsers.length, `Jive signed only for the requests that got a passkey (${signatures})`);
 } catch (error) {
+  await device.writeDiagnostics("passkeys-failure");
   console.error(error);
   process.exitCode = 1;
 } finally {
   await removeScreenLock().catch((error: unknown) => console.error("The PIN stays on the emulator:", error));
-  await Bun.write(EVIDENCE + "logcat.txt", await adb("logcat", "-d", "-v", "threadtime"));
+  await device.saveLogcat(EVIDENCE + "logcat.txt");
   fixture.server.stop(true);
 }
