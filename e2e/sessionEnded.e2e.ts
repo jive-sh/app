@@ -107,7 +107,7 @@ test.each(paths)(
                       await validation.promise;
                       return refuse(DEAD_SESSION);
                     }
-                    value = { sshPublicKey: "fixture-public-key", passkeys: [] };
+                    value = { passkeys: [] };
                     break;
                   case "organizations:list":
                     value =

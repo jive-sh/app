@@ -43,15 +43,14 @@ const lookFonts = {
 } satisfies Readonly<Record<`body_${LookName}`, object>>;
 
 /**
- * Tamagui's default configuration (https://tamagui.dev/docs/core/config-v6) with a monospace font and a theme for each of
+ * Tamagui's default configuration (https://tamagui.dev/docs/core/config-v6) with a theme for each of
  * the person's looks in light and in dark. The theme follows the person's choices in Preferences (`src/theme`), never the
  * browser's colour scheme on its own, so Tamagui adds no prefers-color-scheme rules.
  */
 export const tamaguiConfig = createTamagui({
   ...defaultConfig,
   themes: { light: inkLight, dark: inkDark, ...lookThemes },
-  /** `mono` draws the SSH key: the body font's sizes in the platform's monospace face. */
-  fonts: { ...defaultConfig.fonts, body: bodyFont("ink"), ...lookFonts, mono: { ...defaultConfig.fonts.body, family: "monospace" } },
+  fonts: { ...defaultConfig.fonts, body: bodyFont("ink"), ...lookFonts },
   settings: { ...defaultConfig.settings, shouldAddPrefersColorThemes: false },
 });
 

@@ -60,7 +60,7 @@ test("Profile saves both private Git fields together, clears one, and fits all f
                   value = { activeWithinMs: 300_000, devices: [] };
                   break;
                 case "keychain:list":
-                  value = { sshPublicKey: "fixture-public-key", passkeys: [] };
+                  value = { passkeys: [] };
                   break;
                 case "accounts:setGitIdentity": {
                   writes.push(args);

@@ -131,7 +131,6 @@ test.each(widths)(
                     { at: now, event: "request", outcome: "approved", programs: [["jive login"]], approvedBy: { deviceId: "browser", name: "This browser" } },
                   ],
                   "keychain:list": {
-                    sshPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestingKeyTextForLabelLayout example",
                     passkeys: [passkey, { ...passkey, passkeyId: "second", name: "A second passkey", usedByThisDevice: false }],
                   },
                   "organizations:list": [{ name: organization, codeRepositories: [repository], convexServer: { hosting: "managed", url: convexUrl } }],
