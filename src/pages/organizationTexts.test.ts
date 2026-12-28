@@ -1,6 +1,19 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
-import { billingLineTexts, costText, dayText, monthEndText } from "./organizationTexts";
+import { ConnectionLost, ConvexNetworkError, ConvexRefusal, ConvexServerFault } from "../convex/errors";
+import { ConvexError } from "../convex/functions";
+import {
+  billingLineTexts,
+  billingLoadError,
+  costText,
+  dayText,
+  isMissingBillingSummaryFunction,
+  limitFigure,
+  limitsSyncText,
+  monthEndText,
+  tierLimitTexts,
+  tierUsageMetricTexts,
+} from "./organizationTexts";
 
 test.each([
   {
@@ -34,4 +47,100 @@ test("a cost, a month's end and the day prices were read", () => {
     "Jan 1",
     "Dec 1, 2026",
   ]);
+});
+
+describe("organization billing tier texts", () => {
+  test("formats limit figures with units including calls", () => {
+    expect(limitFigure({ unit: "GB", value: 15 })).toBe("15 GB");
+    expect(limitFigure({ unit: "calls", value: 8_000_000 })).toBe("8,000,000 calls");
+    expect(limitFigure({ unit: "GB-hours", value: 80 })).toBe("80 GB-hours");
+  });
+
+  test("classifies usage metrics as unknown, ok, warning (>=80%), and exceeded (>=100%)", () => {
+    expect(tierUsageMetricTexts({ key: "database-io", label: "Database I/O", unit: "GB", warning: 12, limit: 15 })).toEqual({
+      usageText: "unknown / 15 GB",
+      warningText: "Warn at 12 GB",
+      statusText: "Waiting for Convex reading",
+      severity: "unknown",
+      barPercent: 0,
+      maybePercent: Option.none(),
+    });
+
+    expect(tierUsageMetricTexts({ key: "database-io", label: "Database I/O", unit: "GB", used: 6, warning: 12, limit: 15 })).toEqual({
+      usageText: "6 GB / 15 GB",
+      warningText: "Warn at 12 GB",
+      statusText: "40% of monthly limit",
+      severity: "ok",
+      barPercent: 40,
+      maybePercent: Option.some(40),
+    });
+
+    expect(tierUsageMetricTexts({ key: "database-io", label: "Database I/O", unit: "GB", used: 12.6, warning: 12, limit: 15 })).toEqual({
+      usageText: "12.6 GB / 15 GB",
+      warningText: "Warn at 12 GB",
+      statusText: "⚠ Approaching limit · 84%",
+      severity: "warning",
+      barPercent: 84,
+      maybePercent: Option.some(84),
+    });
+
+    expect(
+      tierUsageMetricTexts({ key: "query-mutation-compute", label: "Query and mutation compute", unit: "GB-hours", used: 90, warning: 64, limit: 80 }),
+    ).toEqual({
+      usageText: "90 GB-hours / 80 GB-hours",
+      warningText: "Warn at 64 GB-hours",
+      statusText: "✕ Limit reached · 113%",
+      severity: "exceeded",
+      barPercent: 100,
+      maybePercent: Option.some(113),
+    });
+  });
+
+  test("formats tier comparison limits and Convex sync status with colorblind-safe symbols", () => {
+    expect(tierLimitTexts({ key: "function-calls", label: "Function calls", unit: "calls", window: "month", warning: 6_400_000, disable: 8_000_000 })).toEqual({
+      limitText: "8,000,000 calls / month",
+      warningText: "Warn at 6,400,000 calls",
+    });
+
+    expect(limitsSyncText({ status: "pending" })).toEqual({ kind: "pending", text: "⏳ Syncing tier limits to Convex…" });
+    expect(limitsSyncText({ status: "failed", attemptedAt: 1, reason: "HTTP 503" })).toEqual({
+      kind: "failed",
+      text: "⚠ Convex usage-limit sync failed · Retrying automatically on next sync",
+    });
+    const synced = limitsSyncText({ status: "synced", syncedAt: Date.UTC(2026, 11, 28, 5, 30) });
+    expect(synced.kind).toBe("synced");
+    expect(synced.text).toContain("✓ Limits synced to Convex");
+  });
+
+  test("returns actionable human-readable error copy and never bare Failed", () => {
+    const missingErr = new Error("Could not find public function for 'billing:organization'");
+    expect(isMissingBillingSummaryFunction(missingErr)).toBe(true);
+    expect(isMissingBillingSummaryFunction(new ConvexServerFault({ server: "jive", kind: "functionNotFound", cause: missingErr }))).toBe(true);
+    expect(isMissingBillingSummaryFunction(new TypeError("Network request failed"))).toBe(false);
+
+    const offline = billingLoadError(new TypeError("Network request failed"));
+    expect(offline.title).toBe("Couldn't load organization billing");
+    expect(offline.detail).toContain("offline");
+    expect(offline.canRetry).toBe(true);
+
+    const typedOffline = billingLoadError(new ConvexNetworkError({ server: "jive", cause: new TypeError("Failed to fetch") }));
+    expect(typedOffline.detail).toContain("offline");
+    expect(typedOffline.canRetry).toBe(true);
+
+    const dropped = billingLoadError(new ConnectionLost());
+    expect(dropped.detail).toContain("dropped");
+    expect(dropped.canRetry).toBe(true);
+
+    const forbidden = billingLoadError(new ConvexError("This organization is unavailable to this account."));
+    expect(forbidden.canRetry).toBe(false);
+
+    const typedForbidden = billingLoadError(
+      new ConvexRefusal({ server: "jive", data: "This organization is unavailable to this account.", cause: new Error("refused") }),
+    );
+    expect(typedForbidden.canRetry).toBe(false);
+
+    const unknown = billingLoadError(new Error("unexpected"));
+    expect(unknown.title).not.toBe("Failed");
+    expect(unknown.canRetry).toBe(true);
+  });
 });

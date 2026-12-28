@@ -147,6 +147,63 @@ test.each(widths)(
                   "workflowView:list": [{ name: "An installed workflow", usesAgents: false, usesCode: true, registered: ABSENT }],
                   "workflowView:workflowPause": false,
                   "workflowView:spendingLimit": ABSENT,
+                  "billing:organization": {
+                    hosting: "managed",
+                    tier: "pro",
+                    tiers: [
+                      {
+                        id: "free",
+                        name: "Free",
+                        description: "Starter monthly per-deployment limits for new managed organizations.",
+                        limits: [
+                          { key: "database-io", label: "Database I/O", unit: "GB", window: "month", warning: 4, disable: 5 },
+                          { key: "function-calls", label: "Function calls", unit: "calls", window: "month", warning: 1_600_000, disable: 2_000_000 },
+                          { key: "data-egress", label: "Data egress", unit: "GB", window: "month", warning: 4, disable: 5 },
+                          { key: "query-mutation-compute", label: "Query and mutation compute", unit: "GB-hours", window: "month", warning: 20, disable: 25 },
+                        ],
+                      },
+                      {
+                        id: "pro",
+                        name: "Pro",
+                        description: "Standard monthly limits sized so active organizations stay within team allowance.",
+                        limits: [
+                          { key: "database-io", label: "Database I/O", unit: "GB", window: "month", warning: 12, disable: 15 },
+                          { key: "function-calls", label: "Function calls", unit: "calls", window: "month", warning: 6_400_000, disable: 8_000_000 },
+                          { key: "data-egress", label: "Data egress", unit: "GB", window: "month", warning: 12, disable: 15 },
+                          { key: "query-mutation-compute", label: "Query and mutation compute", unit: "GB-hours", window: "month", warning: 64, disable: 80 },
+                        ],
+                      },
+                      {
+                        id: "scale",
+                        name: "Scale",
+                        description: "High-throughput monthly limits matching the full Convex Pro monthly allowance.",
+                        limits: [
+                          { key: "database-io", label: "Database I/O", unit: "GB", window: "month", warning: 40, disable: 50 },
+                          { key: "function-calls", label: "Function calls", unit: "calls", window: "month", warning: 20_000_000, disable: 25_000_000 },
+                          { key: "data-egress", label: "Data egress", unit: "GB", window: "month", warning: 40, disable: 50 },
+                          { key: "query-mutation-compute", label: "Query and mutation compute", unit: "GB-hours", window: "month", warning: 200, disable: 250 },
+                        ],
+                      },
+                    ],
+                    limitsSync: { status: "synced", syncedAt: now },
+                    usage: {
+                      status: "measured",
+                      complete: true,
+                      monthEndsAt: now,
+                      sampledAt: now,
+                      metrics: [
+                        { key: "database-io", label: "Database I/O", unit: "GB", used: 12.6, warning: 12, limit: 15 },
+                        { key: "function-calls", label: "Function calls", unit: "calls", used: 2_400_000, warning: 6_400_000, limit: 8_000_000 },
+                        { key: "data-egress", label: "Data egress", unit: "GB", used: 0, warning: 12, limit: 15 },
+                        { key: "query-mutation-compute", label: "Query and mutation compute", unit: "GB-hours", used: 12, warning: 64, limit: 80 },
+                      ],
+                      lines: [
+                        { label: "Query and mutation compute", unit: "GB-hours", value: 12 },
+                        { label: "Data egress", unit: "GB", value: 0 },
+                      ],
+                      prices: { plan: "Professional", readOn: "2026-12-02", url: "https://www.convex.dev/pricing" },
+                    },
+                  },
                   "organizations:billingSnapshot": {
                     hosting: "managed",
                     usage: {

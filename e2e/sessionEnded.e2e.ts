@@ -136,9 +136,7 @@ test.each(paths)(
                   case "connectors:startSignIn":
                     value = { status: "refused", reason: DEAD_SESSION };
                     break;
-                  case "organizations:workflowsSnapshot":
-                    value = { status: "read", workflows: [] };
-                    break;
+                  case "billing:organization":
                   case "organizations:billingSnapshot":
                     value = { hosting: "none" };
                     break;

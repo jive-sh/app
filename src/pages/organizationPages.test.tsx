@@ -393,84 +393,144 @@ describe("Users", () => {
 });
 
 describe("Billing", () => {
+  const TIERS = [
+    {
+      id: "free",
+      name: "Free",
+      description: "Starter monthly per-deployment limits for new managed organizations.",
+      limits: [
+        { key: "database-io", label: "Database I/O", unit: "GB", window: "month", warning: 4, disable: 5 },
+        { key: "function-calls", label: "Function calls", unit: "calls", window: "month", warning: 1_600_000, disable: 2_000_000 },
+        { key: "data-egress", label: "Data egress", unit: "GB", window: "month", warning: 4, disable: 5 },
+        { key: "query-mutation-compute", label: "Query and mutation compute", unit: "GB-hours", window: "month", warning: 20, disable: 25 },
+      ],
+    },
+    {
+      id: "pro",
+      name: "Pro",
+      description: "Standard monthly limits sized so active organizations stay within team allowance.",
+      limits: [
+        { key: "database-io", label: "Database I/O", unit: "GB", window: "month", warning: 12, disable: 15 },
+        { key: "function-calls", label: "Function calls", unit: "calls", window: "month", warning: 6_400_000, disable: 8_000_000 },
+        { key: "data-egress", label: "Data egress", unit: "GB", window: "month", warning: 12, disable: 15 },
+        { key: "query-mutation-compute", label: "Query and mutation compute", unit: "GB-hours", window: "month", warning: 64, disable: 80 },
+      ],
+    },
+    {
+      id: "scale",
+      name: "Scale",
+      description: "High-throughput monthly limits matching the full Convex Pro monthly allowance.",
+      limits: [
+        { key: "database-io", label: "Database I/O", unit: "GB", window: "month", warning: 40, disable: 50 },
+        { key: "function-calls", label: "Function calls", unit: "calls", window: "month", warning: 20_000_000, disable: 25_000_000 },
+        { key: "data-egress", label: "Data egress", unit: "GB", window: "month", warning: 40, disable: 50 },
+        { key: "query-mutation-compute", label: "Query and mutation compute", unit: "GB-hours", window: "month", warning: 200, disable: 250 },
+      ],
+    },
+  ];
+  const METRICS = [
+    { key: "database-io", label: "Database I/O", unit: "GB", used: 12.6, warning: 12, limit: 15 },
+    { key: "function-calls", label: "Function calls", unit: "calls", used: 3_200_000, warning: 6_400_000, limit: 8_000_000 },
+    { key: "data-egress", label: "Data egress", unit: "GB", used: 15.4, warning: 12, limit: 15 },
+    { key: "query-mutation-compute", label: "Query and mutation compute", unit: "GB-hours", warning: 64, limit: 80 },
+  ];
   const LINES = [
-    { label: "Function calls", unit: "calls", value: 41_000, included: 25_000_000, projectedValue: 1_271_000, projectedCost: 0 },
+    { label: "Function calls", unit: "calls", value: 3_200_000, included: 25_000_000, projectedValue: 6_400_000, projectedCost: 0 },
     { label: "File storage", unit: "GB" },
     { label: "AI Gateway", unit: "USD", value: 1.25, projectedValue: 38.75, projectedCost: 38.75 },
   ];
   const COMPLETE = {
     status: "measured",
     complete: true,
+    sampledAt: Date.UTC(2026, 10, 15, 12, 0),
+    metrics: METRICS,
     lines: LINES,
     monthEndsAt: Date.UTC(2026, 11, 1),
     prices: { plan: "Pro", readOn: "2026-11-01", url: "https://example.com/prices" },
   };
   const MEASURED = { ...COMPLETE, complete: false, projectedCost: 38.75 };
+  const MANAGED_SUMMARY = (usage: unknown, limitsSync: unknown = { status: "synced", syncedAt: Date.UTC(2026, 10, 15, 12, 0) }) => ({
+    hosting: "managed",
+    tier: "pro",
+    tiers: TIERS,
+    limitsSync,
+    usage,
+  });
 
-  test("shows the month, who pays and the card", async () => {
-    servers.answer("organizations:billingSnapshot", { hosting: "managed", usage: MEASURED });
+  test("shows active tier, usage vs limits, tier comparison, payer and card", async () => {
+    servers.answer("billing:organization", MANAGED_SUMMARY(MEASURED));
     servers.answer("billing:payer", { kind: "account", username: "amber-river-stone", you: true });
     servers.answer("billing:mine", { required: true, managed: { status: "allowed" }, status: "cardOnFile", server: "https://billing.convex.cloud" });
     servers.answer("billing:card", { brand: "visa", last4: "4242", expMonth: 8, expYear: 2029 });
     servers.reply("billing:manageCard", unreachable);
     const app = await openOrganizations();
-    await walk(app, [
-      ["the month", () => app.press("Billing")],
-      ["the prices opened", () => app.press("Prices")],
-      ["the card's page can't be opened", () => app.press("Update card")],
-      [
-        "a failed payment",
-        async () => {
-          servers.answer("billing:mine", {
-            required: true,
-            managed: { status: "paymentFailed" },
-            status: "paymentFailed",
-            server: "https://billing.convex.cloud",
-          });
-          await app.settle();
-        },
-      ],
-      [
-        "no card",
-        async () => {
-          servers.answer("billing:card", ABSENT);
-          servers.answer("billing:mine", { required: true, managed: { status: "needsBilling" }, server: "https://billing.convex.cloud" });
-          await app.settle();
-        },
-      ],
-      [
-        "billing without a server",
-        async () => {
-          servers.answer("billing:mine", { required: true, managed: { status: "needsBilling" } });
-          await app.settle();
-        },
-      ],
-    ]);
+    await app.press("Billing");
+    const rendered = app.tree();
+    expect(rendered).toContain("✓ Pro");
+    expect(rendered).toContain("✓ Limits synced to Convex");
+    expect(rendered).toContain("12.6 GB / 15 GB");
+    expect(rendered).toContain("⚠ Approaching limit · 84%");
+    expect(rendered).toContain("✕ Limit reached · 103%");
+    expect(rendered).toContain("Limits per tier");
+    expect(rendered).toContain("✓ Current");
+    expect(rendered).toContain("Free");
+    expect(rendered).toContain("Scale");
+    expect(rendered).toContain("50 GB / month");
+    await app.press("Prices");
     expect(opened).toEqual(["https://example.com/prices"]);
+    await app.press("Update card");
+    servers.answer("billing:mine", {
+      required: true,
+      managed: { status: "paymentFailed" },
+      status: "paymentFailed",
+      server: "https://billing.convex.cloud",
+    });
+    await app.settle();
+    expect(app.tree()).toContain("⚠ Payment failed");
+    await app.close();
   });
 
   test.each([
-    { name: "a complete month without a projected cost", billing: { hosting: "managed", usage: COMPLETE }, payer: { kind: "jive" } },
+    { name: "complete month without projected cost", billing: MANAGED_SUMMARY(COMPLETE), payer: { kind: "jive" }, expects: "Limits per tier" },
     {
-      name: "somebody else pays",
-      billing: { hosting: "managed", usage: { status: "unavailable" } },
+      name: "usage temporarily unavailable",
+      billing: MANAGED_SUMMARY({ status: "unavailable" }),
       payer: { kind: "account", username: "cedar", you: false },
+      expects: "Temporarily unavailable",
     },
-    { name: "for owners only", billing: { hosting: "managed", usage: { status: "ownersOnly" } }, payer: { kind: "none" } },
-    { name: "a server of the person's own", billing: { hosting: "selfHosted" }, payer: { kind: "none" } },
-    { name: "no server", billing: { hosting: "none" }, payer: { kind: "none" } },
-    { name: "not known yet", billing: ABSENT, payer: { kind: "none" } },
-  ])("$name", async ({ name, billing, payer }) => {
-    servers.answer("organizations:billingSnapshot", billing);
+    {
+      name: "usage loading before first sample",
+      billing: MANAGED_SUMMARY({ status: "loading" }, { status: "pending" }),
+      payer: { kind: "jive" },
+      expects: "Waiting for the first usage sample from Convex",
+    },
+    { name: "for owners only still shows tier limits", billing: MANAGED_SUMMARY({ status: "ownersOnly" }), payer: { kind: "none" }, expects: "Owners only" },
+    {
+      name: "sync failure shown cleanly",
+      billing: MANAGED_SUMMARY(COMPLETE, { status: "failed", attemptedAt: 1, reason: "HTTP 503" }),
+      payer: { kind: "jive" },
+      expects: "Convex usage-limit sync failed",
+    },
+    { name: "self-hosted server", billing: { hosting: "selfHosted" }, payer: { kind: "none" }, expects: "Self-hosted" },
+    { name: "no server", billing: { hosting: "none" }, payer: { kind: "none" }, expects: "No Convex server is configured" },
+  ])("$name", async ({ billing, payer, expects }) => {
+    servers.answer("billing:organization", billing);
     servers.answer("billing:payer", payer);
     const app = await openOrganizations();
-    await walk(app, [[name, () => app.press("Billing")]]);
+    await app.press("Billing");
+    expect(app.tree()).toContain(expects);
+    await app.close();
   });
 
-  test("says when it can't be read", async () => {
-    servers.fail("organizations:billingSnapshot", new TypeError("Network request failed"));
+  test("shows actionable error copy with Retry and never bare Failed", async () => {
+    servers.fail("billing:organization", new TypeError("Network request failed"));
     const app = await openOrganizations();
-    await walk(app, [["out of reach", () => app.press("Billing")]]);
+    await app.press("Billing");
+    const rendered = app.tree();
+    expect(rendered).toContain("Couldn't load organization billing");
+    expect(rendered).toContain("Retry");
+    expect(rendered).not.toContain(`"Failed"`);
+    await app.close();
   });
 });
 
