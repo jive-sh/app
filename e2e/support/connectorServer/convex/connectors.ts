@@ -110,7 +110,7 @@ export const groups = query({
   args: {},
   handler: async (ctx) => {
     const role = Option.getOrThrowWith(await getRole(ctx), () => new Error(MEMBERS_ONLY));
-    const connections = await ctx.db.query("connections").collect();
+    const connections = await ctx.db.query("connections").withIndex("by_creation_time").take(256);
     const maybeDeployment = await getDeployment(ctx);
     const available = [
       ...installed,
@@ -178,13 +178,18 @@ export const finishSignIn = internalMutation({
     const maybeRow = Option.fromNullOr(
       await ctx.db
         .query("signIns")
-        .filter((q) => q.eq(q.field("requestId"), args.requestId))
+        .withIndex("by_request_id", (q) => q.eq("requestId", args.requestId))
         .unique(),
     );
     if (Option.isNone(maybeRow) || maybeRow.value.mount !== args.mount || !maybeRow.value.approved) return [];
     const { _id, requested } = maybeRow.value;
     await ctx.db.delete(_id);
-    const maybeExisting = Arr.findFirst(await ctx.db.query("connections").collect(), ({ mount }) => mount === args.mount);
+    const maybeExisting = Option.fromNullOr(
+      await ctx.db
+        .query("connections")
+        .withIndex("by_mount", (q) => q.eq("mount", args.mount))
+        .first(),
+    );
     if (Option.isSome(maybeExisting)) {
       await ctx.db.patch(maybeExisting.value._id, { enabled: requested });
       return [maybeExisting.value.connectionId];
@@ -248,7 +253,11 @@ export const disconnect = action({
 export const approve = mutation({
   args: { mount: v.string() },
   handler: async (ctx, args) => {
-    for (const row of await ctx.db.query("signIns").collect()) if (row.mount === args.mount) await ctx.db.patch(row._id, { approved: true });
+    const rows = await ctx.db
+      .query("signIns")
+      .withIndex("by_mount", (q) => q.eq("mount", args.mount))
+      .take(256);
+    for (const row of rows) await ctx.db.patch(row._id, { approved: true });
   },
 });
 
@@ -263,13 +272,14 @@ export const connect = mutation({
 /** Each sign-in started, with what it asked for, for the test to check what reached the server. */
 export const started = query({
   args: {},
-  handler: async (ctx) => (await ctx.db.query("signIns").collect()).map(({ mount, requested }) => ({ mount, requested })),
+  handler: async (ctx) => (await ctx.db.query("signIns").withIndex("by_creation_time").take(256)).map(({ mount, requested }) => ({ mount, requested })),
 });
 
 /** The connections as the server holds them, for the test to check a replacement. */
 export const held = query({
   args: {},
-  handler: async (ctx) => (await ctx.db.query("connections").collect()).map(({ mount, connectionId, enabled }) => ({ mount, connectionId, enabled })),
+  handler: async (ctx) =>
+    (await ctx.db.query("connections").withIndex("by_creation_time").take(256)).map(({ mount, connectionId, enabled }) => ({ mount, connectionId, enabled })),
 });
 
 /** The anonymous backend keeps its database between runs, so each scenario starts with a clean fixture. */
@@ -277,7 +287,7 @@ export const reset = mutation({
   args: {},
   handler: async (ctx) => {
     for (const table of ["signIns", "connections", "dependencyDeployments", "repositories"] as const) {
-      for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
+      for (const row of await ctx.db.query(table).withIndex("by_creation_time").take(256)) await ctx.db.delete(row._id);
     }
   },
 });
@@ -291,7 +301,8 @@ export const publishRepository = mutation({
 
 export const availableRepositories = query({
   args: {},
-  handler: async (ctx) => (await ctx.db.query("repositories").collect()).map(({ id, name, defaultBranch }) => ({ id, name, defaultBranch })),
+  handler: async (ctx) =>
+    (await ctx.db.query("repositories").withIndex("by_creation_time").take(256)).map(({ id, name, defaultBranch }) => ({ id, name, defaultBranch })),
 });
 const listHeld = makeFunctionReference<"query", Record<string, never>, Array<{ connectionId: string }>>("connectors:held");
 const listRepositories = makeFunctionReference<"query", Record<string, never>, Array<{ id: string; name: string; defaultBranch: string }>>(

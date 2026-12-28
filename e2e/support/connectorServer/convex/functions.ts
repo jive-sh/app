@@ -33,7 +33,7 @@ export const getRole = async ({ auth }: { readonly auth: Auth }) =>
 
 type Reader = Pick<GenericQueryCtx<DataModel>, "db">;
 /** The one deployment a test described, none before it did. */
-export const getDeployment = async ({ db }: Reader) => Option.fromNullOr(await db.query("dependencyDeployments").unique());
+export const getDeployment = async ({ db }: Reader) => Option.fromNullOr(await db.query("dependencyDeployments").withIndex("by_creation_time").unique());
 /** Why the deployment's installs are blocked, none when they aren't. */
 export const getBlock = async (reader: Reader) =>
   Option.flatMap(await getDeployment(reader), (deployment) => Option.fromUndefinedOr(deployment.installBlocked));

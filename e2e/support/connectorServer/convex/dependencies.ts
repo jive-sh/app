@@ -41,7 +41,14 @@ export const additions = query({
 export const writeAccessFixture = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const connected = (await ctx.db.query("connections").collect()).some(({ mount }) => mount === "github");
+    const connected = Option.isSome(
+      Option.fromNullOr(
+        await ctx.db
+          .query("connections")
+          .withIndex("by_mount", (q) => q.eq("mount", "github"))
+          .first(),
+      ),
+    );
     return { connected, blocked: Option.toArray(await getBlock(ctx)) };
   },
 });

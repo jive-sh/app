@@ -5,7 +5,9 @@ const requested = v.array(v.object({ provider: v.string(), resourceType: v.strin
 
 export default defineSchema({
   repositories: defineTable({ id: v.string(), name: v.string(), defaultBranch: v.string() }),
-  signIns: defineTable({ mount: v.string(), requestId: v.string(), approved: v.boolean(), requested }),
+  signIns: defineTable({ mount: v.string(), requestId: v.string(), approved: v.boolean(), requested })
+    .index("by_request_id", ["requestId"])
+    .index("by_mount", ["mount"]),
   dependencyDeployments: defineTable({ deployed: v.boolean(), installBlocked: v.optional(v.string()) }),
-  connections: defineTable({ mount: v.string(), connectionId: v.string(), accountName: v.string(), enabled: requested }),
+  connections: defineTable({ mount: v.string(), connectionId: v.string(), accountName: v.string(), enabled: requested }).index("by_mount", ["mount"]),
 });
