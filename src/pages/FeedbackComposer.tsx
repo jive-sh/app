@@ -1,7 +1,7 @@
 import { Data, Option, pipe } from "effect";
 import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
-import { failureOf } from "../problem";
+import { formatFailure } from "../problem";
 import { TextField } from "../theme/components";
 import { RowProblem } from "../theme/drawSome";
 import { Dropdown, type DropdownOption } from "../theme/Dropdown";
@@ -86,7 +86,7 @@ export function FeedbackComposer({
     try {
       await onSubmit({ text, title, packageChange: changeOf(original.maybePackageName, maybePackageName) });
     } catch (cause) {
-      setProblem(Option.some(failureOf(cause)));
+      setProblem(Option.some(formatFailure(cause, kind === "post" ? "Couldn’t save your post." : "Couldn’t save your comment.")));
     } finally {
       setWorking(false);
     }

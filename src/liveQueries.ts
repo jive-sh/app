@@ -108,7 +108,7 @@ export const useDecodedRead = <T, U>(read: LiveRead<T>, decode: (data: T) => Res
 
 type OrganizationAddress = Pick<Organization, "name" | "convexServer">;
 
-/** Several calls to an organization's own server. Without a server each reads as an error labelled `unavailable`. */
+/** Several calls to an organization's own server. Without a server each reads as `unavailable`. */
 export function useOrganizationQueries<Query extends FunctionReference<"query">>(
   organization: OrganizationAddress,
   {
@@ -116,12 +116,12 @@ export function useOrganizationQueries<Query extends FunctionReference<"query">>
     unavailable,
   }: {
     readonly calls: ReadonlyArray<LiveQueryCall<Query>>;
-    readonly unavailable: string;
+    readonly unavailable: Problem;
   },
 ): ReadonlyArray<LiveRead<FunctionReturnType<Query>>> {
   const maybeServer = getOrganizationServer(organization);
   const reads = useServerQueries(maybeServer, calls);
-  return Option.isSome(maybeServer) ? reads : calls.map(() => LiveRead.Failed({ error: new Problem(unavailable) }));
+  return Option.isSome(maybeServer) ? reads : calls.map(() => LiveRead.Failed({ error: unavailable }));
 }
 
 /** A live query of the organization's own server. */
@@ -134,7 +134,7 @@ export function useOrganizationQuery<Query extends FunctionReference<"query">>(
   }: {
     readonly query: Query;
     readonly args: FunctionArgs<Query> | "skip";
-    readonly unavailable: string;
+    readonly unavailable: Problem;
   },
   { cache }: LiveQueryOptions = KEPT,
 ): LiveRead<FunctionReturnType<Query>> {

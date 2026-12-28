@@ -164,7 +164,7 @@ exports[`the organizations wait, can't be read, or are none: out of reach 1`] = 
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
         text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"center"}
-          "Offline"
+          "Couldn’t load your organizations. Couldn’t reach the server. Check your internet connection and try again."
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;
@@ -173,7 +173,7 @@ exports[`the organizations wait, can't be read, or are none: none 1`] = `
 "@ 4
 -      y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
 -        text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"center"}
--          "Offline"
+-          "Couldn’t load your organizations. Couldn’t reach the server. Check your internet connection and try again."
 +      y {"aria-label":"New organization","role":"group"}
 +        y {"gap":"1-5","mt":"3","mx":"4"}
 +          text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -242,7 +242,7 @@ exports[`a new organization on the person's own server is created and opens: not
 +          input {"aria-label":"Admin key","autoCapitalize":"none","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","onChangeText":"ƒ","onFocus":"ƒ","placeholderTextColor":"placeholder-color","px":"3","py":"2","rounded":"radius-control","secureTextEntry":true,"type":"password","value":" fixture-key "}
 @ 31
 +          text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"4","text":"left"}
-+            "Failed""
++            "Couldn’t create this organization. The server couldn’t complete that request. Try again in a moment.""
 `;
 
 exports[`a new organization on the person's own server is created and opens: created 1`] = `
@@ -254,7 +254,7 @@ exports[`a new organization on the person's own server is created and opens: cre
 -            text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
 -              "Create"
 -          text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"4","text":"left"}
--            "Failed"
+-            "Couldn’t create this organization. The server couldn’t complete that request. Try again in a moment."
 +          spinner {"color":"color"}"
 `;
 
@@ -327,7 +327,7 @@ exports[`a new organization on a server Jive makes waits for a card: no card 1`]
 exports[`a new organization on a server Jive makes waits for a card: Stripe can't be opened 1`] = `
 "@ 28
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"4","text":"left"}
-+              "Offline""
++              "Couldn’t open card setup. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`a new organization on a server Jive makes waits for a card: Stripe opened 1`] = `
@@ -341,7 +341,7 @@ exports[`a new organization on a server Jive makes waits for a card: Stripe open
 -              text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
 -                "Add card"
 -            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"4","text":"left"}
--              "Offline"
+-              "Couldn’t open card setup. Couldn’t reach the server. Check your internet connection and try again."
 +            button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 +              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
 +                "Open Stripe again""
@@ -395,7 +395,7 @@ exports[`a new organization a card can't be added while billing names no server:
               text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
                 "Add card"
             text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"4","text":"left"}
-              "Billing unavailable"
+              "Couldn’t open card setup. Jive’s billing server isn’t available right now. Try again later."
         y {"items":"stretch","mx":"4","my":"4"}
           button {"aria-disabled":true,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
             text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
@@ -652,7 +652,7 @@ exports[`the resources an organization requires are asked of an owner, connector
 +                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
 +                  "Back"
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "Denied""
++              "GitHub sign-in was denied. Access wasn’t approved on GitHub. Select Connect GitHub and approve the request to connect.""
 `;
 
 exports[`the resources an organization requires a sign-in that names another connector's account connects nothing: names another connector's account 1`] = `
@@ -663,7 +663,7 @@ exports[`the resources an organization requires a sign-in that names another con
         y {"aria-label":"Required resources","mb":"4","role":"group"}
           y {"gap":"3"}
             text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-              "Not allowed"
+              "Couldn’t use that connection. The connection doesn’t match this connector. Go back and reconnect the account."
             x {"flexWrap":"wrap","gap":"2"}
               button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                 text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -696,7 +696,7 @@ exports[`the resources an organization requires a sign-in that is done another w
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
                   "Back"
             text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-              "Invalid sign-in step"
+              "Couldn’t start GitHub sign-in. This connector returned an unsupported sign-in step. Update the app or connector and try again."
         y {"borderBottomWidth":1,"borderColor":"line-color"}
           x {"aria-label":"Open GitHub, Not connected","cursor":"pointer","gap":"3","items":"center","minH":52,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
             text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text"}
@@ -722,7 +722,7 @@ exports[`the resources an organization requires a sign-in that sends the person 
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
                   "Back"
             text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-              "Invalid address"
+              "Couldn’t start GitHub sign-in. The connector’s approval link isn’t a valid HTTPS address. Start the sign-in again, or check the connector configuration."
         y {"borderBottomWidth":1,"borderColor":"line-color"}
           x {"aria-label":"Open GitHub, Not connected","cursor":"pointer","gap":"3","items":"center","minH":52,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
             text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text"}
@@ -748,7 +748,7 @@ exports[`the resources an organization requires a sign-in that sends the person 
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
                   "Back"
             text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-              "Invalid address"
+              "Couldn’t start GitHub sign-in. The connector’s approval link isn’t a valid HTTPS address. Start the sign-in again, or check the connector configuration."
         y {"borderBottomWidth":1,"borderColor":"line-color"}
           x {"aria-label":"Open GitHub, Not connected","cursor":"pointer","gap":"3","items":"center","minH":52,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
             text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text"}
@@ -774,7 +774,7 @@ exports[`the resources an organization requires a sign-in that is out of reach c
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
                   "Back"
             text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-              "Offline"
+              "Couldn’t start GitHub sign-in. Couldn’t reach the server. Check your internet connection and try again."
         y {"borderBottomWidth":1,"borderColor":"line-color"}
           x {"aria-label":"Open GitHub, Not connected","cursor":"pointer","gap":"3","items":"center","minH":52,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
             text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text"}
@@ -800,7 +800,7 @@ exports[`the resources an organization requires a sign-in that nobody approves i
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
                   "Back"
             text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-              "Expired"
+              "GitHub sign-in expired. The approval timed out before it was completed. Select Connect GitHub to start a new sign-in."
         y {"borderBottomWidth":1,"borderColor":"line-color"}
           x {"aria-label":"Open GitHub, Not connected","cursor":"pointer","gap":"3","items":"center","minH":52,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
             text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text"}
@@ -863,7 +863,7 @@ exports[`the resources an organization requires are chosen from what the account
 -                  text {"aria-hidden":true,"color":"color","fontFamily":"body","fontWeight":"text"}
 -                    "▾"
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "Sign in again"
++              "Couldn’t load available repositories. Sign in again. Check the account’s permissions or reconnect and try again."
 @ 10
 -              button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +              button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
@@ -878,7 +878,7 @@ exports[`the resources an organization requires are chosen from what the account
 exports[`the resources an organization requires are chosen from what the account reaches, and Jive checks the choice: its repositories 1`] = `
 "@ 7
 -            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--              "Sign in again"
+-              "Couldn’t load available repositories. Sign in again. Check the account’s permissions or reconnect and try again."
 +            text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
 +              "Infrastructure repository"
 +            y {"gap":"1"}
@@ -911,7 +911,7 @@ exports[`the resources an organization requires are chosen from what the account
 exports[`the resources an organization requires are chosen from what the account reaches, and Jive checks the choice: the choice refused 1`] = `
 "@ 26
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "That repository isn't reachable.""
++              "Couldn’t save your resource choice. That repository isn't reachable. Choose another repository or retry in a moment.""
 `;
 
 exports[`the resources an organization requires are chosen from what the account reaches, and Jive checks the choice: the choice recorded 1`] = `
@@ -938,7 +938,7 @@ exports[`the resources an organization requires are chosen from what the account
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
 -                  "Back"
 -            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--              "That repository isn't reachable.""
+-              "Couldn’t save your resource choice. That repository isn't reachable. Choose another repository or retry in a moment.""
 `;
 
 exports[`the resources an organization requires a member is asked nothing: a member is asked nothing 1`] = `
@@ -966,7 +966,7 @@ exports[`the resources an organization requires an owner who may not connect: an
             text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
               "Infrastructure repository"
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Owners only"
+              "Only organization owners can set up required resources. Ask an owner to finish this step."
             button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
                 "Retry"
@@ -990,7 +990,7 @@ exports[`the resources an organization requires no connector offers it: no conne
             text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
               "Infrastructure repository"
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Organization connector unavailable"
+              "No connector is available for this resource yet. Wait for the organization server to finish starting, then select Retry."
             button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
                 "Retry"
@@ -1011,15 +1011,15 @@ exports[`the resources an organization requires say when the organization's serv
             text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
               "Infrastructure repository"
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Organization connector unavailable"
+              "No connector is available for this resource yet. Wait for the organization server to finish starting, then select Retry."
             text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-              "Offline"
+              "Couldn’t load organization connectors. Couldn’t reach the server. Check your internet connection and try again."
             button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
                 "Retry"
         y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
           text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-            "Offline"
+            "Couldn’t load connectors. Couldn’t reach the server. Check your internet connection and try again."
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;
@@ -1108,7 +1108,7 @@ exports[`Users lets an owner change roles, remove and add: kept 1`] = `
 exports[`Users lets an owner change roles, remove and add: a role that can't be changed 1`] = `
 "@ 22
 +          text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+            "Failed""
++            "Couldn’t update this user’s role. The server couldn’t complete that request. Try again in a moment.""
 `;
 
 exports[`Users lets an owner change roles, remove and add: a user nobody has 1`] = `
@@ -1129,7 +1129,7 @@ exports[`Users lets an owner change roles, remove and add: a user nobody has 1`]
 +                  "✓ Owner"
 @ 50
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"4","text":"left"}
-+              "Failed""
++              "Couldn’t add this user. The server couldn’t complete that request. Try again in a moment.""
 `;
 
 exports[`Users lets an owner change roles, remove and add: added 1`] = `
@@ -1138,13 +1138,13 @@ exports[`Users lets an owner change roles, remove and add: added 1`] = `
 +            input {"aria-label":"Username","autoCapitalize":"none","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":80,"onChangeText":"ƒ","onFocus":"ƒ","placeholderTextColor":"placeholder-color","px":"3","py":"2","rounded":"radius-control","value":""}
 @ 50
 -            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"4","text":"left"}
--              "Failed""
+-              "Couldn’t add this user. The server couldn’t complete that request. Try again in a moment.""
 `;
 
 exports[`Users lets an owner change roles, remove and add: removed 1`] = `
 "@ 22
 -          text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--            "Failed""
+-            "Couldn’t update this user’s role. The server couldn’t complete that request. Try again in a moment.""
 `;
 
 exports[`Users shows a member who is in it, and nothing to change: a member 1`] = `
@@ -1187,7 +1187,7 @@ exports[`Users says when they can't be read: out of reach 1`] = `
       y {"aria-label":"Organization studio","role":"group"}
         y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
           text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-            "Offline"
+            "Couldn’t load organization users. Couldn’t reach the server. Check your internet connection and try again."
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;
@@ -1269,7 +1269,7 @@ exports[`Billing shows the month, who pays and the card: the prices opened 1`] =
 exports[`Billing shows the month, who pays and the card: the card's page can't be opened 1`] = `
 "@ 26
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "Offline""
++              "Couldn’t open card management. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`Billing shows the month, who pays and the card: a failed payment 1`] = `
@@ -1300,7 +1300,7 @@ exports[`Billing shows the month, who pays and the card: billing without a serve
 -              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","textDecorationLine":"underline"}
 -                "Update card"
 -            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--              "Offline""
+-              "Couldn’t open card management. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`Billing a complete month without a projected cost: a complete month without a projected cost 1`] = `
@@ -1468,7 +1468,7 @@ exports[`Billing says when it can't be read: out of reach 1`] = `
       y {"aria-label":"Organization studio","role":"group"}
         y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
           text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-            "Offline"
+            "Couldn’t load billing details. Couldn’t reach the server. Check your internet connection and try again."
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;
@@ -1543,7 +1543,7 @@ exports[`Connectors installs a published one, and shows its commit: one that isn
 exports[`Connectors installs a published one, and shows its commit: not installed 1`] = `
 "@ 23
 +          text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+            "Needs a git-host account that can write to studio/infra""
++            "Couldn’t install this connector. Needs a git-host account that can write to studio/infra. Connect a git-host account with write access in Connectors, then try again.""
 `;
 
 exports[`Connectors installs a published one, and shows its commit: installed 1`] = `
@@ -1557,7 +1557,7 @@ exports[`Connectors installs a published one, and shows its commit: installed 1`
 -              text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
 -                "+ Install connector"
 -          text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--            "Needs a git-host account that can write to studio/infra"
+-            "Couldn’t install this connector. Needs a git-host account that can write to studio/infra. Connect a git-host account with write access in Connectors, then try again."
 +            "Deploying"
 +          y {"gap":"1"}
 +            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -1607,7 +1607,7 @@ exports[`Connectors says why one wasn't installed: a refusal of the owner's righ
               text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
                 "+ Install connector"
           text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-            "Owners only"
+            "Couldn’t install this connector. Only organization owners can add packages. Ask an organization owner to add this package."
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;
@@ -1636,7 +1636,7 @@ exports[`Connectors says why one wasn't installed: a repository with two account
               text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
                 "+ Install connector"
           text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-            "Choose a GitHub account for this repository first"
+            "Couldn’t install this connector. More than one GitHub account is connected, so Jive doesn’t know which one to commit with. Choose a GitHub account for this repository on the Connectors page, then try again."
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;
@@ -1665,7 +1665,7 @@ exports[`Connectors says why one wasn't installed: a pipeline that can't prepare
               text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
                 "+ Install connector"
           text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-            "Lockfile preparation is unavailable"
+            "Couldn’t install this connector. Lockfile preparation isn’t available for this organization’s deployment pipeline yet. Update the organization’s deployment workflow or try again later."
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;
@@ -1694,7 +1694,7 @@ exports[`Connectors says why one wasn't installed: another refusal: another refu
               text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
                 "+ Install connector"
           text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-            "Couldn’t add the package"
+            "Couldn’t install this connector. This organization’s server couldn’t commit the package right now. Check the repository connection and try again in a moment."
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;

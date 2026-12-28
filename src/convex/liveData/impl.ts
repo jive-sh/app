@@ -1,6 +1,7 @@
 import { Duration, Effect, Equal, Layer, Option, Stream } from "effect";
 import { keepAlive, make, setIdleTTL } from "effect/reactivity/Atom";
 import { AtomRegistry, layer as atomRegistryLive } from "effect/reactivity/AtomRegistry";
+import { isTransientConvexFailure } from "../errors";
 import { getFunctionName } from "../functions";
 import { hasData, LiveRead } from "../liveRead";
 import { Answer, type LiveServer } from "../liveServer";
@@ -120,6 +121,11 @@ class LiveDataImpl implements ILiveData {
         yield* listener.answered({ server: name.server, query: name.query, data });
       }),
       Failed: Effect.fn(function* ({ error }) {
+        if (isTransientConvexFailure(error)) {
+          noLongerLive();
+          if (registry.get(copy)._tag === "Loading") registry.set(copy, LiveRead.Failed({ error }));
+          return;
+        }
         registry.set(copy, LiveRead.Failed({ error }));
         if (cache) yield* copies.remove(name);
         yield* listener.failed({ error, args });

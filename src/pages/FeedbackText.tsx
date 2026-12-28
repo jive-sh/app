@@ -1,6 +1,7 @@
 import { Option } from "effect";
 import { useState } from "react";
 import { Linking, Platform } from "react-native";
+import { userError } from "../problem";
 import { ErrorText, Text } from "../theme/components";
 import { feedbackText } from "./splitFeedbackText";
 
@@ -35,7 +36,7 @@ export function FeedbackText({ text }: { readonly text: string }) {
       </Text>
       {failed && (
         <ErrorText mt="0" text="left">
-          Open failed
+          {userError("Couldn’t open that link.", "Your device couldn’t open the link in a browser.", "Try again or copy the link into your browser.")}
         </ErrorText>
       )}
     </>

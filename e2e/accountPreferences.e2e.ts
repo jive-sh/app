@@ -158,7 +158,7 @@ test("account preferences follow the account, roll back failures, and migrate th
             await chosen(other.page, "Light");
             nextFailure.resolve();
             await chosen(other.page, "Dark");
-            await other.page.getByText("Preferences not saved", { exact: true }).waitFor();
+            await other.page.getByText(/^Couldn’t save your preferences\./).waitFor();
             expect(values.first).toMatchObject({ appearance: "dark" });
           });
           yield* inBrowser("show a change from the other device on return to the foreground", async () => {

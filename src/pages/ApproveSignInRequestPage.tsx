@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
 import { approveSignInRequest, refuseSignInRequest, signInApproving } from "../session";
-import { failureOf, getProblemLabel } from "../problem";
+import { formatFailure, formatProblem, userError } from "../problem";
 import { getTrustOffer } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";
 import { PageButton, ErrorText, Heading, Note, PageContent, Panel } from "../theme/components";
@@ -53,10 +53,19 @@ export function ApproveSignInRequestPage({
   useEffect(() => {
     setState((current) => {
       if (current.status === "working" || current.status === "refused") return current;
-      if (requestRead._tag === "Failed") return { status: "failed", message: failureOf(requestRead.error) };
+      if (requestRead._tag === "Failed") return { status: "failed", message: formatFailure(requestRead.error, "Couldn’t load this sign-in request.") };
       if (!hasData(requestRead)) return current;
       const maybeRequest = Option.fromNullOr(requestRead.data);
-      if (Option.isNone(maybeRequest)) return { status: "failed", message: "Expired" };
+      if (Option.isNone(maybeRequest)) {
+        return {
+          status: "failed",
+          message: userError(
+            "This sign-in request can’t be approved.",
+            "It has expired or was already completed.",
+            "Start a new sign-in from the other device to get a fresh link.",
+          ),
+        };
+      }
       const request = maybeRequest.value;
       if (request.status !== "pending") return { status: "failed", message: "✓ Already approved" };
       return { status: "ready", request, maybeProblem: current.status === "ready" ? current.maybeProblem : Option.none() };
@@ -82,7 +91,7 @@ export function ApproveSignInRequestPage({
           onSome: (approvalLinkSecret) => signInApproving({ ...approval, approvalLinkSecret }),
         });
       } catch (cause) {
-        setState({ status: "ready", request, maybeProblem: getProblemLabel(cause) });
+        setState({ status: "ready", request, maybeProblem: formatProblem(cause, "Couldn’t approve this sign-in request.") });
         return;
       }
       onApproved(Option.isNone(maybeApprovalLinkSecret));
@@ -96,7 +105,7 @@ export function ApproveSignInRequestPage({
       await refuseSignInRequest(requestId);
       setState({ status: "refused" });
     } catch (cause) {
-      setState({ status: "ready", request, maybeProblem: getProblemLabel(cause) });
+      setState({ status: "ready", request, maybeProblem: formatProblem(cause, "Couldn’t refuse this sign-in request.") });
     }
   };
 

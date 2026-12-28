@@ -6,7 +6,7 @@ import { getSignInHere, useOrganizationConnectorGroups, type Connector, type Con
 import { reconnectToOrganization } from "../convex";
 import type { Organization } from "../session";
 import { useOrganizationUsers } from "../organizationUsersData";
-import { failureOf } from "../problem";
+import { formatFailure, userError } from "../problem";
 import { asksForRequiredResource, type RequestedResource } from "../connectorResources";
 import { getConnectionOf, type ConnectorConnectDeclaration } from "../connectorSignIn";
 import { chooseRequiredResource, listRequiredResourceChoices, type RequiredResource, type RequiredResourceChoice } from "../requiredResources";
@@ -52,7 +52,7 @@ export function RequiredResourcesStep({ organization, onDone }: { readonly organ
   );
 }
 
-const refusedBy = (cause: unknown) => ({ status: "refused" as const, reason: failureOf(cause) });
+const refusedBy = (whatFailed: string) => (cause: unknown) => ({ status: "refused" as const, reason: formatFailure(cause, whatFailed) });
 
 function ResourceSelection({
   organization,
@@ -103,15 +103,37 @@ function ResourceSelection({
     }),
   );
   const maybeShownProblem = Option.orElse(maybeProblem, () =>
-    query._tag === "Failed" ? Option.some(failureOf(query.error)) : groups._tag === "Failed" ? Option.some(failureOf(groups.error)) : Option.none(),
+    query._tag === "Failed"
+      ? Option.some(formatFailure(query.error, "Couldn’t load required resources."))
+      : groups._tag === "Failed"
+        ? Option.some(formatFailure(groups.error, "Couldn’t load organization connectors."))
+        : Option.none(),
   );
 
   const connected = async (resource: RequiredResource, mount: string, connectionId: string) => {
     setWorking(Option.some({ status: "listing", resource, mount, connection: connectionId }));
     setProblem(Option.none());
-    if (Option.isNone(getConnectionOf({ mount, connectionId }))) return setProblem(Option.some("Not allowed"));
-    const listed = await listRequiredResourceChoices({ organization, resource: resource.name, connection: connectionId }).catch(refusedBy);
-    if (listed.status === "refused") return setProblem(Option.some(listed.reason));
+    if (Option.isNone(getConnectionOf({ mount, connectionId }))) {
+      return setProblem(
+        Option.some(userError("Couldn’t use that connection.", "The connection doesn’t match this connector.", "Go back and reconnect the account.")),
+      );
+    }
+    const listed = await listRequiredResourceChoices({ organization, resource: resource.name, connection: connectionId }).catch(
+      refusedBy("Couldn’t load available repositories."),
+    );
+    if (listed.status === "refused") {
+      return setProblem(
+        Option.some(
+          listed.reason.startsWith("Couldn’t load available repositories.")
+            ? listed.reason
+            : userError(
+                "Couldn’t load available repositories.",
+                listed.reason.trim() === "" ? "This organization’s server couldn’t list repositories for that account." : listed.reason,
+                "Check the account’s permissions or reconnect and try again.",
+              ),
+        ),
+      );
+    }
     setChosenInstance(Option.none());
     setWorking(Option.some({ status: "choosingInstance", resource, connection: connectionId, choices: listed.repositories }));
   };
@@ -128,9 +150,21 @@ function ResourceSelection({
       resource: input.resource.name,
       connection: input.connection,
       instance: input.instance,
-    }).catch(refusedBy);
+    }).catch(refusedBy("Couldn’t save your resource choice."));
     recording.current = false;
-    setProblem(answer.status === "refused" ? Option.some(answer.reason) : Option.none());
+    setProblem(
+      answer.status === "refused"
+        ? Option.some(
+            answer.reason.startsWith("Couldn’t save your resource choice.")
+              ? answer.reason
+              : userError(
+                  "Couldn’t save your resource choice.",
+                  answer.reason.trim() === "" ? "Jive’s server couldn’t record that selection." : answer.reason,
+                  "Choose another repository or retry in a moment.",
+                ),
+          )
+        : Option.none(),
+    );
     setWorking(answer.status === "refused" ? maybePrevious : Option.none());
   };
 
@@ -192,7 +226,11 @@ function ResourceSelection({
           {groups._tag === "Loading" && !timedOut ? (
             <Dim>Checking organization connectors…</Dim>
           ) : (
-            <Dim>{hasData(groups) && !groups.data.canConnect ? "Owners only" : "Organization connector unavailable"}</Dim>
+            <Dim>
+              {hasData(groups) && !groups.data.canConnect
+                ? "Only organization owners can set up required resources. Ask an owner to finish this step."
+                : "No connector is available for this resource yet. Wait for the organization server to finish starting, then select Retry."}
+            </Dim>
           )}
           {error}
           <SmallButton

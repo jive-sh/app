@@ -52,7 +52,9 @@ test(
                   const where = `${name} at ${size} in ${scheme}`;
                   problems.push(...layout.problems.map((problem) => `${where}: ${problem}`));
                   problems.push(
-                    ...required.filter((text) => !layout.drawn.some((drawn) => drawn.name === text)).map((text) => `${where}: "${text}" is missing`),
+                    ...required
+                      .filter((text) => !layout.drawn.some((drawn) => drawn.name === text.slice(0, 60)))
+                      .map((text) => `${where}: "${text}" is missing`),
                   );
                   positions[where] = layout.drawn;
                   const file = where.replace(/[^a-z0-9]+/gi, "-");

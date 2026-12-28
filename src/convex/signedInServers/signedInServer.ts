@@ -1,9 +1,9 @@
 import type { ConvexReactClient } from "convex/react";
 import { Data, Deferred, Effect, Exit, Fiber, Option, pipe, Schedule, Stream, SubscriptionRef } from "effect";
 import { requestHeldToken, type RequestAccessToken } from "../accessToken";
-import { AccessTokenUnreachable, ConnectionLost, type TokenDenied } from "../errors";
+import { AccessTokenUnreachable, classifyConvexError, ConnectionLost, type TokenDenied } from "../errors";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "../functions";
-import { Answer, clientAnswers, toError, type LiveCall } from "../liveServer";
+import { Answer, clientAnswers, type LiveCall } from "../liveServer";
 import type { CallFailed, SignedInServer } from "./interface";
 import { openSignedInClient, type SignedInClient } from "./signedInClient";
 
@@ -54,7 +54,7 @@ class SignedInServerImpl implements SignedInServer {
             Connection.$match({
               Closed: () => Stream.make(Answer.Interrupted()),
               Connecting: () => Stream.make(Answer.Interrupted()),
-              Open: ({ client }) => clientAnswers(client, call),
+              Open: ({ client }) => clientAnswers(client, call, this.name),
               Unreachable: ({ cause }) => Stream.make(Answer.Unavailable({ error: cause })),
               Denied: ({ cause }) => Stream.make(Answer.Failed({ error: cause })),
             }),
@@ -90,7 +90,7 @@ class SignedInServerImpl implements SignedInServer {
   private *call<A>(run: (client: ConvexReactClient) => Promise<A>): Effect.fn.Return<A, CallFailed> {
     const { client, ended } = yield* this.opened();
     return yield* Effect.raceFirst(
-      Effect.tryPromise({ try: () => run(client), catch: toError }),
+      Effect.tryPromise({ try: () => run(client), catch: (cause) => classifyConvexError(this.name, cause) }),
       Effect.andThen(Effect.exit(Deferred.await(ended)), Effect.fail(new ConnectionLost())),
     );
   }

@@ -181,7 +181,9 @@ test.each(paths)(
 
             if (name === "offline form" || name === "offline approval") {
               const readsBefore = accountReads;
-              const problem = page.getByText("Offline", { exact: true });
+              const problem = page.getByText("Couldn’t verify your session. Couldn’t reach Jive’s server. Check your internet connection and try again.", {
+                exact: true,
+              });
               if (name === "offline approval") {
                 yield* inBrowser("start editing the machine nickname", async () => {
                   await page.getByRole("checkbox", { name: "Trust this machine" }).click();

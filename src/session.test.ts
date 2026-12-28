@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Option } from "effect";
+import { ConvexNetworkError } from "./convex/errors";
 import { files, keystore, notifications, passkeyPrompts, resetPhone } from "./testDoubles/phone";
 import { ABSENT } from "./testDoubles/absent";
 import { CREATION_OPTIONS, playJiveServer, Reply } from "./testDoubles/jiveServer";
@@ -74,7 +75,7 @@ describe("signing out", () => {
   test("the server never heard of keeps the session, to be tried again", async () => {
     await rememberSession("first", 5);
     jive.reply("sessions:signOut", () => Reply.Unreachable());
-    await expect(session.signOut()).rejects.toThrow("Network request failed");
+    await expect(session.signOut()).rejects.toBeInstanceOf(ConvexNetworkError);
     expect(stored()).toEqual(kept("first"));
   });
 
@@ -229,9 +230,13 @@ describe("this phone's passkey", () => {
 
   test("a refusal of the server's says why, and being out of reach stays an error", async () => {
     jive.reply("auth:addPasskeyOptions", () => Reply.Refuses({ reason: "Adding a passkey takes one this account already has." }));
-    expect(await session.addPasskeyHere()).toEqual({ kind: "refused", problem: "Needs this account's passkey" });
+    expect(await session.addPasskeyHere()).toEqual({
+      kind: "refused",
+      problem:
+        "Couldn’t add a passkey on this phone. You need to confirm with a passkey already on this account. Try again and pick one of this account’s existing passkeys.",
+    });
     jive.reply("auth:addPasskeyOptions", () => Reply.Unreachable());
-    await expect(session.addPasskeyHere()).rejects.toThrow("Network request failed");
+    await expect(session.addPasskeyHere()).rejects.toBeInstanceOf(ConvexNetworkError);
   });
 
   test("a closed prompt is an error, never a passkey", async () => {
@@ -247,7 +252,7 @@ describe("this phone's passkey", () => {
     expect(jive.callsOf("keychain:authorizeAddPasskey")).toEqual([{ sessionToken: "first", challenge: "c1", response: { id: "used" } }]);
     expect(jive.callsOf("auth:addPasskey")).toEqual([{ sessionToken: "first", challenge: "c2", response: { id: "created" } }]);
     passkeyPrompts.create = alreadyHere;
-    await expect(session.addPasskey()).rejects.toThrow("Already on this device");
+    await expect(session.addPasskey()).rejects.toThrow(/already saved on this device/i);
   });
 });
 
@@ -261,8 +266,8 @@ describe("claiming the session a computer approved", () => {
   });
 
   test.each([
-    { status: "pending", problem: "Not approved yet" },
-    { status: "gone", problem: "Expired" },
+    { status: "pending", problem: /hasn’t been approved yet/i },
+    { status: "gone", problem: /phone link expired/i },
   ])("opens none while it is $status", async ({ status, problem }) => {
     jive.answer("signInRequests:claim", { status });
     await expect(session.claimPhoneLink(link)).rejects.toThrow(problem);

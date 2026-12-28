@@ -2,8 +2,9 @@ import { hasData } from "../liveQueries";
 import type { WorkflowGraph } from "@jive-sh/workflow-platform";
 import { workflowWords } from "@jive-sh/workflow-platform/dashboard/words.ts";
 import { useWorkflowCounts } from "../organizationWorkflowView";
+import { formatFailure } from "../problem";
 import type { Organization } from "../session";
-import { Value } from "../theme/components";
+import { ErrorText, Value } from "../theme/components";
 import { Dim, Row, RowName } from "../theme/rows";
 import { XStack } from "../theme/tamagui";
 import { queuedAgentSteps } from "../workflowRuns";
@@ -28,7 +29,9 @@ export function WorkflowAgentQueues({
       {read._tag === "Loading" ? (
         <Dim>Loading agent queues…</Dim>
       ) : read._tag === "Failed" ? (
-        <Dim>Agent queues unavailable</Dim>
+        <ErrorText mt="0" text="left">
+          {formatFailure(read.error, "Couldn’t load agent queues.")}
+        </ErrorText>
       ) : total === 0 ? (
         <Value>No entries waiting for agent steps</Value>
       ) : (

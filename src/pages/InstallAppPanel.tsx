@@ -1,7 +1,8 @@
 import { Option, Schema } from "effect";
 import { useEffect, useState } from "react";
 import { Linking } from "react-native";
-import { Heading, Note, PageButton, Panel } from "../theme/components";
+import { userError } from "../problem";
+import { ErrorText, Heading, Note, PageButton, Panel } from "../theme/components";
 import { drawSome } from "../theme/drawSome";
 import { QrCode } from "./QrCode";
 
@@ -34,6 +35,7 @@ async function getAndroidInstallUrl(): Promise<Option.Option<string>> {
  */
 export function InstallAppPanel() {
   const [maybeUrl, setUrl] = useState(Option.none<string>());
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
   const device = deviceOf("navigator" in globalThis ? navigator.userAgent : "");
 
   useEffect(() => {
@@ -48,7 +50,18 @@ export function InstallAppPanel() {
           emphasis="primary"
           role="link"
           onPress={() => {
-            Linking.openURL(url);
+            setProblem(Option.none());
+            Linking.openURL(url).catch(() =>
+              setProblem(
+                Option.some(
+                  userError(
+                    "Couldn’t open the app download.",
+                    "Your device couldn’t open the download link.",
+                    "Try again or download the Jive app from jive.sh in your browser.",
+                  ),
+                ),
+              ),
+            );
           }}
         >
           Install the Jive app
@@ -56,6 +69,9 @@ export function InstallAppPanel() {
       )}
       {device === "computer" && <QrCode text={url} label="QR code to install the Jive app on Android" />}
       {device === "iphone" && <Note>Android only</Note>}
+      {drawSome(maybeProblem, (problem) => (
+        <ErrorText>{problem}</ErrorText>
+      ))}
     </Panel>
   ));
 }

@@ -266,9 +266,12 @@ The workflow, its steps and its own diagram are [`jive-agentic-workflow-comment-
 
 ## What a failure reads
 
-Every failure is a label of a few words (`src/problem.ts`): one per refusal of the server's, Offline without a connection,
-Failed for anything else, and nothing at all when the person closed the passkey prompt. No page shows a raw error or the
-server's own sentence.
+Every Convex failure is classified at the `src/convex/` boundary into a typed Effect error (`src/convex/errors.ts`:
+`NoSession`, `AccessTokenRefused`, `AccessTokenUnreachable`, `ConnectionLost`, `ConvexRefusal`, `ConvexNetworkError`,
+`ConvexServerFault`). `src/problem.ts` translates those typed Effect errors, server refusals, and app-originated
+`Problem` failures into plain human prose stating what failed, why it failed, and the concrete recovery action—and
+nothing at all when the person closed the passkey prompt or the session ended. No page shows a bare `"Failed"`, a raw
+error message, a stack trace, a Convex request ID, or a server code identifier.
 
 ## Reading and calling Convex
 
@@ -290,8 +293,9 @@ Each query and its arguments has one subscription and one copy, however many com
 The subscription ends five minutes after the last one leaves (`SubscriptionLinger`). Copies are saved on the device under
 the account, the server, the query and its arguments, without the session token. They are deleted when the session ends or
 another account signs in. An organization's are deleted when Jive's server refuses the account a token for it, or when a
-live `organizations:list` no longer names it. An error a server
-answers deletes that query's copy.
+live `organizations:list` no longer names it. A server refusal (`ConvexRefusal`) deletes that query's copy, whereas a
+transient outage (`ConvexNetworkError`, `AccessTokenUnreachable`, `ConnectionLost`, or backend `ConvexServerFault`
+`Server Error`) keeps the saved copy on screen and on disk so the app can recover cleanly across reloads.
 
 `{ cache: false }` keeps an answer only while a component shows it and never saves it. Sign-in requests, a device's
 login history, billing status and cards, and a new credential's warning use it.
@@ -303,7 +307,8 @@ An organization's server needs a token that Jive's server signs for ten minutes.
 token, and renews it while open. Every message passes a check first: when the token can no longer be trusted, as after a
 long suspension, nothing is sent, the connection closes, and a new one opens with a new token. While Jive's server can't
 be reached, the app asks again every ten seconds at most and pages keep their copies. A mutation or action whose
-connection ended before the answer fails with **Connection lost**, since it may or may not have happened.
+connection ended before the answer fails with `ConnectionLost`, telling the user the connection dropped before the
+server responded and to check their connection and try again, since it may or may not have happened.
 
 A server checks membership on each read, so a copy never stands in for a check.
 

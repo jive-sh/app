@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { useHoldRestart } from "../appUpdate";
 import { addPasskey, askToRemovePasskey, removePasskey, renamePasskey, type Passkey, type PasskeyRemoval } from "../session";
-import { failureOf, getProblemLabel } from "../problem";
+import { formatFailure, formatProblem } from "../problem";
 import { ErrorText, PageButton, TextField } from "../theme/components";
 import { RowProblem } from "../theme/drawSome";
 import { Dim, PageColumn, Row, RowAction, RowActions, RowLabel, RowName } from "../theme/rows";
@@ -45,7 +45,7 @@ export function KeychainPage() {
     return (
       <PageColumn>
         <Row>
-          <ErrorText mt="0">{failureOf(query.error)}</ErrorText>
+          <ErrorText mt="0">{formatFailure(query.error, "Couldn’t load your keychain.")}</ErrorText>
         </Row>
       </PageColumn>
     );
@@ -53,7 +53,7 @@ export function KeychainPage() {
   /** With no passkey being named or removed. */
   const rest: Interaction = { ...state, maybeEditing: Option.none(), maybeRemoving: Option.none() };
 
-  const change = async (previous: Interaction, action: () => Promise<void>) => {
+  const change = async (previous: Interaction, whatFailed: string, action: () => Promise<void>) => {
     const before = { ...previous, maybeProblem: Option.none() };
     setState(before);
     setWorking(true);
@@ -61,7 +61,7 @@ export function KeychainPage() {
       await action();
       setState(UNTOUCHED);
     } catch (cause) {
-      setState({ ...before, maybeProblem: getProblemLabel(cause) });
+      setState({ ...before, maybeProblem: formatProblem(cause, whatFailed) });
     } finally {
       setWorking(false);
     }
@@ -73,7 +73,7 @@ export function KeychainPage() {
     try {
       setState({ ...before, maybeRemoving: Option.some(await askToRemovePasskey(passkeyId)) });
     } catch (cause) {
-      setState({ ...before, maybeProblem: getProblemLabel(cause) });
+      setState({ ...before, maybeProblem: formatProblem(cause, "Couldn’t prepare passkey removal.") });
     } finally {
       setWorking(false);
     }
@@ -96,7 +96,7 @@ export function KeychainPage() {
             <RowAction
               aria-label={`Remove ${name} for good`}
               onPress={() => {
-                change(rest, () => removePasskey(removal));
+                change(rest, "Couldn’t remove this passkey.", () => removePasskey(removal));
               }}
             >
               Remove
@@ -121,7 +121,7 @@ export function KeychainPage() {
           <RowActions>
             <RowAction
               onPress={() => {
-                change(rest, () => renamePasskey(typing));
+                change(rest, "Couldn’t rename this passkey.", () => renamePasskey(typing));
               }}
             >
               Save
@@ -171,7 +171,7 @@ export function KeychainPage() {
           <PageButton
             emphasis="primary"
             onPress={() => {
-              change(state, addPasskey);
+              change(state, "Couldn’t add a passkey.", addPasskey);
             }}
           >
             Add a passkey

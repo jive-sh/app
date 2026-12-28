@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { hasData, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { FIRST_ORGANIZATION_TAB, ORGANIZATION_TABS, type OrganizationsPlace, type OrganizationTab, type Place, type WorkflowFocus } from "../place";
 import type { Organization } from "../session";
-import { failureOf } from "../problem";
+import { formatFailure, userError } from "../problem";
 import { ErrorText } from "../theme/components";
 import type { Content } from "../theme/content";
 
@@ -55,7 +55,7 @@ export function useOrganizations({ go }: { readonly go: (place: Place) => void }
   const state: State = hasData(query)
     ? { status: "shown", organizations: query.data }
     : query._tag === "Failed"
-      ? { status: "failed", message: failureOf(query.error) }
+      ? { status: "failed", message: formatFailure(query.error, "Couldn’t load your organizations.") }
       : { status: "loading" };
   return {
     state,
@@ -270,7 +270,13 @@ function OrganizationDetails({
     Option.match({
       onNone: () => (
         <Row>
-          <Dim>Not found</Dim>
+          <Dim>
+            {userError(
+              "Couldn’t open that organization.",
+              "It wasn’t found in your organizations list.",
+              "Choose another organization from the selector above.",
+            )}
+          </Dim>
         </Row>
       ),
       onSome: (organization) => (

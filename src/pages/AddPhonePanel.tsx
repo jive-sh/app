@@ -3,7 +3,7 @@ import { Option } from "effect";
 import { dataOf, useLiveQuery } from "../liveQueries";
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
-import { getProblemLabel } from "../problem";
+import { formatProblem, userError } from "../problem";
 import { openPhoneLink, type PhoneLink } from "../session";
 import { phoneLinkUrl } from "../signInRequestLink/parse";
 import { ErrorText, Note, PageButton, Panel } from "../theme/components";
@@ -30,7 +30,7 @@ export function AddPhonePanel() {
       const { expiresAt, ...link } = await openPhoneLink();
       setState({ status: "showing", link, expiresAt });
     } catch (cause) {
-      setState({ status: "idle", maybeProblem: getProblemLabel(cause) });
+      setState({ status: "idle", maybeProblem: formatProblem(cause, "Couldn’t create a phone link.") });
     }
   }, []);
 
@@ -43,7 +43,16 @@ export function AddPhonePanel() {
       setState({ status: "added" });
       return () => {};
     }
-    const timer = setTimeout(() => setState({ status: "idle", maybeProblem: Option.some("Expired") }), Math.max(0, state.expiresAt - Date.now()));
+    const timer = setTimeout(
+      () =>
+        setState({
+          status: "idle",
+          maybeProblem: Option.some(
+            userError("That phone link expired.", "Phone links stay valid for 10 minutes.", "Select Add a phone to generate a new QR code."),
+          ),
+        }),
+      Math.max(0, state.expiresAt - Date.now()),
+    );
     return () => clearTimeout(timer);
   }, [state, claimed]);
 

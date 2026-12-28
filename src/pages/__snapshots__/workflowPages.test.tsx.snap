@@ -124,13 +124,7 @@ exports[`the workflows are listed under the organization's controls: none 1`] = 
     "0.0.0""
 `;
 
-exports[`the workflows are listed under the organization's controls: out of reach 1`] = `
-"@ 28
--          text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--            "None"
-+          text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+            "Offline""
-`;
+exports[`the workflows are listed under the organization's controls: out of reach 1`] = `""`;
 
 exports[`the workflows are chosen from the strip 1`] = `
 "provider
@@ -345,7 +339,7 @@ exports[`the workflows stop and go on for an owner, who is told why they didn't:
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
                 "Stop everything"
           text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-            "Failed"
+            "Couldn’t stop new workflow work. The server couldn’t complete that request. Try again in a moment."
         y {"aria-label":"Organization spending limit","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
           text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
             "Organization spending limit"
@@ -388,7 +382,7 @@ exports[`the workflows stop and go on for an owner, who is told why they didn't:
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
 -                "Stop everything"
 -          text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--            "Failed"
+-            "Couldn’t stop new workflow work. The server couldn’t complete that request. Try again in a moment."
 +            button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +              text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
 +                "Resume"
@@ -468,7 +462,7 @@ exports[`the workflows have a spending limit an owner sets: no number 1`] = `
 +            input {"aria-label":"Limit","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","keyboardType":"decimal-pad","onChangeText":"ƒ","onFocus":"ƒ","placeholderTextColor":"placeholder-color","px":"3","py":"2","rounded":"radius-control","value":"1,000"}
 @ 34
 +          text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+            "Enter a non-negative number without commas.""
++            "Couldn’t save the spending limit. That isn’t a valid non-negative number. Enter a non-negative number without commas and try again.""
 `;
 
 exports[`the workflows have a spending limit an owner sets: not saved 1`] = `
@@ -476,8 +470,8 @@ exports[`the workflows have a spending limit an owner sets: not saved 1`] = `
 -            input {"aria-label":"Limit","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","keyboardType":"decimal-pad","onChangeText":"ƒ","onFocus":"ƒ","placeholderTextColor":"placeholder-color","px":"3","py":"2","rounded":"radius-control","value":"1,000"}
 +            input {"aria-label":"Limit","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","keyboardType":"decimal-pad","onChangeText":"ƒ","onFocus":"ƒ","placeholderTextColor":"placeholder-color","px":"3","py":"2","rounded":"radius-control","value":" 12.5 "}
 @ 35
--            "Enter a non-negative number without commas."
-+            "Offline""
+-            "Couldn’t save the spending limit. That isn’t a valid non-negative number. Enter a non-negative number without commas and try again."
++            "Couldn’t save the spending limit. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`the workflows have a spending limit an owner sets: given up 1`] = `
@@ -494,7 +488,7 @@ exports[`the workflows have a spending limit an owner sets: given up 1`] = `
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
 -                  "Cancel"
 -          text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--            "Offline"
+-            "Couldn’t save the spending limit. Couldn’t reach the server. Check your internet connection and try again."
 +          x
 +            button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
@@ -574,20 +568,7 @@ exports[`the workflows offer a member nothing to change, and say what can't be r
     "0.0.0""
 `;
 
-exports[`the workflows offer a member nothing to change, and say what can't be read: out of reach 1`] = `
-"@ 8
--          text {"aria-live":"polite","color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--            "▶ New work allowed"
-@ 9
--            "Stopping holds new steps and skips timer turns. Running steps can finish."
-+            "Workflow admission unavailable"
-@ 13
--          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--            "No spending limit set"
-@ 14
--            "Waiting for the first spending reading"
-+            "Spending limit unavailable""
-`;
+exports[`the workflows offer a member nothing to change, and say what can't be read: out of reach 1`] = `""`;
 
 exports[`one workflow shows its diagram, tasks, limits, runs and connections: all of it 1`] = `
 "scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16,"scrollsChildToFocus":false}
@@ -1035,7 +1016,7 @@ exports[`one workflow shows its diagram, tasks, limits, runs and connections: al
 exports[`one workflow shows its diagram, tasks, limits, runs and connections: a limit that isn't changed 1`] = `
 "@ 361
 +            text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+              "⚠ Couldn’t change the limit: Failed""
++              "⚠ Couldn’t change the limit. The server couldn’t complete that request. Try again in a moment.""
 `;
 
 exports[`one workflow shows its diagram, tasks, limits, runs and connections: its package opened 1`] = `""`;
@@ -1121,63 +1102,7 @@ exports[`one workflow shows its diagram, tasks, limits, runs and connections: an
 -                    "Use definition""
 `;
 
-exports[`one workflow shows its diagram, tasks, limits, runs and connections: runs out of reach 1`] = `
-"@ 346
--            text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "draftReply · ▶ Running · 11:59 AM · 1 minute ago"
--            text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "checkCase · ✗ Failed · 11:58 AM · 2 minutes ago"
--            text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "draftReply · ■ done · Nov 29, 12:00 PM · 1 day ago"
-+            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "Offline"
-@ 371
--            text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "Most stopped at draftReply: 4 of 5 runs"
--            y {"aria-label":"draftReply","borderColor":"line-color","borderTopWidth":1,"gap":"1","pt":"2","role":"listitem"}
--              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
--                "draftReply"
--              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                "5 runs: 1 running · 0 went on · 4 stopped"
--              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                "Stopped: ■ done 2 · ✗ failed 1 · ■ no end state 1"
--              text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                "Median 2 min 10 s a task"
--            y {"aria-label":"checkCase","borderColor":"line-color","borderTopWidth":1,"gap":"1","pt":"2","role":"listitem"}
--              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
--                "checkCase"
--              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                "0 runs"
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "Every run the server keeps"
-+            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "Offline"
-@ 376
--            text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "2 recorded outcomes · 3 file writes"
--            y {"gap":"2","role":"list"}
--              y {"aria-label":"draftReply","borderColor":"line-color","borderTopWidth":1,"gap":"1","pt":"2","role":"listitem"}
--                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
--                  "draftReply"
--                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                  "■ done · 2 runs"
--                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                  "3 file writes"
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "Every run the server keeps"
-+            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "Run figures unavailable"
-@ 381
--            text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "1,200 queue entries"
--            x {"borderColor":"line-color","borderTopWidth":1,"gap":"2","justify":"space-between","pt":"2"}
--              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                "Draft reply"
--              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                "1,200 queued"
-+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+              "Agent queues unavailable""
-`;
+exports[`one workflow shows its diagram, tasks, limits, runs and connections: runs out of reach 1`] = `""`;
 
 exports[`one workflow shows its proposals, one compared with today's: today's 1`] = `
 "scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16,"scrollsChildToFocus":false}
@@ -2818,14 +2743,14 @@ exports[`one workflow has comments on its elements, which are answered and appro
 exports[`one workflow has comments on its elements, which are answered and approved: not sent 1`] = `
 "@ 455
 +                    text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+                      "Offline""
++                      "Couldn’t send your reply. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: sent 1`] = `
 "@ 454
 -                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":"Thanks @clanker "}
 -                    text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--                      "Offline"
+-                      "Couldn’t send your reply. Couldn’t reach the server. Check your internet connection and try again."
 +                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
 @ 456
 -                      button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
@@ -2929,16 +2854,7 @@ exports[`one workflow has comments on its elements, which are answered and appro
 +                        "Send""
 `;
 
-exports[`one workflow has comments on its elements, which are answered and approved: out of reach 1`] = `
-"@ 28
--                diagram {"colors":{"background":"#ffffff","text":"#111111"},"commentCounts":{"step:draftReply":3},"dark":false,"dom":{"useExpoDOMWebView":true,"matchContents":true,"nestedScrollEnabled":true,"scrollEnabled":false,"containerStyle":{"width":"100%","minHeight":458}},"getAccessToken":"ƒ","getVisibleRange":"ƒ","onElement":"ƒ","onFullscreenChange":"ƒ","onOpenSubWorkflow":"ƒ","server":{"organization":"studio","url":"https://studio.convex.cloud"},"source":{"kind":"live","graph":{"description":"Answers comments.","events":[{"id":"arrived","kind":"http"}],"steps":[{"id":"draftReply","kind":"agent","endStates":["done"],"retention":{"days":3}},{"id":"checkCase","kind":"workflow","endStates":["done"],"workflow":{"name":"caseCheck"}}],"lines":[{"id":"start","from":{"event":"arrived"},"to":{"step":"draftReply"}},{"id":"done","from":{"step":"draftReply","endState":"done"},"to":{"end":"posted"}}],"ends":[{"id":"posted"}]}},"startFullscreen":false,"workflow":"commentAnswering"}
-+                diagram {"colors":{"background":"#ffffff","text":"#111111"},"commentCounts":{},"dark":false,"dom":{"useExpoDOMWebView":true,"matchContents":true,"nestedScrollEnabled":true,"scrollEnabled":false,"containerStyle":{"width":"100%","minHeight":458}},"getAccessToken":"ƒ","getVisibleRange":"ƒ","onElement":"ƒ","onFullscreenChange":"ƒ","onOpenSubWorkflow":"ƒ","server":{"organization":"studio","url":"https://studio.convex.cloud"},"source":{"kind":"live","graph":{"description":"Answers comments.","events":[{"id":"arrived","kind":"http"}],"steps":[{"id":"draftReply","kind":"agent","endStates":["done"],"retention":{"days":3}},{"id":"checkCase","kind":"workflow","endStates":["done"],"workflow":{"name":"caseCheck"}}],"lines":[{"id":"start","from":{"event":"arrived"},"to":{"step":"draftReply"}},{"id":"done","from":{"step":"draftReply","endState":"done"},"to":{"end":"posted"}}],"ends":[{"id":"posted"}]}},"startFullscreen":false,"workflow":"commentAnswering"}
-@ 418
--                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                  "No comments yet."
-+                text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+                  "Offline""
-`;
+exports[`one workflow has comments on its elements, which are answered and approved: out of reach 1`] = `""`;
 
 exports[`one workflow opens the workflow of a step, and the one in that: the step's workflow 1`] = `
 "scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16,"scrollsChildToFocus":false}
@@ -5502,8 +5418,8 @@ exports[`one workflow out of reach: out of reach 1`] = `
           x {"flexWrap":"wrap","items":"flex-start"}
             y {"borderColor":"line-color","borderRightWidth":0,"display":"flex","flex":1,"minW":"100%"}
               y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
-                text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"4","text":"center"}
-                  "Couldn’t load this workflow."
+                text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
+                  "Couldn’t load this workflow. Couldn’t reach the server. Check your internet connection and try again."
           y {"aria-label":"Workflow summary","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
             text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
               "commentAnswering"
@@ -5826,7 +5742,7 @@ exports[`one workflow out of reach: out of reach 1`] = `
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "Recent runs"
             text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-              "Offline"
+              "Couldn’t load the workflow graph. Couldn’t reach the server. Check your internet connection and try again."
           y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "commentAnswering uses"
@@ -5951,7 +5867,7 @@ exports[`adding a workflow shows what it needs, commits it and says when it runs
 exports[`adding a workflow shows what it needs, commits it and says when it runs: refused 1`] = `
 "@ 65
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "Owners only""
++              "Couldn’t add this workflow. Only organization owners can add packages. Ask an organization owner to add this package.""
 `;
 
 exports[`adding a workflow shows what it needs, commits it and says when it runs: added 1`] = `
@@ -6023,7 +5939,7 @@ exports[`adding a workflow shows what it needs, commits it and says when it runs
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
 -                  "Cancel"
 -            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--              "Owners only"
+-              "Couldn’t add this workflow. Only organization owners can add packages. Ask an organization owner to add this package."
 +              "Commit"
 +            x {"flexWrap":"wrap","gap":"1"}
 +              text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}

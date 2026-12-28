@@ -1,5 +1,6 @@
 import { api } from "@jive-sh/server-client";
-import { ConvexError, getFunctionName, type FunctionReturnType } from "./convex/functions";
+import { unwrapConvexErrorData } from "./convex/errors";
+import { getFunctionName, type FunctionReturnType } from "./convex/functions";
 import { Data, Effect, Option, pipe, Result, Schema } from "effect";
 import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
@@ -9,7 +10,7 @@ import { liveData } from "./convex";
 import { JIVE } from "./convex/coreServer";
 import { passkeyProviderReporter } from "./passkeyProvider/reporter";
 import { phoneApproval } from "./phoneApproval";
-import { failureOf, isAlreadyHere, Problem } from "./problem";
+import { formatFailure, isAlreadyHere, Problem } from "./problem";
 import { getSessionAccount, server, serverWithoutRenewal, sessionRenewal } from "./server";
 import { endSession, forgetCachesIfSignedOut, getSessionToken, rememberSession, runForSession, sessionIsCurrent } from "./sessionState";
 
@@ -37,8 +38,14 @@ import { SignInRequestId, type PhoneLink } from "./signInRequestLink/parse";
 
 export type { PhoneLink, SignInRequestApproval, SignInRequestId };
 
+const signInRequired = () =>
+  new Problem({
+    why: "Your session is no longer active on this device.",
+    recoveryAction: "Sign in again to continue.",
+  });
+
 /** The stored session token, for a call that needs one; refuses when none is stored. */
-export const signedInToken = async (): Promise<string> => Option.getOrThrowWith(await getSessionToken(), () => new Problem("Sign in"));
+export const signedInToken = async (): Promise<string> => Option.getOrThrowWith(await getSessionToken(), signInRequired);
 
 /** Asks for one of the account's passkeys. No update restarts the app while the prompt is open. */
 const askForPasskey = (options: RequestOptions) => withoutRestart(() => deviceCredentials.usePasskey(options));
@@ -73,7 +80,7 @@ export async function turnOnSessionAdmin(): Promise<void> {
   const response = await askForPasskey(options);
   // Session admin works without notifications, so a phone that can't get a push token goes without one.
   const maybePushToken = await phoneApproval.askForPushToken().catch(() => Option.none<string>());
-  if (!(await sessionIsCurrent(sessionToken))) throw new Problem("Sign in");
+  if (!(await sessionIsCurrent(sessionToken))) throw signInRequired();
   await server.action(api.linkedDevices.turnOnSessionAdmin, {
     sessionToken,
     challenge: options.challenge,
@@ -191,7 +198,7 @@ export async function approveSignInRequest(approval: SignInRequestApproval): Pro
   const sessionToken = await signedInToken();
   const options = readRequestOptions((await serverWithoutRenewal.action(api.signInRequests.approveOptions, { sessionToken, requestId })).options);
   const response = await askForPasskey(options);
-  if (!(await sessionIsCurrent(sessionToken))) throw new Problem("Sign in");
+  if (!(await sessionIsCurrent(sessionToken))) throw signInRequired();
   await serverWithoutRenewal.action(api.signInRequests.approve, {
     sessionToken,
     requestId,
@@ -218,7 +225,11 @@ export async function openPhoneLink(): Promise<PhoneLink & { readonly expiresAt:
 export async function claimPhoneLink(link: PhoneLink): Promise<void> {
   const claimed = await server.action(api.signInRequests.claim, { requestId: link.requestId, claimSecret: link.claimSecret });
   if (claimed.status !== "approved") {
-    throw new Problem(claimed.status === "pending" ? "Not approved yet" : "Expired");
+    throw new Problem(
+      claimed.status === "pending"
+        ? { why: "The phone link hasn’t been approved yet.", recoveryAction: "Finish approving on your computer and try again." }
+        : { why: "This phone link expired.", recoveryAction: "Open Add a phone on your computer to generate a new link." },
+    );
   }
   await keepSession(claimed);
 }
@@ -248,7 +259,7 @@ export async function addPasskeyHere(): Promise<PasskeyAdded> {
   const asked = await server.action(api.auth.addPasskeyOptions, { sessionToken }).then(
     (answer) => Result.succeed(readCreationOptions(answer.options)),
     (cause: unknown) => {
-      if (cause instanceof ConvexError) return Result.fail(failureOf(cause));
+      if (Option.isSome(unwrapConvexErrorData(cause))) return Result.fail(formatFailure(cause, "Couldn’t add a passkey on this phone."));
       throw cause;
     },
   );
@@ -321,7 +332,12 @@ export async function addPasskey(): Promise<void> {
   const authorized = await server.action(api.keychain.authorizeAddPasskey, { sessionToken, challenge: asked.challenge, response: yes });
   const options = readCreationOptions(authorized.options);
   const passkey = await createPasskeyUnlessHere(options);
-  if (passkey._tag === "AlreadyHere") throw new Problem("Already on this device");
+  if (passkey._tag === "AlreadyHere") {
+    throw new Problem({
+      why: "A passkey for this account is already saved on this device.",
+      recoveryAction: "Use your existing passkey, or add one on a different device.",
+    });
+  }
   await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response: passkey.response });
 }
 

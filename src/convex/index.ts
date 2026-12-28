@@ -6,10 +6,10 @@ import type { Organization } from "../session";
 import { endSession, getSessionToken, onSessionChanged } from "../sessionState";
 import { toAccessTokenAnswer, type AccessToken, type AccessTokenAnswer, type RequestAccessToken } from "./accessToken";
 import { DiagramClient } from "./diagramClient";
-import { AccessTokenRefused, AccessTokenUnreachable, NoSession } from "./errors";
+import { AccessTokenRefused, AccessTokenUnreachable, NoSession, unwrapConvexErrorData } from "./errors";
 import { JIVE } from "./coreServer";
 import { readOnce } from "./liveServer";
-import { ConvexError, getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "./functions";
+import { getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "./functions";
 import { deviceStore } from "./liveData/deviceStore";
 import { LiveDataLive } from "./liveData/impl";
 import { AnswerListener, LiveData } from "./liveData/interface";
@@ -76,7 +76,7 @@ function* requestToken(address: ServerAddress): ReturnType<RequestAccessToken> {
     Billing: () =>
       ask(
         () => serverWithoutRenewal.action(api.billing.accessToken, { sessionToken }),
-        (cause) => cause instanceof ConvexError,
+        (cause) => Option.isSome(unwrapConvexErrorData(cause)),
       ),
   });
 }
@@ -158,12 +158,12 @@ export const callsTo = (server: SignedInServer) => ({
     Effect.runPromise(Effect.gen(() => server.action(action, args))),
 });
 
-/** Calls to the organization's own server. Throws a `Problem` labelled `unavailable` when it has none. */
-export const organizationCalls = (organization: OrganizationAddress, unavailable: string) =>
+/** Calls to the organization's own server. Throws `unavailable` when it has none. */
+export const organizationCalls = (organization: OrganizationAddress, unavailable: Problem) =>
   pipe(
     getOrganizationServer(organization),
     Option.map(callsTo),
-    Option.getOrThrowWith(() => new Problem(unavailable)),
+    Option.getOrThrowWith(() => unavailable),
   );
 
 /** Replaces the connection to the organization's server, once it may have begun to accept the app's tokens. */

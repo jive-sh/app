@@ -979,13 +979,15 @@ test.each(views)(
               await shot("spending-limit");
               await spending.getByRole("button", { name: "Change spending limit" }).click();
               const input = spending.getByRole("textbox", { name: "Limit", exact: true });
+              const invalidSpendingLimit =
+                "Couldn’t save the spending limit. That isn’t a valid non-negative number. Enter a non-negative number without commas and try again.";
               await input.fill("");
               await spending.getByRole("button", { name: "Save limit" }).click();
-              await spending.getByText("Enter a non-negative number without commas.", { exact: true }).waitFor();
+              await spending.getByText(invalidSpendingLimit, { exact: true }).waitFor();
               expect(spendingCalls).toEqual([]);
               await input.fill("1,000");
               await spending.getByRole("button", { name: "Save limit" }).click();
-              await spending.getByText("Enter a non-negative number without commas.", { exact: true }).waitFor();
+              await spending.getByText(invalidSpendingLimit, { exact: true }).waitFor();
               expect(spendingCalls).toEqual([]);
               await input.fill("550.5");
               await spending.getByRole("button", { name: "Save limit" }).click();
@@ -1565,7 +1567,9 @@ test.each(views)(
             yield* inBrowser("keep the picker usable after a workflow render failure and retry", async () => {
               brokenGraph = true;
               await page.goto(origin + "/organizations?name=" + name + "&tab=workflows&workflow=skillRefinement");
-              await page.getByText("Workflows couldn’t open.", { exact: true }).waitFor();
+              await page
+                .getByText("Workflows couldn’t open. An unexpected display error interrupted this page. Select Retry to reload it.", { exact: true })
+                .waitFor();
               await page.getByRole("tab", { name: "Connectors", exact: true }).waitFor();
               const picker = page.getByRole("tablist", { name: "Organization workflow", exact: true });
               const options = page.getByRole("list", { name: "Organization workflows", exact: true });
@@ -1574,7 +1578,9 @@ test.each(views)(
               await page.getByRole("group", { name: "Workflow computeCheck", exact: true }).getByText("No runs kept yet", { exact: true }).first().waitFor();
               await picker.getByRole("tab", { name: "computeCheck", exact: true }).click();
               await options.getByRole("button", { name: "skillRefinement", exact: true }).click();
-              await page.getByText("Workflows couldn’t open.", { exact: true }).waitFor();
+              await page
+                .getByText("Workflows couldn’t open. An unexpected display error interrupted this page. Select Retry to reload it.", { exact: true })
+                .waitFor();
               brokenGraph = false;
               await page.getByRole("button", { name: "Retry", exact: true }).click();
               await page.getByText("Most stopped at judge: 5 of 12 runs", { exact: true }).waitFor();
@@ -1583,7 +1589,8 @@ test.each(views)(
               await page.getByRole("listitem", { name: "skillRefinement", exact: true }).waitFor();
               unavailableWorkflowList = true;
               await page.reload();
-              await page.getByText("Failed", { exact: true }).waitFor();
+              await page.getByText(/^Couldn’t load workflows\./).waitFor();
+              expect(await page.getByText("Failed", { exact: true }).count()).toBe(0);
               const admission = page.getByRole("group", { name: "Workflow admission" });
               await admission.getByRole("button", { name: "Stop everything", exact: true }).click();
               await admission.getByRole("button", { name: "Resume", exact: true }).click();

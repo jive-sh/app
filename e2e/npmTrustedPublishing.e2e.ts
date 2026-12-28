@@ -210,7 +210,12 @@ test.each([360, 412])(
               expect(await page.evaluate((): unknown => Reflect.get(window, "scriptOpens"))).toEqual([]);
 
               await button("I've added the key").click();
-              await page.getByText(missingPasskeyReason, { exact: true }).waitFor();
+              await page
+                .getByText(
+                  `Couldn’t verify the passkey. ${missingPasskeyReason} Add the passkey in the 2FA settings above, then tap “I've added the key” again.`,
+                  { exact: true },
+                )
+                .waitFor();
               await capture("refused");
 
               passkeyRegistered = true;

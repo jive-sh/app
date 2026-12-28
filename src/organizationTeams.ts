@@ -1,7 +1,7 @@
 import { Array as Arr, Option, pipe, Schema } from "effect";
-import { ConvexError } from "./convex/functions";
+import { unwrapConvexErrorData } from "./convex/errors";
 import type { Role } from "./organizationUsersData";
-import { Problem } from "./problem";
+import { Problem, type ErrorDetail } from "./problem";
 
 /**
  * Pure types and helpers for organization team memberships (defined in IaC in `jive-abstract-organization` and
@@ -62,28 +62,46 @@ export type OrganizationTeamSummary = typeof OrganizationTeamSummarySchema.Type;
 export type OrganizationTeamMembership = typeof OrganizationTeamMembershipSchema.Type;
 export type OrganizationTeamMembershipsState = typeof OrganizationTeamMembershipsStateSchema.Type;
 
-const TEAM_ERROR_LABELS: ReadonlyArray<{ readonly tag: string; readonly label: string }> = [
-  { tag: "LastAdminRefused", label: "Last admin" },
-  { tag: "TeamAccessRefused", label: "Not allowed" },
-  { tag: "TeamNotFound", label: "Unknown team" },
-  { tag: "TeamInputRefused", label: "Invalid account" },
+const LAST_ADMIN_DETAIL: ErrorDetail = {
+  why: "An organization must keep at least one admin.",
+  recoveryAction: "Add another member to the admin team before making this change.",
+};
+
+const TEAM_ERROR_DETAILS: ReadonlyArray<{ readonly tag: string; readonly detail: ErrorDetail }> = [
+  { tag: "LastAdminRefused", detail: LAST_ADMIN_DETAIL },
+  {
+    tag: "TeamAccessRefused",
+    detail: { why: "Only organization admins can manage teams.", recoveryAction: "Ask an admin to make this change." },
+  },
+  {
+    tag: "TeamNotFound",
+    detail: { why: "That team doesn’t exist in this organization anymore.", recoveryAction: "Refresh the page to see current teams." },
+  },
+  {
+    tag: "TeamInputRefused",
+    detail: { why: "That account couldn’t be matched in this organization.", recoveryAction: "Refresh the members list and try again." },
+  },
 ];
 
 const readErrorTag = Schema.decodeUnknownOption(Schema.Struct({ tag: Schema.String }));
 
 const getTeamErrorTag = (cause: unknown): Option.Option<string> =>
-  cause instanceof ConvexError ? Option.map(readErrorTag(cause.data), ({ tag }) => tag) : Option.none();
+  pipe(
+    unwrapConvexErrorData(cause),
+    Option.flatMap(readErrorTag),
+    Option.map(({ tag }) => tag),
+  );
 
 export const isLastAdminError = (cause: unknown): boolean =>
-  (cause instanceof Problem && cause.label === "Last admin") || Option.contains(getTeamErrorTag(cause), "LastAdminRefused");
+  (cause instanceof Problem && cause.why === LAST_ADMIN_DETAIL.why) || Option.contains(getTeamErrorTag(cause), "LastAdminRefused");
 
 export function rethrowTeamProblem(cause: unknown): never {
-  const maybeLabel = pipe(
+  const maybeDetail = pipe(
     getTeamErrorTag(cause),
-    Option.flatMap((tag) => Arr.findFirst(TEAM_ERROR_LABELS, (entry) => entry.tag === tag)),
-    Option.map(({ label }) => label),
+    Option.flatMap((tag) => Arr.findFirst(TEAM_ERROR_DETAILS, (entry) => entry.tag === tag)),
+    Option.map(({ detail }) => detail),
   );
-  if (Option.isSome(maybeLabel)) throw new Problem(maybeLabel.value);
+  if (Option.isSome(maybeDetail)) throw new Problem(maybeDetail.value);
   throw cause;
 }
 

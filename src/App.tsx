@@ -14,20 +14,20 @@ import { Page, Screen } from "./pages/Screen";
 import { SignInPage } from "./pages/SignInPage";
 import { usePasskeyProviderSync } from "./passkeyProvider/usePasskeyProviderSync";
 import { usePublicReview } from "./publicReview";
-import { failureOf, isSessionEnded } from "./problem";
+import { describeFailure, formatFailure, isSessionEnded, type UserError } from "./problem";
 import { recordSessionActivity } from "./server";
 import { loadLiveSession, savedSession, signOut, type Session } from "./session";
 import { endSession, onSessionEnded } from "./sessionState";
 import { useVisit } from "./signInRequestLink";
 import { useStableOption } from "./stableOption";
 import { ThemeProvider } from "./theme";
-import { ErrorText, PageButton, PageContent } from "./theme/components";
+import { ErrorText, Note, PageButton, PageContent } from "./theme/components";
 import { Spinner, YStack } from "./theme/tamagui";
 
 type State =
   | { readonly status: "starting" | "signingOut" | "signedOut" }
   | { readonly status: "signedIn"; readonly session: Session; readonly maybeProblem: Option.Option<string> }
-  | { readonly status: "failed"; readonly message: string };
+  | { readonly status: "failed"; readonly error: UserError };
 
 const signedInTo = (session: Session): State => ({ status: "signedIn", session, maybeProblem: Option.none() });
 
@@ -55,8 +55,11 @@ export default function App() {
       if (current === generation.current) {
         if (isSessionEnded(cause)) setState({ status: "signedOut" });
         else {
-          const message = failureOf(cause);
-          setState((previous) => (previous.status === "signedIn" ? { ...previous, maybeProblem: Option.some(message) } : { status: "failed", message }));
+          setState((previous) =>
+            previous.status === "signedIn"
+              ? { ...previous, maybeProblem: Option.some(formatFailure(cause, "Couldn’t verify your session.")) }
+              : { status: "failed", error: describeFailure(cause, "Couldn’t load your account.") },
+          );
         }
       }
     } finally {
@@ -117,7 +120,7 @@ export default function App() {
         setState({ status: "signedOut" });
       }
     } catch (cause) {
-      if (current === generation.current) setState({ status: "signedIn", session, maybeProblem: Option.some(`Log out: ${failureOf(cause)}`) });
+      if (current === generation.current) setState({ status: "signedIn", session, maybeProblem: Option.some(formatFailure(cause, "Couldn’t sign out.")) });
     } finally {
       deliberateSignOut.current = false;
     }
@@ -193,7 +196,8 @@ export default function App() {
         ) : state.status === "failed" ? (
           <Page>
             <PageContent>
-              <ErrorText>{state.message}</ErrorText>
+              <ErrorText mt="0">{state.error.whatFailed}</ErrorText>
+              <Note>{`${state.error.why} ${state.error.recoveryAction}`}</Note>
               <PageButton
                 emphasis="primary"
                 onPress={() => {

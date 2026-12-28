@@ -185,9 +185,14 @@ describe("a person who says that the key is added", () => {
     });
     expect(interpretPasskeyVerifyReply({ status: "refused", reason: "No passkey found for example.com yet." })).toEqual({
       verified: false,
-      error: "No passkey found for example.com yet.",
+      error:
+        "Couldn’t verify the passkey. No passkey found for example.com yet. Add the passkey in the 2FA settings above, then tap “I've added the key” again.",
     });
-    expect(interpretPasskeyVerifyReply({ status: "refused", reason: "   " })).toEqual({ verified: false, error: "Passkey not verified" });
+    expect(interpretPasskeyVerifyReply({ status: "refused", reason: "   " })).toEqual({
+      verified: false,
+      error:
+        "Couldn’t verify the passkey. This organization’s server didn’t find a registered passkey for this account yet. Add the passkey in the 2FA settings above, then tap “I've added the key” again.",
+    });
   });
 });
 
@@ -384,7 +389,14 @@ describe("Android's Firefox step", () => {
 
   test("says that it couldn't check, never that Firefox is missing, and sends it to the Play Store too", () => {
     expect(firefoxStepView({ kind: "checked", browser: OutsidePageBrowser.FirefoxUnchecked() })).toEqual(
-      Option.some({ title: "Check Firefox", ready: false, checking: false, statusLabel: "Couldn’t check", maybeDetail: Option.none(), maybeStoreLabel }),
+      Option.some({
+        title: "Check Firefox",
+        ready: false,
+        checking: false,
+        statusLabel: "Couldn’t check",
+        maybeDetail: Option.some("Couldn’t check whether Firefox is installed on this device. Open Play Store to install or update Firefox, then return here."),
+        maybeStoreLabel,
+      }),
     );
   });
 

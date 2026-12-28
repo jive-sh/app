@@ -4,7 +4,7 @@ import { useState } from "react";
 import { openCardManagement, openCardSetup, useBillingCard } from "../billing";
 import { cardText, type MyBilling } from "../billingTexts";
 import { dataOf, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
-import { failureOf } from "../problem";
+import { formatFailure, userError } from "../problem";
 import { ErrorText, NotTrustedLabel, PageButton, Text, TrustedLabel } from "../theme/components";
 import { Field } from "../theme/rows";
 import { YStack } from "../theme/tamagui";
@@ -30,13 +30,18 @@ export function BillingField({ billing }: { readonly billing: MyBilling }) {
   const [opening, setOpening] = useState<Opening>({ status: "idle" });
   const maybeServer = Option.fromUndefinedOr(billing.server);
   const maybeCard = useBillingCard(maybeServer);
-  const open = async (openPage: (url: string) => Promise<void>) => {
-    if (Option.isNone(maybeServer)) return setOpening({ status: "failed", problem: "Billing unavailable" });
+  const open = async (whatFailed: string, openPage: (url: string) => Promise<void>) => {
+    if (Option.isNone(maybeServer)) {
+      return setOpening({
+        status: "failed",
+        problem: userError(whatFailed, "Jive’s billing server isn’t available right now.", "Try again later."),
+      });
+    }
     setOpening({ status: "waiting" });
     try {
       await openPage(maybeServer.value);
     } catch (cause) {
-      setOpening({ status: "failed", problem: failureOf(cause) });
+      setOpening({ status: "failed", problem: formatFailure(cause, whatFailed) });
     }
   };
 
@@ -56,7 +61,7 @@ export function BillingField({ billing }: { readonly billing: MyBilling }) {
         <PageButton
           emphasis={waiting ? "secondary" : "primary"}
           onPress={() => {
-            open(failed ? openCardManagement : openCardSetup);
+            open(failed ? "Couldn’t open card management." : "Couldn’t open card setup.", failed ? openCardManagement : openCardSetup);
           }}
         >
           {waiting ? "Open Stripe again" : failed ? "Update card" : "Add card"}

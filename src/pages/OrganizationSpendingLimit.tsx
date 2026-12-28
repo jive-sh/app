@@ -2,9 +2,9 @@ import { SpendingLimit } from "@jive-sh/workflow-platform";
 import { Option } from "effect";
 import { useState } from "react";
 import { setOrganizationSpendingLimit, useOrganizationSpendingLimit } from "../organizationWorkflowView";
-import { failureOf } from "../problem";
+import { formatFailure, userError } from "../problem";
 import type { Organization } from "../session";
-import { SmallButton, TextField, Value } from "../theme/components";
+import { ErrorText, SmallButton, TextField, Value } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
 import { Dim, Row, RowName } from "../theme/rows";
 import { XStack, YStack } from "../theme/tamagui";
@@ -34,7 +34,15 @@ export function OrganizationSpendingLimit({
     const raw = input.trim();
     const limit = Number(raw);
     if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) || !SpendingLimit.isValidSpendingLimit(limit)) {
-      setProblem(Option.some("Enter a non-negative number without commas."));
+      setProblem(
+        Option.some(
+          userError(
+            "Couldn’t save the spending limit.",
+            "That isn’t a valid non-negative number.",
+            "Enter a non-negative number without commas and try again.",
+          ),
+        ),
+      );
       return;
     }
     setSaving(true);
@@ -43,7 +51,7 @@ export function OrganizationSpendingLimit({
       await setOrganizationSpendingLimit(organization, limit);
       setDraft(Option.none());
     } catch (cause) {
-      setProblem(Option.some(failureOf(cause)));
+      setProblem(Option.some(formatFailure(cause, "Couldn’t save the spending limit.")));
     } finally {
       setSaving(false);
     }
@@ -54,7 +62,9 @@ export function OrganizationSpendingLimit({
     return (
       <Row role="group" aria-label={heading}>
         <RowName>{heading}</RowName>
-        <Dim>Spending limit unavailable</Dim>
+        <ErrorText mt="0" text="left">
+          {formatFailure(read.error, "Couldn’t load the spending limit.")}
+        </ErrorText>
       </Row>
     );
   const { holds } = read.data;

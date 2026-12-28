@@ -380,10 +380,12 @@ describe("a connector without resources to choose", () => {
     await app.press("Sign in to Jira");
     await app.press("Open Jira");
     expect(opened).toEqual([opens]);
-    expect(app.texts()).not.toContain("Open failed");
+    const openProblem =
+      "Couldn’t open Jira. Your device couldn’t open the approval link in a browser. Try again, or copy the code and open the approval page manually.";
+    expect(app.texts()).not.toContain(openProblem);
     links.canOpen = false;
     await app.press("Open Jira");
-    expect(app.texts()).toContain("Open failed");
+    expect(app.texts()).toContain(openProblem);
     await app.close();
   });
 

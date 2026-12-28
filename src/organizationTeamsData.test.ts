@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
+import { ConvexRefusal } from "./convex/errors";
 import { ConvexError } from "./convex/functions";
 import {
   defaultTeamsForNewUser,
@@ -80,20 +81,41 @@ describe("defaultTeamsForNewUser", () => {
 });
 
 describe("isLastAdminError", () => {
-  test("detects both raw ConvexError and mapped Problem", () => {
-    expect(isLastAdminError(new Problem("Last admin"))).toBe(true);
-    expect(isLastAdminError(new ConvexError({ tag: "LastAdminRefused", message: "An organization keeps at least one member in the admin team." }))).toBe(true);
-    expect(isLastAdminError(new Problem("Not allowed"))).toBe(false);
+  test("detects raw ConvexError, typed ConvexRefusal, and mapped Problem", () => {
+    expect(
+      isLastAdminError(
+        new Problem({
+          why: "An organization must keep at least one admin.",
+          recoveryAction: "Add another member to the admin team before making this change.",
+        }),
+      ),
+    ).toBe(true);
+    const raw = new ConvexError({ tag: "LastAdminRefused", message: "An organization keeps at least one member in the admin team." });
+    expect(isLastAdminError(raw)).toBe(true);
+    expect(isLastAdminError(new ConvexRefusal({ server: "organization:acme", data: raw.data, cause: raw }))).toBe(true);
+    expect(isLastAdminError(new Problem({ why: "Only organization admins can manage teams.", recoveryAction: "Ask an admin to make this change." }))).toBe(
+      false,
+    );
     expect(isLastAdminError(new Error("Offline"))).toBe(false);
   });
 });
 
 describe("rethrowTeamProblem", () => {
-  test("maps tagged ConvexErrors to Problem labels and rethrows unknown errors unchanged", () => {
-    expect(() => rethrowTeamProblem(new ConvexError({ tag: "LastAdminRefused" }))).toThrow(new Problem("Last admin"));
-    expect(() => rethrowTeamProblem(new ConvexError({ tag: "TeamAccessRefused" }))).toThrow(new Problem("Not allowed"));
-    expect(() => rethrowTeamProblem(new ConvexError({ tag: "TeamNotFound" }))).toThrow(new Problem("Unknown team"));
-    expect(() => rethrowTeamProblem(new ConvexError({ tag: "TeamInputRefused" }))).toThrow(new Problem("Invalid account"));
+  test("maps tagged ConvexErrors and ConvexRefusals to structured Problems and rethrows unknown errors unchanged", () => {
+    const catchProblem = (cause: unknown): Problem => {
+      try {
+        rethrowTeamProblem(cause);
+      } catch (thrown) {
+        if (thrown instanceof Problem) return thrown;
+        throw thrown;
+      }
+    };
+    expect(catchProblem(new ConvexError({ tag: "LastAdminRefused" })).why).toMatch(/at least one admin/i);
+    expect(catchProblem(new ConvexRefusal({ server: "organization:acme", data: { tag: "TeamAccessRefused" }, cause: "x" })).why).toMatch(
+      /organization admins/i,
+    );
+    expect(catchProblem(new ConvexError({ tag: "TeamNotFound" })).why).toMatch(/doesn’t exist/i);
+    expect(catchProblem(new ConvexError({ tag: "TeamInputRefused" })).why).toMatch(/couldn’t be matched/i);
     const other = new Error("Offline");
     expect(() => rethrowTeamProblem(other)).toThrow(other);
   });

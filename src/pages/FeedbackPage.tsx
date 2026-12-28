@@ -3,7 +3,7 @@ import { Option, pipe, Schema } from "effect";
 import { useState } from "react";
 import { useFeedbackComments, useFeedbackPosts, type FeedbackComment, type FeedbackPages, type FeedbackPost } from "../feedbackPages";
 import { hasData, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
-import { failureOf } from "../problem";
+import { formatFailure } from "../problem";
 import { server, signedInToken } from "../session";
 import { ErrorText } from "../theme/components";
 import { Dim, PageColumn, Row, RowAction, RowActions } from "../theme/rows";
@@ -83,7 +83,7 @@ function Posts({
 }) {
   const [maybeExpanded, setExpanded] = useState(Option.none<FeedbackPost["postId"]>());
   const listing = useFeedbackPosts({ maybeToken, section });
-  if (Option.isSome(listing.maybeError)) return <ListProblem error={listing.maybeError.value} />;
+  if (Option.isSome(listing.maybeError)) return <ListProblem error={listing.maybeError.value} whatFailed="Couldn’t load posts." />;
   if (listing.loading && listing.results.length === 0) return <ListStatus />;
   return (
     <>
@@ -136,7 +136,7 @@ function Posts({
 function Comments({ postId }: { readonly postId: FeedbackPost["postId"] }) {
   const [writing, setWriting] = useState(false);
   const listing = useFeedbackComments({ maybeToken: useSessionToken(), postId });
-  if (Option.isSome(listing.maybeError)) return <ListProblem error={listing.maybeError.value} />;
+  if (Option.isSome(listing.maybeError)) return <ListProblem error={listing.maybeError.value} whatFailed="Couldn’t load comments." />;
   if (listing.loading && listing.results.length === 0) return <ListStatus />;
   return (
     <>
@@ -187,11 +187,11 @@ function Comments({ postId }: { readonly postId: FeedbackPost["postId"] }) {
   );
 }
 
-function ListProblem({ error }: { readonly error: Error }) {
+function ListProblem({ error, whatFailed }: { readonly error: Error; readonly whatFailed: string }) {
   return (
     <Row>
       <ErrorText mt="0" text="left">
-        {failureOf(error)}
+        {formatFailure(error, whatFailed)}
       </ErrorText>
     </Row>
   );

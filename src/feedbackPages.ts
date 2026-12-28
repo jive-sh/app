@@ -1,6 +1,7 @@
 import { api } from "@jive-sh/server-client";
 import { Array as Arr, Option, pipe, Predicate, Schema } from "effect";
-import { ConvexError, type FunctionArgs, type FunctionReturnType, type PaginationResult } from "./convex/functions";
+import { unwrapConvexErrorData } from "./convex/errors";
+import type { FunctionArgs, FunctionReturnType, PaginationResult } from "./convex/functions";
 import { useMemo, useState } from "react";
 import { LiveRead, useLiveQueries } from "./liveQueries";
 
@@ -40,11 +41,14 @@ const PaginationOptions = pipe(
 
 const isInvalidCursor = (error: Error): boolean =>
   error.message.includes("InvalidCursor") ||
-  (error instanceof ConvexError &&
-    Predicate.hasProperty(error.data, "isConvexSystemError") &&
-    error.data.isConvexSystemError === true &&
-    Predicate.hasProperty(error.data, "paginationError") &&
-    error.data.paginationError === "InvalidCursor");
+  Option.exists(
+    unwrapConvexErrorData(error),
+    (data) =>
+      Predicate.hasProperty(data, "isConvexSystemError") &&
+      data.isConvexSystemError === true &&
+      Predicate.hasProperty(data, "paginationError") &&
+      data.paginationError === "InvalidCursor",
+  );
 
 /** What the pages read so far come to. */
 interface Joined<Item> {

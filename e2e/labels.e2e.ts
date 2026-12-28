@@ -206,7 +206,12 @@ test.each(widths)(
               { path: "/community", shown: workflow, label: "community" },
               { path: "/community/feedback", shown: "New post", label: "feedback" },
               { path: requestPath, shown: "Refuse", label: "approval" },
-              { path: "/login?request=expired", shown: "Expired", label: "expired" },
+              {
+                path: "/login?request=expired",
+                shown:
+                  "This sign-in request can’t be approved. It has expired or was already completed. Start a new sign-in from the other device to get a fresh link.",
+                label: "expired",
+              },
             ];
             for (const style of ["flat", "boxed"]) {
               tabStyle = style;

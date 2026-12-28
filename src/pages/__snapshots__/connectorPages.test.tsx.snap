@@ -421,7 +421,7 @@ exports[`the connectors say when the organization's server can't be read: the or
       y {"aria-label":"Organization studio","role":"group"}
         y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
           text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-            "Offline"
+            "Couldn’t load connectors. Couldn’t reach the server. Check your internet connection and try again."
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;
@@ -433,7 +433,7 @@ exports[`the connectors say when the index can't be read: the index 1`] = `
       y {"aria-label":"Organization studio","role":"group"}
         y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
           text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-            "Offline"
+            "Couldn’t load connectors. Couldn’t reach the server. Check your internet connection and try again."
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;
@@ -682,13 +682,13 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 "@ 33
 -            spinner {"color":"color","self":"flex-start"}
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "Offline""
++              "Couldn’t load requested permissions. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`a connector's resources are granted by what is ticked, once the connector says what that allows: its warning 1`] = `
 "@ 33
 -            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--              "Offline"
+-              "Couldn’t load requested permissions. Couldn’t reach the server. Check your internet connection and try again."
 +            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
 +              "It can read and write repositories."
 @ 36
@@ -1283,7 +1283,7 @@ exports[`a connector without resources to choose signs in for an account at once
 +              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
 +                "Cancel"
 +          text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+            "Denied""
++            "Jira sign-in was denied. Access wasn’t approved on Jira. Select Connect Jira and approve the request to connect.""
 `;
 
 exports[`a connector without resources to choose signs in for an account at once, and shows it: given up 1`] = `
@@ -1295,7 +1295,7 @@ exports[`a connector without resources to choose signs in for an account at once
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
 -                "Cancel"
 -          text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--            "Denied"
+-            "Jira sign-in was denied. Access wasn’t approved on Jira. Select Connect Jira and approve the request to connect."
 +            button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 +              text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
 +                "Sign in to Jira""
@@ -1447,13 +1447,13 @@ exports[`an account is disconnected only once that is confirmed: refused 1`] = `
 "@ 68
 +          y {"borderBottomWidth":1,"borderColor":"line-color","px":"4","py":"1-5"}
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "Not allowed""
++              "Couldn’t disconnect this account. Only organization owners can disconnect a connector account. Ask an organization owner to disconnect this account.""
 `;
 
 exports[`an account is disconnected only once that is confirmed: out of reach 1`] = `
 "@ 70
--              "Not allowed"
-+              "Offline""
+-              "Couldn’t disconnect this account. Only organization owners can disconnect a connector account. Ask an organization owner to disconnect this account."
++              "Couldn’t disconnect this account. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`an account is disconnected only once that is confirmed: disconnected 1`] = `
@@ -1479,7 +1479,7 @@ exports[`an account is disconnected only once that is confirmed: disconnected 1`
 @ 61
 -          y {"borderBottomWidth":1,"borderColor":"line-color","px":"4","py":"1-5"}
 -            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--              "Offline""
+-              "Couldn’t disconnect this account. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`an account takes over a repository, which its server may refuse: the account 1`] = `
@@ -1604,13 +1604,13 @@ exports[`an account takes over a repository, which its server may refuse: one ch
 exports[`an account takes over a repository, which its server may refuse: not changed 1`] = `
 "@ 65
 +              text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+                "Couldn’t change the repository’s account""
++                "Couldn’t reassign this repository. This organization’s server couldn’t reassign the repository to that account. Verify the account is still connected and try again.""
 `;
 
 exports[`an account takes over a repository, which its server may refuse: out of reach 1`] = `
 "@ 66
--                "Couldn’t change the repository’s account"
-+                "Offline""
+-                "Couldn’t reassign this repository. This organization’s server couldn’t reassign the repository to that account. Verify the account is still connected and try again."
++                "Couldn’t reassign this repository. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`an account takes over a repository, which its server may refuse: changed 1`] = `
@@ -1623,7 +1623,7 @@ exports[`an account takes over a repository, which its server may refuse: change
 -                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
 -                    "Use this account"
 -              text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--                "Offline""
+-                "Couldn’t reassign this repository. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`an account is joined by another, beside it: the account 1`] = `
@@ -1972,25 +1972,25 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: not added yet 1`] = `
 "@ 48
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "No passkey found for registry.example.org yet.""
++              "Couldn’t verify the passkey. No passkey found for registry.example.org yet. Add the passkey in the 2FA settings above, then tap “I've added the key” again.""
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: refused without a reason 1`] = `
 "@ 49
--              "No passkey found for registry.example.org yet."
-+              "Passkey not verified""
+-              "Couldn’t verify the passkey. No passkey found for registry.example.org yet. Add the passkey in the 2FA settings above, then tap “I've added the key” again."
++              "Couldn’t verify the passkey. This organization’s server didn’t find a registered passkey for this account yet. Add the passkey in the 2FA settings above, then tap “I've added the key” again.""
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: out of reach 1`] = `
 "@ 49
--              "Passkey not verified"
-+              "Offline""
+-              "Couldn’t verify the passkey. This organization’s server didn’t find a registered passkey for this account yet. Add the passkey in the 2FA settings above, then tap “I've added the key” again."
++              "Couldn’t verify the passkey. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: the registry's page can't be opened 1`] = `
 "@ 49
--              "Offline"
-+              "Open failed""
+-              "Couldn’t verify the passkey. Couldn’t reach the server. Check your internet connection and try again."
++              "Couldn’t open Open Registry 2FA settings. Your device couldn’t open the 2FA page in Firefox. Make sure Firefox is installed and enabled, then try again.""
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: registered 1`] = `
@@ -2028,7 +2028,7 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 -                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
 -                    "I've added the key"
 -            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--              "Open failed"
+-              "Couldn’t open Open Registry 2FA settings. Your device couldn’t open the 2FA page in Firefox. Make sure Firefox is installed and enabled, then try again."
 +        y {"borderBottomWidth":1,"borderColor":"line-color","gap":"1","px":"4","py":"3"}
 +          x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
 +            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
@@ -2129,7 +2129,9 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 +                  "1. Check Firefox"
 @ 25
 -                  "Required first"
-+                  "Couldn’t check""
++                  "Couldn’t check"
++              text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++                "Couldn’t check whether Firefox is installed on this device. Open Play Store to install or update Firefox, then return here.""
 `;
 
 exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: ready 1`] = `
@@ -2137,6 +2139,8 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 -                  "1. Check Firefox"
 -                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                  "Couldn’t check"
+-              text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+-                "Couldn’t check whether Firefox is installed on this device. Open Play Store to install or update Firefox, then return here."
 -              x {"flexWrap":"wrap","gap":"2"}
 -                button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
 -                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -2628,7 +2632,7 @@ exports[`a connector's passkey goes by the person's word on a build that can't t
 exports[`a connector's passkey goes by the person's word on a build that can't tell: they can't be opened 1`] = `
 "@ 57
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "Open failed""
++              "Couldn’t open passkey settings. Your device couldn’t open that settings screen directly. Open your device’s Settings app and enable Jive under Passwords & Passkeys.""
 `;
 
 exports[`a connector's passkey goes by the person's word on a build that can't tell: the person says so 1`] = `
@@ -2659,7 +2663,7 @@ exports[`a connector's passkey goes by the person's word on a build that can't t
 +                button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 @ 48
 -            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--              "Open failed""
+-              "Couldn’t open passkey settings. Your device couldn’t open that settings screen directly. Open your device’s Settings app and enable Jive under Passwords & Passkeys.""
 `;
 
 exports[`a connector's passkey is registered on the website once one of the account's devices is ready: not read yet 1`] = `
@@ -3241,7 +3245,7 @@ exports[`a connector's passkey is marked on a server older than the steps: to do
 exports[`a connector's passkey is marked on a server older than the steps: refused 1`] = `
 "@ 48
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+              "Owners only""
++              "Couldn’t verify the passkey. Only organization owners can do that. Ask an organization owner to make this change.""
 `;
 
 exports[`a connector's passkey is marked on a server older than the steps: done 1`] = `
@@ -3279,7 +3283,7 @@ exports[`a connector's passkey is marked on a server older than the steps: done 
 -                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
 -                    "I've added the key"
 -            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--              "Owners only"
+-              "Couldn’t verify the passkey. Only organization owners can do that. Ask an organization owner to make this change."
 +        y {"borderBottomWidth":1,"borderColor":"line-color","gap":"1","px":"4","py":"3"}
 +          x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
 +            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}

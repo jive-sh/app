@@ -62,7 +62,7 @@ test.each([
   "https://:secret@example.com/approve",
   "not an address",
 ])("reject an invalid approval URL %s", (authorizationUrl) => {
-  expect(() => connectorApprovalUrl(stepOf({ kind: "oauth-pkce", authorizationUrl }))).toThrow("Invalid address");
+  expect(() => connectorApprovalUrl(stepOf({ kind: "oauth-pkce", authorizationUrl }))).toThrow(/valid HTTPS address/i);
 });
 
 test.each([

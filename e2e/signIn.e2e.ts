@@ -435,7 +435,7 @@ test(
     const before = yield* sessionToken();
     yield* inBrowser("cut the server off", () => browser.page.route("**/api/mutation", (route) => route.abort()));
     yield* inBrowser("try to sign out", () => here.getByRole("button", { name: "Log out", exact: true }).click());
-    yield* inBrowser("say it failed", () => browser.page.getByText(/^Log out: /).waitFor());
+    yield* inBrowser("say it failed", () => browser.page.getByText(/^Couldn’t sign out\./).waitFor());
     yield* inBrowser("stay signed in", () => here.waitFor());
     expect(yield* sessionToken()).toBe(before);
     yield* inBrowser("bring the server back", () => browser.page.unroute("**/api/mutation"));
@@ -459,7 +459,14 @@ test(
     yield* inBrowser("show its new name", () => passkey("E2E authenticator").waitFor());
     yield* screenshot("keychain");
     yield* inBrowser("add a passkey", () => browser.page.getByRole("button", { name: "Add a passkey" }).click());
-    yield* inBrowser("say this device has one", () => browser.page.getByText("Already on this device", { exact: true }).waitFor());
+    yield* inBrowser("say this device has one", () =>
+      browser.page
+        .getByText(
+          "Couldn’t add a passkey. A passkey for this account is already saved on this device. Use your existing passkey, or add one on a different device.",
+          { exact: true },
+        )
+        .waitFor(),
+    );
     expect(yield* inBrowser("count the passkeys", () => browser.page.getByRole("group", { name: /^Passkey / }).count())).toBe(1);
   }),
 );
@@ -474,7 +481,13 @@ test(
     yield* inBrowser("change it", () => browser.page.getByRole("button", { name: "Change username" }).click());
     yield* inBrowser("type a bad one", () => browser.page.getByLabel("New username").fill("-x"));
     yield* inBrowser("save", () => browser.page.getByRole("button", { name: "Save", exact: true }).click());
-    yield* inBrowser("show the refusal", () => browser.page.getByText("3–32 letters, digits, hyphens", { exact: true }).waitFor());
+    yield* inBrowser("show the refusal", () =>
+      browser.page
+        .getByText("Couldn’t save your username. Usernames must be 3 to 32 characters using letters, digits, or hyphens. Edit the username and try again.", {
+          exact: true,
+        })
+        .waitFor(),
+    );
     const name = `E2E-Name-${crypto.randomUUID().slice(0, 6)}`;
     yield* inBrowser("type a good one", () => browser.page.getByLabel("New username").fill(name));
     yield* inBrowser("save it", () => browser.page.getByRole("button", { name: "Save", exact: true }).click());
@@ -597,7 +610,11 @@ const tab = (name: string) => browser.page.getByRole("tab", { name, exact: true 
 /** The one tab under Organizations. */
 const selector = () => browser.page.getByRole("tablist", { name: "Organization", exact: true }).getByRole("tab");
 const organizationCard = (name: string) => browser.page.getByRole("group", { name: `Organization ${name}`, exact: true });
-const connectorUnavailable = (name: string) => organizationCard(name).getByText("Connectors unavailable", { exact: true });
+const connectorUnavailable = (name: string) =>
+  organizationCard(name).getByText(
+    "Couldn’t load connectors. This organization doesn’t have a server set up for connectors yet. Ask an organization owner to connect a server, or try again later.",
+    { exact: true },
+  );
 const hosting = (name: string) => organizationCard(name).getByRole("group", { name: "Hosting", exact: true });
 const thisMonth = (name: string) => organizationCard(name).getByRole("group", { name: "This month", exact: true });
 const expectAddress = (path: string) => inBrowser(`be at ${path}`, () => browser.page.waitForURL(`${website.origin}${path}`));
@@ -753,7 +770,14 @@ test(
       Option.some("true"),
     );
     yield* inBrowser("try to create it managed", () => form.getByRole("button", { name: "Create", exact: true }).click());
-    yield* inBrowser("show the refusal", () => form.getByText("Billing coming soon", { exact: true }).waitFor());
+    yield* inBrowser("show the refusal", () =>
+      form
+        .getByText(
+          "Couldn’t create this organization. Managed organizations require billing details, which aren’t available yet. Use a self-hosted server for now, or try again later.",
+          { exact: true },
+        )
+        .waitFor(),
+    );
     expect(yield* inBrowser("read the name still typed", () => form.getByLabel("Name", { exact: true }).inputValue())).toBe(CREATED);
     yield* inBrowser("choose Self-hosted", () => form.getByRole("radio", { name: "Self-hosted", exact: true }).click());
     yield* inBrowser("give its address", () => form.getByLabel("Server address", { exact: true }).fill("http://127.0.0.1:3298"));
@@ -939,7 +963,11 @@ test(
       browser.page.getByRole("group", { name: "Required resources", exact: true }).getByText("Infrastructure repository").waitFor(),
     );
     const setup = browser.page.getByRole("group", { name: "Required resources", exact: true });
-    yield* inBrowser("finish waiting for connectors", () => setup.getByText("Organization connector unavailable").waitFor({ timeout: 20_000 }));
+    yield* inBrowser("finish waiting for connectors", () =>
+      setup
+        .getByText("No connector is available for this resource yet. Wait for the organization server to finish starting, then select Retry.")
+        .waitFor({ timeout: 20_000 }),
+    );
     yield* inBrowser("retry without leaving the organization", () => setup.getByRole("button", { name: "Retry" }).click());
     yield* inBrowser("check again", () => setup.getByText("Checking organization connectors…").waitFor());
     const project = Option.getOrThrow(Option.fromUndefinedOr(fakeProjects.get(name)));

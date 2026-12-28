@@ -6,7 +6,7 @@ import { withoutRestart } from "../appUpdate";
 import { connectorKinds } from "../connectorKinds";
 import { getSignInHere, useConnectorIndex, type Connector } from "../organizationConnectorsData";
 import { addDependency, useDependencyAdditions, type DependencyCommit, type InstallAvailability } from "../organizationDependenciesData";
-import { failureOf } from "../problem";
+import { formatFailure, userError } from "../problem";
 import type { Organization } from "../session";
 import { Actions, ErrorText, SmallButton, Value } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
@@ -86,22 +86,21 @@ export function AddConnector({
       const commit = await withoutRestart(() => addDependency({ organization, name }));
       setReceipt(Option.some({ label, commit }));
     } catch (cause) {
-      setProblem(Option.some(failureOf(cause)));
+      setProblem(Option.some(formatFailure(cause, "Couldn’t install this connector.")));
     } finally {
       submitting.current = false;
       setAdding(false);
     }
   };
 
-  const unavailable = (
-    <ErrorText mt="0" text="left">
-      Unavailable
-    </ErrorText>
-  );
   const fields = (
     <>
       <RowName>Add connector</RowName>
-      {abstracts._tag === "Failed" && unavailable}
+      {abstracts._tag === "Failed" && (
+        <ErrorText mt="0" text="left">
+          {formatFailure(abstracts.error, "Couldn’t load connector kinds.")}
+        </ErrorText>
+      )}
       <ChoiceField
         name="Kind"
         value={kind}
@@ -126,7 +125,11 @@ export function AddConnector({
           setProblem(Option.none());
         }}
       />
-      {packages._tag === "Failed" && unavailable}
+      {packages._tag === "Failed" && (
+        <ErrorText mt="0" text="left">
+          {formatFailure(packages.error, "Couldn’t load available connectors.")}
+        </ErrorText>
+      )}
     </>
   );
   const cancel = (
@@ -226,7 +229,7 @@ export function AddConnector({
       {Option.isSome(maybeChosen) && !availability.available && <Dim>{availability.reason}</Dim>}
       {Option.isSome(maybeChosen) && additions._tag === "Failed" && (
         <ErrorText mt="0" text="left">
-          Add unavailable
+          {formatFailure(additions.error, "Couldn’t check connector installation status.")}
         </ErrorText>
       )}
       <RowProblem maybeProblem={maybeProblem} />
@@ -295,7 +298,16 @@ export function CommitLink({ commit }: { readonly commit: DependencyCommit }) {
               onPress={() => {
                 Linking.openURL(href).then(
                   () => setProblem(Option.none()),
-                  () => setProblem(Option.some("Open failed")),
+                  () =>
+                    setProblem(
+                      Option.some(
+                        userError(
+                          "Couldn’t open this commit.",
+                          "Your device couldn’t open the link in a browser.",
+                          "Try again or open the repository directly on GitHub.",
+                        ),
+                      ),
+                    ),
                 );
               }}
             >

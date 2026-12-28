@@ -6,7 +6,7 @@ import type { FunctionReturnType } from "./convex/functions";
 import { dataOf, useLiveQuery, whenSignedIn } from "./liveQueries";
 import { preferenceStorage, withLegacyMigration } from "./preferenceStorage";
 import { DEFAULT_PREFERENCES, readPreferences, withDefaults, type PreferenceChange, type Preferences, type StoredPreferences } from "./preferences";
-import { failureOf, isSessionEnded } from "./problem";
+import { formatFailure, isSessionEnded } from "./problem";
 import { server } from "./server";
 import type { Session } from "./session";
 import { endSession, sessionIsCurrent } from "./sessionState";
@@ -97,7 +97,7 @@ export function useAccountPreferences(maybeSession: Option.Option<Session>): Acc
       migrateOnce(async () => {
         if (await sessionIsCurrent(token)) await carryOver(token, saved);
       }).catch((cause) => {
-        if (!isSessionEnded(cause)) setUnsaved(Option.some({ token, message: failureOf(cause) }));
+        if (!isSessionEnded(cause)) setUnsaved(Option.some({ token, message: formatFailure(cause, "Couldn’t carry over your saved preferences.") }));
       });
     }
   }, [maybeToken, maybeOwner, maybeSaved, hasPendingWrites]);
@@ -119,7 +119,7 @@ export function useAccountPreferences(maybeSession: Option.Option<Session>): Acc
           })
             .catch((cause) => {
               if (isSessionEnded(cause)) endSession(token);
-              else setUnsaved(Option.some({ token, message: "Preferences not saved" }));
+              else setUnsaved(Option.some({ token, message: formatFailure(cause, "Couldn’t save your preferences.") }));
             })
             .finally(() => setPending(Option.map((pending) => (pending.token === token ? { token, count: pending.count - 1 } : pending))));
         },
@@ -138,7 +138,9 @@ export function useAccountPreferences(maybeSession: Option.Option<Session>): Acc
       maybeUnsaved,
       Option.filter(({ token }) => Option.contains(maybeToken, token)),
       Option.map(({ message }) => message),
-      Option.orElse(() => (query._tag === "Failed" && !isSessionEnded(query.error) ? Option.some(failureOf(query.error)) : Option.none())),
+      Option.orElse(() =>
+        query._tag === "Failed" && !isSessionEnded(query.error) ? Option.some(formatFailure(query.error, "Couldn’t load your preferences.")) : Option.none(),
+      ),
     ),
   );
   return {

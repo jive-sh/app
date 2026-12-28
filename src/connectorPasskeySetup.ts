@@ -4,7 +4,7 @@ import { makeFunctionReference, type FunctionReturnType } from "./convex/functio
 import { hasData, type LiveRead } from "./convex/liveRead";
 import type { OutsidePageBrowser } from "./inAppBrowser/interface";
 import type { PasskeyProviderStatus } from "./passkeyProvider/interface";
-import { isSessionEnded } from "./problem";
+import { isSessionEnded, userError } from "./problem";
 
 /**
  * Generic passkey-backed 2FA setup for a connector connection (`connectors:groups` -> `setup`, completed via
@@ -362,7 +362,7 @@ const firefoxStepOf = (browser: OutsidePageBrowser): FirefoxStepView =>
       ...FIREFOX_REQUIRED,
       title: "Check Firefox",
       statusLabel: "Couldn’t check",
-      maybeDetail: Option.none(),
+      maybeDetail: Option.some("Couldn’t check whether Firefox is installed on this device. Open Play Store to install or update Firefox, then return here."),
     })),
     Match.exhaustive,
   );
@@ -465,5 +465,9 @@ export async function completePasskeySetupOnClient(
 export function interpretPasskeyVerifyReply(reply: PasskeyVerifyReply): { readonly verified: true } | { readonly verified: false; readonly error: string } {
   if (reply.status !== "refused") return { verified: true };
   const reason = reply.reason.trim();
-  return { verified: false, error: reason === "" ? "Passkey not verified" : reason };
+  const why = reason === "" ? "This organization’s server didn’t find a registered passkey for this account yet." : reason;
+  return {
+    verified: false,
+    error: userError("Couldn’t verify the passkey.", why, "Add the passkey in the 2FA settings above, then tap “I've added the key” again."),
+  };
 }

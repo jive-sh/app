@@ -17,7 +17,7 @@ import { connectorSignIn } from "../organizationConnectorsData";
 import { onForeground } from "../foreground";
 import { inAppBrowser } from "../inAppBrowser";
 import type { Organization } from "../session";
-import { Problem, failureOf } from "../problem";
+import { Problem, formatFailure, userError } from "../problem";
 import { Actions, SmallButton, TextField, Value } from "../theme/components";
 import type { Content } from "../theme/content";
 import { drawSome, RowProblem } from "../theme/drawSome";
@@ -48,10 +48,23 @@ interface ConnectorSignInProps {
 
 /** What a refused sign-in says, by the reason the organization's server gives. */
 function refusalText(reason: string, name: string): string {
-  if (reason === "expired") return "Expired";
-  if (reason === "denied") return "Denied";
-  if (reason === "additional accounts are unavailable until activated for this organization") return "Additional accounts aren’t enabled for this organization";
-  return reason.includes("couldn't start authorization") ? `Couldn’t start ${name} sign-in. Try again.` : "Not allowed";
+  if (reason === "expired") {
+    return userError(`${name} sign-in expired.`, "The approval timed out before it was completed.", `Select Connect ${name} to start a new sign-in.`);
+  }
+  if (reason === "denied") {
+    return userError(`${name} sign-in was denied.`, `Access wasn’t approved on ${name}.`, `Select Connect ${name} and approve the request to connect.`);
+  }
+  if (reason === "additional accounts are unavailable until activated for this organization") {
+    return userError(
+      `Couldn’t connect another ${name} account.`,
+      "Additional accounts aren’t enabled for this organization yet.",
+      "Use the existing connected account or enable additional accounts for this organization.",
+    );
+  }
+  if (reason.includes("couldn't start authorization")) {
+    return userError(`Couldn’t start ${name} sign-in.`, `${name} didn’t return an authorization code.`, "Try again in a moment.");
+  }
+  return userError(`Couldn’t connect ${name}.`, "Only organization owners can connect accounts here.", "Ask an organization owner to connect this account.");
 }
 
 export function ConnectorSignIn({
@@ -82,7 +95,12 @@ export function ConnectorSignIn({
   const applyReply = (reply: ConnectorSignInReply) => {
     switch (reply.status) {
       case "waiting":
-        if (reply.step.kind !== declaration.steps[0].kind) throw new Problem("Invalid sign-in step");
+        if (reply.step.kind !== declaration.steps[0].kind) {
+          throw new Problem({
+            why: "This connector returned an unsupported sign-in step.",
+            recoveryAction: "Update the app or connector and try again.",
+          });
+        }
         connectorApprovalUrl(reply.step);
         setState({ status: "waiting", request: reply });
         break;
@@ -98,10 +116,10 @@ export function ConnectorSignIn({
     try {
       applyReply(readSignInReply(answer));
     } catch (cause) {
-      fail(failureOf(cause));
+      fail(formatFailure(cause, `Couldn’t complete ${name} sign-in.`));
     }
   });
-  const expire = useEffectEvent(() => fail("Expired"));
+  const expire = useEffectEvent(() => fail(refusalText("expired", name)));
 
   useEffect(() => {
     if (state.status !== "waiting") return () => {};
@@ -149,7 +167,9 @@ export function ConnectorSignIn({
   const connect = async () => {
     const maybeInputs = getConnectorInputs(declaration.inputs, values);
     if (Option.isNone(maybeInputs)) {
-      setProblem(Option.some("Required"));
+      setProblem(
+        Option.some(userError(`Couldn’t start ${name} sign-in.`, "One or more required fields are missing.", "Fill in every required field and try again.")),
+      );
       return;
     }
     setProblem(Option.none());
@@ -159,7 +179,7 @@ export function ConnectorSignIn({
     try {
       applyReply(readSignInReply(await signIn.start({ inputs: maybeInputs.value, requested })));
     } catch (cause) {
-      fail(failureOf(cause));
+      fail(formatFailure(cause, `Couldn’t start ${name} sign-in.`));
     }
   };
   const startWhenShown = useEffectEvent(() => {
@@ -205,7 +225,17 @@ export function ConnectorSignIn({
           <SmallButton
             emphasis="primary"
             onPress={() => {
-              openApproval(connectorApprovalUrl(step)).then(succeed, () => setProblem(Option.some("Open failed")));
+              openApproval(connectorApprovalUrl(step)).then(succeed, () =>
+                setProblem(
+                  Option.some(
+                    userError(
+                      `Couldn’t open ${name}.`,
+                      "Your device couldn’t open the approval link in a browser.",
+                      "Try again, or copy the code and open the approval page manually.",
+                    ),
+                  ),
+                ),
+              );
             }}
           >{`Open ${name}`}</SmallButton>
           {drawSome(maybeCode, (code) => (
@@ -217,7 +247,12 @@ export function ConnectorSignIn({
                     setCopied(true);
                     succeed();
                   },
-                  () => setProblem(Option.some("Copy failed")),
+                  () =>
+                    setProblem(
+                      Option.some(
+                        userError("Couldn’t copy the sign-in code.", "Your device blocked clipboard access.", "Enter the code shown above manually."),
+                      ),
+                    ),
                 );
               }}
             >

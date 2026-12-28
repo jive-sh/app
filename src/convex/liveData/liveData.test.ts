@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { Duration, Effect, Layer, ManagedRuntime, Option, pipe, Queue, Stream } from "effect";
 import { KeyValueStore, KeyValueStoreError, makeStringOnly } from "effect/persistence/KeyValueStore";
-import { makeFunctionReference } from "../functions";
+import { ConvexNetworkError, ConvexRefusal, ConvexServerFault } from "../errors";
+import { ConvexError, makeFunctionReference } from "../functions";
 import { LiveRead } from "../liveRead";
 import { Answer, type LiveServer } from "../liveServer";
 import { storedText } from "./deviceStore/storedText";
@@ -312,4 +313,55 @@ test("storage that fails costs the saved copy, not the page", async () => {
   await answer("shown");
   expect(query.read()).toEqual(LiveRead.Live({ data: "shown" }));
   expect(app.saved.size).toBe(0);
+});
+
+test("transient Server Error and network faults preserve cached copies on screen and on disk across reload", async () => {
+  const { server, give, answer } = fakeServer("jive");
+  const first = launch();
+  first.signIn();
+  const query = first.read(server);
+  query.subscribe(() => {});
+  await answer({ username: "alice", createdAt: 1, passkeys: [] });
+  expect(query.read()._tag).toBe("Live");
+
+  // Simulate a transient Convex backend Server Error arriving through Answer.Failed.
+  const serverError = new ConvexServerFault({
+    server: "jive",
+    kind: "serverError",
+    cause: new Error("[CONVEX Q(accounts:me)] [Request ID: 0a1b2c] Server Error"),
+  });
+  await give(Answer.Failed({ error: serverError }));
+  expect(query.read()).toEqual(LiveRead.Saved({ data: { username: "alice", createdAt: 1, passkeys: [] } }));
+  expect([...first.saved].join()).toContain("alice");
+
+  // Raw Convex Server Error message and ConvexNetworkError also keep cached copies intact.
+  await give(Answer.Failed({ error: new Error("[CONVEX Q(accounts:me)] [Request ID: 9999] Server Error") }));
+  await give(Answer.Failed({ error: new ConvexNetworkError({ server: "jive", cause: new TypeError("Failed to fetch") }) }));
+  expect(query.read()).toEqual(LiveRead.Saved({ data: { username: "alice", createdAt: 1, passkeys: [] } }));
+  expect([...first.saved].join()).toContain("alice");
+
+  // A fresh launch still resumes the cached copy from disk instead of falling back to an empty error screen.
+  const reloaded = launch(first.saved);
+  expect(reloaded.run(() => reloaded.live.resumeSession({ token: TOKEN }))).toEqual(Option.some(alice));
+  expect(reloaded.read(server).read()).toEqual(LiveRead.Saved({ data: { username: "alice", createdAt: 1, passkeys: [] } }));
+});
+
+test("a genuine ConvexRefusal still evicts the cached copy from memory and disk", async () => {
+  const { server, give, answer } = fakeServer("jive");
+  const app = launch();
+  app.signIn();
+  const query = app.read(server);
+  query.subscribe(() => {});
+  await answer({ username: "alice", marker: "cached-account-copy", createdAt: 1, passkeys: [] });
+  expect([...app.saved].join()).toContain("cached-account-copy");
+
+  const refusal = new ConvexRefusal({
+    server: "jive",
+    data: "The session token opens no live session. Sign in again.",
+    cause: new ConvexError("The session token opens no live session. Sign in again."),
+  });
+  await give(Answer.Failed({ error: refusal }));
+  expect(query.read()._tag).toBe("Failed");
+  expect([...app.saved].join()).not.toContain("cached-account-copy");
+  expect(app.errors.length).toBe(1);
 });

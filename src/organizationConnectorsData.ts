@@ -9,7 +9,7 @@ import { completePasskeySetupOnClient, decodeAccountSetup, type PasskeySetup, ty
 import type { ConnectorOffer, RequestedResource } from "./connectorResources";
 import { ConnectorConnectDeclaration, type WaitingForConnector } from "./connectorSignIn";
 import { type LiveRead, useDecodedRead, useLiveQuery, useOrganizationQuery } from "./liveQueries";
-import { Problem } from "./problem";
+import { Problem, serverUnavailableProblem } from "./problem";
 import type { Organization } from "./session";
 
 /**
@@ -175,7 +175,7 @@ const disconnect = makeFunctionReference<"action", { connectionId: string }, { s
 );
 
 /** What is shown when Jive records no server for the organization. */
-export const CONNECTORS_UNAVAILABLE = "Connectors unavailable";
+export const CONNECTORS_UNAVAILABLE = serverUnavailableProblem("connectors");
 
 export const useOrganizationConnectorGroups = ({
   organization,
@@ -258,7 +258,12 @@ export function connectorSignIn(input: { readonly organization: OrganizationServ
 
 export async function disconnectConnection(input: { readonly organization: OrganizationServer; readonly connectionId: string }): Promise<void> {
   const reply = await organizationCalls(input.organization, CONNECTORS_UNAVAILABLE).action(disconnect, { connectionId: input.connectionId });
-  if (reply.status === "refused") throw new Problem("Not allowed");
+  if (reply.status === "refused") {
+    throw new Problem({
+      why: "Only organization owners can disconnect a connector account.",
+      recoveryAction: "Ask an organization owner to disconnect this account.",
+    });
+  }
 }
 
 export async function reassignRepositoryAccount(input: {
@@ -268,7 +273,12 @@ export async function reassignRepositoryAccount(input: {
   readonly connectionId: string;
 }): Promise<void> {
   const { organization, ...args } = input;
-  if (!(await organizationCalls(organization, CONNECTORS_UNAVAILABLE).mutation(reassign, args))) throw new Problem("Couldn’t change the repository’s account");
+  if (!(await organizationCalls(organization, CONNECTORS_UNAVAILABLE).mutation(reassign, args))) {
+    throw new Problem({
+      why: "This organization’s server couldn’t reassign the repository to that account.",
+      recoveryAction: "Verify the account is still connected and try again.",
+    });
+  }
 }
 
 /** Has the organization's server check that the organization's passkey was added to this account. */

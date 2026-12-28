@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { connectorLabel } from "../connectorSignIn";
 import { workflowPrefix, type DeclaredResource, type WorkflowPackage } from "../organizationWorkflowsData";
-import { getProblemLabel } from "../problem";
+import { formatProblem } from "../problem";
 import { Actions, SmallButton, Value } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
 import { Dim, RowName } from "../theme/rows";
@@ -85,7 +85,7 @@ export function WorkflowSetup({
     try {
       await onAdd({ packageName: maybeChosen.value.name });
     } catch (error) {
-      setProblem(getProblemLabel(error));
+      setProblem(formatProblem(error, "Couldn’t add this workflow."));
     } finally {
       setBusy(false);
     }

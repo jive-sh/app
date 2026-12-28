@@ -1,6 +1,6 @@
 import { api } from "@jive-sh/server-client";
 import { hasData, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
-import { failureOf } from "../problem";
+import { formatFailure } from "../problem";
 import { ErrorText, Text } from "../theme/components";
 import { Dim } from "../theme/rows";
 import { Spinner, YStack } from "../theme/tamagui";
@@ -19,7 +19,7 @@ export function DeviceHistory({ deviceId }: { readonly deviceId: string }) {
       {query._tag === "Loading" && <Spinner color="color" self="flex-start" />}
       {query._tag === "Failed" && (
         <ErrorText mt="0" text="left">
-          {failureOf(query.error)}
+          {formatFailure(query.error, "Couldn’t load login history.")}
         </ErrorText>
       )}
       {hasData(query) && query.data.length === 0 && <Dim>None</Dim>}

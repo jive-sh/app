@@ -1,7 +1,10 @@
 import { ConvexClient } from "convex/browser";
 import { Effect, Stream } from "effect";
+import { formatFailure } from "../problem";
 import type { AnyQuery, FunctionArgs, FunctionReturnType } from "./functions";
 import { Answer, readOnce, type LiveServer } from "./liveServer";
+
+const DIAGRAM_WHAT_FAILED = "Couldn’t load workflow details.";
 
 /**
  * The client the workflow platform's diagram asks for, which must be one of Convex's own. It is disabled, so it opens no
@@ -32,7 +35,7 @@ export class DiagramClient extends ConvexClient {
             }),
           Failed: ({ error }) =>
             Effect.sync(() => {
-              onError(error);
+              onError(new Error(formatFailure(error, DIAGRAM_WHAT_FAILED)));
             }),
           // The diagram keeps its last readings until the server can be read again.
           Unavailable: () => Effect.void,
@@ -45,8 +48,12 @@ export class DiagramClient extends ConvexClient {
   }
 
   override async query<Query extends AnyQuery>(query: Query, args: FunctionArgs<Query>): Promise<Awaited<FunctionReturnType<Query>>> {
-    const answer: FunctionReturnType<Query> = await Effect.runPromise(readOnce(this.server, { query, args }));
-    return answer;
+    try {
+      const answer: FunctionReturnType<Query> = await Effect.runPromise(readOnce(this.server, { query, args }));
+      return answer;
+    } catch (cause) {
+      throw new Error(formatFailure(cause, DIAGRAM_WHAT_FAILED), { cause });
+    }
   }
 
   override async close() {

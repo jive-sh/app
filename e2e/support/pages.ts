@@ -207,7 +207,15 @@ export const walkPages = Effect.fn(function* <R>(input: {
     yield* settle;
     yield* each({
       name: `organization ${name.slice(0, -9)}`,
-      required: ["Connectors", "Billing", ...(name === names.plain ? ["Connectors unavailable"] : [])],
+      required: [
+        "Connectors",
+        "Billing",
+        ...(name === names.plain
+          ? [
+              "Couldn’t load connectors. This organization doesn’t have a server set up for connectors yet. Ask an organization owner to connect a server, or try again later.",
+            ]
+          : []),
+      ],
     });
     yield* goto(`/organizations?name=${name}&tab=billing`);
     yield* inBrowser("show the billing", () => page.getByRole("group", { name: "Hosting", exact: true }).waitFor());

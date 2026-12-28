@@ -16,7 +16,10 @@ interface Props {
   readonly layout: (retry: Content) => Content;
 }
 /** For the workflows as a whole. */
-export const WORKFLOWS_PROBLEM = { message: "Workflows couldn’t open.", retryLabel: "Retry" };
+export const WORKFLOWS_PROBLEM = {
+  message: "Workflows couldn’t open. An unexpected display error interrupted this page. Select Retry to reload it.",
+  retryLabel: "Retry",
+};
 export const inPlace = (retry: Content): Content => retry;
 
 export class WorkflowErrorBoundary extends Component<Props, { readonly failed: boolean }> {

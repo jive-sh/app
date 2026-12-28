@@ -118,7 +118,11 @@ test("Profile saves both private Git fields together, clears one, and fits all f
           await button("Change").click();
           await field("Git email").fill("invalid");
           await button("Save").click();
-          await page.getByText("Invalid Git email", { exact: true }).waitFor();
+          await page
+            .getByText("Couldn’t save your Git identity. That doesn’t look like a valid Git email address. Enter a valid email address and try again.", {
+              exact: true,
+            })
+            .waitFor();
           expect(await field("Git email").inputValue()).toBe("invalid");
           await button("Cancel").click();
           expect(await page.getByText("Not set", { exact: true }).count()).toBe(1);

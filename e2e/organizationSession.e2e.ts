@@ -173,7 +173,11 @@ test("signing out discards the owner's organization list and its pending refresh
               history.pushState({}, "", `/organizations?name=${encodeURIComponent(name)}&tab=billing`);
               window.dispatchEvent(new PopStateEvent("popstate"));
             }, organizationName);
-            await page.getByText("Not found", { exact: true }).waitFor();
+            await page
+              .getByText("Couldn’t open that organization. It wasn’t found in your organizations list. Choose another organization from the selector above.", {
+                exact: true,
+              })
+              .waitFor();
           });
           expect(yield* privateDataSeen()).toEqual([]);
           expect(yield* inBrowser("ensure the former organization did not open detail tabs", () => tab("Billing").count())).toBe(0);

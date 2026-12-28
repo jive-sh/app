@@ -1,7 +1,7 @@
 import { Option } from "effect";
 import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
-import { failureOf } from "../problem";
+import { formatFailure } from "../problem";
 import { Text } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
 import { Dim, Row, RowAction, RowActions, RowName, RowTop } from "../theme/rows";
@@ -42,7 +42,7 @@ export function FeedbackEntry({
   const [maybeProblem, setProblem] = useState(Option.none<string>());
   useHoldRestart(pending || mode !== "read");
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (whatFailed: string, action: () => Promise<void>) => {
     if (pending) return;
     setPending(true);
     setProblem(Option.none());
@@ -50,7 +50,7 @@ export function FeedbackEntry({
       await action();
       setMode("read");
     } catch (cause) {
-      setProblem(Option.some(failureOf(cause)));
+      setProblem(Option.some(formatFailure(cause, whatFailed)));
     } finally {
       setPending(false);
     }
@@ -80,7 +80,7 @@ export function FeedbackEntry({
         ownVote={entry.ownVote}
         pending={pending}
         onVote={(value) => {
-          run(() => vote(value));
+          run("Couldn’t save your vote.", () => vote(value));
         }}
       />
       {Option.match(
@@ -94,7 +94,7 @@ export function FeedbackEntry({
                 <RowAction
                   aria-label={"Confirm delete " + kind}
                   onPress={() => {
-                    run(remove);
+                    run(kind === "post" ? "Couldn’t delete this post." : "Couldn’t delete this comment.", remove);
                   }}
                 >
                   Delete

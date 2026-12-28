@@ -17,6 +17,7 @@ import {
   type OrganizationTeamResourceGrant,
   type OrganizationTeamSummary,
 } from "./organizationTeams";
+import { serverUnavailableProblem } from "./problem";
 import type { Organization } from "./session";
 
 /**
@@ -36,7 +37,7 @@ export type {
 type OrganizationServer = Pick<Organization, "name" | "convexServer">;
 
 /** What is shown when Jive records no server for the organization. */
-export const TEAMS_UNAVAILABLE = "Teams unavailable";
+export const TEAMS_UNAVAILABLE = serverUnavailableProblem("teams");
 
 const listMemberships = makeFunctionReference<"query", Record<string, never>, typeof OrganizationTeamMembershipsStateSchema.Encoded>("teams:listMemberships");
 const setMemberTeamsMutation = makeFunctionReference<

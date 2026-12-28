@@ -20,7 +20,7 @@ import {
   type RepositoryAccount,
 } from "../organizationConnectorsData";
 import { addDependency, useCanInstall, useDependencyAdditions, type DependencyCommit } from "../organizationDependenciesData";
-import { failureOf } from "../problem";
+import { formatFailure } from "../problem";
 import type { Organization } from "../session";
 import { Actions, ErrorText, PageButton, SmallButton, Text, Value } from "../theme/components";
 import type { Content } from "../theme/content";
@@ -74,7 +74,7 @@ export function OrganizationConnectors({ organization, maybeConnectorSelection, 
     return (
       <Row>
         <ErrorText mt="0" text="left">
-          {failureOf(maybeError.value)}
+          {formatFailure(maybeError.value, "Couldn’t load connectors.")}
         </ErrorText>
       </Row>
     );
@@ -434,7 +434,7 @@ function ResourceChoices({
           <Text fontSize={15}>{[warning.data.warning, ...Option.toArray(getDroppedResourcesText({ enabled, requested }))].join(" ")}</Text>
         ) : warning._tag === "Failed" ? (
           <ErrorText mt="0" text="left">
-            {failureOf(warning.error)}
+            {formatFailure(warning.error, "Couldn’t load requested permissions.")}
           </ErrorText>
         ) : (
           <Spinner color="color" self="flex-start" />
@@ -569,7 +569,7 @@ function AccountManagement({
           setWorking(true);
           setProblem(Option.none());
           disconnect()
-            .catch((error) => setProblem(Option.some(failureOf(error))))
+            .catch((error) => setProblem(Option.some(formatFailure(error, "Couldn’t disconnect this account."))))
             .finally(() => {
               setWorking(false);
               setConfirming(false);
@@ -647,7 +647,7 @@ function InstallConnector({
     try {
       setReceipt(Option.some(await withoutRestart(() => addDependency({ organization, name }))));
     } catch (error) {
-      setProblem(Option.some(failureOf(error)));
+      setProblem(Option.some(formatFailure(error, "Couldn’t install this connector.")));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -710,7 +710,7 @@ function RepositoryUsage({
     reassign(id)
       .then(
         () => select(Option.none()),
-        (error) => setProblem(Option.some(failureOf(error))),
+        (error) => setProblem(Option.some(formatFailure(error, "Couldn’t reassign this repository."))),
       )
       .finally(() => setWorking(false));
   };

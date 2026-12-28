@@ -1,7 +1,7 @@
 import { Option } from "effect";
 import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
-import { getProblemLabel } from "../problem";
+import { formatProblem } from "../problem";
 import { setUsername, type Account } from "../session";
 import { Text, TextField } from "../theme/components";
 import { RowProblem } from "../theme/drawSome";
@@ -25,7 +25,7 @@ export function UsernameSetting({ account }: { readonly account: Account }) {
       await setUsername(typed);
       setState({ status: "shown" });
     } catch (cause) {
-      setState({ status: "editing", typed, maybeProblem: getProblemLabel(cause) });
+      setState({ status: "editing", typed, maybeProblem: formatProblem(cause, "Couldn’t save your username.") });
     }
   };
 

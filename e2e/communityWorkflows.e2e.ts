@@ -116,8 +116,13 @@ test.each(matrix)(
               await capture(name);
             }
             failed = true;
+            await page.evaluate(() => {
+              for (const key of Object.keys(sessionStorage)) if (key.includes("workflows=3Alist")) sessionStorage.removeItem(key);
+            });
             await page.reload();
-            await page.getByText("Offline", { exact: true }).waitFor();
+            await page
+              .getByText("Couldn’t load community workflows. Couldn’t reach Jive’s server. Check your internet connection and try again.", { exact: true })
+              .waitFor();
             expect(await rows.count()).toBe(0);
             await capture("failed");
           });

@@ -1,6 +1,7 @@
 import { api } from "@jive-sh/server-client";
 import { organizationCalls } from "./convex";
 import { makeFunctionReference, type FunctionReturnType } from "./convex/functions";
+import { serverUnavailableProblem } from "./problem";
 import { server } from "./server";
 import { signedInToken, type Organization } from "./session";
 
@@ -13,12 +14,14 @@ const choices = makeFunctionReference<
   { status: "listed"; repositories: Array<RequiredResourceChoice> } | { status: "refused"; reason: string }
 >("connectors:repositoryChoices");
 
+const ORGANIZATION_SERVER_UNAVAILABLE = serverUnavailableProblem("organization resources");
+
 export async function listRequiredResourceChoices(input: {
   readonly organization: Pick<Organization, "name" | "convexServer">;
   readonly resource: string;
   readonly connection: string;
 }) {
-  return await organizationCalls(input.organization, "The organization server is unavailable.").action(choices, {
+  return await organizationCalls(input.organization, ORGANIZATION_SERVER_UNAVAILABLE).action(choices, {
     resource: input.resource,
     connection: input.connection,
   });

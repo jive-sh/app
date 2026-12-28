@@ -14,7 +14,7 @@ import {
   type OrganizationTeamSummary,
 } from "../organizationTeamsData";
 import { addUser, removeUser, setUserRole, useOrganizationUsers, type OrganizationUser, type Role } from "../organizationUsersData";
-import { failureOf, getProblemLabel } from "../problem";
+import { formatFailure, formatProblem } from "../problem";
 import type { Organization } from "../session";
 import { ErrorText, PageButton, Text, TextField } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
@@ -50,13 +50,13 @@ export function OrganizationUsers({ organization, onLeft }: OrganizationTabProps
     return (
       <Row>
         <ErrorText mt="0" text="left">
-          {failureOf(query.error)}
+          {formatFailure(query.error, "Couldn’t load organization users.")}
         </ErrorText>
       </Row>
     );
   const users = query.data;
   const maybeTeamsData = Option.filter(dataOf(teamsQuery), ({ teams }) => teams.length > 0);
-  const change = async ({ username }: OrganizationUser, action: () => Promise<void>, leaves: boolean) => {
+  const change = async ({ username }: OrganizationUser, whatFailed: string, action: () => Promise<void>, leaves: boolean) => {
     setWorking(Option.some(username));
     setProblem(Option.none());
     setRemoving(Option.none());
@@ -64,7 +64,7 @@ export function OrganizationUsers({ organization, onLeft }: OrganizationTabProps
       await action();
       if (leaves) return await onLeft();
     } catch (cause) {
-      setProblem(Option.map(getProblemLabel(cause), (label) => ({ username, label })));
+      setProblem(Option.map(formatProblem(cause, whatFailed), (label) => ({ username, label })));
     } finally {
       setWorking(Option.none());
     }
@@ -80,6 +80,7 @@ export function OrganizationUsers({ organization, onLeft }: OrganizationTabProps
     const account = user.maybeAccountId.value;
     await change(
       user,
+      "Couldn’t save teams for this user.",
       async () => {
         await setMemberTeams({ organization, account, teams: nextTeams });
         const nextRole = derivedServerRole(nextTeams);
@@ -113,7 +114,7 @@ export function OrganizationUsers({ organization, onLeft }: OrganizationTabProps
           <RowAction
             aria-label={`Remove ${username} for good`}
             onPress={() => {
-              change(user, () => removeOrgUser(user), you);
+              change(user, "Couldn’t remove this user.", () => removeOrgUser(user), you);
             }}
           >
             Remove
@@ -194,7 +195,7 @@ export function OrganizationUsers({ organization, onLeft }: OrganizationTabProps
         <RowAction
           aria-label={`Make ${username} ${labelOf(other)}`}
           onPress={() => {
-            change(user, () => setUserRole({ name, username, role: other }), false);
+            change(user, "Couldn’t update this user’s role.", () => setUserRole({ name, username, role: other }), false);
           }}
         >{`Make ${labelOf(other).toLowerCase()}`}</RowAction>
         <RowAction aria-label={`Remove ${username}`} onPress={() => setRemoving(Option.some(username))}>
@@ -274,7 +275,7 @@ function AddUser({
       setUsername("");
       setSelectedTeams(Option.none());
     } catch (cause) {
-      setProblem(getProblemLabel(cause));
+      setProblem(formatProblem(cause, "Couldn’t add this user."));
     }
     setAdding(false);
   };

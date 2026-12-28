@@ -249,7 +249,7 @@ test.each(matrix)(
             await page.getByRole("button", { name: workflow, exact: true }).click();
             await page.getByRole("button", { name: "Cancel", exact: true }).click();
             await feedback.getByRole("tab", { name: "Connectors", exact: true }).click();
-            await page.getByText("Offline", { exact: true }).waitFor();
+            await page.getByText("Couldn’t load posts. Couldn’t reach Jive’s server. Check your internet connection and try again.", { exact: true }).waitFor();
             await capture("connectors-failed");
             if (width === 360 && style === "flat" && scheme === "light") {
               connectorOffline = false;

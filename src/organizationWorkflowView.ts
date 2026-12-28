@@ -3,6 +3,7 @@ import { Option, pipe, Schema } from "effect";
 import { makeFunctionReference, type OrNothing } from "./convex/functions";
 import { organizationCalls } from "./convex";
 import { useDecodedRead, useMappedRead, useMappedReads, useOrganizationQueries, useOrganizationQuery } from "./liveQueries";
+import { serverUnavailableProblem } from "./problem";
 import type { Organization } from "./session";
 import { Graph } from "./workflowDiagram/graph";
 
@@ -178,7 +179,7 @@ export const WORKFLOW_VIEW_QUERIES = {
 type Org = Pick<Organization, "name" | "convexServer">;
 
 /** What is shown when Jive records no server for the organization. */
-export const WORKFLOWS_UNAVAILABLE = "Workflows unavailable";
+export const WORKFLOWS_UNAVAILABLE = serverUnavailableProblem("workflows");
 
 const readWorkflows = Schema.decodeUnknownResult(Schema.Array(InstalledWorkflow));
 export const useInstalledWorkflows = (organization: Org) =>

@@ -194,7 +194,13 @@ test("an organization that refuses the account shows the refusal and deletes tha
         server.refusesOrganization = true;
         yield* inBrowser("open the app again without access", async () => {
           await page.reload();
-          await page.getByText("Not found", { exact: true }).first().waitFor();
+          await page
+            .getByText(
+              "Couldn’t load workflows. This organization isn’t available to your account. Return to your organizations list or ask an owner for access.",
+              { exact: true },
+            )
+            .first()
+            .waitFor();
           expect(await page.locator(".jive-activity").count()).toBe(0);
         });
         const left = yield* inBrowser("read what is left", () => readSaved(page));

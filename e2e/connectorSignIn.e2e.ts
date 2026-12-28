@@ -268,7 +268,9 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await page.reload();
         if (scenario === "picker") {
           const setup = page.getByRole("group", { name: "Required resources", exact: true });
-          await setup.getByText("Organization connector unavailable").waitFor();
+          await setup
+            .getByText("No connector is available for this resource yet. Wait for the organization server to finish starting, then select Retry.")
+            .waitFor();
           const previousRequests = tokensAsked.length;
           acceptsIdentity = true;
           await setup.getByRole("button", { name: "Retry", exact: true }).click();

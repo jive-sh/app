@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
 import { addPasskeyHere, claimPhoneLink, loadSignedInAccount, type PhoneLink } from "../session";
-import { getProblemLabel } from "../problem";
+import { formatProblem } from "../problem";
 import { PageButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle } from "../theme/components";
 import { Page } from "./Screen";
 
@@ -21,7 +21,10 @@ const LABELS: Readonly<Record<Step, string>> = {
   passkey: "Creating passkey",
 };
 
-const showProblem = Option.match({ onNone: () => <></>, onSome: (problem: string) => <ErrorText>{problem}</ErrorText> });
+const WHAT_FAILED: Readonly<Record<Step, string>> = {
+  claim: "Couldn’t sign in on this phone.",
+  passkey: "Couldn’t add a passkey on this phone.",
+};
 
 /** A phone link opens a session and then adds a passkey. Session admin is chosen separately in Sessions. */
 export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; readonly onDone: () => void }) {
@@ -41,7 +44,7 @@ export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; r
             if (passkey.kind === "refused") maybePasskeyRefusal = Option.some(passkey.problem);
           }
         } catch (cause) {
-          setState({ status: "stuck", step, maybeProblem: getProblemLabel(cause) });
+          setState({ status: "stuck", step, maybeProblem: formatProblem(cause, WHAT_FAILED[step]) });
           return;
         }
       }
@@ -77,7 +80,7 @@ export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; r
         )}
         {state.status === "stuck" && (
           <Panel>
-            {showProblem(state.maybeProblem)}
+            {Option.match(state.maybeProblem, { onNone: () => <></>, onSome: (problem) => <ErrorText>{problem}</ErrorText> })}
             <PageButton
               emphasis="primary"
               onPress={() => {
@@ -94,7 +97,7 @@ export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; r
             <PageButton emphasis="primary" onPress={onDone}>
               Done
             </PageButton>
-            {showProblem(state.maybePasskeyRefusal)}
+            {Option.match(state.maybePasskeyRefusal, { onNone: () => <></>, onSome: (problem) => <ErrorText>{problem}</ErrorText> })}
           </Panel>
         )}
       </PageContent>

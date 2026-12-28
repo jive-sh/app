@@ -1,7 +1,7 @@
 import { api } from "@jive-sh/server-client";
 import { Option } from "effect";
 import { hasData, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
-import { failureOf } from "../problem";
+import { formatFailure, userError } from "../problem";
 import { useState } from "react";
 import { Linking } from "react-native";
 import type { BillingLine, MeasuredUsage } from "../organizationReads";
@@ -33,7 +33,7 @@ export function OrganizationBilling({ organization }: OrganizationTabProps) {
     return (
       <Row>
         <ErrorText mt="0" text="left">
-          {failureOf(read.error)}
+          {formatFailure(read.error, "Couldn’t load billing details.")}
         </ErrorText>
       </Row>
     );
@@ -77,6 +77,7 @@ export function OrganizationBilling({ organization }: OrganizationTabProps) {
 
 function Month({ usage }: { readonly usage: MeasuredUsage }) {
   const { complete, monthEndsAt, prices, lines } = usage;
+  const [maybeOpenProblem, setOpenProblem] = useState(Option.none<string>());
   return (
     <>
       <Fact name="Projected">
@@ -94,9 +95,22 @@ function Month({ usage }: { readonly usage: MeasuredUsage }) {
         <RowAction
           aria-label="Prices"
           onPress={() => {
-            Linking.openURL(prices.url);
+            Linking.openURL(prices.url).then(
+              () => setOpenProblem(Option.none()),
+              () =>
+                setOpenProblem(
+                  Option.some(
+                    userError(
+                      "Couldn’t open the pricing page.",
+                      "Your device couldn’t open the link in a browser.",
+                      "Try again or open Convex’s pricing page in your browser.",
+                    ),
+                  ),
+                ),
+            );
           }}
         >{`Convex ${prices.plan} · ${dayText(prices.readOn)}`}</RowAction>
+        <RowProblem maybeProblem={maybeOpenProblem} />
       </Fact>
     </>
   );
@@ -165,7 +179,7 @@ function SavedCard({ mine, server }: { readonly mine: MyBilling; readonly server
       <RowAction
         aria-label="Update card"
         onPress={() => {
-          openCardManagement(server).catch((cause: unknown) => setProblem(Option.some(failureOf(cause))));
+          openCardManagement(server).catch((cause: unknown) => setProblem(Option.some(formatFailure(cause, "Couldn’t open card management."))));
         }}
       >
         Update card

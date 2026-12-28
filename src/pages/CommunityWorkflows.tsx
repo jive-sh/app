@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Linking, Platform } from "react-native";
 import { api } from "@jive-sh/server-client";
 import type { FunctionReturnType } from "../convex/functions";
-import { failureOf } from "../problem";
+import { formatFailure, userError } from "../problem";
 import { useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { ErrorText } from "../theme/components";
 import { RowProblem } from "../theme/drawSome";
@@ -27,13 +27,13 @@ export function CommunityWorkflows() {
       ) : query._tag === "Failed" ? (
         <Row>
           <ErrorText mt="0" text="left">
-            {failureOf(query.error)}
+            {formatFailure(query.error, "Couldn’t load community workflows.")}
           </ErrorText>
         </Row>
       ) : !Array.isArray(query.data) ? (
         <Row>
           <ErrorText mt="0" text="left">
-            Unavailable
+            {userError("Couldn’t load community workflows.", "Jive’s server returned an unexpected response.", "Refresh the page or try again in a moment.")}
           </ErrorText>
         </Row>
       ) : query.data.length === 0 ? (
@@ -60,7 +60,12 @@ const getSafeAddress = (address: string): Option.Option<string> =>
 function WorkflowRow({ workflow: { name, npmUrl } }: { readonly workflow: Workflow }) {
   const [maybeProblem, setProblem] = useState(Option.none<string>());
   const maybeAddress = getSafeAddress(npmUrl);
-  const fail = () => setProblem(Option.some("Open failed"));
+  const fail = () =>
+    setProblem(
+      Option.some(
+        userError("Couldn’t open the package page.", "Your device couldn’t open this link in a browser.", "Try again or search for the package on npm."),
+      ),
+    );
   const link =
     Platform.OS === "web" && Option.isSome(maybeAddress)
       ? { render: <a href={maybeAddress.value} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }} /> }

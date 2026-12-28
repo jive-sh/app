@@ -2,7 +2,7 @@ import { Option } from "effect";
 import { useCallback, useState } from "react";
 import { Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
-import { getProblemLabel } from "../problem";
+import { formatProblem } from "../problem";
 import { createAccount, signIn } from "../session";
 import { ErrorText, Note, PageButton, PageContent, Panel } from "../theme/components";
 import { drawSome } from "../theme/drawSome";
@@ -20,13 +20,13 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
   useHoldRestart(state.status === "working");
 
   const run = useCallback(
-    async (label: string, action: () => Promise<unknown>) => {
+    async (label: string, whatFailed: string, action: () => Promise<unknown>) => {
       setState({ status: "working", label });
       try {
         await action();
         await onSignedIn();
       } catch (cause) {
-        setState({ status: "ready", maybeProblem: getProblemLabel(cause) });
+        setState({ status: "ready", maybeProblem: formatProblem(cause, whatFailed) });
       }
     },
     [onSignedIn],
@@ -44,7 +44,7 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
           <PageButton
             emphasis="primary"
             onPress={() => {
-              run("Creating passkey", createAccount);
+              run("Creating passkey", "Couldn’t create your account.", createAccount);
             }}
           >
             Create an account
@@ -52,7 +52,7 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
           <PageButton
             emphasis="secondary"
             onPress={() => {
-              run("Signing in", signIn);
+              run("Signing in", "Couldn’t sign in.", signIn);
             }}
           >
             Sign in

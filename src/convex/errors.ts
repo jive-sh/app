@@ -1,4 +1,5 @@
-import { Data } from "effect";
+import { Data, Option } from "effect";
+import { ConvexError } from "./functions";
 
 /** No one is signed in on this device. */
 export class NoSession extends Data.TaggedError("NoSession") {}
@@ -14,3 +15,80 @@ export class AccessTokenUnreachable extends Data.TaggedError("AccessTokenUnreach
 
 /** The connection ended before the server's answer arrived, so what it did with the request isn't known. */
 export class ConnectionLost extends Data.TaggedError("ConnectionLost") {}
+
+/** The Convex server explicitly refused the call with an application ConvexError payload. */
+export class ConvexRefusal extends Data.TaggedError("ConvexRefusal")<{
+  readonly server: string;
+  readonly data: unknown;
+  readonly cause: unknown;
+}> {}
+
+/** The device could not reach the Convex server over the network (offline, DNS, aborted connection, timeout). */
+export class ConvexNetworkError extends Data.TaggedError("ConvexNetworkError")<{
+  readonly server: string;
+  readonly cause: unknown;
+}> {}
+
+/** The Convex server failed unexpectedly (transient Server Error, missing public function, or unexpected fault). */
+export class ConvexServerFault extends Data.TaggedError("ConvexServerFault")<{
+  readonly server: string;
+  readonly kind: "serverError" | "functionNotFound" | "unexpected";
+  readonly cause: unknown;
+}> {}
+
+/** Closed union of typed failures produced by Jive's Effect wrapper over Convex. */
+export type ConvexCallError = NoSession | AccessTokenRefused | AccessTokenUnreachable | ConnectionLost | ConvexRefusal | ConvexNetworkError | ConvexServerFault;
+
+export const isConvexCallError = (cause: unknown): cause is ConvexCallError =>
+  cause instanceof NoSession ||
+  cause instanceof AccessTokenRefused ||
+  cause instanceof AccessTokenUnreachable ||
+  cause instanceof ConnectionLost ||
+  cause instanceof ConvexRefusal ||
+  cause instanceof ConvexNetworkError ||
+  cause instanceof ConvexServerFault;
+
+const NETWORK_ERROR_PATTERN =
+  /failed to fetch|network request failed|load failed|unable to resolve host|no address associated with hostname|network is unreachable|enetunreach|econnrefused|econnreset|etimedout|connection refused|timed out|software caused connection abort|internet connection appears to be offline|websocket/i;
+
+const FUNCTION_NOT_FOUND_PATTERN = /could not find public function/i;
+
+const SERVER_ERROR_PATTERN = /\bserver error\b|\binternal server error\b|\bhttp\s*50[0234]\b|\bbad gateway\b|\bservice unavailable\b|\bgateway timeout\b/i;
+
+export const isNetworkErrorMessage = (message: string): boolean => NETWORK_ERROR_PATTERN.test(message);
+
+export const isFunctionNotFoundMessage = (message: string): boolean => FUNCTION_NOT_FOUND_PATTERN.test(message);
+
+export const isConvexServerErrorMessage = (message: string): boolean => SERVER_ERROR_PATTERN.test(message);
+
+/** Extracts the application payload from either a typed `ConvexRefusal` or a raw `ConvexError`. */
+export const unwrapConvexErrorData = (cause: unknown): Option.Option<unknown> => {
+  if (cause instanceof ConvexRefusal) return Option.some(cause.data);
+  if (cause instanceof ConvexError) return Option.some(cause.data);
+  return Option.none();
+};
+
+/** Classifies any thrown Convex client failure into a typed `ConvexCallError` at the `src/convex/` boundary. */
+export const classifyConvexError = (server: string, cause: unknown): ConvexCallError => {
+  if (isConvexCallError(cause)) return cause;
+  if (cause instanceof ConvexError) return new ConvexRefusal({ server, data: cause.data, cause });
+  if (cause instanceof Error) {
+    if (isNetworkErrorMessage(cause.message)) return new ConvexNetworkError({ server, cause });
+    if (isFunctionNotFoundMessage(cause.message)) return new ConvexServerFault({ server, kind: "functionNotFound", cause });
+    if (isConvexServerErrorMessage(cause.message)) return new ConvexServerFault({ server, kind: "serverError", cause });
+    return new ConvexServerFault({ server, kind: "unexpected", cause });
+  }
+  return new ConvexServerFault({ server, kind: "unexpected", cause });
+};
+
+/**
+ * Whether a failure is a transient outage or transport interruption (offline, dropped connection, or backend
+ * `Server Error`) that must preserve cached copies rather than evicting them from disk.
+ */
+export const isTransientConvexFailure = (cause: unknown): boolean => {
+  if (cause instanceof ConvexNetworkError || cause instanceof AccessTokenUnreachable || cause instanceof ConnectionLost) return true;
+  if (cause instanceof ConvexServerFault) return cause.kind === "serverError";
+  if (cause instanceof ConvexRefusal || cause instanceof ConvexError || cause instanceof AccessTokenRefused || cause instanceof NoSession) return false;
+  if (cause instanceof Error) return isNetworkErrorMessage(cause.message) || isConvexServerErrorMessage(cause.message);
+  return false;
+};

@@ -6,7 +6,7 @@ import { Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import { phoneApproval } from "../phoneApproval";
 import { forgetDevice, renameDevice, signOutDevice, trustDevice, turnOffSessionAdmin, turnOnSessionAdmin, untrustDevice, type Device } from "../session";
-import { failureOf, getProblemLabel } from "../problem";
+import { formatFailure, formatProblem } from "../problem";
 import { thisDeviceName } from "../thisDevice";
 import { ErrorText, NotTrustedLabel, Text, TextField, TrustedLabel } from "../theme/components";
 import { drawSome } from "../theme/drawSome";
@@ -40,7 +40,7 @@ export function SessionsPage({ onLogOut }: { readonly onLogOut: () => void }) {
   const [maybeProblem, setProblem] = useState(Option.none<string>());
   useHoldRestart(Option.isSome(maybeWorking) || Option.isSome(maybeForgetting) || Option.isSome(maybeEditing));
 
-  const change = async (deviceId: string, action: () => Promise<void>) => {
+  const change = async (deviceId: string, whatFailed: string, action: () => Promise<void>) => {
     if (busy.current) return;
     busy.current = true;
     setWorking(Option.some(deviceId));
@@ -49,7 +49,7 @@ export function SessionsPage({ onLogOut }: { readonly onLogOut: () => void }) {
       await action();
       setEditing(Option.filter((draft) => draft.deviceId !== deviceId));
     } catch (cause) {
-      setProblem(getProblemLabel(cause));
+      setProblem(formatProblem(cause, whatFailed));
     } finally {
       busy.current = false;
       setWorking(Option.none());
@@ -60,8 +60,8 @@ export function SessionsPage({ onLogOut }: { readonly onLogOut: () => void }) {
   const canManage = Option.exists(maybeHere, ({ sessionAdmin }) => sessionAdmin);
   const rowOf = (device: Device) => {
     const { deviceId } = device;
-    const changeRow = (action: () => Promise<void>) => {
-      change(deviceId, action);
+    const changeRow = (whatFailed: string, action: () => Promise<void>) => {
+      change(deviceId, whatFailed, action);
     };
     const historyOpen = Option.contains(maybeOpenHistory, deviceId);
     return (
@@ -81,20 +81,20 @@ export function SessionsPage({ onLogOut }: { readonly onLogOut: () => void }) {
           setEditing(maybeDraft);
         }}
         onSave={(editing) =>
-          changeRow(() =>
+          changeRow(editing.change === "trust" ? "Couldn’t trust this device." : "Couldn’t rename this device.", () =>
             editing.change === "trust"
               ? trustDevice({ deviceId: editing.deviceId, nickname: editing.name })
               : renameDevice({ deviceId: editing.deviceId, name: editing.name }),
           )
         }
-        onUntrust={() => changeRow(() => untrustDevice(deviceId))}
-        onLogOutDevice={() => changeRow(() => signOutDevice(deviceId))}
-        onSessionAdmin={() => changeRow(device.sessionAdmin ? () => turnOffSessionAdmin(deviceId) : turnOnSessionAdmin)}
+        onUntrust={() => changeRow("Couldn’t untrust this device.", () => untrustDevice(deviceId))}
+        onLogOutDevice={() => changeRow("Couldn’t sign out this device.", () => signOutDevice(deviceId))}
+        onSessionAdmin={() => changeRow("Couldn’t update session admin.", device.sessionAdmin ? () => turnOffSessionAdmin(deviceId) : turnOnSessionAdmin)}
         onForget={() => setForgetting(Option.some(deviceId))}
         onCancelForget={() => setForgetting(Option.none())}
         onConfirmForget={() => {
           setForgetting(Option.none());
-          changeRow(() => forgetDevice(deviceId));
+          changeRow("Couldn’t forget this device.", () => forgetDevice(deviceId));
         }}
       />
     );
@@ -110,7 +110,7 @@ export function SessionsPage({ onLogOut }: { readonly onLogOut: () => void }) {
       )}
       {query._tag === "Failed" && (
         <Row>
-          <ErrorText mt="0">{failureOf(query.error)}</ErrorText>
+          <ErrorText mt="0">{formatFailure(query.error, "Couldn’t load your devices.")}</ErrorText>
         </Row>
       )}
       {devices.filter(({ thisDevice }) => !thisDevice).map(rowOf)}

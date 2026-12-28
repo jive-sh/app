@@ -114,7 +114,9 @@ test("the website renews on visible activity and returns to sign in when renewal
           offline = true;
           await setForeground(page, false);
           await setForeground(page, true);
-          await page.getByText("Offline", { exact: true }).waitFor();
+          await page
+            .getByText("Couldn’t verify your session. Couldn’t reach Jive’s server. Check your internet connection and try again.", { exact: true })
+            .waitFor();
           await page.getByText("Passkeys", { exact: true }).waitFor();
           expect(await getStored(page, EXPIRY)).toEqual(Option.some(String(expiry(3))));
           expect(renewals).toBe(4);
@@ -126,7 +128,11 @@ test("the website renews on visible activity and returns to sign in when renewal
           await page.waitForFunction((keys) => keys.every((key) => window.inPage.stored(key).length === 0), [TOKEN, EXPIRY]);
           expect(renewals).toBe(5);
           expect(await page.getByRole("tab", { name: "Sessions" }).count()).toBe(0);
-          expect(await page.getByText("Offline", { exact: true }).count()).toBe(0);
+          expect(
+            await page
+              .getByText("Couldn’t verify your session. Couldn’t reach Jive’s server. Check your internet connection and try again.", { exact: true })
+              .count(),
+          ).toBe(0);
         });
         expect(pageErrors).toEqual([]);
       }),

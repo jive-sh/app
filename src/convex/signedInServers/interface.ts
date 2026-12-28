@@ -1,6 +1,6 @@
 import { Context, Data, type Effect } from "effect";
 import type { RequestAccessToken } from "../accessToken";
-import type { AccessTokenUnreachable, ConnectionLost, TokenDenied } from "../errors";
+import type { ConvexCallError } from "../errors";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "../functions";
 import type { LiveServer } from "../liveServer";
 
@@ -22,8 +22,8 @@ export const serverNameOf = ServerAddress.$match({
   Billing: () => "billing",
 });
 
-/** What a call fails with: the server's own error, or why it had none to give. */
-export type CallFailed = TokenDenied | AccessTokenUnreachable | ConnectionLost | Error;
+/** What a call fails with: a typed failure from Jive's Convex Effect wrapper. */
+export type CallFailed = ConvexCallError;
 
 /**
  * A server that needs a token. Nothing reaches it without one that is valid at that moment: a connection opens only

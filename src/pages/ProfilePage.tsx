@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { useHoldRestart } from "../appUpdate";
 import { readGitIdentity, saveGitIdentity, type GitIdentity } from "../gitIdentity";
-import { failureOf, getProblemLabel } from "../problem";
+import { formatFailure, formatProblem } from "../problem";
 import type { Account } from "../session";
 import { ErrorText, Text, TextField } from "../theme/components";
 import { RowProblem } from "../theme/drawSome";
@@ -67,7 +67,7 @@ function GitIdentitySettings() {
     return (
       <Row>
         <ErrorText mt="0" text="left">
-          {failureOf(query.error)}
+          {formatFailure(query.error, "Couldn’t load your Git identity.")}
         </ErrorText>
       </Row>
     );
@@ -86,7 +86,7 @@ function GitIdentitySettings() {
       await saveGitIdentity({ before: identityOf(before), after: identityOf(draft) });
       setState({ status: "shown" });
     } catch (cause) {
-      setState({ status: "editing", before, draft, maybeProblem: getProblemLabel(cause) });
+      setState({ status: "editing", before, draft, maybeProblem: formatProblem(cause, "Couldn’t save your Git identity.") });
     }
   };
 

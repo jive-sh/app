@@ -40,7 +40,7 @@ import { getMostStopped, runOutputs, whereRunsStopped } from "../workflowRuns";
 import { useWorkflowCatalog, workflowPrefix } from "../organizationWorkflowsData";
 import { CURRENT_VERSION, currentWorkflow, type WorkflowFocus } from "../place";
 import { pathOfPlace } from "../place/parse";
-import { failureOf } from "../problem";
+import { formatFailure, userError } from "../problem";
 import type { Organization } from "../session";
 import { useAppearance } from "../theme";
 import { ErrorText, SmallButton, Value } from "../theme/components";
@@ -220,7 +220,9 @@ export function OrganizationWorkflows({
           maybePackages={maybePackages}
           canManage={canAdd}
           maybeGroups={maybeGroups}
-          maybeCatalogProblem={publicIndex._tag === "Failed" ? Option.some(failureOf(publicIndex.error)) : Option.none()}
+          maybeCatalogProblem={
+            publicIndex._tag === "Failed" ? Option.some(formatFailure(publicIndex.error, "Couldn’t load available workflows.")) : Option.none()
+          }
           onConnector={(needed) => setConnector(Option.some(needed))}
           onCancel={close}
           onAdd={install}
@@ -244,7 +246,19 @@ export function OrganizationWorkflows({
             ),
             onNone: () => (
               <Row>
-                <Dim>{Option.isNone(maybeGroups) ? "Connectors unavailable" : "Owners only"}</Dim>
+                <Dim>
+                  {Option.isNone(maybeGroups)
+                    ? userError(
+                        "Couldn’t add a connector right now.",
+                        "This organization’s connectors aren’t loaded yet.",
+                        "Go back and try again in a moment.",
+                      )
+                    : userError(
+                        "Couldn’t add a connector.",
+                        "Only organization owners can add connectors.",
+                        "Ask an organization owner to add this connector.",
+                      )}
+                </Dim>
                 <SmallButton emphasis="secondary" onPress={back}>
                   {"Back to " + workflowLabel}
                 </SmallButton>
@@ -271,7 +285,7 @@ export function OrganizationWorkflows({
       return (
         <Row>
           <ErrorText mt="0" text="left">
-            {failureOf(read.error)}
+            {formatFailure(read.error, "Couldn’t load workflows.")}
           </ErrorText>
         </Row>
       );
@@ -325,10 +339,18 @@ function OrganizationWorkflowControls({ organization, canManage }: { readonly or
   const admission = useOrganizationWorkflowPause(organization);
   return (
     <>
-      <WorkflowErrorBoundary message="Workflow admission couldn’t open." retryLabel="Retry workflow admission" layout={inPlace}>
+      <WorkflowErrorBoundary
+        message="Workflow admission couldn’t open. An unexpected display error interrupted this section. Select Retry to reload it."
+        retryLabel="Retry workflow admission"
+        layout={inPlace}
+      >
         <OrganizationWorkflowPause organization={organization} canManage={canManage} read={admission} />
       </WorkflowErrorBoundary>
-      <WorkflowErrorBoundary message="The spending limit couldn’t open." retryLabel="Retry spending limit" layout={inPlace}>
+      <WorkflowErrorBoundary
+        message="The spending limit couldn’t open. An unexpected display error interrupted this section. Select Retry to reload it."
+        retryLabel="Retry spending limit"
+        layout={inPlace}
+      >
         <OrganizationSpendingLimit organization={organization} canManage={canManage} admissionOpen={hasData(admission) && !admission.data} />
       </WorkflowErrorBoundary>
     </>
@@ -598,7 +620,9 @@ function OpenWorkflow({
                 )
               ) : read._tag === "Failed" ? (
                 <Row>
-                  <ErrorText>Couldn’t load this workflow.</ErrorText>
+                  <ErrorText mt="0" text="left">
+                    {formatFailure(read.error, "Couldn’t load this workflow.")}
+                  </ErrorText>
                 </Row>
               ) : (
                 Option.match(read.data, {
@@ -840,7 +864,12 @@ function SubWorkflowAtStep({
       />
     );
   }
-  const loadFailed = parentRead._tag === "Failed" || (Option.isSome(maybeChild) && read._tag === "Failed");
+  const maybeLoadError: Option.Option<Error> =
+    parentRead._tag === "Failed"
+      ? Option.some(parentRead.error)
+      : Option.isSome(maybeChild) && read._tag === "Failed"
+        ? Option.some(read.error)
+        : Option.none();
   const maybeCopied = pipe(
     maybeCopy,
     Option.filter((copy) => copy.address === address),
@@ -947,7 +976,7 @@ function SubWorkflowAtStep({
         </XStack>
         {Option.contains(maybeCopied, false) && (
           <ErrorText mt="0" text="left">
-            Copy failed
+            {userError("Couldn’t copy the sub-workflow link.", "Your device blocked clipboard access.", "Try again or copy the address from your browser.")}
           </ErrorText>
         )}
       </YStack>
@@ -964,7 +993,14 @@ function SubWorkflowAtStep({
           onNone: () => (
             <Row>
               <Value>Sub-workflow unavailable</Value>
-              <Dim>{loadFailed ? "Couldn’t load this sub-workflow." : "This step is unavailable in the linked version."}</Dim>
+              {Option.match(maybeLoadError, {
+                onNone: () => <Dim>This step is unavailable in the linked version.</Dim>,
+                onSome: (error) => (
+                  <ErrorText mt="0" text="left">
+                    {formatFailure(error, "Couldn’t load this sub-workflow.")}
+                  </ErrorText>
+                ),
+              })}
             </Row>
           ),
           onSome: drawReady,
@@ -1158,11 +1194,11 @@ function WorkflowSummary({
             <Dim>Recent runs</Dim>
             {runs._tag === "Failed" ? (
               <ErrorText mt="0" text="left">
-                {failureOf(runs.error)}
+                {formatFailure(runs.error, "Couldn’t load recent runs.")}
               </ErrorText>
             ) : running._tag === "Failed" ? (
               <ErrorText mt="0" text="left">
-                {failureOf(running.error)}
+                {formatFailure(running.error, "Couldn’t load the workflow graph.")}
               </ErrorText>
             ) : runs._tag === "Loading" ? (
               <Spinner color="color" self="flex-start" />
@@ -1197,7 +1233,16 @@ function WorkflowPackage({ source: { name, version, maybeRepository } }: { reado
               onPress={() => {
                 Linking.openURL(repository).then(
                   () => setProblem(Option.none()),
-                  () => setProblem(Option.some("Open failed")),
+                  () =>
+                    setProblem(
+                      Option.some(
+                        userError(
+                          "Couldn’t open the package repository.",
+                          "Your device couldn’t open the link in a browser.",
+                          "Try again or open the repository directly on GitHub.",
+                        ),
+                      ),
+                    ),
                 );
               }}
             >
@@ -1213,7 +1258,7 @@ function WorkflowPackage({ source: { name, version, maybeRepository } }: { reado
 }
 
 /** Saves one change at a time: pressing again before the server answers does nothing. */
-function useSaving() {
+function useSaving(whatFailed: string) {
   const [saving, setSaving] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
   const save = async (change: () => Promise<void>) => {
@@ -1223,7 +1268,7 @@ function useSaving() {
     try {
       await change();
     } catch (cause) {
-      setProblem(Option.some(failureOf(cause)));
+      setProblem(Option.some(formatFailure(cause, whatFailed)));
     } finally {
       setSaving(false);
     }
@@ -1252,7 +1297,7 @@ function WorkflowLimits({
   readonly usesCode: boolean;
   readonly canManage: boolean;
 }) {
-  const { saving, maybeProblem, save } = useSaving();
+  const { saving, maybeProblem, save } = useSaving("Couldn’t change the limit.");
   const change = (budget: "agents" | "cpu", by: 1 | -1) =>
     save(() => {
       const limits = { agents: budgets.agents.limit, cpu: budgets.cpu.limit };
@@ -1299,7 +1344,7 @@ function WorkflowLimits({
       {usesAgents && line("agents")}
       {usesCode && line("cpu")}
       {drawSome(maybeProblem, (problem) => (
-        <Value>{"⚠ Couldn’t change the limit: " + problem}</Value>
+        <Value>{"⚠ " + problem}</Value>
       ))}
     </>
   );
@@ -1316,7 +1361,7 @@ function WorkflowRunLimitControls({
   readonly state: WorkflowRunLimit;
   readonly canManage: boolean;
 }) {
-  const { saving, maybeProblem, save } = useSaving();
+  const { saving, maybeProblem, save } = useSaving("Couldn’t change the run limit.");
   const setLimit = (maybeNext: Option.Option<number>) => {
     save(() => setWorkflowRunLimit(organization, { workflow, maybeLimit: maybeNext }));
   };
@@ -1369,7 +1414,7 @@ function WorkflowRunLimitControls({
         </XStack>
       )}
       {drawSome(maybeProblem, (problem) => (
-        <Value>{"⚠ Couldn’t change the run limit: " + problem}</Value>
+        <Value>{"⚠ " + problem}</Value>
       ))}
     </YStack>
   );
@@ -1452,7 +1497,7 @@ function WorkflowRunFigures({
     if (stats._tag === "Failed")
       return (
         <ErrorText mt="0" text="left">
-          {failureOf(stats.error)}
+          {formatFailure(stats.error, "Couldn’t load where runs stopped.")}
         </ErrorText>
       );
     if (stats._tag === "Loading") return <Spinner color="color" self="flex-start" />;
@@ -1480,7 +1525,7 @@ function WorkflowRunFigures({
     if (stats._tag === "Failed")
       return (
         <ErrorText mt="0" text="left">
-          Run figures unavailable
+          {formatFailure(stats.error, "Couldn’t load what runs produced.")}
         </ErrorText>
       );
     if (stats._tag === "Loading") return <Dim>Loading run figures…</Dim>;

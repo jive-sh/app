@@ -184,7 +184,9 @@ test.each(matrix)(
             await box("Packages").click();
             await button("Create new token").click();
             await button("Connect npm").click();
-            await page.getByText("Required", { exact: true }).waitFor();
+            await page
+              .getByText("Couldn’t start npm sign-in. One or more required fields are missing. Fill in every required field and try again.", { exact: true })
+              .waitFor();
             expect(started).toBe(0);
             await button("Registry").click();
             await page.getByRole("list", { name: "Registry options" }).getByRole("button", { name: "Private", exact: true }).click();

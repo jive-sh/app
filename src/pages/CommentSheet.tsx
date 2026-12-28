@@ -3,7 +3,7 @@ import { dataOf } from "../liveQueries";
 import { useState } from "react";
 import { Platform, useWindowDimensions } from "react-native";
 import { postComment, setReaction, TAGGABLE_AGENTS, useWorkflowComments, type CommentVersion, type WorkflowComment } from "../organizationWorkflowView";
-import { failureOf } from "../problem";
+import { formatFailure } from "../problem";
 import { RevealingScrollView } from "../keyboard/RevealingScrollView";
 import type { Organization } from "../session";
 import { ErrorText, SmallButton, Text, TextField } from "../theme/components";
@@ -132,7 +132,7 @@ export function CommentSheet({
           {read._tag === "Loading" && <Dim>Loading</Dim>}
           {read._tag === "Failed" && (
             <ErrorText mt="0" text="left">
-              {failureOf(read.error)}
+              {formatFailure(read.error, "Couldn’t load comments.")}
             </ErrorText>
           )}
           {drawSome(maybeConversations, (conversations) =>
@@ -179,6 +179,7 @@ function CommentBubble({
   const seeing = reactions.some((reaction) => reaction.emoji === "👀" && reaction.by.kind === "agent");
   const approvals = reactions.filter((reaction) => reaction.emoji === "👍").length;
   const [approving, setApproving] = useState(false);
+  const [maybeApproveProblem, setApproveProblem] = useState(Option.none<string>());
   return (
     <YStack
       role="article"
@@ -210,7 +211,10 @@ function CommentBubble({
               disabled={approving}
               onPress={() => {
                 setApproving(true);
-                approve().finally(() => setApproving(false));
+                setApproveProblem(Option.none());
+                approve()
+                  .catch((cause) => setApproveProblem(Option.some(formatFailure(cause, "Couldn’t approve this plan."))))
+                  .finally(() => setApproving(false));
               }}
             >
               👍 Approve plan
@@ -218,6 +222,7 @@ function CommentBubble({
           ))}
         </XStack>
       )}
+      <RowProblem maybeProblem={maybeApproveProblem} />
     </YStack>
   );
 }
@@ -253,7 +258,7 @@ function Composer({
       await onSend(text.trim());
       setText("");
     } catch (cause) {
-      setProblem(Option.some(failureOf(cause)));
+      setProblem(Option.some(formatFailure(cause, label === "Reply" ? "Couldn’t send your reply." : "Couldn’t post your comment.")));
     } finally {
       setSending(false);
     }

@@ -2,7 +2,7 @@ import { Option } from "effect";
 import { useState } from "react";
 import { Spinner, YStack } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
-import { getProblemLabel } from "../problem";
+import { formatProblem } from "../problem";
 import { createOrganization, type Organization } from "../session";
 import { ErrorText, PageButton, SmallButton, TextField } from "../theme/components";
 import { drawSome } from "../theme/drawSome";
@@ -53,7 +53,7 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
       if (organization.convexServer.hosting === "managed") setState({ status: "requiring", organization });
       else await onCreated(organization.name);
     } catch (cause) {
-      setState({ status: "editing", maybeProblem: getProblemLabel(cause) });
+      setState({ status: "editing", maybeProblem: formatProblem(cause, "Couldn’t create this organization.") });
     }
   };
 

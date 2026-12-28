@@ -2,9 +2,9 @@ import { Option } from "effect";
 import { useRef, useState } from "react";
 import type { LiveRead } from "../liveQueries";
 import { setOrganizationWorkflowPause } from "../organizationWorkflowView";
-import { failureOf } from "../problem";
+import { formatFailure } from "../problem";
 import type { Organization } from "../session";
-import { SmallButton, Value } from "../theme/components";
+import { ErrorText, SmallButton, Value } from "../theme/components";
 import { RowProblem } from "../theme/drawSome";
 import { Dim, Row, RowName } from "../theme/rows";
 import { XStack } from "../theme/tamagui";
@@ -31,7 +31,7 @@ export function OrganizationWorkflowPause({
     try {
       await setOrganizationWorkflowPause(organization, paused);
     } catch (cause) {
-      setProblem(Option.some(failureOf(cause)));
+      setProblem(Option.some(formatFailure(cause, paused ? "Couldn’t stop new workflow work." : "Couldn’t resume workflow admission.")));
     } finally {
       inFlight.current = false;
       setSaving(false);
@@ -43,7 +43,9 @@ export function OrganizationWorkflowPause({
     return (
       <Row role="group" aria-label={heading}>
         <RowName>{heading}</RowName>
-        <Dim>Workflow admission unavailable</Dim>
+        <ErrorText mt="0" text="left">
+          {formatFailure(read.error, "Couldn’t load workflow admission.")}
+        </ErrorText>
       </Row>
     );
   const paused = read.data;

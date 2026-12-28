@@ -20,7 +20,7 @@ import { completePasskeySetup } from "../organizationConnectorsData";
 import { passkeyProviderBridge } from "../passkeyProvider";
 import type { PasskeyProviderStatus } from "../passkeyProvider/interface";
 import { passkeyProviderReporter } from "../passkeyProvider/reporter";
-import { failureOf } from "../problem";
+import { formatFailure, userError } from "../problem";
 import type { Organization } from "../session";
 import { Actions, SmallButton, Text, TrustedLabel, Value } from "../theme/components";
 import type { Content } from "../theme/content";
@@ -210,7 +210,15 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
       if (passkeyProviderBridge.canOpenProviderSettings && (await passkeyProviderBridge.openProviderSettings())) return;
       await Linking.openSettings();
     } catch {
-      setProblem(Option.some("Open failed"));
+      setProblem(
+        Option.some(
+          userError(
+            "Couldn’t open passkey settings.",
+            "Your device couldn’t open that settings screen directly.",
+            "Open your device’s Settings app and enable Jive under Passwords & Passkeys.",
+          ),
+        ),
+      );
     }
   };
 
@@ -224,7 +232,7 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
       if (outcome.verified) setVerifiedLocally(true);
       else setProblem(Option.some(outcome.error));
     } catch (cause) {
-      setProblem(Option.some(failureOf(cause)));
+      setProblem(Option.some(formatFailure(cause, "Couldn’t verify the passkey.")));
     } finally {
       inFlight.current = false;
       setVerifying(false);
@@ -246,7 +254,16 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
         onPress={() => {
           takeNewest(() => inAppBrowser.openOutsidePage(href)).then(
             () => setProblem(Option.none()),
-            () => setProblem(Option.some("Open failed")),
+            () =>
+              setProblem(
+                Option.some(
+                  userError(
+                    `Couldn’t open ${view.openLabel}.`,
+                    "Your device couldn’t open the 2FA page in Firefox.",
+                    "Make sure Firefox is installed and enabled, then try again.",
+                  ),
+                ),
+              ),
           );
         }}
       >
@@ -286,7 +303,16 @@ export function ConnectorPasskeySetup({ organization, connectorName, connectionI
                   onPress={() => {
                     Linking.openURL(FIREFOX_STORE_URL).then(
                       () => setProblem(Option.none()),
-                      () => setProblem(Option.some("Open failed")),
+                      () =>
+                        setProblem(
+                          Option.some(
+                            userError(
+                              "Couldn’t open Play Store.",
+                              "Your device couldn’t launch the store link.",
+                              "Open Play Store manually and search for Firefox.",
+                            ),
+                          ),
+                        ),
                     );
                   }}
                 >

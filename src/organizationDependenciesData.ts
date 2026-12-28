@@ -36,7 +36,7 @@ export type InstallAvailability = { readonly available: true } | { readonly avai
 const checkInstallAvailability = makeFunctionReference<"action", Record<string, never>, InstallAvailability>("dependencies:installAvailability");
 
 const checkAvailability = async ({ name, maybeUrl }: { readonly name: string; readonly maybeUrl: Option.Option<string> }) => {
-  const url = Option.getOrThrowWith(maybeUrl, () => new Problem(CONNECTORS_UNAVAILABLE));
+  const url = Option.getOrThrowWith(maybeUrl, () => CONNECTORS_UNAVAILABLE);
   return await callsTo(organizationServerAt({ organization: name, url })).action(checkInstallAvailability, {});
 };
 
@@ -104,21 +104,44 @@ export async function addDependency(input: {
   readonly name: string;
 }): Promise<DependencyCommit> {
   const answer = await organizationCalls(input.organization, CONNECTORS_UNAVAILABLE).action(add, { package: input.name });
-  if (answer.status === "needsGitHost")
-    throw new Problem(
-      answer.reason.startsWith("Needs a git-host account that can write to ")
-        ? answer.reason
-        : "Needs a git-host account that can write to the organization’s repository",
-    );
+  if (answer.status === "needsGitHost") {
+    throw new Problem({
+      why: answer.reason.startsWith("Needs a git-host account that can write to ")
+        ? `${answer.reason}.`
+        : "This organization needs a connected git-host account with write access to its repository.",
+      recoveryAction: "Connect a git-host account with write access in Connectors, then try again.",
+    });
+  }
   if (answer.status === "refused") {
     const reason = answer.reason;
-    if (reason.startsWith("Only an owner")) throw new Problem("Owners only");
-    if (reason.startsWith("Choose one GitHub account") || reason.includes("more than one git host connection"))
-      throw new Problem("Choose a GitHub account for this repository first");
-    if (reason.includes("pipeline’s frozen install") || reason.includes("pipeline's frozen install")) throw new Problem("Lockfile preparation is unavailable");
-    if (reason.includes("workflow did not return a prepared lock") || reason.includes("workflow could not be dispatched"))
-      throw new Problem("Couldn’t prepare the lockfile");
-    throw new Problem("Couldn’t add the package");
+    if (reason.startsWith("Only an owner")) {
+      throw new Problem({
+        why: "Only organization owners can add packages.",
+        recoveryAction: "Ask an organization owner to add this package.",
+      });
+    }
+    if (reason.startsWith("Choose one GitHub account") || reason.includes("more than one git host connection")) {
+      throw new Problem({
+        why: "More than one GitHub account is connected, so Jive doesn’t know which one to commit with.",
+        recoveryAction: "Choose a GitHub account for this repository on the Connectors page, then try again.",
+      });
+    }
+    if (reason.includes("pipeline’s frozen install") || reason.includes("pipeline's frozen install")) {
+      throw new Problem({
+        why: "Lockfile preparation isn’t available for this organization’s deployment pipeline yet.",
+        recoveryAction: "Update the organization’s deployment workflow or try again later.",
+      });
+    }
+    if (reason.includes("workflow did not return a prepared lock") || reason.includes("workflow could not be dispatched")) {
+      throw new Problem({
+        why: "The deployment workflow didn’t return an updated lockfile.",
+        recoveryAction: "Check the organization’s GitHub Actions workflow and try again.",
+      });
+    }
+    throw new Problem({
+      why: "This organization’s server couldn’t commit the package right now.",
+      recoveryAction: "Check the repository connection and try again in a moment.",
+    });
   }
   return answer;
 }
@@ -135,6 +158,13 @@ export function useDependencyAdditions(input: {
   readonly enabled: boolean;
 }): LiveRead<ReadonlyMap<string, DependencyAddition>> {
   const read = useOrganizationQuery(input.organization, { query: additions, args: input.enabled ? {} : "skip", unavailable: CONNECTORS_UNAVAILABLE });
-  if (hasData(read) && read.data.status === "refused") return LiveRead.Failed({ error: new Problem("Not allowed") });
+  if (hasData(read) && read.data.status === "refused") {
+    return LiveRead.Failed({
+      error: new Problem({
+        why: "Your account doesn’t have permission to view package additions here.",
+        recoveryAction: "Ask an organization owner for access.",
+      }),
+    });
+  }
   return mapRead(read, (answer) => newestOf(answer.status === "read" ? answer.additions : []));
 }

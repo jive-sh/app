@@ -246,7 +246,12 @@ test.each([
             await button("Open npm fixture-npm-bot, Setup incomplete").click();
             await page.getByText("fixture-npm-bot · Setup incomplete", { exact: true }).waitFor();
             await button("I've added the key").click();
-            await page.getByText("npm didn't accept the key: npm asked for a different security key", { exact: true }).waitFor();
+            await page
+              .getByText(
+                "Couldn’t verify the passkey. npm didn't accept the key: npm asked for a different security key. Add the passkey in the 2FA settings above, then tap “I've added the key” again.",
+                { exact: true },
+              )
+              .waitFor();
             await capture("setup-refused");
             keyAdded = true;
             await button("I've added the key").click();

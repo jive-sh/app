@@ -45,7 +45,12 @@ const isSafe = ({ protocol, hostname, username, password }: URL): boolean => pro
 export function connectorApprovalUrl(step: WaitingForConnector["step"]): string {
   const address = step.kind === "oauth-pkce" ? step.authorizationUrl : Option.getOrElse(step.maybeFilledUrl, () => step.verificationUrl);
   const maybeUrl = Option.liftThrowable((text: string) => new URL(text))(address);
-  if (!Option.exists(maybeUrl, isSafe)) throw new Problem("Invalid address");
+  if (!Option.exists(maybeUrl, isSafe)) {
+    throw new Problem({
+      why: "The connector’s approval link isn’t a valid HTTPS address.",
+      recoveryAction: "Start the sign-in again, or check the connector configuration.",
+    });
+  }
   return address;
 }
 

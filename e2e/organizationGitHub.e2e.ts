@@ -144,7 +144,9 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
           });
           accountOffline = true;
           yield* returnToPage();
-          const offline = page.getByText("Offline", { exact: true });
+          const offline = page.getByText("Couldn’t verify your session. Couldn’t reach Jive’s server. Check your internet connection and try again.", {
+            exact: true,
+          });
           yield* inBrowser("show the foreground check's offline label and keep the code", async () => {
             await offline.waitFor();
             expect(await page.getByText("TEST-CODE", { exact: true }).isVisible()).toBe(true);
