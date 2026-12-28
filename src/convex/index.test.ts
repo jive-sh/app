@@ -2,22 +2,20 @@ import { beforeEach, expect, test } from "bun:test";
 import { api } from "@jive-sh/server-client";
 import { Effect, Queue, Stream } from "effect";
 import { files } from "../testDoubles/phone";
-import { playJiveServer, Reply } from "../testDoubles/jiveServer";
+import { playJiveServer } from "../testDoubles/jiveServer";
 import { ConvexError, makeFunctionReference } from "./functions";
 import { LiveRead } from "./liveRead";
 import { Answer, type LiveServer } from "./liveServer";
 
+import { deriveOrgSessionToken } from "./orgSessionToken";
+
 /** The app's own assembly, with the phone's storage and Jive's server played here. */
 
-const jiveServer = playJiveServer();
+playJiveServer();
 
 const { accessTokenFor, liveData } = await import(".");
 const { endSession, rememberSession } = await import("../sessionState");
 const { isOrganizationRefused } = await import("../problem");
-
-/** What `organizations:accessToken` answers next. */
-const grantTokens = () => jiveServer.answer("organizations:accessToken", { token: "signed", expiresAt: Date.now() + 600_000 });
-const refuseTokens = (reason: string) => jiveServer.reply("organizations:accessToken", () => Reply.Refuses({ reason }));
 
 const SESSION = "session-token";
 const owner = { username: "alice", createdAt: 1 };
@@ -66,7 +64,6 @@ const listing = (...names: ReadonlyArray<string>) => names.map((name) => ({ name
 
 beforeEach(async () => {
   await endSession(SESSION);
-  grantTokens();
   await rememberSession(SESSION, Date.now() + 3_600_000);
   run(() => liveData.openSession({ token: SESSION, owner }));
 });
@@ -118,18 +115,21 @@ test("a saved list shown at launch deletes nothing before the server answers", a
   expect(filesOf("left").length).toBe(1);
 });
 
-test("a refusal the webview hears of deletes the organization's copies, and being out of reach doesn't", async () => {
-  const played = play("organization:refusing");
-  const read = await follow(played, workflows, ["of refusing"]);
-  const address = { organization: "refusing", url: "https://happy-animal-123.convex.cloud" };
-  expect((await accessTokenFor(address))._tag).toBe("Granted");
-  refuseTokens("This organization's server can't be reached with Jive yet.");
-  expect((await accessTokenFor(address))._tag).toBe("Unreachable");
-  expect(filesOf("refusing").length).toBe(1);
-  refuseTokens("This organization is unavailable to this account.");
-  expect((await accessTokenFor(address))._tag).toBe("Refused");
-  expect(filesOf("refusing")).toEqual([]);
-  expect(read.read()).toEqual(LiveRead.Loading());
+test("accessTokenFor derives the per-organization session token locally without calling @jive-sh/server", async () => {
+  const addressA = { organization: "org-a", url: "https://happy-animal-123.convex.cloud" };
+  const addressB = { organization: "org-b", url: "https://other-animal-456.convex.cloud" };
+  const grantedA = await accessTokenFor(addressA);
+  const grantedB = await accessTokenFor(addressB);
+  expect(grantedA._tag).toBe("Granted");
+  expect(grantedB._tag).toBe("Granted");
+  if (grantedA._tag === "Granted" && grantedB._tag === "Granted") {
+    expect(grantedA.accessToken.token).toBe(deriveOrgSessionToken(SESSION, "org-a"));
+    expect(grantedB.accessToken.token).toBe(deriveOrgSessionToken(SESSION, "org-b"));
+    expect(grantedA.accessToken.token).not.toBe(grantedB.accessToken.token);
+    expect(grantedA.accessToken.token).not.toBe(SESSION);
+  }
+  await endSession(SESSION);
+  expect((await accessTokenFor(addressA))._tag).toBe("NoSession");
 });
 
 test("only a refusal of the account counts as one", () => {

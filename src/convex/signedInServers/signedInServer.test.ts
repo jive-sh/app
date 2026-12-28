@@ -398,3 +398,84 @@ for (const { when, ask } of renewals) {
     20_000,
   );
 }
+
+test("sessionToken authMode injects sessionToken into query, mutation, and action args without sending Authenticate JWTs", async () => {
+  const seenArgs: Array<Record<string, unknown>> = [];
+  const seenTypes: Array<string> = [];
+  const server = Bun.serve<{ counter: number; version: { querySet: number; identity: number; ts: string } }>({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request, self) => {
+      const isSocket = self.upgrade(request, { data: { counter: 0, version: { querySet: 0, identity: 0, ts: timestamp(0) } } });
+      return isSocket ? Function.constVoid() : new Response("", { status: 404 });
+    },
+    websocket: {
+      message(socket, raw) {
+        const parsed = JSON.parse(String(raw)) as {
+          type: string;
+          newVersion?: number;
+          modifications?: Array<{ type: string; queryId: number; args?: Array<Record<string, unknown>> }>;
+          requestId?: number;
+          args?: Array<Record<string, unknown>>;
+        };
+        seenTypes.push(parsed.type);
+        const session = socket.data;
+        const send = (value: object) => {
+          socket.send(JSON.stringify(value));
+        };
+        const transition = (change: object, modifications: ReadonlyArray<object>) => {
+          const startVersion = session.version;
+          session.version = { ...startVersion, ...change, ts: timestamp(++session.counter) };
+          send({ type: "Transition", startVersion, endVersion: session.version, modifications });
+        };
+        if (parsed.type === "ModifyQuerySet") {
+          for (const mod of parsed.modifications ?? []) {
+            if (mod.type === "Add" && mod.args?.[0]) seenArgs.push(mod.args[0]);
+          }
+          transition(
+            { querySet: parsed.newVersion ?? 1 },
+            (parsed.modifications ?? []).map(({ type, queryId }) =>
+              type === "Remove" ? { type: "QueryRemoved", queryId } : { type: "QueryUpdated", queryId, value: "answer", journal: ABSENT, logLines: [] },
+            ),
+          );
+        } else if (parsed.type === "Mutation") {
+          if (parsed.args?.[0]) seenArgs.push(parsed.args[0]);
+          send({ type: "MutationResponse", requestId: parsed.requestId, success: true, result: "written", ts: timestamp(session.counter + 1), logLines: [] });
+          transition({}, []);
+        } else if (parsed.type === "Action") {
+          if (parsed.args?.[0]) seenArgs.push(parsed.args[0]);
+          send({ type: "ActionResponse", requestId: parsed.requestId, success: true, result: "done", logLines: [] });
+        }
+      },
+    },
+  });
+  opened.push(() => {
+    server.stop(true);
+  });
+
+  const derivedToken = "jive_org_derived_test_token";
+  const client = Effect.runSync(
+    makeSignedInServer({
+      name: "organization:acme",
+      url: server.url.origin,
+      authMode: "sessionToken",
+      *requestToken() {
+        return { token: derivedToken, expiresAt: Number.MAX_SAFE_INTEGER };
+      },
+      *refused() {},
+    }),
+  );
+  opened.push(() => {
+    Effect.runFork(Effect.gen(() => client.close()));
+  });
+
+  expect(await Effect.runPromise(readOnce(client, { query: read, args: {} }))).toBe("answer");
+  expect(await Effect.runPromise(Effect.gen(() => client.mutation(write, {})))).toBe("written");
+  expect(await Effect.runPromise(Effect.gen(() => client.action(act, {})))).toBe("done");
+  expect(seenTypes).not.toContain("Authenticate");
+  expect(seenArgs).toEqual([
+    { sessionToken: derivedToken },
+    { sessionToken: derivedToken },
+    { sessionToken: derivedToken },
+  ]);
+});

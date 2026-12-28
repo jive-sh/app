@@ -5,17 +5,19 @@ import { AccessTokenUnreachable, ConnectionLost, type TokenDenied } from "../err
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "../functions";
 import { Answer, clientAnswers, toError, type LiveCall } from "../liveServer";
 import type { CallFailed, SignedInServer } from "./interface";
-import { openSignedInClient, type SignedInClient } from "./signedInClient";
+import { openSessionTokenClient, openSignedInClient, type SignedInClient } from "./signedInClient";
+
+export type SignedInAuthMode = "sessionToken" | "jwt";
 
 type Connection = Data.TaggedEnum<{
   /** Nothing has asked for this server yet, or it was closed. */
   Closed: {};
-  /** Waiting for a token. */
+  /** Waiting for a credential. */
   Connecting: {};
   Open: SignedInClient;
-  /** There is no token now. It is asked for again until there is. */
+  /** There is no credential now. It is asked for again until there is. */
   Unreachable: { readonly cause: AccessTokenUnreachable };
-  /** There will be no token. It is asked for again when something new needs the server. */
+  /** There will be no credential. It is asked for again when something new needs the server. */
   Denied: { readonly cause: TokenDenied };
 }>;
 const Connection = Data.taggedEnum<Connection>();
@@ -33,12 +35,19 @@ const untilReached = <A, E, R>(attempt: Effect.Effect<A, E | AccessTokenUnreacha
     Effect.catchIf(isUnreachable, Effect.die),
   );
 
+const withSessionToken = <Args extends Readonly<Record<string, unknown>>>(args: Args, maybeSessionToken: Option.Option<string>): Args =>
+  Option.match(maybeSessionToken, {
+    onNone: () => args,
+    onSome: (sessionToken) => ({ ...args, sessionToken }) as Args,
+  });
+
 class SignedInServerImpl implements SignedInServer {
   private maybeHolding = Option.none<Fiber.Fiber<void>>();
 
   constructor(
     readonly name: string,
     private readonly url: string,
+    private readonly authMode: SignedInAuthMode,
     private readonly requestToken: RequestAccessToken,
     private readonly refused: () => Effect.fn.Return<void>,
     private readonly connection: SubscriptionRef.SubscriptionRef<Connection>,
@@ -54,7 +63,7 @@ class SignedInServerImpl implements SignedInServer {
             Connection.$match({
               Closed: () => Stream.make(Answer.Interrupted()),
               Connecting: () => Stream.make(Answer.Interrupted()),
-              Open: ({ client }) => clientAnswers(client, call),
+              Open: ({ client, maybeSessionToken }) => clientAnswers(client, { query: call.query, args: withSessionToken(call.args, maybeSessionToken) }),
               Unreachable: ({ cause }) => Stream.make(Answer.Unavailable({ error: cause })),
               Denied: ({ cause }) => Stream.make(Answer.Failed({ error: cause })),
             }),
@@ -68,11 +77,11 @@ class SignedInServerImpl implements SignedInServer {
     mutation: Mutation,
     args: FunctionArgs<Mutation>,
   ): Effect.fn.Return<FunctionReturnType<Mutation>, CallFailed> {
-    return yield* this.call((client) => client.mutation(mutation, args));
+    return yield* this.call((client, maybeSessionToken) => client.mutation(mutation, withSessionToken(args, maybeSessionToken)));
   }
 
   *action<Action extends FunctionReference<"action">>(action: Action, args: FunctionArgs<Action>): Effect.fn.Return<FunctionReturnType<Action>, CallFailed> {
-    return yield* this.call((client) => client.action(action, args));
+    return yield* this.call((client, maybeSessionToken) => client.action(action, withSessionToken(args, maybeSessionToken)));
   }
 
   *reconnect(): Effect.fn.Return<void> {
@@ -87,15 +96,15 @@ class SignedInServerImpl implements SignedInServer {
     if (Option.isSome(maybeHolding)) yield* Fiber.interrupt(maybeHolding.value);
   }
 
-  private *call<A>(run: (client: ConvexReactClient) => Promise<A>): Effect.fn.Return<A, CallFailed> {
-    const { client, ended } = yield* this.opened();
+  private *call<A>(run: (client: ConvexReactClient, maybeSessionToken: Option.Option<string>) => Promise<A>): Effect.fn.Return<A, CallFailed> {
+    const { client, maybeSessionToken, ended } = yield* this.opened();
     return yield* Effect.raceFirst(
-      Effect.tryPromise({ try: () => run(client), catch: toError }),
+      Effect.tryPromise({ try: () => run(client, maybeSessionToken), catch: toError }),
       Effect.andThen(Effect.exit(Deferred.await(ended)), Effect.fail(new ConnectionLost())),
     );
   }
 
-  /** A client whose token was just checked. Someone is waiting, so a server that had no token is asked again now. */
+  /** A client whose credential was just checked. Someone is waiting, so a server that had none is asked again now. */
   private *opened(): Effect.fn.Return<SignedInClient, CallFailed> {
     const current = yield* SubscriptionRef.get(this.connection);
     if (current._tag !== "Connecting" && !(current._tag === "Open" && current.isTrusted())) yield* this.reconnect();
@@ -125,7 +134,7 @@ class SignedInServerImpl implements SignedInServer {
     yield* Deferred.done(started, Exit.void);
   }
 
-  /** Opens a client, and another each time one ends, until a token is denied. */
+  /** Opens a client, and another each time one ends, until a credential is denied. */
   private *hold(): Effect.fn.Return<void> {
     yield* pipe(
       Effect.scoped(Effect.gen(() => this.openOnce())),
@@ -148,8 +157,20 @@ class SignedInServerImpl implements SignedInServer {
   }
 
   private *openOnce() {
-    const token = yield* requestHeldToken(this.requestToken);
-    const signedIn = yield* openSignedInClient({ url: this.url, token, renew: untilReached(requestHeldToken(this.requestToken)) });
+    const signedIn =
+      this.authMode === "sessionToken"
+        ? yield* openSessionTokenClient({
+            url: this.url,
+            sessionToken: (yield* pipe(
+              Effect.gen(this.requestToken),
+              Effect.catchDefect((cause) => Effect.fail(new AccessTokenUnreachable({ cause }))),
+            )).token,
+          })
+        : yield* openSignedInClient({
+            url: this.url,
+            token: yield* requestHeldToken(this.requestToken),
+            renew: untilReached(requestHeldToken(this.requestToken)),
+          });
     yield* SubscriptionRef.set(this.connection, Connection.Open(signedIn));
     yield* Deferred.await(signedIn.ended);
     yield* SubscriptionRef.set(this.connection, Connection.Connecting());
@@ -159,14 +180,16 @@ class SignedInServerImpl implements SignedInServer {
 export const makeSignedInServer = Effect.fn(function* ({
   name,
   url,
+  authMode = "jwt",
   requestToken,
   refused,
 }: {
   readonly name: string;
   readonly url: string;
+  readonly authMode?: SignedInAuthMode;
   readonly requestToken: RequestAccessToken;
   readonly refused: () => Effect.fn.Return<void>;
 }) {
   const connection = yield* SubscriptionRef.make<Connection>(Connection.Closed());
-  return new SignedInServerImpl(name, url, requestToken, refused, connection) satisfies SignedInServer;
+  return new SignedInServerImpl(name, url, authMode, requestToken, refused, connection) satisfies SignedInServer;
 });

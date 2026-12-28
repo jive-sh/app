@@ -21,6 +21,7 @@ export function openWebviewDiagramClient({
     makeSignedInServer({
       name: organization,
       url,
+      authMode: "sessionToken",
       *requestToken() {
         return yield* fromAccessTokenAnswer(yield* Effect.tryPromise({ try: getAccessToken, catch: (cause) => new AccessTokenUnreachable({ cause }) }));
       },

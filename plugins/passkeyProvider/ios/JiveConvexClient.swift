@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 enum JiveConvexError: Error, LocalizedError {
@@ -37,27 +38,27 @@ final class JiveConvexClient {
     self.session = URLSession(configuration: config)
   }
 
-  /// Exchanges the user's Jive `sessionToken` at `@jive-sh/server` for a 10-minute organization JWT.
-  func requestOrganizationAccessToken(serverUrl: String, sessionToken: String, organization: String) async throws -> String {
-    let value = try await invoke(
-      baseUrl: serverUrl,
-      endpoint: "api/action",
-      path: "organizations:accessToken",
-      args: [
-        "sessionToken": sessionToken,
-        "organization": organization,
-      ],
-      bearerToken: nil
+  /// Derives the per-organization session credential (`jive_org_...`) locally from `sessionToken` via two-stage
+  /// HMAC-SHA256 with zero network calls to `@jive-sh/server`.
+  func deriveOrganizationSessionToken(sessionToken: String, organization: String) -> String {
+    let sessionKey = SymmetricKey(data: Data(sessionToken.utf8))
+    let orgMaster = Data(HMAC<SHA256>.authenticationCode(for: Data("jive-org-master-v1".utf8), using: sessionKey))
+    let derived = Data(
+      HMAC<SHA256>.authenticationCode(
+        for: Data("jive-org-session-v1:\(organization)".utf8),
+        using: SymmetricKey(data: orgMaster)
+      )
     )
-    guard let dict = value as? [String: Any], let token = dict["token"] as? String, !token.isEmpty else {
-      throw JiveConvexError.malformedResponse("Missing access token in organizations:accessToken response")
-    }
-    return token
+    let encoded = derived.base64EncodedString()
+      .replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "=", with: "")
+    return "jive_org_\(encoded)"
   }
 
   /// Calls `keys:createPasskey` on the organization's Convex server (`fmt: "none"`, P-256 SPKI).
-  func createPasskey(orgConvexUrl: String, accessToken: String, rpId: String, origin: String? = nil, challenge: String? = nil) async throws -> JiveOrgPasskeyResult {
-    var args: [String: Any] = ["rpId": rpId]
+  func createPasskey(orgConvexUrl: String, orgSessionToken: String, rpId: String, origin: String? = nil, challenge: String? = nil) async throws -> JiveOrgPasskeyResult {
+    var args: [String: Any] = ["rpId": rpId, "sessionToken": orgSessionToken]
     if let origin { args["origin"] = origin }
     if let challenge { args["challenge"] = challenge }
     let value = try await invoke(
@@ -65,13 +66,13 @@ final class JiveConvexClient {
       endpoint: "api/action",
       path: "keys:createPasskey",
       args: args,
-      bearerToken: accessToken
+      bearerToken: nil
     )
     return try parsePasskeyRecord(value)
   }
 
   /// Calls `keys:signPasskeyAssertion` on the organization's Convex server, returning 64-byte raw ECDSA `r || s`.
-  func signPasskeyAssertion(orgConvexUrl: String, accessToken: String, rpId: String, credentialId: String, signedBytes: Data) async throws -> Data {
+  func signPasskeyAssertion(orgConvexUrl: String, orgSessionToken: String, rpId: String, credentialId: String, signedBytes: Data) async throws -> Data {
     let value = try await invoke(
       baseUrl: orgConvexUrl,
       endpoint: "api/action",
@@ -80,8 +81,9 @@ final class JiveConvexClient {
         "rpId": rpId,
         "credentialId": credentialId,
         "signedBytes": ["$bytes": signedBytes.base64EncodedString()],
+        "sessionToken": orgSessionToken,
       ],
-      bearerToken: accessToken
+      bearerToken: nil
     )
     guard let dict = value as? [String: Any],
           let sigWrapper = dict["signature"] as? [String: Any],

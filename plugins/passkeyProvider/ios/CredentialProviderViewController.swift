@@ -229,13 +229,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         setBusy(true, status: "Signing in with \(row.organization.displayName)…")
         Task {
           do {
-            let accessToken = try await convex.requestOrganizationAccessToken(
-              serverUrl: serverUrl,
+            let orgSessionToken = convex.deriveOrganizationSessionToken(
               sessionToken: sessionToken,
               organization: row.organization.name
             )
-            let credential = try await performAssertionWithAccessToken(
-              accessToken: accessToken,
+            let credential = try await performAssertionWithOrgSessionToken(
+              orgSessionToken: orgSessionToken,
               org: row.organization,
               rpId: rpId,
               credentialId: passkey.credentialId,
@@ -261,19 +260,18 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   @available(iOS 17.0, macOS 14.0, *)
   private func performRegistration(
     sessionToken: String,
-    serverUrl: String,
+    serverUrl _: String,
     org: JiveCachedOrganization,
     rpId: String,
     clientDataHash: Data
   ) async throws -> ASPasskeyRegistrationCredential {
-    let accessToken = try await convex.requestOrganizationAccessToken(
-      serverUrl: serverUrl,
+    let orgSessionToken = convex.deriveOrganizationSessionToken(
       sessionToken: sessionToken,
       organization: org.name
     )
     let created = try await convex.createPasskey(
       orgConvexUrl: org.convexUrl,
-      accessToken: accessToken,
+      orgSessionToken: orgSessionToken,
       rpId: rpId
     )
     let credentialIdData = try JiveWebAuthn.base64UrlDecode(created.credentialId)
@@ -318,20 +316,19 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   @available(iOS 17.0, macOS 14.0, *)
   private func performAssertion(
     sessionToken: String,
-    serverUrl: String,
+    serverUrl _: String,
     org: JiveCachedOrganization,
     rpId: String,
     credentialId: String,
     clientDataHash: Data,
     userHandle: Data
   ) async throws -> ASPasskeyAssertionCredential {
-    let accessToken = try await convex.requestOrganizationAccessToken(
-      serverUrl: serverUrl,
+    let orgSessionToken = convex.deriveOrganizationSessionToken(
       sessionToken: sessionToken,
       organization: org.name
     )
-    return try await performAssertionWithAccessToken(
-      accessToken: accessToken,
+    return try await performAssertionWithOrgSessionToken(
+      orgSessionToken: orgSessionToken,
       org: org,
       rpId: rpId,
       credentialId: credentialId,
@@ -341,8 +338,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   }
 
   @available(iOS 17.0, macOS 14.0, *)
-  private func performAssertionWithAccessToken(
-    accessToken: String,
+  private func performAssertionWithOrgSessionToken(
+    orgSessionToken: String,
     org: JiveCachedOrganization,
     rpId: String,
     credentialId: String,
@@ -353,7 +350,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     let signedBytes = authData + clientDataHash
     let rawSignature = try await convex.signPasskeyAssertion(
       orgConvexUrl: org.convexUrl,
-      accessToken: accessToken,
+      orgSessionToken: orgSessionToken,
       rpId: rpId,
       credentialId: credentialId,
       signedBytes: signedBytes
