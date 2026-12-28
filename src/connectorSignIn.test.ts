@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test";
 import { Option } from "effect";
-import { connectorApprovalUrl, getConnectionOf, getConnectorInputs, readSignInReply, type ConnectorInput, type WaitingForConnector } from "./connectorSignIn";
+import {
+  connectionTypeLabel,
+  connectorApprovalUrl,
+  getConnectionOf,
+  getConnectorInputs,
+  readSignInReply,
+  type ConnectorConnectDeclaration,
+  type ConnectorInput,
+  type WaitingForConnector,
+} from "./connectorSignIn";
 
 const timing = { expiresAt: 10_000, pollAfterMs: 250 };
 const fields: ReadonlyArray<ConnectorInput> = [
@@ -71,4 +80,51 @@ test.each([
   { name: "a mount that is only a prefix", mount: "gitHost", connectionId: "gitHostGithub:k57abc", maybeConnection: Option.none() },
 ])("a completed sign-in's connection: $name", ({ mount, connectionId, maybeConnection }) => {
   expect(getConnectionOf({ mount, connectionId })).toEqual(maybeConnection);
+});
+
+test.each([
+  {
+    name: "device code in app",
+    connectHosts: ["app"],
+    maybeConnect: Option.some<ConnectorConnectDeclaration>({ inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] }),
+    label: "Device code",
+  },
+  {
+    name: "oauth redirect in app",
+    connectHosts: ["app"],
+    maybeConnect: Option.some<ConnectorConnectDeclaration>({ inputs: [], steps: [{ kind: "oauth-pkce" }, { kind: "done" }] }),
+    label: "OAuth redirect",
+  },
+  {
+    name: "credential input in app",
+    connectHosts: ["app"],
+    maybeConnect: Option.some<ConnectorConnectDeclaration>({ inputs: fields, steps: [{ kind: "done" }] }),
+    label: "Credentials",
+  },
+  {
+    name: "direct sign-in in app",
+    connectHosts: ["app"],
+    maybeConnect: Option.some<ConnectorConnectDeclaration>({ inputs: [], steps: [{ kind: "done" }] }),
+    label: "Direct sign-in",
+  },
+  {
+    name: "extension-only connector",
+    connectHosts: ["extension"],
+    maybeConnect: Option.some<ConnectorConnectDeclaration>({ inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] }),
+    label: "Browser extension",
+  },
+  {
+    name: "external connector without app or extension host",
+    connectHosts: [],
+    maybeConnect: Option.none<ConnectorConnectDeclaration>(),
+    label: "External sign-in",
+  },
+  {
+    name: "connector without connect declaration",
+    connectHosts: ["app"],
+    maybeConnect: Option.none<ConnectorConnectDeclaration>(),
+    label: "Unavailable",
+  },
+])("derive connection type label generically for $name", ({ connectHosts, maybeConnect, label }) => {
+  expect(connectionTypeLabel({ connectHosts, maybeConnect })).toBe(label);
 });

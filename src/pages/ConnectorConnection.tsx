@@ -42,8 +42,10 @@ interface ConnectorSignInProps {
   readonly cancelLabel: string;
   readonly onProgress: (inProgress: boolean) => void;
   readonly onCancel: () => void;
-  /** Starts the sign-in when shown, with no tap, for a connector whose sign-in asks nothing. */
+  /** Starts the sign-in when shown, with no tap, for a connector whose sign-in asks nothing or already has inputs. */
   readonly startAtOnce: boolean;
+  /** Pre-validated inputs collected by the parent form before starting sign-in. */
+  readonly maybeInitialInputs: Option.Option<Record<string, string>>;
 }
 
 /** What a refused sign-in says, by the reason the organization's server gives. */
@@ -79,9 +81,12 @@ export function ConnectorSignIn({
   onProgress,
   onCancel,
   startAtOnce,
+  maybeInitialInputs,
 }: ConnectorSignInProps) {
   const [state, setState] = useState<State>({ status: "form" });
-  const [values, setValues] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [values, setValues] = useState<ReadonlyMap<string, string>>(() =>
+    Option.match(maybeInitialInputs, { onNone: () => new Map(), onSome: (initial) => new Map(Object.entries(initial)) }),
+  );
   const [copied, setCopied] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
   useHoldRestart(state.status !== "form" || [...values.values()].some((value) => value !== ""));
@@ -183,7 +188,7 @@ export function ConnectorSignIn({
     }
   };
   const startWhenShown = useEffectEvent(() => {
-    if (startAtOnce && declaration.inputs.length === 0) connect();
+    if (startAtOnce && (declaration.inputs.length === 0 || Option.isSome(maybeInitialInputs))) connect();
   });
   useEffect(() => {
     startWhenShown();

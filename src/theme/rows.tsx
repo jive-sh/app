@@ -137,13 +137,16 @@ export function Switch({ name, on, onPress }: { readonly name: string; readonly 
 
 interface CheckboxRowProps extends Pick<PressableProps, "disabled"> {
   readonly name: string;
+  readonly maybeDetail: Option.Option<string>;
+  readonly maybeBadge: Option.Option<string>;
   readonly checked: boolean;
   readonly onPress: () => void;
 }
 /** A checkbox drawn as a full-width row. */
-export function CheckboxRow({ name, checked, onPress, ...state }: CheckboxRowProps) {
+export function CheckboxRow({ name, maybeDetail, maybeBadge, checked, onPress, ...state }: CheckboxRowProps) {
   const maybeDisabled = Option.fromNullishOr(state.disabled);
   const disabled = Option.contains(maybeDisabled, true);
+  const hasDetail = Option.isSome(maybeDetail);
   return (
     <Checkbox
       aria-label={name}
@@ -159,6 +162,7 @@ export function CheckboxRow({ name, checked, onPress, ...state }: CheckboxRowPro
       borderBottomWidth={1}
       borderColor="line-color"
       px="4"
+      {...(hasDetail ? { py: "2-5" } : {})}
       minH={48}
       flexDirection="row"
       items="center"
@@ -175,6 +179,7 @@ export function CheckboxRow({ name, checked, onPress, ...state }: CheckboxRowPro
         items="center"
         justify="center"
         opacity={disabled ? 0.55 : 1}
+        {...(hasDetail ? { shrink: 0 } : {})}
       >
         {checked && (
           <Text color="primary-color" fontSize={14} fontWeight={WEIGHT_STRONG}>
@@ -182,9 +187,21 @@ export function CheckboxRow({ name, checked, onPress, ...state }: CheckboxRowPro
           </Text>
         )}
       </XStack>
-      <Text fontSize={16} flex={1} text="left">
-        {name}
-      </Text>
+      {hasDetail ? (
+        <YStack flex={1} minW={0} gap="0-5">
+          <Text fontSize={16} text="left">
+            {name}
+          </Text>
+          <Dim fontSize={13} text="left">
+            {maybeDetail.value}
+          </Dim>
+        </YStack>
+      ) : (
+        <Text fontSize={16} flex={1} text="left">
+          {name}
+        </Text>
+      )}
+      {Option.isSome(maybeBadge) && <Dim fontSize={12}>{maybeBadge.value}</Dim>}
     </Checkbox>
   );
 }

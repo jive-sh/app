@@ -2,53 +2,90 @@ import { expect, test } from "bun:test";
 import { Option } from "effect";
 import {
   asksForRequiredResource,
+  enabledResourceGroups,
   enabledResources,
+  formatResourcePermissionsLine,
   getDroppedResourcesText,
   getRequestedResources,
-  offerGroups,
+  providerResourceGroups,
   resourceKey,
-  type ConnectorOffer,
+  type ConnectorResourcePermission,
 } from "./connectorResources";
 
-const offer = (provider: string, resourceType: string, label: string): ConnectorOffer => ({ provider, resourceType, label, description: "", permissions: [] });
-const repositories = offer("git-host", "repository", "Repositories");
-const organizations = offer("git-host", "organization", "Organizations");
-const pages = offer("static-site-host", "site", "Pages sites");
-const offers = [repositories, organizations, pages];
-const keys = (...chosen: ReadonlyArray<ConnectorOffer>) => new Set(chosen.map(resourceKey));
-
-test("group offers under their provider's name, in the server's order", () => {
-  expect(offerGroups(offers)).toEqual([
-    { provider: "git-host", name: "Git host", offers: [repositories, organizations] },
-    { provider: "static-site-host", name: "Static site host", offers: [pages] },
-  ]);
-  expect(offerGroups([])).toEqual([]);
+const resourcePermission = (provider: string, resourceType: string, label: string, permissions: ReadonlyArray<string> = []): ConnectorResourcePermission => ({
+  provider,
+  resourceType,
+  label,
+  description: "",
+  permissions,
 });
 
-test("label what a connection has as its connector offers it, and a type no longer offered by its own name", () => {
+const repositories = resourcePermission("git-host", "repository", "Repositories", ["read", "write"]);
+const organizations = resourcePermission("git-host", "organization", "Organizations", ["read"]);
+const pages = resourcePermission("static-site-host", "site", "Pages sites", ["deploy"]);
+const resourcePermissions = [repositories, organizations, pages];
+const keys = (...chosen: ReadonlyArray<ConnectorResourcePermission>) => new Set(chosen.map(resourceKey));
+
+test("group resource permissions under their provider, in the server's order", () => {
+  expect(providerResourceGroups(resourcePermissions)).toEqual([
+    { provider: "git-host", name: "Git host", resources: [repositories, organizations] },
+    { provider: "static-site-host", name: "Static site host", resources: [pages] },
+  ]);
+  expect(providerResourceGroups([])).toEqual([]);
+});
+
+test("label what a connection has as its connector declares it, and a type no longer listed by its own name", () => {
   expect(
     enabledResources({
-      offers,
+      resourcePermissions,
       enabled: [
         { provider: "static-site-host", resourceType: "site" },
         { provider: "compute", resourceType: "worker" },
       ],
     }),
   ).toEqual([
-    { provider: "static-site-host", resourceType: "site", label: "Pages sites", providerName: "Static site host" },
-    { provider: "compute", resourceType: "worker", label: "Worker", providerName: "Compute" },
+    { provider: "static-site-host", resourceType: "site", label: "Pages sites", providerName: "Static site host", permissions: ["deploy"] },
+    { provider: "compute", resourceType: "worker", label: "Worker", providerName: "Compute", permissions: [] },
   ]);
 });
 
-test("request every checked offer in the server's order, and nothing when none is checked", () => {
-  expect(getRequestedResources({ offers, checked: keys() })).toEqual(Option.none());
-  expect(getRequestedResources({ offers, checked: keys(pages, repositories) })).toEqual(
+test("group enabled resources by provider and format their permission lines", () => {
+  const groups = enabledResourceGroups({
+    resourcePermissions,
+    enabled: [
+      { provider: "git-host", resourceType: "repository" },
+      { provider: "static-site-host", resourceType: "site" },
+      { provider: "git-host", resourceType: "organization" },
+    ],
+  });
+  expect(groups).toEqual([
+    {
+      provider: "git-host",
+      name: "Git host",
+      resources: [
+        { provider: "git-host", resourceType: "repository", label: "Repositories", providerName: "Git host", permissions: ["read", "write"] },
+        { provider: "git-host", resourceType: "organization", label: "Organizations", providerName: "Git host", permissions: ["read"] },
+      ],
+    },
+    {
+      provider: "static-site-host",
+      name: "Static site host",
+      resources: [{ provider: "static-site-host", resourceType: "site", label: "Pages sites", providerName: "Static site host", permissions: ["deploy"] }],
+    },
+  ]);
+  expect(formatResourcePermissionsLine({ label: "Repositories", permissions: ["read", "write"] })).toBe("Repositories: read, write");
+  expect(formatResourcePermissionsLine({ label: "Worker", permissions: [] })).toBe("Worker");
+});
+
+test("request every checked resource in the server's order, and nothing when none is checked", () => {
+  expect(getRequestedResources({ resourcePermissions, checked: keys() })).toEqual(Option.none());
+  expect(getRequestedResources({ resourcePermissions, checked: keys(pages, repositories) })).toEqual(
     Option.some([
       { provider: "git-host", resourceType: "repository" },
       { provider: "static-site-host", resourceType: "site" },
     ]),
   );
-  expect(getRequestedResources({ offers, checked: new Set(["compute/worker"]) })).toEqual(Option.none());
+  expect(getRequestedResources({ resourcePermissions, checked: new Set(["compute/worker"]) })).toEqual(Option.none());
 });
 
 test.each([
@@ -57,7 +94,7 @@ test.each([
   { name: "two are left out", checked: [pages], maybeText: Option.some("Repositories and Organizations stop working, because they aren’t checked.") },
   { name: "three are left out", checked: [], maybeText: Option.some("Repositories, Organizations and Pages sites stop working, because they aren’t checked.") },
 ])("say what stops working when $name", ({ checked, maybeText }) => {
-  const enabled = enabledResources({ offers, enabled: offers });
+  const enabled = enabledResources({ resourcePermissions, enabled: resourcePermissions });
   expect(getDroppedResourcesText({ enabled, requested: checked })).toEqual(maybeText);
 });
 

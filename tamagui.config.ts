@@ -42,6 +42,12 @@ const lookFonts = {
   body_bold: bodyFont("bold"),
 } satisfies Readonly<Record<`body_${LookName}`, object>>;
 
+const monoFont = {
+  ...defaultConfig.fonts.body,
+  family: FAMILIES.monospace,
+  weight: { ...defaultConfig.fonts.body.weight, text: "400", strong: "700" },
+};
+
 /**
  * Tamagui's default configuration (https://tamagui.dev/docs/core/config-v6) with a theme for each of
  * the person's looks in light and in dark. The theme follows the person's choices in Preferences (`src/theme`), never the
@@ -50,7 +56,7 @@ const lookFonts = {
 export const tamaguiConfig = createTamagui({
   ...defaultConfig,
   themes: { light: inkLight, dark: inkDark, ...lookThemes },
-  fonts: { ...defaultConfig.fonts, body: bodyFont("ink"), ...lookFonts },
+  fonts: { ...defaultConfig.fonts, body: bodyFont("ink"), mono: monoFont, ...lookFonts },
   settings: { ...defaultConfig.settings, shouldAddPrefersColorThemes: false },
 });
 

@@ -8,5 +8,6 @@ export const RADIUS_SMALL = "radius-small";
 export const WEIGHT_TEXT = "text";
 export const WEIGHT_STRONG = "strong";
 export const FAMILY = "body";
+export const MONO_FAMILY = "mono";
 /** The outline of a control or a tag, as wide as the look draws it. */
 export const OUTLINE: Readonly<Record<string, string>> = { borderWidth: "border-width" };

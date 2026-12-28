@@ -13,8 +13,14 @@ const MINUTE = 60_000;
 const STUDIO = { name: "studio", codeRepositories: [], convexServer: { hosting: "managed", url: "https://studio.convex.cloud" } };
 const PUBLISHER = { ...STUDIO, name: "jive-sh" };
 
-const REPOSITORIES = { provider: "git-host", resourceType: "repository", label: "Repositories", description: "Its repositories", permissions: [] };
-const SITES = { provider: "static-site-host", resourceType: "site", label: "Sites", description: "Its sites", permissions: [] };
+const REPOSITORIES = {
+  provider: "git-host",
+  resourceType: "repository",
+  label: "Repositories",
+  description: "Its repositories",
+  permissions: ["read", "write"],
+};
+const SITES = { provider: "static-site-host", resourceType: "site", label: "Sites", description: "Its sites", permissions: ["deploy"] };
 const CONNECT = { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] };
 const GITHUB = {
   mount: "github",
@@ -100,6 +106,7 @@ describe("the connectors", () => {
       ["the list", nothing],
       ["one", () => app.press("Open GitHub")],
       ["its other account", () => app.press("Account, Sign-in expired")],
+      ["back to connector detail", () => app.press("Back to GitHub")],
       ["back", () => app.press("Back to Connectors")],
       ["that account from the list", () => app.press("Open GitHub Account, Sign-in expired")],
       [
@@ -202,7 +209,8 @@ describe("a connector's resources", () => {
     servers.reply("connectors:startSignIn", async () => WAITING);
     const app = await openConnectors();
     await walk(app, [
-      ["none ticked", () => app.press("Open GitHub, Not connected")],
+      ["empty detail screen", () => app.press("Open GitHub, Not connected")],
+      ["new connection, none ticked", () => app.press("Connect")],
       ["one ticked, its warning not read yet", () => app.tick("Repositories")],
       [
         "its warning can't be read",
@@ -220,7 +228,7 @@ describe("a connector's resources", () => {
       ],
       ["both ticked", () => app.tick("Sites")],
       ["one unticked", () => app.tick("Sites")],
-      ["signing in", () => app.press("Sign in to GitHub")],
+      ["signing in", () => app.press("Connect")],
       ["given up", () => app.press("Cancel")],
       ["none ticked again", () => app.tick("Repositories")],
     ]);
@@ -254,13 +262,14 @@ describe("a connector's resources", () => {
     servers.reply("connectors:startSignIn", signedInTo("github:two"));
     const app = await openConnectors();
     await walk(app, [
-      ["the account", () => app.press("Open GitHub first, Connected")],
+      ["the detail view", () => app.press("Open GitHub")],
+      ["the account", () => app.press("first, Connected")],
       ["one of its two ticked", () => app.tick("Sites")],
       [
         "signed in to another account",
         async () => {
           listed([{ ...GITHUB, connections: [account("github:one", "first"), account("github:two", "second", { enabled: [SITES] })] }]);
-          await app.press("Create new token");
+          await app.press("Save & reconnect");
         },
       ],
     ]);
@@ -310,9 +319,8 @@ describe("a connector's resources", () => {
       { ...JIRA, ...more },
     ]);
     const app = await openConnectors();
-    await app.press("Open GitHub, Not connected");
     await walk(app, [
-      [name, () => app.tick("Repositories")],
+      [name, () => app.press("Open GitHub, Not connected")],
       [
         name + ", without resources",
         async () => {
@@ -331,7 +339,8 @@ describe("a connector without resources to choose", () => {
     const app = await openConnectors();
     await walk(app, [
       ["no account", () => app.press("Open Jira, Not connected")],
-      ["refused", () => app.press("Sign in to Jira")],
+      ["new connection", () => app.press("Connect")],
+      ["refused", () => app.press("Connect")],
       ["given up", () => app.press("Cancel")],
       [
         "signed in",
@@ -340,7 +349,7 @@ describe("a connector without resources to choose", () => {
             listed([{ ...JIRA, connections: [account("jira:one", "first", { enabled: [] })] }]);
             return await signedInTo("jira:one")();
           });
-          await app.press("Sign in to Jira");
+          await app.press("Connect");
         },
       ],
       [
@@ -377,7 +386,8 @@ describe("a connector without resources to choose", () => {
     const app = await openConnectors();
     platform.OS = OS;
     await app.press("Open Jira, Not connected");
-    await app.press("Sign in to Jira");
+    await app.press("Connect");
+    await app.press("Connect");
     await app.press("Open Jira");
     expect(opened).toEqual([opens]);
     const openProblem =
@@ -477,8 +487,9 @@ describe("an account", () => {
     listed([CONNECTED]);
     const app = await openConnectors();
     await walk(app, [
-      ["the account", () => app.press("Open GitHub first, Connected")],
-      ["another one asked for", () => app.press("+ Connect another account")],
+      ["the detail view", () => app.press("Open GitHub")],
+      ["another one asked for", () => app.press("+ Add connection")],
+      ["cancelled back to detail", () => app.press("Cancel")],
       ["back to the list", () => app.press("Back to Connectors")],
     ]);
   });
@@ -486,8 +497,76 @@ describe("an account", () => {
   test("of a connector whose sign-in isn't here can't be joined by another", async () => {
     listed([{ ...CONNECTED, connectHosts: ["extension"] }]);
     const app = await openConnectors();
-    await app.press("Open GitHub first, Connected");
-    expect(app.pressable()).not.toContain("+ Connect another account");
+    await app.press("Open GitHub");
+    expect(app.pressable()).not.toContain("+ Add connection");
+    await app.close();
+  });
+
+  test("renders compact 3-state breadcrumbs, grouped permissions, status pills, and zero inline checkboxes on detail view", async () => {
+    listed([
+      {
+        ...GITHUB,
+        connections: [
+          account("github:one", "primary-org", { enabled: [REPOSITORIES, SITES], status: { _tag: "Connected" } }),
+          account("github:two", "release-bot", { enabled: [REPOSITORIES], status: { _tag: "SignInExpired" } }),
+        ],
+      },
+      JIRA,
+    ]);
+    const app = await openConnectors();
+
+    // Empty detail view: No accounts connected + primary Connect + zero checkboxes
+    await app.press("Open Jira, Not connected");
+    expect(app.texts()).toContain("‹ Connectors");
+    expect(app.texts()).toContain("Jira");
+    expect(app.texts()).toContain("No accounts connected.");
+    expect(app.pressable()).toContain("Connect");
+    expect(app.pressable()).not.toContain("+ Add connection");
+    expect(app.page()).not.toContain("app-checkbox");
+    await app.press("Back to Connectors");
+
+    // Connected detail view: multi-account list, multi-provider grouped permissions, status pill, secondary + Add connection, zero checkboxes
+    await app.press("Open GitHub");
+    expect(app.texts()).toContain("‹ Connectors");
+    expect(app.texts()).toContain("GitHub");
+    expect(app.texts()).toContain("Device code");
+    expect(app.texts()).toContain("primary-org");
+    expect(app.texts()).toContain("release-bot");
+    expect(app.texts()).toContain("⚠ Sign-in expired");
+    expect(app.texts()).toContain("git-host");
+    expect(app.texts()).toContain("static-site-host");
+    expect(app.texts()).toContain("Repositories: read, write");
+    expect(app.texts()).toContain("Sites: deploy");
+    expect(app.pressable()).toContain("+ Add connection");
+    expect(app.pressable()).not.toContain("Connect");
+    expect(app.page()).not.toContain("app-checkbox");
+    expect(app.texts().join(" ")).not.toMatch(/\boffers?\b/i);
+
+    // Tapping an account opens Modify screen with breadcrumb ‹ Connectors / GitHub / release-bot
+    await app.press("release-bot, Sign-in expired");
+    expect(app.texts()).toContain("‹ Connectors");
+    expect(app.texts()).toContain("GitHub");
+    expect(app.texts()).toContain("release-bot");
+    expect(app.texts()).toContain("Connection type:");
+    expect(app.texts()).toContain("Permissions");
+    expect(app.texts()).toContain("read, write");
+    expect(app.texts()).toContain("deploy");
+    expect(app.pressable()).toContain("Disconnect GitHub");
+    expect(app.texts()).toContain("Save & reconnect");
+
+    // Tapping connector name in breadcrumb returns to detail view
+    await app.press("Back to GitHub");
+    expect(app.pressable()).toContain("+ Add connection");
+
+    // Tapping + Add connection opens New connection screen with breadcrumb and unchecked checkboxes
+    await app.press("+ Add connection");
+    expect(app.texts()).toContain("New connection");
+    expect(app.texts()).toContain("Permissions");
+    expect(app.pressable()).toContain("Cancel");
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Repositories"[^}]*"checked":false/);
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Sites"[^}]*"checked":false/);
+    await app.press("Cancel");
+    expect(app.pressable()).toContain("+ Add connection");
     await app.close();
   });
 });
@@ -1068,5 +1147,17 @@ describe("a connector's organization SSH key", () => {
     expect(ownerApp.texts().some((text) => text.includes("isn’t initialized"))).toBe(true);
     expect(ownerApp.pressable()).not.toContain("Verify SSH keys");
     await ownerApp.close();
+  });
+
+  test("renders incomplete setup card directly on the connector detail view without stacking inline sign-in checkboxes", async () => {
+    withSshSetup({ status: { _tag: "SetupIncomplete", missing: ["sshKey"] }, setup: [SSH_STEP] });
+    const app = await openConnectors();
+    await app.press("Open GitHub");
+    expect(app.texts()).toContain("⚠ Setup incomplete");
+    expect(app.texts()).toContain("Add organization SSH key");
+    expect(app.pressable()).toContain("Verify SSH keys");
+    expect(app.pressable()).toContain("+ Add connection");
+    expect(app.page()).not.toContain("app-checkbox");
+    await app.close();
   });
 });

@@ -76,3 +76,24 @@ export const getConnectionOf = ({ mount, connectionId }: { readonly mount: strin
   connectionId.startsWith(`${mount}:`) ? Option.some(connectionId.slice(mount.length + 1)) : Option.none();
 
 export const connectorLabel = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll("-", " ");
+
+/**
+ * Human-readable label for how a connector connects, derived strictly from its declared `connect` flow and `connectHosts`.
+ */
+export function connectionTypeLabel(input: {
+  readonly maybeConnect: Option.Option<ConnectorConnectDeclaration>;
+  readonly connectHosts: ReadonlyArray<string>;
+}): string {
+  if (!input.connectHosts.includes("app")) {
+    return input.connectHosts.includes("extension") ? "Browser extension" : "External sign-in";
+  }
+  return Option.match(input.maybeConnect, {
+    onNone: () => "Unavailable",
+    onSome: ({ inputs, steps }) => {
+      const first = steps[0];
+      if (first.kind === "device-code") return "Device code";
+      if (first.kind === "oauth-pkce") return "OAuth redirect";
+      return inputs.length > 0 ? "Credentials" : "Direct sign-in";
+    },
+  });
+}

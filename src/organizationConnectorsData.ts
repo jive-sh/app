@@ -14,7 +14,7 @@ import {
   type PasskeyVerifyReply,
   type SetupCompletion,
 } from "./connectorPasskeySetup";
-import type { ConnectorOffer, RequestedResource } from "./connectorResources";
+import type { ConnectorResourcePermission, RequestedResource } from "./connectorResources";
 import { ConnectorConnectDeclaration, type WaitingForConnector } from "./connectorSignIn";
 import { type LiveRead, useDecodedRead, useLiveQuery, useOrganizationQuery } from "./liveQueries";
 import { Problem, serverUnavailableProblem } from "./problem";
@@ -64,7 +64,7 @@ const ListedConnector = pipe(
     connectHosts: Schema.Array(Schema.String),
     connect: Schema.Unknown,
     resourceTypes: Schema.Array(Schema.String),
-    maybeOffers: Schema.OptionFromOptionalKey(
+    maybeResourcePermissions: Schema.OptionFromOptionalKey(
       Schema.Array(
         Schema.Struct({
           ...Requested.fields,
@@ -77,7 +77,7 @@ const ListedConnector = pipe(
     connections: Schema.Array(ListedAccount),
     maybeRepositories: Schema.OptionFromOptionalKey(Schema.Array(RepositoryAccount)),
   }),
-  Schema.encodeKeys({ maybeOffers: "offers", maybeRepositories: "repositories" }),
+  Schema.encodeKeys({ maybeResourcePermissions: "offers", maybeRepositories: "repositories" }),
 );
 const ListedGroups = pipe(
   Schema.Struct({
@@ -96,7 +96,10 @@ type ConnectorAnswer = Retyped<
   Omit<typeof ListedConnector.Encoded, "offers" | "connections">,
   { connectHosts: ReadonlyArray<"app" | "extension">; connect: OrNothing<ConnectorConnectDeclaration> }
 > &
-  Retyped<Pick<typeof ListedConnector.Encoded, "offers" | "connections">, { offers: ReadonlyArray<ConnectorOffer>; connections: ReadonlyArray<AccountAnswer> }>;
+  Retyped<
+    Pick<typeof ListedConnector.Encoded, "offers" | "connections">,
+    { offers: ReadonlyArray<ConnectorResourcePermission>; connections: ReadonlyArray<AccountAnswer> }
+  >;
 type GroupsAnswer = Omit<typeof ListedGroups.Encoded, "categories"> & {
   readonly categories: ReadonlyArray<
     Omit<(typeof ListedGroups.Encoded)["categories"][number], "connectors"> & { readonly connectors: ReadonlyArray<ConnectorAnswer> }
@@ -118,8 +121,8 @@ export type RepositoryAccount = typeof RepositoryAccount.Type;
 /** `mount` is the name the organization's server mounts the connector's component under, which its sign-in calls name. */
 export interface Connector extends Pick<typeof ListedConnector.Type, "mount" | "system" | "name" | "connectHosts" | "resourceTypes" | "maybeRepositories"> {
   readonly maybeConnect: Option.Option<ConnectorConnectDeclaration>;
-  /** Every resource type of every provider the connector implements, one checkbox each on its page. */
-  readonly offers: ReadonlyArray<ConnectorOffer>;
+  /** Every resource type and its declared permissions across every provider the connector implements. */
+  readonly resourcePermissions: ReadonlyArray<ConnectorResourcePermission>;
   readonly connections: ReadonlyArray<ConnectorAccount>;
 }
 export interface ConnectorGroups {
@@ -159,10 +162,10 @@ function toAccount({
   };
 }
 const readDeclaration = Schema.decodeUnknownOption(ConnectorConnectDeclaration);
-const toConnector = ({ connect, maybeOffers, connections, ...connector }: typeof ListedConnector.Type): Connector => ({
+const toConnector = ({ connect, maybeResourcePermissions, connections, ...connector }: typeof ListedConnector.Type): Connector => ({
   ...connector,
   maybeConnect: readDeclaration(connect),
-  offers: Option.getOrElse(maybeOffers, () => []),
+  resourcePermissions: Option.getOrElse(maybeResourcePermissions, () => []),
   connections: connections.map(toAccount),
 });
 const readGroups = (answer: GroupsAnswer): Result.Result<ConnectorGroups, Error> =>

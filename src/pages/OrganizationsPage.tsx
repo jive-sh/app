@@ -279,20 +279,23 @@ function OrganizationDetails({
           </Dim>
         </Row>
       ),
-      onSome: (organization) => (
-        <YStack role="group" aria-label={`Organization ${name}`}>
-          <RequiredResourcesAsk organization={organization} />
-          <Page
-            key={`${tab} ${name}`}
-            organization={organization}
-            onLeft={onLeft}
-            maybeConnectorSelection={maybeConnectorSelection}
-            onConnectorSelectionChange={onConnectorSelectionChange}
-            maybeWorkflowFocus={place.maybeWorkflow}
-            onWorkflowFocusChange={onWorkflowFocusChange}
-          />
-        </YStack>
-      ),
+      onSome: (organization) => {
+        const isConnectorOpen = tab === "connectors" && Option.exists(maybeConnectorSelection, ({ maybeEntryId }) => Option.isSome(maybeEntryId));
+        return (
+          <YStack role="group" aria-label={`Organization ${name}`}>
+            {!isConnectorOpen && <RequiredResourcesAsk organization={organization} />}
+            <Page
+              key={`${tab} ${name}`}
+              organization={organization}
+              onLeft={onLeft}
+              maybeConnectorSelection={maybeConnectorSelection}
+              onConnectorSelectionChange={onConnectorSelectionChange}
+              maybeWorkflowFocus={place.maybeWorkflow}
+              onWorkflowFocusChange={onWorkflowFocusChange}
+            />
+          </YStack>
+        );
+      },
     }),
   );
 }

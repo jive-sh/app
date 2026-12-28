@@ -2,55 +2,92 @@ import { Array as Arr, Option } from "effect";
 import { connectorLabel } from "./connectorSignIn";
 
 /**
- * The resources a connector's page offers as checkboxes: one per resource type of each provider the connector
- * implements (`offers` in `connectors:groups`), and which of them a sign-in asks the outside system for.
+ * The resource types a connector declares across its providers (`connectors:groups`), and which of them a sign-in asks
+ * the outside system for.
  */
 
 /** One resource type of one provider, as `connectors:startSignIn` takes it and a connection records it. */
 export type RequestedResource = { readonly provider: string; readonly resourceType: string };
 
-export type ConnectorOffer = RequestedResource & {
+export type ConnectorResourcePermission = RequestedResource & {
   readonly label: string;
   readonly description: string;
   readonly permissions: ReadonlyArray<string>;
 };
 
-export type OfferGroup = { readonly provider: string; readonly name: string; readonly offers: ReadonlyArray<ConnectorOffer> };
+export type ProviderResourceGroup = {
+  readonly provider: string;
+  readonly name: string;
+  readonly resources: ReadonlyArray<ConnectorResourcePermission>;
+};
 
-/** A resource type a connection has, named as its connector offers it ("DNS records", under "Domain host"). */
-export type EnabledResource = RequestedResource & { readonly label: string; readonly providerName: string };
+/** A resource type a connection has, named as its connector declares it ("DNS records", under "Domain host"). */
+export type EnabledResource = RequestedResource & {
+  readonly label: string;
+  readonly providerName: string;
+  readonly permissions: ReadonlyArray<string>;
+};
+
+export type EnabledResourceGroup = {
+  readonly provider: string;
+  readonly name: string;
+  readonly resources: ReadonlyArray<EnabledResource>;
+};
 
 export const resourceKey = ({ provider, resourceType }: RequestedResource) => `${provider}/${resourceType}`;
 
-/** The offers under their provider's name ("Git host"), providers and offers in the order the server lists them. */
-export function offerGroups(offers: ReadonlyArray<ConnectorOffer>): ReadonlyArray<OfferGroup> {
-  const providers = [...new Set(offers.map(({ provider }) => provider))];
-  return providers.map((provider) => ({ provider, name: connectorLabel(provider), offers: offers.filter((offer) => offer.provider === provider) }));
+/** Resource types grouped under their provider, providers and resource types in the order the server lists them. */
+export function providerResourceGroups(resourcePermissions: ReadonlyArray<ConnectorResourcePermission>): ReadonlyArray<ProviderResourceGroup> {
+  const providers = [...new Set(resourcePermissions.map(({ provider }) => provider))];
+  return providers.map((provider) => ({
+    provider,
+    name: connectorLabel(provider),
+    resources: resourcePermissions.filter((resource) => resource.provider === provider),
+  }));
 }
 
-/** The resource types a connection has, labelled as the connector offers them; one it no longer offers keeps its type's name. */
+/** The resource types a connection has, labelled as the connector declares them; one no longer listed keeps its type's name. */
 export function enabledResources(input: {
-  readonly offers: ReadonlyArray<ConnectorOffer>;
+  readonly resourcePermissions: ReadonlyArray<ConnectorResourcePermission>;
   readonly enabled: ReadonlyArray<RequestedResource>;
 }): ReadonlyArray<EnabledResource> {
   return input.enabled.map(({ provider, resourceType }) => {
-    const maybeOffer = Arr.findFirst(input.offers, (one) => one.provider === provider && one.resourceType === resourceType);
+    const maybeDeclared = Arr.findFirst(input.resourcePermissions, (one) => one.provider === provider && one.resourceType === resourceType);
     return {
       provider,
       resourceType,
       providerName: connectorLabel(provider),
-      label: Option.match(maybeOffer, { onNone: () => connectorLabel(resourceType), onSome: ({ label }) => label }),
+      label: Option.match(maybeDeclared, { onNone: () => connectorLabel(resourceType), onSome: ({ label }) => label }),
+      permissions: Option.match(maybeDeclared, { onNone: () => [], onSome: ({ permissions }) => permissions }),
     };
   });
 }
 
-interface CheckedOffers {
-  readonly offers: ReadonlyArray<ConnectorOffer>;
+/** Enabled resource types grouped by provider in their order of appearance. */
+export function enabledResourceGroups(input: {
+  readonly resourcePermissions: ReadonlyArray<ConnectorResourcePermission>;
+  readonly enabled: ReadonlyArray<RequestedResource>;
+}): ReadonlyArray<EnabledResourceGroup> {
+  const listed = enabledResources(input);
+  const providers = [...new Set(listed.map(({ provider }) => provider))];
+  return providers.map((provider) => ({
+    provider,
+    name: connectorLabel(provider),
+    resources: listed.filter((resource) => resource.provider === provider),
+  }));
+}
+
+/** One compact line for an enabled resource type and its declared permissions (`Repositories: read, write`). */
+export const formatResourcePermissionsLine = (resource: { readonly label: string; readonly permissions: ReadonlyArray<string> }): string =>
+  resource.permissions.length > 0 ? `${resource.label}: ${resource.permissions.join(", ")}` : resource.label;
+
+interface CheckedResources {
+  readonly resourcePermissions: ReadonlyArray<ConnectorResourcePermission>;
   readonly checked: ReadonlySet<string>;
 }
-/** What the next sign-in asks for: every checked offer, in the server's order; none when no box is checked. */
-export function getRequestedResources({ offers, checked }: CheckedOffers): Option.Option<ReadonlyArray<RequestedResource>> {
-  const requested = offers.filter((offer) => checked.has(resourceKey(offer)));
+/** What the next sign-in asks for: every checked resource type, in the server's order; none when no box is checked. */
+export function getRequestedResources({ resourcePermissions, checked }: CheckedResources): Option.Option<ReadonlyArray<RequestedResource>> {
+  const requested = resourcePermissions.filter((resource) => checked.has(resourceKey(resource)));
   return requested.length === 0 ? Option.none() : Option.some(requested.map(({ provider, resourceType }) => ({ provider, resourceType })));
 }
 

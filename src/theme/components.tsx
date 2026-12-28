@@ -79,7 +79,7 @@ export const TextField = (props: InputProps) => {
   );
 };
 
-export type ActionEmphasis = "primary" | "secondary";
+export type ActionEmphasis = "primary" | "secondary" | "danger";
 export type ActionSize = "regular" | "small";
 
 const SIZES: Readonly<Record<ActionSize, { readonly px: "5" | "3"; readonly py: "3" | "1-5"; readonly fontSize: number }>> = {
@@ -98,6 +98,7 @@ function SizedButton({ size, props }: { readonly size: ActionSize; readonly prop
   const { emphasis, onPress, children, disabled: _, ...state } = props;
   const { px, py, fontSize } = SIZES[size];
   const primary = emphasis === "primary";
+  const danger = emphasis === "danger";
   const maybeDisabled = Option.fromNullishOr(props.disabled);
   return (
     <Button
@@ -107,7 +108,7 @@ function SizedButton({ size, props }: { readonly size: ActionSize; readonly prop
       {...Option.match(maybeDisabled, { onNone: () => ({}), onSome: (disabled) => ({ disabled, "aria-disabled": disabled }) })}
       {...(isOn(maybeDisabled) ? { opacity: 0.55 } : { onPress })}
       bg={primary ? "primary-background" : "transparent"}
-      borderColor={primary ? "primary-background" : "border-color"}
+      borderColor={primary ? "primary-background" : danger ? "error-color" : "border-color"}
       {...OUTLINE}
       rounded={RADIUS_CONTROL}
       flexDirection="column"
@@ -116,7 +117,12 @@ function SizedButton({ size, props }: { readonly size: ActionSize; readonly prop
       px={px}
       py={py}
     >
-      <Text color={primary ? "primary-color" : "color"} fontSize={fontSize} fontWeight={primary ? WEIGHT_STRONG : WEIGHT_TEXT} text="center">
+      <Text
+        color={primary ? "primary-color" : danger ? "error-color" : "color"}
+        fontSize={fontSize}
+        fontWeight={primary ? WEIGHT_STRONG : WEIGHT_TEXT}
+        text="center"
+      >
         {children}
       </Text>
     </Button>

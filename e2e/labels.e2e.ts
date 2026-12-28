@@ -255,7 +255,7 @@ test.each(widths)(
               { path: "/keychain", shown: "Add a passkey", label: "keychain" },
               { path: "/preferences", shown: "Appearance", label: "preferences" },
               { path: "/profile", shown: "Git email", label: "profile" },
-              { path: orgPath, shown: "Disconnect", label: "connectors" },
+              { path: orgPath, shown: "+ Add connection", label: "connectors" },
               { path: orgPath + "&tab=workflows", shown: "An installed workflow", label: "workflows" },
               { path: orgPath + "&tab=billing", shown: "Query and mutation compute", label: "billing" },
               { path: orgPath + "&tab=users", shown: "Add", label: "users" },

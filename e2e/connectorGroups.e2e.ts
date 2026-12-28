@@ -1,12 +1,11 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { accountReaching, chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
 import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
-import { getAttribute } from "./support/read";
 
 const organization = "fixture-org";
 const sessionToken = "connector-groups-fixture";
@@ -182,8 +181,7 @@ test.each(matrix)(
 
           yield* inBrowser("require declared inputs and open a complete device link without a copy code", async () => {
             await box("Packages").click();
-            await button("Create new token").click();
-            await button("Connect npm").click();
+            await button("Save & reconnect").click();
             await page
               .getByText("Couldn’t start npm sign-in. One or more required fields are missing. Fill in every required field and try again.", { exact: true })
               .waitFor();
@@ -191,7 +189,7 @@ test.each(matrix)(
             await button("Registry").click();
             await page.getByRole("list", { name: "Registry options" }).getByRole("button", { name: "Private", exact: true }).click();
             await capture("declared-input");
-            await button("Connect npm").click();
+            await button("Save & reconnect").click();
             await button("Open npm").waitFor();
             expect(await button("Copy code").count()).toBe(0);
             expect(await page.getByText("private-npm-request").count()).toBe(0);
@@ -202,25 +200,25 @@ test.each(matrix)(
             await approvedPage.waitForURL(npmApprovalUrl);
             await approvedPage.close();
             approved = true;
-            await button("Open npm").waitFor({ state: "detached" });
+            await button("+ Add connection").waitFor();
             expect(started).toBe(1);
             await back();
           });
 
           yield* inBrowser("handle several connected accounts and keep the unsupported redirect unavailable", async () => {
-            await button("Open DigitalOcean A different team, Connected").click();
-            const account = page.getByRole("radio", { name: "Your DigitalOcean team, Connected", exact: true });
+            await button("Open DigitalOcean").click();
+            await page.getByRole("button", { name: "A different team, Connected", exact: true }).waitFor();
+            const account = page.getByRole("button", { name: "Your DigitalOcean team, Connected", exact: true });
             await account.click();
-            expect(await getAttribute(account, "aria-checked")).toEqual(Option.some("true"));
-            await box("Workers").click();
             await page.getByText("Sign-in unavailable", { exact: true }).waitFor();
-            expect(await button("Create new token").count()).toBe(0);
+            expect(await button("Save & reconnect").count()).toBe(0);
             await capture("accounts");
             await back();
             owner = false;
             await page.reload();
             await chooseGitHub(page);
             await page.getByText(repository, { exact: true }).waitFor();
+            await page.getByRole("button", { name: "fixture-account, Connected", exact: true }).click();
             expect(await box("Repositories").isDisabled()).toBe(true);
             expect(await button("Disconnect GitHub").count()).toBe(0);
             await capture("member");

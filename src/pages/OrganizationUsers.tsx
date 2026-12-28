@@ -132,6 +132,8 @@ export function OrganizationUsers({ organization, onLeft }: OrganizationTabProps
               <CheckboxRow
                 key={team.name}
                 name={team.name}
+                maybeDetail={Option.none()}
+                maybeBadge={Option.none()}
                 checked={editing.teams.includes(team.name)}
                 onPress={() => setEditing(Option.some({ username, teams: toggleTeamSelection(editing.teams, team.name) }))}
               />
@@ -298,6 +300,8 @@ function AddUser({
                 <CheckboxRow
                   key={team.name}
                   name={team.name}
+                  maybeDetail={Option.none()}
+                  maybeBadge={Option.none()}
                   checked={chosenTeams.includes(team.name)}
                   disabled={adding}
                   onPress={() => setSelectedTeams(Option.some(toggleTeamSelection(chosenTeams, team.name)))}

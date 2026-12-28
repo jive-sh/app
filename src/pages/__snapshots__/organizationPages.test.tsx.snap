@@ -1236,17 +1236,16 @@ exports[`Connectors installs a published one, and shows its commit: one that isn
 -          x {"aria-label":"Open GitHub first, Connected","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
 -            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
 -              "first"
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++        x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
++          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+@ 8
 -              "Connected"
 -              " ›"
-+        y {"gap":"1","pt":"3","px":"4"}
-+          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0}
-+            text {"color":"muted-color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
 +              "‹ Connectors"
-+          text {"color":"color","fontFamily":"body","fontSize":22,"fontWeight":"strong"}
++          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++            "/"
++          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +            "gitea"
-+          text {"color":"muted-color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-+            "Not installed"
 +        y {"gap":"2","px":"4","py":"3"}
 +          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 +            "gitea"
@@ -1307,14 +1306,14 @@ exports[`Connectors says why one wasn't installed: a refusal of the owner's righ
   y {"grow":1,"shrink":0}
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
-        y {"gap":"1","pt":"3","px":"4"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+        x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
+          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "‹ Connectors"
-          text {"color":"color","fontFamily":"body","fontSize":22,"fontWeight":"strong"}
+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            "/"
+          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
             "gitea"
-          text {"color":"muted-color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-            "Not installed"
         y {"gap":"2","px":"4","py":"3"}
           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "gitea"
@@ -1336,14 +1335,14 @@ exports[`Connectors says why one wasn't installed: a repository with two account
   y {"grow":1,"shrink":0}
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
-        y {"gap":"1","pt":"3","px":"4"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+        x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
+          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "‹ Connectors"
-          text {"color":"color","fontFamily":"body","fontSize":22,"fontWeight":"strong"}
+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            "/"
+          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
             "gitea"
-          text {"color":"muted-color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-            "Not installed"
         y {"gap":"2","px":"4","py":"3"}
           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "gitea"
@@ -1365,14 +1364,14 @@ exports[`Connectors says why one wasn't installed: a pipeline that can't prepare
   y {"grow":1,"shrink":0}
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
-        y {"gap":"1","pt":"3","px":"4"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+        x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
+          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "‹ Connectors"
-          text {"color":"color","fontFamily":"body","fontSize":22,"fontWeight":"strong"}
+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            "/"
+          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
             "gitea"
-          text {"color":"muted-color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-            "Not installed"
         y {"gap":"2","px":"4","py":"3"}
           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "gitea"
@@ -1394,14 +1393,14 @@ exports[`Connectors says why one wasn't installed: another refusal: another refu
   y {"grow":1,"shrink":0}
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
-        y {"gap":"1","pt":"3","px":"4"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+        x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
+          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "‹ Connectors"
-          text {"color":"color","fontFamily":"body","fontSize":22,"fontWeight":"strong"}
+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            "/"
+          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
             "gitea"
-          text {"color":"muted-color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-            "Not installed"
         y {"gap":"2","px":"4","py":"3"}
           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "gitea"
@@ -1423,84 +1422,145 @@ exports[`Connectors signs in to an installed one for what is ticked: the connect
   y {"grow":1,"shrink":0}
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
-        y {"gap":"1","pt":"3","px":"4"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"color":"color","fontFamily":"body","fontSize":22,"fontWeight":"strong"}
-            "GitHub"
-        x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
-          text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text"}
-            "Account"
-          text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "first · Connected"
-        y
-          text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","letterSpacing":0.8,"pb":"1","pt":"3","px":"4","textTransform":"uppercase"}
-            "Enabled"
-          x {"aria-label":"Repositories, Git host, enabled","borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","minH":48,"px":"4","role":"group"}
-            text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text"}
-              "Repositories"
+        x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
+          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Git host"
+              "‹ Connectors"
+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            "/"
+          x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+              "GitHub"
+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            "/"
+          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+            "first"
         y
-          text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","letterSpacing":0.8,"pb":"1","pt":"3","px":"4","textTransform":"uppercase"}
-            "New sign-in · Git host"
-          checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":false,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
-            x {"bg":"transparent","borderColor":"border-color","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
-            text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text","text":"left"}
-              "Repositories"
-        y {"gap":"3","px":"4","py":"3"}
-          x {"flexWrap":"wrap","gap":"2"}
-            button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-                "+ Connect another account"
-            button {"aria-label":"Disconnect GitHub","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+          y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
+            x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+              x {"flexWrap":"wrap","gap":"1-5","items":"center"}
+                text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                  "Connection type:"
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+                  "Device code"
+          y
+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pb":"1","pt":"3","px":"4"}
+              "Permissions"
+            y {"pt":"1"}
+              text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
+                "git-host"
+              y {"borderColor":"line-color","borderLeftWidth":2,"ml":"4"}
+                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":false,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
+                  x {"bg":"transparent","borderColor":"border-color","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
+                  text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text","text":"left"}
+                    "Repositories"
+                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+                    "Enabled"
+          y {"gap":"2","px":"4","py":"3"}
+            button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
+              text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
+                "Save & reconnect"
+            button {"aria-label":"Disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
+              text {"color":"error-color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
                 "Disconnect"
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
     "0.0.0""
 `;
 
 exports[`Connectors signs in to an installed one for what is ticked: a resource ticked 1`] = `
-"@ 27
--          checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":false,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
--            x {"bg":"transparent","borderColor":"border-color","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
-+          checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
-+            x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
-+              text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-+                "✓"
-@ 34
-+          y {"borderColor":"border-color","borderStyle":"dashed","borderWidth":"border-width","gap":"1","p":"3","rounded":"radius-control"}
-+            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
-+              "New token replaces the current one"
-+            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-+              "It can read and write repositories."
-@ 40
-+            button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
-+              text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
-+                "Create new token"
-+        y {"gap":"3","px":"4","py":"3"}
-+          x {"flexWrap":"wrap","gap":"2"}"
+"@ 33
+-                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":false,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
+-                  x {"bg":"transparent","borderColor":"border-color","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
++                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
++                  x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
++                    text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
++                      "✓"
+@ 41
++          y {"pt":"3","px":"4"}
++            y {"borderColor":"border-color","borderStyle":"dashed","borderWidth":"border-width","gap":"1","p":"3","rounded":"radius-control"}
++              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
++                "New token replaces the current one"
++              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
++                "It can read and write repositories."
+@ 48
+-            button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
++            button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}"
 `;
 
 exports[`Connectors signs in to an installed one for what is ticked: signed in 1`] = `
-"@ 27
--          checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
--            x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
--              text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
--                "✓"
-+          checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":false,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
-+            x {"bg":"transparent","borderColor":"border-color","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
-@ 32
--          y {"borderColor":"border-color","borderStyle":"dashed","borderWidth":"border-width","gap":"1","p":"3","rounded":"radius-control"}
--            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
--              "New token replaces the current one"
--            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
--              "It can read and write repositories."
-@ 33
+"@ 11
+-          x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+-              "GitHub"
+-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+-            "/"
+@ 12
+-            "first"
++            "GitHub"
+@ 14
+-          y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
+-            x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
+-              x {"flexWrap":"wrap","gap":"1-5","items":"center"}
+-                text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+-                  "Connection type:"
+-                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+-                  "Device code"
+-          y
+-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pb":"1","pt":"3","px":"4"}
+-              "Permissions"
+-            y {"pt":"1"}
+-              text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
+-                "git-host"
+-              y {"borderColor":"line-color","borderLeftWidth":2,"ml":"4"}
+-                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
+-                  x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
+-                    text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
+-                      "✓"
+-                  text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text","text":"left"}
+-                    "Repositories"
+-                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+-                    "Enabled"
+-          y {"pt":"3","px":"4"}
+-            y {"borderColor":"border-color","borderStyle":"dashed","borderWidth":"border-width","gap":"1","p":"3","rounded":"radius-control"}
+-              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
+-                "New token replaces the current one"
+-              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+-                "It can read and write repositories."
+-          y {"gap":"2","px":"4","py":"3"}
 -            button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 -              text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
--                "Create new token"
--        y {"gap":"3","px":"4","py":"3"}
--          x {"flexWrap":"wrap","gap":"2"}"
+-                "Save & reconnect"
+-            button {"aria-label":"Disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
+-              text {"color":"error-color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
+-                "Disconnect"
++          y {"borderBottomWidth":1,"borderColor":"line-color"}
++            x {"aria-label":"first, Connected","cursor":"pointer","gap":"3","items":"flex-start","onPress":"ƒ","px":"4","py":"3","role":"button","tabIndex":0}
++              y {"flex":1,"gap":"1-5","minW":0}
++                x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
++                  x {"flexWrap":"wrap","gap":"1-5","items":"center"}
++                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
++                      "Connection type:"
++                    text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
++                      "Device code"
++                x {"gap":"1-5","items":"center"}
++                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
++                    "Account:"
++                  text {"color":"color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","numberOfLines":1}
++                    "first"
++                y {"gap":"1"}
++                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
++                    "Permissions"
++                  y {"gap":"2"}
++                    y {"gap":"1"}
++                      text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong"}
++                        "git-host"
++                      y {"borderColor":"line-color","borderLeftWidth":2,"gap":"0-5","pl":"2-5"}
++                        text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
++                          "Repositories"
++              text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":16,"fontWeight":"text"}
++                "›"
++          y {"px":"4","py":"3"}
++            button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
++              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
++                "+ Add connection""
 `;

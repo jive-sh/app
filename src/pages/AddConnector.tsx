@@ -141,9 +141,9 @@ export function AddConnector({
   const maybeInstalled = Option.flatMap(maybeChosen, ({ maybeConnector }) => maybeConnector);
   if (Option.isSome(maybeInstalled)) {
     const connector = maybeInstalled.value;
-    // A connector mounted without resource selection lists no offers, and its sign-in asks for none.
-    const selectsResources = connector.offers.length > 0;
-    const requested = connector.offers.filter(({ provider }) => provider === kind);
+    // A connector mounted without resource selection lists no resource permissions, and its sign-in asks for none.
+    const selectsResources = connector.resourcePermissions.length > 0;
+    const requested = connector.resourcePermissions.filter(({ provider }) => provider === kind);
     return (
       <YStack px="4" py="3" gap="3">
         {Option.match(
@@ -157,6 +157,7 @@ export function AddConnector({
                 name={connector.system}
                 declaration={declaration}
                 requested={requested}
+                maybeInitialInputs={Option.none()}
                 startAtOnce={false}
                 fields={fields}
                 cancelLabel={cancelLabel}

@@ -319,6 +319,18 @@ describe("the resources an organization requires", () => {
       ["tried again", () => app.press("Retry")],
     ]);
   });
+
+  test("do not stack over an open connector page", async () => {
+    servers.answer("connectors:groups", groups(GITHUB));
+    const app = await openOrganizations();
+    expect(app.texts()).toContain("Infrastructure repository");
+    await app.press("Open GitHub, Not connected");
+    expect(app.texts()).not.toContain("Infrastructure repository");
+    expect(app.texts()).toContain("No accounts connected.");
+    await app.press("Back to Connectors");
+    expect(app.texts()).toContain("Infrastructure repository");
+    await app.close();
+  });
 });
 
 describe("Users", () => {
@@ -635,7 +647,7 @@ describe("Connectors", () => {
       [
         "signed in",
         async () => {
-          await app.press("Create new token");
+          await app.press("Save & reconnect");
           await Bun.sleep(40);
           await app.settle();
         },

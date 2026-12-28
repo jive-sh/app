@@ -116,7 +116,9 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
             await setForeground(page, false);
             await setForeground(page, true);
           });
-        const connect = page.getByRole("button", { name: "Sign in to GitHub", exact: true });
+        const connect = page.getByRole("button", { name: "Connect", exact: true });
+        const addConnection = page.getByRole("button", { name: "+ Add connection", exact: true });
+        const saveReconnect = page.getByRole("button", { name: "Save & reconnect", exact: true });
         const disconnect = page.getByRole("button", { name: "Disconnect GitHub", exact: true });
         yield* inBrowser("open the owner connector", () => page.goto(origin + "/organizations?name=" + name));
         {
@@ -162,23 +164,30 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
           });
           approved = true;
         }
-        yield* inBrowser("show the owner's disconnect action", () => disconnect.waitFor());
+        yield* inBrowser("show the connected account on the connector detail view", async () => {
+          await addConnection.waitFor();
+          await page.getByRole("button", { name: "fixture-account, Connected", exact: true }).click();
+          await disconnect.waitFor();
+        });
         expect(issued).toBe(1);
         role = "member";
         yield* inBrowser("open the connected row as a member", async () => {
           await page.reload();
           await chooseGitHub(page);
         });
-        yield* inBrowser("read connector membership before checking buttons", () => page.getByText("fixture-account · Connected", { exact: true }).waitFor());
-        expect(yield* inBrowser("no member controls", () => connect.or(disconnect).count())).toBe(0);
+        yield* inBrowser("read connector membership before checking buttons", () => page.getByText("fixture-account", { exact: true }).waitFor());
+        expect(yield* inBrowser("no member controls on detail view", () => connect.or(addConnection).or(disconnect).count())).toBe(0);
+        yield* inBrowser("open the account as a member", () => page.getByRole("button", { name: "fixture-account, Connected", exact: true }).click());
+        expect(yield* inBrowser("no member controls on modify view", () => saveReconnect.or(disconnect).count())).toBe(0);
         role = "owner";
         yield* inBrowser("restore the owner", async () => {
           await page.reload();
           await chooseGitHub(page);
+          await page.getByRole("button", { name: "fixture-account, Connected", exact: true }).click();
         });
         yield* inBrowser("open the disconnect confirmation", () => disconnect.click());
         yield* inBrowser("disconnect", () => page.getByRole("button", { name: "Confirm disconnect GitHub", exact: true }).click());
-        yield* inBrowser("show the updated row", () => disconnect.waitFor({ state: "detached" }));
+        yield* inBrowser("show the empty detail view", () => page.getByText("No accounts connected.", { exact: true }).waitFor());
         expect(disconnected).toBe(1);
         {
           approved = false;

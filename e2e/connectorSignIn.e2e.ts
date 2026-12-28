@@ -167,7 +167,6 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
       };
       const button = (name: string) => page.getByRole("button", { name, exact: true });
       const box = (name: string) => page.getByRole("checkbox", { name, exact: true });
-      const enabledRow = (name: string, provider: string) => page.getByRole("group", { name: `${name}, ${provider}, enabled`, exact: true });
       const expectUnchecked = async (names: ReadonlyArray<string>) => {
         for (const name of names) expect(await getAttribute(box(name), "aria-checked")).toEqual(Option.some("false"));
       };
@@ -327,10 +326,11 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
       }
 
       if (role === "member") {
-        yield* inBrowser("a member sees each connector's resources and can't change them", async () => {
+        yield* inBrowser("a member sees each connector's detail state and can't change them", async () => {
           await openConnector("GitHub", "Not connected");
-          expect(await getAttribute(box("Repositories"), "aria-disabled")).toEqual(Option.some("true"));
-          expect(await page.getByRole("button", { name: /^Sign in/ }).count()).toBe(0);
+          await page.getByText("No accounts connected.", { exact: true }).waitFor();
+          expect(await page.getByRole("checkbox").count()).toBe(0);
+          expect(await button("Connect").count()).toBe(0);
           await back();
           await openConnector("jira", "Not installed");
           await page.getByText(`jira isn’t installed in ${organization}.`, { exact: true }).waitFor();
@@ -341,32 +341,33 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
       }
 
       if (scenario === "coexistence") {
-        yield* inBrowser("keep offers and sign-ins attached to their GitHub mounts", async () => {
+        yield* inBrowser("keep resource permissions and sign-ins attached to their GitHub mounts", async () => {
           const pages = [{ provider: "static-site-host", resourceType: "site" }];
-          await openConnector("GitHub (gitHostGithub)", "legacy-github, Connected");
-          await page.getByText("legacy-github · Connected", { exact: true }).waitFor();
-          expect(await page.getByText("Enabled", { exact: true }).count()).toBe(0);
+          await button("Open GitHub (gitHostGithub)").click();
+          await page.getByText("legacy-github", { exact: true }).waitFor();
+          await page.getByText("All connector permissions", { exact: true }).waitFor();
           expect(await page.getByRole("checkbox").count()).toBe(0);
-          expect(await button("Create new token").count()).toBe(0);
-          await button("+ Connect another account").click();
-          await button("Sign in to GitHub").click();
+          await button("+ Add connection").click();
+          await button("Connect").click();
           await page.getByText("LEGACY-2222", { exact: true }).waitFor();
           expect(await client.query(started, {})).toEqual([{ mount: "gitHostGithub", requested: [] }]);
           await client.mutation(approve, { mount: "gitHostGithub" });
           await page.getByText("LEGACY-2222", { exact: true }).waitFor({ state: "detached" });
-          await page.getByText("legacy-github · Connected", { exact: true }).waitFor();
+          await page.getByText("legacy-github", { exact: true }).waitFor();
           await back();
 
           await openConnector("GitHub (github)", "Not connected");
-          expect(await enabledRow("Repositories", "Git host").count()).toBe(0);
+          await page.getByText("No accounts connected.", { exact: true }).waitFor();
+          expect(await page.getByRole("checkbox").count()).toBe(0);
+          await button("Connect").click();
           await expectUnchecked(["Repositories", "Organizations", "Pages sites"]);
           await box("Pages sites").click();
           await page.getByText("Publish the repositories' Pages sites.", { exact: true }).waitFor();
-          await button("Sign in to GitHub").click();
+          await button("Connect").click();
           await page.getByText("GHUB-1111", { exact: true }).waitFor();
           expect(await client.query(started, {})).toEqual([{ mount: "github", requested: pages }]);
           await client.mutation(approve, { mount: "github" });
-          await enabledRow("Pages sites", "Static site host").waitFor();
+          await page.getByText("Pages sites: site:write", { exact: true }).waitFor();
           expect(await client.query(held, {})).toEqual([
             { mount: "gitHostGithub", connectionId: "gitHostGithub:connection-1", enabled: [] },
             { mount: "github", connectionId: "github:connection-1", enabled: pages },
@@ -382,7 +383,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await button(input.button).click();
         await page.getByText(input.code, { exact: true }).waitFor();
         await client.mutation(approve, { mount: input.mount });
-        await page.getByText("fixture-org-bot · Connected", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "fixture-org-bot, Connected", exact: true }).waitFor();
       };
 
       if (scenario === "add" || scenario === "install-blocked") {
@@ -394,7 +395,8 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           expect(await install.isDisabled()).toBe(true);
           await back();
           await openConnector("GitHub", "Not connected");
-          await signIn({ mount: "github", boxes: ["Repositories"], button: "Sign in to GitHub", code: "GHUB-1111" });
+          await button("Connect").click();
+          await signIn({ mount: "github", boxes: ["Repositories"], button: "Connect", code: "GHUB-1111" });
           await back();
           await openConnector("jira", "Not installed");
           if (scenario === "install-blocked") {
@@ -407,8 +409,9 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           await page.getByRole("link", { name: "a1b2c3d", exact: true }).waitFor();
           expect(await install.count()).toBe(0);
           await client.mutation(publish, { deployed: true });
+          await button("Connect").click();
           await box("Boards").click();
-          await button("Sign in to Jira").click();
+          await button("Connect").click();
           await page.getByText("JIRA-3333", { exact: true }).waitFor();
           expect(pageErrors).toEqual([]);
         });
@@ -417,13 +420,15 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
 
       yield* inBrowser("sign in to GitHub for the checked resources only", async () => {
         await openConnector("GitHub", "Not connected");
-        await page.getByText("Not connected", { exact: true }).waitFor();
+        await page.getByText("No accounts connected.", { exact: true }).waitFor();
+        expect(await page.getByRole("checkbox").count()).toBe(0);
+        await button("Connect").click();
         await expectUnchecked(["Repositories", "Organizations", "Pages sites"]);
         expect(await page.getByText("GitHub will grant", { exact: true }).count()).toBe(0);
-        expect(await page.getByRole("button", { name: /^Sign in/ }).count()).toBe(0);
+        expect(await button("Connect").isDisabled()).toBe(true);
         await capture("1-github-unchecked");
         const repositories = box("Repositories");
-        expect((await boxOf(repositories)).width).toBeGreaterThan(350);
+        expect((await boxOf(repositories)).width).toBeGreaterThan(330);
         await repositories.press("Space");
         await box("Pages sites").click();
         expect(await getAttribute(box("Repositories"), "aria-checked")).toEqual(Option.some("true"));
@@ -432,7 +437,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           .getByText("Read and write every repository the account can reach, including private ones. Publish the repositories' Pages sites.", { exact: true })
           .waitFor();
         await capture("2-github-checked");
-        await button("Sign in to GitHub").click();
+        await button("Connect").click();
         await page.getByText("GHUB-1111", { exact: true }).waitFor();
         expect(await client.query(started, {})).toEqual([
           {
@@ -444,26 +449,29 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           },
         ]);
         await client.mutation(approve, { mount: "github" });
-        await page.getByText("fixture-org-bot · Connected", { exact: true }).waitFor();
-        await enabledRow("Repositories", "Git host").waitFor();
-        await enabledRow("Pages sites", "Static site host").waitFor();
-        await expectUnchecked(["Repositories", "Organizations", "Pages sites"]);
-        expect(await page.getByRole("button", { name: /^Create new token$|^Sign in/ }).count()).toBe(0);
+        await page.getByRole("button", { name: "fixture-org-bot, Connected", exact: true }).waitFor();
+        await page.getByText("Repositories: repository:write", { exact: true }).waitFor();
+        await page.getByText("Pages sites: site:write", { exact: true }).waitFor();
+        expect(await page.getByRole("checkbox").count()).toBe(0);
+        await button("+ Add connection").waitFor();
         await back();
         await button("Open GitHub fixture-org-bot, Connected").waitFor();
       });
 
       yield* inBrowser("replace Cloudflare's token with exactly the checked resources", async () => {
-        await openConnector("Cloudflare", "fixture-cloudflare, Connected");
-        await page.getByText("fixture-cloudflare · Connected", { exact: true }).waitFor();
-        await page.getByText("Enabled", { exact: true }).waitFor();
-        await enabledRow("Zones", "Domain host").waitFor();
-        await enabledRow("DNS records", "Domain host").waitFor();
-        expect(await enabledRow("DNS records", "Domain host").getByRole("checkbox").count()).toBe(0);
-        const offers = ["Zones", "DNS records", "Servers", "Deployments", "Buckets"];
-        await expectUnchecked(offers);
+        await button("Open Cloudflare").click();
+        await page.getByRole("button", { name: "fixture-cloudflare, Connected", exact: true }).waitFor();
+        await page.getByText("Zones: zone:write", { exact: true }).waitFor();
+        await page.getByText("DNS records: dns-record:write", { exact: true }).waitFor();
+        expect(await page.getByRole("checkbox").count()).toBe(0);
+        await button("+ Add connection").waitFor();
+        await capture("3-cloudflare-detail");
+
+        await page.getByRole("button", { name: "fixture-cloudflare, Connected", exact: true }).click();
+        const resourceLabels = ["Zones", "DNS records", "Servers", "Deployments", "Buckets"];
+        await expectUnchecked(resourceLabels);
         expect(await page.getByText("New token replaces the current one", { exact: true }).count()).toBe(0);
-        expect(await button("Create new token").count()).toBe(0);
+        expect(await button("Save & reconnect").isDisabled()).toBe(true);
         await capture("3-cloudflare-unchecked");
 
         await box("Servers").click();
@@ -471,7 +479,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           .getByText("Edit Workers scripts and D1 databases. Zones and DNS records stop working, because they aren’t checked.", { exact: true })
           .waitFor();
         await box("Servers").click();
-        expect(await button("Create new token").count()).toBe(0);
+        expect(await button("Save & reconnect").isDisabled()).toBe(true);
 
         await box("Zones").click();
         await box("Servers").click();
@@ -480,10 +488,10 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           .getByText("Edit zones. Edit Workers scripts and D1 databases. DNS records stop working, because they aren’t checked.", { exact: true })
           .waitFor();
         await capture("4-cloudflare-checked");
-        const createToken = button("Create new token");
-        await createToken.scrollIntoViewIfNeeded();
+        const saveReconnect = button("Save & reconnect");
+        await saveReconnect.scrollIntoViewIfNeeded();
         await capture("4-cloudflare-warning-and-button");
-        await createToken.click();
+        await saveReconnect.click();
         await page.getByText("CFLR-4444", { exact: true }).waitFor();
         const replacement = [
           { provider: "domain-host", resourceType: "zone" },
@@ -491,10 +499,9 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         ];
         expect(await client.query(started, {})).toEqual([{ mount: "cloudflare", requested: replacement }]);
         await client.mutation(approve, { mount: "cloudflare" });
-        await enabledRow("Servers", "Backend host").waitFor();
-        await enabledRow("DNS records", "Domain host").waitFor({ state: "detached" });
-        await expectUnchecked(offers);
-        expect(await button("Create new token").count()).toBe(0);
+        await page.getByText("Servers: server:write", { exact: true }).waitFor();
+        expect(await page.getByText("DNS records: dns-record:write", { exact: true }).count()).toBe(0);
+        expect(await page.getByRole("checkbox").count()).toBe(0);
         expect((await client.query(held, {})).filter(({ mount }) => mount === "cloudflare")).toEqual([
           {
             mount: "cloudflare",

@@ -6,7 +6,6 @@ import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 import { textArg } from "./support/postedCall";
-import { getAttribute } from "./support/read";
 import { ABSENT } from "../src/testDoubles/absent";
 
 /** The Connectors list with several accounts in each status, and what an owner does from there. Every name is invented. */
@@ -214,37 +213,40 @@ test.each([
             await capture("list");
           });
 
-          yield* inBrowser("open the account that was chosen, and show the same statuses there", async () => {
-            await button("Open GitHub fixture-release-bot, Sign-in expired").click();
-            const shown = page.getByRole("radio", { name: "fixture-release-bot, Sign-in expired", exact: true });
-            await shown.waitFor();
-            expect(await getAttribute(shown, "aria-checked")).toEqual(Option.some("true"));
-            await page.getByText("✓ Shown · Sign-in expired", { exact: true }).waitFor();
-            expect(await getAttribute(page.getByRole("radio", { name: "fixture-owner, Connected", exact: true }), "aria-checked")).toEqual(
-              Option.some("false"),
-            );
+          yield* inBrowser("open the connector detail view with several accounts and navigate via breadcrumb", async () => {
+            await button("Open GitHub").click();
+            await page.getByRole("button", { name: "fixture-owner, Connected", exact: true }).waitFor();
+            await page.getByRole("button", { name: "fixture-release-bot, Sign-in expired", exact: true }).waitFor();
+            await page.getByText("⚠ Sign-in expired", { exact: true }).waitFor();
+            await button("+ Add connection").waitFor();
             await capture("several-accounts");
+            await page.getByRole("button", { name: "fixture-release-bot, Sign-in expired", exact: true }).click();
+            await page.getByRole("link", { name: "Back to GitHub", exact: true }).waitFor();
+            await page.getByText("⚠ Sign-in expired", { exact: true }).waitFor();
+            await page.getByRole("link", { name: "Back to GitHub", exact: true }).click();
+            await button("+ Add connection").waitFor();
             await back();
           });
 
           yield* inBrowser("sign in again to an expired account, with and without resources to choose", async () => {
             await button("Open Cloudflare Fixture Domains, Sign-in expired").click();
-            await page.getByText("Fixture Domains · Sign-in expired", { exact: true }).waitFor();
+            await page.getByText("⚠ Sign-in expired", { exact: true }).waitFor();
             await capture("expired-account");
             await page.getByRole("checkbox", { name: "Zones", exact: true }).click();
-            await button("Create new token").click();
-            await page.getByText("Fixture Domains · Connected", { exact: true }).waitFor();
+            await button("Save & reconnect").click();
+            await page.getByRole("button", { name: "Fixture Domains, Connected", exact: true }).waitFor();
+            expect(await page.getByText("⚠ Sign-in expired", { exact: true }).count()).toBe(0);
             await back();
             await button("Open Jira Fixture Person at fixture.example, Sign-in expired").click();
-            await button("Sign in to Jira").click();
-            await page.getByText("Fixture Person at fixture.example · Connected", { exact: true }).waitFor();
-            expect(await button("Sign in to Jira").count()).toBe(0);
+            await button("Save & reconnect").click();
+            await page.getByRole("button", { name: "Fixture Person at fixture.example, Connected", exact: true }).waitFor();
+            expect(await page.getByText("⚠ Sign-in expired", { exact: true }).count()).toBe(0);
             await back();
           });
 
           yield* inBrowser("complete npm's step only once npm accepts the key", async () => {
             await button("Open npm fixture-npm-bot, Setup incomplete").click();
-            await page.getByText("fixture-npm-bot · Setup incomplete", { exact: true }).waitFor();
+            await page.getByText("⚠ Setup incomplete", { exact: true }).waitFor();
             await button("I've added the key").click();
             await page
               .getByText(

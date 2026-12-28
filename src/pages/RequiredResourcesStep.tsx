@@ -217,7 +217,10 @@ function ResourceSelection({
     const connectors = pipe(
       dataOf(groups),
       Option.flatMap(({ categories }) => Arr.findFirst(categories, ({ kind }) => kind === resource.provider)),
-      Option.match({ onNone: () => [], onSome: (category) => category.connectors.flatMap(deviceConnectorOf).filter(({ offers }) => offers.some(isResource)) }),
+      Option.match({
+        onNone: () => [],
+        onSome: (category) => category.connectors.flatMap(deviceConnectorOf).filter(({ resourcePermissions }) => resourcePermissions.some(isResource)),
+      }),
     );
     if (!hasData(groups) || !groups.data.canConnect || connectors.length === 0)
       return (
@@ -311,6 +314,7 @@ function ResourceSelection({
           name={connector.name}
           declaration={connector.declaration}
           requested={[{ provider: resource.provider, resourceType: resource.type }]}
+          maybeInitialInputs={Option.none()}
           fields={<></>}
           cancelLabel="Back"
           startAtOnce={connector.declaration.inputs.length === 0}

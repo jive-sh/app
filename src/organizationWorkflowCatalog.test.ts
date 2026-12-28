@@ -13,7 +13,7 @@ const connected = (connectionId: string, resources: ReadonlyArray<ConnectorResou
   status: "Connected",
   setup: [],
 });
-const unused = { maybeConnect: Option.none(), maybeRepositories: Option.none(), offers: [] };
+const unused = { maybeConnect: Option.none(), maybeRepositories: Option.none(), resourcePermissions: [] };
 const groups: ConnectorGroups = {
   canConnect: true,
   maybeInstallBlocked: Option.none(),
