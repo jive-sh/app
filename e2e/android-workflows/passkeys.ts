@@ -3,6 +3,20 @@ import { resolve } from "node:path";
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { bundle } from "../support/bundle";
 import { createAdbClient } from "./adb";
+import {
+  CREDENTIAL_MANAGER_PACKAGE,
+  DEFAULT_FOCUS_POLL_MS,
+  DEFAULT_FOCUS_TIMEOUT_MS,
+  DEFAULT_MAX_IDENTICAL_TAPS,
+  DEFAULT_MAX_SHEET_LOOKS,
+  DEFAULT_SHEET_SETTLE_MS,
+  DEFAULT_TAP_POLL_MS,
+  formatWindowFocus,
+  parseWindowFocus,
+  takeCredentialSheet,
+  waitForCredentialSheetFocus,
+  type ShownElement,
+} from "./credentialSheet";
 import { startFixture } from "./fixture";
 import { ASKS, WebsiteAnswer, type Ask } from "./websiteAnswer";
 
@@ -94,11 +108,7 @@ const device = createAdbClient({ timeoutSeconds: 120, diagnosticsPath: EVIDENCE 
 const adb = device.bytes;
 const shell = device.shell;
 
-interface Shown {
-  readonly label: string;
-  readonly x: number;
-  readonly y: number;
-}
+type Shown = ShownElement;
 const getMatch = (within: string, pattern: RegExp): Option.Option<string> => Option.map(Option.fromNullOr(pattern.exec(within)), ([whole]) => whole);
 /** One attribute of a node of the screen, empty when the node doesn't have it. */
 const attributeOf = (node: string, name: string): string =>
@@ -277,26 +287,63 @@ async function checkBrowser({ name, packageName }: Browser): Promise<ReadonlyArr
     await press(Option.getOrThrowWith(labelled("Ask " + ask)(buttons), () => new Error(`${name} never showed the button for ${ask}`)));
     return index;
   };
-  /** Takes Jive in Android's sheet, until Android's prompt is open or the website has its answer. */
-  const takeJive = async (index: number): Promise<void> => {
-    for (let look = 0; look < 20 && !isAnswered(index); look++) {
-      const shown = await onScreen();
-      if (Option.isSome(isPrompt(shown))) return;
-      const maybeButton = pipe(
-        labelled("Create", "Continue", "Save", "Create passkey", "Sign in", "Use passkey")(shown),
-        Option.orElse(() => Arr.head(offersIn(shown))),
-      );
-      if (Option.isSome(maybeButton)) await press(maybeButton.value);
-      await wait(1200);
-    }
+  interface AskJiveOptions {
+    readonly waitWhat: string;
+    readonly look: Look;
+    readonly dismiss: ReadonlyArray<string>;
+    readonly whileSheetIsOpen: () => Promise<unknown>;
+    readonly restoreBeforeRetry: () => Promise<unknown>;
+  }
+  const defaultAskJiveOptions: AskJiveOptions = {
+    waitWhat: "Jive in Android's sheet",
+    look: jiveInSheet,
+    dismiss: ["Continue"],
+    whileSheetIsOpen: async () => {},
+    restoreBeforeRetry: async () => {},
   };
-  /** Asks and takes Jive, doing `whileSheetIsOpen` in between. */
-  const askJive = async (ask: Ask, whileSheetIsOpen: () => Promise<unknown> = async () => {}): Promise<number> => {
-    const index = await askFor(ask);
-    await waitFor("Jive in Android's sheet", jiveInSheet, ["Continue"]);
-    await whileSheetIsOpen();
-    await takeJive(index);
-    return index;
+  /** Asks and takes Jive, retrying if Android's Credential Manager sheet stalls unfocused before Jive is invoked. */
+  const askJive = async (ask: Ask, options: AskJiveOptions = defaultAskJiveOptions): Promise<number> => {
+    const { waitWhat, look, dismiss, whileSheetIsOpen, restoreBeforeRetry } = options;
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const before = served();
+      const index = await askFor(ask);
+      const { focused, focus } = await waitForCredentialSheetFocus({
+        readDisplays: () => shell("dumpsys", "window", "displays"),
+        isAnswered: () => isAnswered(index),
+        sleep: wait,
+        now: Date.now,
+        timeoutMs: DEFAULT_FOCUS_TIMEOUT_MS,
+        pollMs: DEFAULT_FOCUS_POLL_MS,
+        settleMs: DEFAULT_SHEET_SETTLE_MS,
+      });
+      if (!focused && !isAnswered(index)) {
+        console.log(`${name}, ${ask}: CredentialSelector did not take focus before dump (${formatWindowFocus(focus)})`);
+      }
+      await waitFor(waitWhat, look, dismiss);
+      await whileSheetIsOpen();
+      const result = await takeCredentialSheet({
+        onScreen,
+        press,
+        isAnswered: () => isAnswered(index),
+        hasServerActivity: () => served() > before,
+        sleep: wait,
+        maxLooks: DEFAULT_MAX_SHEET_LOOKS,
+        maxIdenticalTaps: DEFAULT_MAX_IDENTICAL_TAPS,
+        pollMs: DEFAULT_TAP_POLL_MS,
+      });
+      if (result.outcome === "progressed") return index;
+      const focusAfter = parseWindowFocus(await shell("dumpsys", "window", "displays").catch(() => ""));
+      console.warn(
+        `${name}, ${ask}: Android's Credential Manager sheet stalled after ${result.taps} tap(s) on attempt ${attempt}/${maxAttempts} (${formatWindowFocus(focusAfter)}; screen=${JSON.stringify(result.lastShown.map(({ label }) => label))})`,
+      );
+      if (attempt === maxAttempts) return index;
+      await shell("am", "force-stop", CREDENTIAL_MANAGER_PACKAGE).catch(() => "");
+      await shell("am", "force-stop", packageName);
+      await restoreBeforeRetry();
+      await openWebsite();
+    }
+    throw new Error(`${name}, ${ask}: exhausted Credential Manager sheet retries`);
   };
   /** The same up to Android's prompt, which must come before the server hears of it and say only what it is for. */
   const openPrompt = async (ask: Ask): Promise<number> => {
@@ -342,15 +389,20 @@ async function checkBrowser({ name, packageName }: Browser): Promise<ReadonlyArr
       what: "sign-in",
       run: async () => {
         // The one Jive has.
-        const known = await askFor("known");
-        await waitFor("Jive's passkey", (shown) => Arr.head(offersIn(shown)));
-        const offers = offersIn(await onScreen()).map(({ label }) => label);
-        await capture(name + "-known");
-        check(
-          offers.length === 1 && offers.every((label) => label.includes(OFFER)),
-          `${name}: a site that lists Jive's credential sees exactly one Jive entry (${offers.join(" | ")})`,
-        );
-        await takeJive(known);
+        const known = await askJive("known", {
+          ...defaultAskJiveOptions,
+          waitWhat: "Jive's passkey",
+          look: (shown) => Arr.head(offersIn(shown)),
+          dismiss: [],
+          whileSheetIsOpen: async () => {
+            const offers = offersIn(await onScreen()).map(({ label }) => label);
+            await capture(name + "-known");
+            check(
+              offers.length === 1 && offers.every((label) => label.includes(OFFER)),
+              `${name}: a site that lists Jive's credential sees exactly one Jive entry (${offers.join(" | ")})`,
+            );
+          },
+        });
         await waitFor("Android's prompt", labelled("Sign in with a passkey"));
         await captureDisplay(name + "-prompt-sign-in");
         await enterPin();
@@ -372,10 +424,13 @@ async function checkBrowser({ name, packageName }: Browser): Promise<ReadonlyArr
       run: async () => {
         // A new passkey, for a site that leaves its id out.
         const madeBefore = created.length;
-        const create = await askFor("create");
-        await waitFor("Jive as the place to save it", jiveInSheet, ["Continue"]);
-        await capture(name + "-create");
-        await takeJive(create);
+        const create = await askJive("create", {
+          ...defaultAskJiveOptions,
+          waitWhat: "Jive as the place to save it",
+          whileSheetIsOpen: async () => {
+            await capture(name + "-create");
+          },
+        });
         await waitFor("Android's prompt", labelled("Create a passkey"));
         await captureDisplay(name + "-prompt-create");
         check(created.length === madeBefore, `${name}: no passkey is made while the prompt is open`);
@@ -466,12 +521,20 @@ async function checkBrowser({ name, packageName }: Browser): Promise<ReadonlyArr
         // Browsers ask no provider on a phone without a screen lock, so it goes away while Android's sheet is open.
         for (const ask of ["known required", "create required"] as const) {
           const before = served();
-          const index = await askJive(ask, removeScreenLock);
+          const index = await askJive(ask, {
+            ...defaultAskJiveOptions,
+            whileSheetIsOpen: removeScreenLock,
+            restoreBeforeRetry: () => shell("locksettings", "set-pin", PIN),
+          });
           await checkRefused(index, before, ask + ": without a screen lock the request is refused");
           await shell("locksettings", "set-pin", PIN);
         }
         for (const ask of ["known", "create"] as const) {
-          const index = await askJive(ask, removeScreenLock);
+          const index = await askJive(ask, {
+            ...defaultAskJiveOptions,
+            whileSheetIsOpen: removeScreenLock,
+            restoreBeforeRetry: () => shell("locksettings", "set-pin", PIN),
+          });
           await checkFlags(index, PRESENT | (ask === "create" ? NEW_PASSKEY : 0), ask + ": without a screen lock the website is told nobody was verified");
           await shell("locksettings", "set-pin", PIN);
         }
@@ -485,8 +548,11 @@ async function checkBrowser({ name, packageName }: Browser): Promise<ReadonlyArr
       await openWebsite();
       await run();
     } catch (error) {
+      const focus = parseWindowFocus(await shell("dumpsys", "window", "displays").catch(() => ""));
+      console.error(`${name}, ${what} window focus on failure: ${formatWindowFocus(focus)}`);
       failures.push(`${name}, ${what}: ${String(error)}`);
       await capture(`${name}-${what}-failure`);
+      await shell("am", "force-stop", CREDENTIAL_MANAGER_PACKAGE).catch(() => "");
     }
     await shell("am", "force-stop", packageName);
   }
