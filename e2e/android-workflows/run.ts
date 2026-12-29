@@ -644,7 +644,8 @@ async function checkReopen(appearance: Appearance) {
   const inputWire = need(start.maybeInputWire, "a line before leaving Jive");
   const zoomIn = need(start.maybeZoomIn, "Zoom in before leaving Jive");
   const expand = need(start.maybeExpand, "Expand workflow before leaving Jive");
-  const { press } = touchTarget({ view, width: start.width });
+  const { press, pixels } = touchTarget({ view, width: start.width });
+  const screen = await systemBounds(appearance);
   await press(inputWire);
   await requireDiagram({ ready: (frame) => frame.inputTraced, failure: "Could not select a line before leaving Jive" });
   await press(zoomIn);
@@ -652,11 +653,23 @@ async function checkReopen(appearance: Appearance) {
 
   for (const place of ["page", "fullscreen"] as const) {
     if (place === "fullscreen") await press(expand);
-    const before = await requireDiagram({
-      ready: (frame) => frame.fullscreen === (place === "fullscreen") && frame.scale === zoomed.scale && frame.inputTraced && frame.hasRuntime,
+    // The fullscreen flag can change before Android has resized the WebView.
+    const ready = (frame: DrawnDiagram) =>
+      frame.scale === zoomed.scale &&
+      frame.inputTraced &&
+      frame.hasRuntime &&
+      (place === "page"
+        ? !frame.fullscreen
+        : frame.fullscreen &&
+          Math.abs(frame.width * pixels - (screen.right - screen.left)) <= pixels &&
+          Math.abs(frame.height * pixels - (screen.bottom - screen.top)) <= pixels);
+    await requireDiagram({
+      ready,
       failure: "The " + place + " was not ready to leave",
     });
     const bounds = need(webViewIn(await capture(appearance + "-leaving-" + place)), "the " + place + " before leaving Jive");
+    const before = await requireDiagram({ ready, failure: "The " + place + " changed before leaving Jive" });
+    await keep(appearance + "-leaving-" + place + ".json", written(before));
     const pid = await requireProcessId();
     await markDiagram();
     await leaveJive();
