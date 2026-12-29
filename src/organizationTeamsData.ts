@@ -50,8 +50,8 @@ const removeMemberMutation = makeFunctionReference<"mutation", { account: string
 const readMemberships = Schema.decodeUnknownResult(OrganizationTeamMembershipsStateSchema);
 
 /** Live query of the organization's declared teams and user memberships from its own Convex server. */
-export const useOrganizationTeams = (organization: OrganizationServer): LiveRead<OrganizationTeamMembershipsState> =>
-  useDecodedRead(useOrganizationQuery(organization, { query: listMemberships, args: {}, unavailable: TEAMS_UNAVAILABLE }), readMemberships);
+export const useOrganizationTeams = (organization: OrganizationServer, enabled = true): LiveRead<OrganizationTeamMembershipsState> =>
+  useDecodedRead(useOrganizationQuery(organization, { query: listMemberships, args: enabled ? {} : "skip", unavailable: TEAMS_UNAVAILABLE }), readMemberships);
 
 /** Replaces `account`'s assigned teams on the organization's Convex server. */
 export async function setMemberTeams(input: {

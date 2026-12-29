@@ -27,18 +27,21 @@ exports[`the workflows are listed under the organization's controls 1`] = `
                         "studio"
                         " ▾"
                   x {"aria-label":"Organization studio","bg":"strip-background","role":"tablist","self":"stretch"}
-                    x {"aria-label":"Connectors","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":11,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                    x {"aria-label":"Connectors","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":11,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
                         "Connectors"
-                    x {"aria-label":"Workflows","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":10,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+                    x {"aria-label":"Workflows","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":10,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"strong","text":"center"}
                         "Workflows"
-                    x {"aria-label":"Billing","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":8,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                    x {"aria-label":"Billing","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":8,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
                         "Billing"
-                    x {"aria-label":"Users","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":6,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-                        "Users"
+                    x {"aria-label":"Teams","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":6,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                        "Teams"
+                    x {"aria-label":"Settings","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":9,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                        "Settings"
               x {"aria-label":"Organization workflow","bg":"strip-background","role":"tablist","self":"stretch"}
                 x {"aria-expanded":false,"aria-label":"All workflows","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":1,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
                   text {"color":"color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -153,18 +156,21 @@ exports[`the workflows are chosen from the strip 1`] = `
                         "studio"
                         " ▾"
                   x {"aria-label":"Organization studio","bg":"strip-background","role":"tablist","self":"stretch"}
-                    x {"aria-label":"Connectors","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":11,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                    x {"aria-label":"Connectors","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":11,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
                         "Connectors"
-                    x {"aria-label":"Workflows","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":10,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+                    x {"aria-label":"Workflows","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":10,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"strong","text":"center"}
                         "Workflows"
-                    x {"aria-label":"Billing","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":8,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                    x {"aria-label":"Billing","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":8,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
                         "Billing"
-                    x {"aria-label":"Users","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":6,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-                        "Users"
+                    x {"aria-label":"Teams","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":6,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                        "Teams"
+                    x {"aria-label":"Settings","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":9,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                        "Settings"
               x {"aria-label":"Organization workflow","bg":"strip-background","role":"tablist","self":"stretch"}
                 x {"aria-expanded":true,"aria-label":"All workflows","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":1,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
                   text {"color":"color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -227,18 +233,21 @@ exports[`the workflows are chosen from the strip 2`] = `
                         "studio"
                         " ▾"
                   x {"aria-label":"Organization studio","bg":"strip-background","role":"tablist","self":"stretch"}
-                    x {"aria-label":"Connectors","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":11,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                    x {"aria-label":"Connectors","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":11,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
                         "Connectors"
-                    x {"aria-label":"Workflows","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":10,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+                    x {"aria-label":"Workflows","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":10,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"strong","text":"center"}
                         "Workflows"
-                    x {"aria-label":"Billing","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":8,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                    x {"aria-label":"Billing","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":8,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
                         "Billing"
-                    x {"aria-label":"Users","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":6,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-                        "Users"
+                    x {"aria-label":"Teams","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":6,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                        "Teams"
+                    x {"aria-label":"Settings","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":9,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                        "Settings"
               x {"aria-label":"Organization workflow","bg":"strip-background","role":"tablist","self":"stretch"}
                 x {"aria-expanded":false,"aria-label":"nightly","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":1,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
                   text {"color":"color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -4067,18 +4076,21 @@ exports[`one workflow fills the screen with its diagram, and keeps doing so in a
                         "studio"
                         " ▾"
                   x {"aria-label":"Organization studio","bg":"strip-background","role":"tablist","self":"stretch"}
-                    x {"aria-label":"Connectors","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":11,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                    x {"aria-label":"Connectors","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":11,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
                         "Connectors"
-                    x {"aria-label":"Workflows","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":10,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+                    x {"aria-label":"Workflows","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":10,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"strong","text":"center"}
                         "Workflows"
-                    x {"aria-label":"Billing","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":8,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                    x {"aria-label":"Billing","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":8,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
                         "Billing"
-                    x {"aria-label":"Users","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":6,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
-                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-                        "Users"
+                    x {"aria-label":"Teams","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":6,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                        "Teams"
+                    x {"aria-label":"Settings","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":9,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                      text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                        "Settings"
               x {"aria-label":"Organization workflow","bg":"strip-background","role":"tablist","self":"stretch"}
                 x {"aria-expanded":false,"aria-label":"commentAnswering","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":1,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":6,"role":"tab","tabIndex":0}
                   text {"color":"color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}

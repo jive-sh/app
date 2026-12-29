@@ -29,6 +29,116 @@ interface FakeDeployment extends Pick<typeof NewDeployment.Type, "region" | "ref
 }
 export const fakeProjects = new Map<string, { readonly id: number; readonly deployments: Array<FakeDeployment> }>();
 const FAKE_TEAM_TOKEN = "fake-team-token";
+const FAKE_GITHUB_TOKEN = "fake-github-token";
+
+const uniqueNumericId = (): string => String(BigInt("0x" + crypto.randomUUID().replaceAll("-", "").slice(0, 12)) + 1n);
+
+export interface FakeGitHubRepo {
+  readonly id: number;
+  readonly owner: string;
+  readonly ownerId: number;
+  readonly ownerType: "User" | "Organization";
+  readonly name: string;
+  readonly visibility: "public" | "private";
+  readonly canPush: boolean;
+}
+
+const getRepoParts = (pathname: string, pattern: RegExp): Option.Option<readonly [string, string]> =>
+  Option.flatMap(Option.fromNullOr(pattern.exec(pathname)), (matched) => Option.all([Arr.get(matched, 1), Arr.get(matched, 2)]));
+
+/** Local fake GitHub OAuth + REST API so `pendingGitHostConnections:*` and `organizations:create` never leave this machine. */
+const serveFakeGitHubApi = Effect.acquireRelease(
+  Effect.sync(() => {
+    // Fresh numeric IDs per server start so multiple e2e files sharing `.e2e/server` never collide on GitHub immutable IDs.
+    const base = (Date.now() % 1_000_000) * 1000 + Math.floor(Math.random() * 900);
+    const personalOwnerId = base + 1;
+    const orgOwnerId = base + 2;
+    const repos: ReadonlyArray<FakeGitHubRepo> = [
+      { id: base + 11, owner: "e2e-github-user", ownerId: personalOwnerId, ownerType: "User", name: "starter-one", visibility: "private", canPush: true },
+      { id: base + 12, owner: "e2e-github-org", ownerId: orgOwnerId, ownerType: "Organization", name: "starter-two", visibility: "private", canPush: true },
+      { id: base + 13, owner: "e2e-github-user", ownerId: personalOwnerId, ownerType: "User", name: "readonly-repo", visibility: "public", canPush: false },
+    ];
+    const initializedRepos = new Set<string>();
+    const repoJson = (repo: FakeGitHubRepo) => ({
+      id: repo.id,
+      name: repo.name,
+      full_name: `${repo.owner}/${repo.name}`,
+      owner: { login: repo.owner, id: repo.ownerId, type: repo.ownerType },
+      private: repo.visibility === "private",
+      visibility: repo.visibility,
+      default_branch: "main",
+      html_url: `https://github.com/${repo.owner}/${repo.name}`,
+      archived: false,
+      permissions: { push: repo.canPush },
+    });
+    return Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(request) {
+        const { pathname } = new URL(request.url);
+        if (pathname === "/login/device/code") {
+          return Response.json({
+            device_code: "fake-device-code",
+            user_code: "FAKE-1234",
+            verification_uri: "https://github.com/login/device",
+            interval: 1,
+            expires_in: 600,
+          });
+        }
+        if (pathname === "/login/oauth/access_token") {
+          return Response.json({
+            access_token: FAKE_GITHUB_TOKEN,
+            token_type: "bearer",
+            scope: "repo read:org",
+          });
+        }
+        if (pathname === "/user") return Response.json({ id: personalOwnerId, login: "e2e-github-user" });
+        if (pathname === "/user/orgs") return Response.json([{ id: orgOwnerId, login: "e2e-github-org" }]);
+        if (pathname === "/user/repos") return Response.json(repos.filter((repo) => repo.ownerType === "User").map(repoJson));
+        if (pathname === "/orgs/e2e-github-org/repos") return Response.json(repos.filter((repo) => repo.owner === "e2e-github-org").map(repoJson));
+
+        const maybeRepoParts = getRepoParts(pathname, /^\/repos\/([^/]+)\/([^/]+)$/);
+        if (Option.isSome(maybeRepoParts)) {
+          const [owner, name] = maybeRepoParts.value;
+          return Option.match(
+            Arr.findFirst(repos, (r) => r.owner === owner && r.name === name),
+            { onNone: unknownPage, onSome: (found) => Response.json(repoJson(found)) },
+          );
+        }
+        const maybePkgParts = getRepoParts(pathname, /^\/repos\/([^/]+)\/([^/]+)\/contents\/package\.json$/);
+        if (Option.isSome(maybePkgParts)) {
+          const [owner, name] = maybePkgParts.value;
+          if (!initializedRepos.has(`${owner}/${name}`)) return unknownPage();
+          return Response.json({ type: "file", encoding: "base64", content: btoa(JSON.stringify({ name: "starter" })) });
+        }
+        if (/^\/repos\/[^/]+\/[^/]+\/git\/ref\/heads\/[^/]+$/.test(pathname)) {
+          return Response.json({ object: { sha: "0000000000000000000000000000000000000001" } });
+        }
+        if (/^\/repos\/[^/]+\/[^/]+\/git\/commits\/[^/]+$/.test(pathname)) {
+          return Response.json({
+            sha: "0000000000000000000000000000000000000001",
+            tree: { sha: "0000000000000000000000000000000000000002" },
+          });
+        }
+        if (/^\/repos\/[^/]+\/[^/]+\/git\/trees$/.test(pathname)) {
+          return Response.json({ sha: "0000000000000000000000000000000000000003" });
+        }
+        if (/^\/repos\/[^/]+\/[^/]+\/git\/commits$/.test(pathname)) {
+          return Response.json({ sha: "0000000000000000000000000000000000000004" });
+        }
+        const maybePatchRef = getRepoParts(pathname, /^\/repos\/([^/]+)\/([^/]+)\/git\/refs\/heads\/[^/]+$/);
+        if (Option.isSome(maybePatchRef) && request.method === "PATCH") {
+          const [owner, name] = maybePatchRef.value;
+          initializedRepos.add(`${owner}/${name}`);
+          return Response.json({ ref: "refs/heads/main" });
+        }
+        if (/^\/applications\/[^/]+\/token$/.test(pathname)) return new Response("", { status: 204 });
+        return unknownPage();
+      },
+    });
+  }),
+  (fake) => Effect.promise(() => fake.stop(true)),
+);
 const readNewProject = Schema.decodeUnknownSync(Schema.Struct({ projectName: Schema.String }));
 const readNewDeployment = Schema.decodeUnknownSync(NewDeployment);
 /** The part of an address a pattern captures, none for another address. */
@@ -143,10 +253,13 @@ export const startLocalServer = Effect.fn(function* (input: { readonly websiteDo
     (fake) => Effect.sync(() => fake.stop(true)),
   );
   const managementApi = yield* serveFakeManagementApi;
+  const githubApi = yield* serveFakeGitHubApi;
   const environment = {
     CONVEX_MANAGEMENT_API_URL: managementApi.url.origin,
     CONVEX_TEAM_ACCESS_TOKEN: FAKE_TEAM_TOKEN,
     CONVEX_TEAM_ID: String(FAKE_TEAM),
+    GITHUB_OAUTH_URL: githubApi.url.origin,
+    GITHUB_API_URL: githubApi.url.origin,
     IP_LOCATION_URL: ipLocation.url.origin,
     GITHUB_ACTIONS_JWKS: yield* githubActionsJwks(),
     WEBSITE_DOMAIN: input.websiteDomain,
@@ -237,6 +350,9 @@ const fixtureAccountId = Effect.fn(function* (username: string) {
   return maybeAccount.value._id;
 });
 
+const OrganizationRow = Schema.StructWithRest(Schema.Struct({ _id: Schema.String, name: Schema.String }), [Schema.Record(Schema.String, Schema.Unknown)]);
+const readOrganizationRows = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(OrganizationRow)));
+
 /** An organization with its Convex server, as `organizations:create` records one, without calling Convex. */
 export const seedOrganizationWithServer = Effect.fn(function* (input: {
   readonly username: string;
@@ -246,9 +362,30 @@ export const seedOrganizationWithServer = Effect.fn(function* (input: {
 }) {
   const { username, ...seed } = input;
   const createdByAccountId = yield* fixtureAccountId(username);
+  const repository = {
+    owner: `e2e-${seed.name}`.slice(0, 39),
+    name: seed.name,
+    immutableId: uniqueNumericId(),
+    ownerImmutableId: uniqueNumericId(),
+  };
   yield* runToCompletion({
     command: "bunx",
-    args: ["convex", "run", "organizations:insert", JSON.stringify({ ...seed, createdByAccountId })],
+    args: ["convex", "run", "organizations:insert", JSON.stringify({ ...seed, createdByAccountId, repository })],
+    cwd: SERVER_DIR,
+  });
+  const printed = yield* runToCompletion({
+    command: "bunx",
+    args: ["convex", "data", "organizations", "--format", "jsonArray", "--limit", "1000"],
+    cwd: SERVER_DIR,
+  });
+  const rows = readOrganizationRows(printedJson(printed, ["[", "]"]));
+  const file = resolve(SCRATCH_DIR, "organizations.jsonl");
+  yield* Effect.promise(() =>
+    Bun.write(file, rows.map((row) => JSON.stringify(row.name === seed.name ? { ...row, awaitingFirstDeploy: false } : row)).join("\n")),
+  );
+  yield* runToCompletion({
+    command: "bunx",
+    args: ["convex", "import", "--table", "organizations", "--replace", "--yes", "--format", "jsonLines", file],
     cwd: SERVER_DIR,
   });
 });

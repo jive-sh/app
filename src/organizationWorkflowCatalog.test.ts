@@ -10,6 +10,7 @@ const connected = (connectionId: string, resources: ReadonlyArray<ConnectorResou
   maybeAccountName: Option.some("Org"),
   maybeResources: Option.some(resources),
   enabled: [],
+  usedBy: [],
   status: "Connected",
   setup: [],
 });

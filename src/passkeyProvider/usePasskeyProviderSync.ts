@@ -1,4 +1,4 @@
-import { api, convexUrl } from "@jive-sh/server-client";
+import { convexUrl } from "@jive-sh/server-client";
 import { Option } from "effect";
 import { useEffect } from "react";
 import { callsTo, organizationServerAt } from "../convex";
@@ -7,6 +7,7 @@ import { onForeground } from "../foreground";
 import { useLiveQuery } from "../liveQueries";
 import { isOrganizationRefused } from "../problem";
 import { getOrganizationRole } from "../server";
+import { organizationsListQuery } from "../session";
 import { sessionIsCurrent } from "../sessionState";
 import { passkeyProviderBridge } from "./index";
 import { passkeyProviderReporter } from "./reporter";
@@ -43,7 +44,7 @@ const ignore = () => {};
 export function usePasskeyProviderSync(maybeToken: Option.Option<string>): void {
   const isSupported = passkeyProviderBridge.isSupported;
   const organizations = useLiveQuery(
-    api.organizations.list,
+    organizationsListQuery,
     Option.match(
       Option.filter(maybeToken, () => isSupported),
       { onNone: () => "skip" as const, onSome: (sessionToken) => ({ sessionToken }) },
@@ -53,10 +54,12 @@ export function usePasskeyProviderSync(maybeToken: Option.Option<string>): void 
   useEffect(() => {
     // The system's own passkey list follows what the server says now, never a saved list.
     if (!isSupported || Option.isNone(maybeToken) || organizations._tag !== "Live") return ignore;
-    const listed = organizations.data.map((organization) => ({
-      name: organization.name,
-      maybeServerUrl: Option.map(Option.fromUndefinedOr(organization.convexServer), ({ url }) => url),
-    }));
+    const listed = organizations.data
+      .filter((organization) => organization.awaitingFirstDeploy !== true)
+      .map((organization) => ({
+        name: organization.name,
+        maybeServerUrl: Option.map(Option.fromUndefinedOr(organization.convexServer), ({ url }) => url),
+      }));
     const sync = () => {
       passkeySync.syncAll({ sessionToken: maybeToken.value, organizations: listed }).catch(ignore);
     };

@@ -149,6 +149,7 @@ function CommentBar({ review, tapped, onClose }: { readonly review: PublicReview
     page: "organization",
     name: review.comments.organization,
     tab: "workflows",
+    maybeConnector: Option.none(),
     maybeWorkflow: Option.some({
       ...currentWorkflow(review.workflow),
       version: side === "today" ? review.comments.today : review.comments.proposed,

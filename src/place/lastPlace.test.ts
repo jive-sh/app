@@ -8,6 +8,7 @@ const workflow: Place = {
   page: "organization",
   name: "jive-sh",
   tab: "workflows",
+  maybeConnector: Option.none(),
   maybeWorkflow: Option.some({
     workflow: "commentAnswering",
     version: "pull/12",
@@ -19,7 +20,14 @@ const workflow: Place = {
 
 test.each<{ name: string; place: Place }>([
   { name: "a comment in a nested workflow proposal", place: workflow },
-  { name: "the organization's Billing tab", place: { page: "organization", name: "a & b", tab: "billing", maybeWorkflow: Option.none() } },
+  {
+    name: "a specific connector",
+    place: { page: "organization", name: "jive-sh", tab: "connectors", maybeConnector: Option.some("convex"), maybeWorkflow: Option.none() },
+  },
+  {
+    name: "the organization's Billing tab",
+    place: { page: "organization", name: "a & b", tab: "billing", maybeConnector: Option.none(), maybeWorkflow: Option.none() },
+  },
   { name: "Community feedback", place: { page: "communityFeedback", section: "connectors" } },
   { name: "Preferences", place: { page: "preferences" } },
   { name: "Sessions after navigating back", place: { page: "linkedDevices" } },
@@ -64,11 +72,21 @@ test("missing, corrupt, obsolete and one-time destinations fall back to Sessions
 
 test("explicit native links identify their page without claiming a visit or an external URL", () => {
   expect(getLinkedPlace("https://jive.sh/")).toEqual(Option.some({ page: "linkedDevices" }));
+  expect(getLinkedPlace("https://jive.sh/organizations?name=jive-sh&connector=convex")).toEqual(
+    Option.some({
+      page: "organization",
+      name: "jive-sh",
+      tab: "connectors",
+      maybeConnector: Option.some("convex"),
+      maybeWorkflow: Option.none(),
+    }),
+  );
   expect(getLinkedPlace("https://jive.sh/organizations?name=jive-sh&tab=workflows&workflow=commentAnswering")).toEqual(
     Option.some({
       page: "organization",
       name: "jive-sh",
       tab: "workflows",
+      maybeConnector: Option.none(),
       maybeWorkflow: Option.some(currentWorkflow("commentAnswering")),
     }),
   );

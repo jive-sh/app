@@ -4,6 +4,7 @@ import type { OrganizationTab, WorkflowFocus } from "../place";
 import type { Organization } from "../session";
 import { OrganizationBilling } from "./OrganizationBilling";
 import { OrganizationConnectors, type ConnectorSelection } from "./OrganizationConnectors";
+import { OrganizationSettings } from "./OrganizationSettings";
 import { OrganizationUsers } from "./OrganizationUsers";
 import { OrganizationWorkflows } from "./OrganizationWorkflows";
 
@@ -37,5 +38,6 @@ export const ORGANIZATION_TAB_PAGES: Readonly<Record<OrganizationTab, { readonly
   connectors: { label: "Connectors", Page: OrganizationConnectors },
   workflows: { label: "Workflows", Page: Workflows },
   billing: { label: "Billing", Page: OrganizationBilling },
-  users: { label: "Users", Page: OrganizationUsers },
+  teams: { label: "Teams", Page: OrganizationUsers },
+  settings: { label: "Settings", Page: OrganizationSettings },
 };

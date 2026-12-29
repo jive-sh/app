@@ -173,16 +173,16 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
         role = "member";
         yield* inBrowser("open the connected row as a member", async () => {
           await page.reload();
-          await chooseGitHub(page);
+          await page.getByText("fixture-account", { exact: true }).waitFor();
+          await addConnection.waitFor({ state: "detached" });
         });
-        yield* inBrowser("read connector membership before checking buttons", () => page.getByText("fixture-account", { exact: true }).waitFor());
         expect(yield* inBrowser("no member controls on detail view", () => connect.or(addConnection).or(disconnect).count())).toBe(0);
         yield* inBrowser("open the account as a member", () => page.getByRole("button", { name: "fixture-account, Connected", exact: true }).click());
         expect(yield* inBrowser("no member controls on modify view", () => saveReconnect.or(disconnect).count())).toBe(0);
         role = "owner";
         yield* inBrowser("restore the owner", async () => {
           await page.reload();
-          await chooseGitHub(page);
+          await addConnection.waitFor();
           await page.getByRole("button", { name: "fixture-account, Connected", exact: true }).click();
         });
         yield* inBrowser("open the disconnect confirmation", () => disconnect.click());

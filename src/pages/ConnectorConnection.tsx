@@ -29,9 +29,13 @@ import { ChoiceField } from "./ConnectorField";
 
 type State = { readonly status: "form" } | { readonly status: "starting" } | { readonly status: "waiting"; readonly request: WaitingForConnector };
 
-interface ConnectorSignInProps {
-  readonly organization: Pick<Organization, "name" | "convexServer">;
-  readonly mount: string;
+/** Sign-in transport used by `ConnectorSignIn` (an organization's server or `@jive-sh/server`'s pending git-host flow). */
+export interface ConnectorSignInDriver {
+  readonly start: (asked: { readonly inputs: Record<string, string>; readonly requested: ReadonlyArray<RequestedResource> }) => Promise<unknown>;
+  readonly poll: (request: WaitingForConnector) => Promise<unknown>;
+}
+
+interface ConnectorSignInBaseProps {
   readonly name: string;
   readonly declaration: ConnectorConnectDeclaration;
   /** The resource types the new credential is asked for, which the connection then has. */
@@ -46,6 +50,15 @@ interface ConnectorSignInProps {
   readonly startAtOnce: boolean;
   /** Pre-validated inputs collected by the parent form before starting sign-in. */
   readonly maybeInitialInputs: Option.Option<Record<string, string>>;
+}
+
+interface ConnectorSignInProps extends ConnectorSignInBaseProps {
+  readonly organization: Pick<Organization, "name" | "convexServer">;
+  readonly mount: string;
+}
+
+interface ConnectorSignInWithDriverProps extends ConnectorSignInBaseProps {
+  readonly driver: ConnectorSignInDriver;
 }
 
 /** What a refused sign-in says, by the reason the organization's server gives. */
@@ -69,9 +82,13 @@ function refusalText(reason: string, name: string): string {
   return userError(`Couldn’t connect ${name}.`, "Only organization owners can connect accounts here.", "Ask an organization owner to connect this account.");
 }
 
-export function ConnectorSignIn({
-  organization,
-  mount,
+export function ConnectorSignIn({ organization, mount, ...rest }: ConnectorSignInProps) {
+  const driver = useMemo<ConnectorSignInDriver>(() => connectorSignIn({ organization, mount }), [organization, mount]);
+  return <ConnectorSignInWithDriver driver={driver} {...rest} />;
+}
+
+export function ConnectorSignInWithDriver({
+  driver: signIn,
   name,
   declaration,
   requested,
@@ -82,7 +99,7 @@ export function ConnectorSignIn({
   onCancel,
   startAtOnce,
   maybeInitialInputs,
-}: ConnectorSignInProps) {
+}: ConnectorSignInWithDriverProps) {
   const [state, setState] = useState<State>({ status: "form" });
   const [values, setValues] = useState<ReadonlyMap<string, string>>(() =>
     Option.match(maybeInitialInputs, { onNone: () => new Map(), onSome: (initial) => new Map(Object.entries(initial)) }),
@@ -90,7 +107,6 @@ export function ConnectorSignIn({
   const [copied, setCopied] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
   useHoldRestart(state.status !== "form" || [...values.values()].some((value) => value !== ""));
-  const signIn = useMemo(() => connectorSignIn({ organization, mount }), [organization, mount]);
 
   const fail = (message: string) => {
     setProblem(Option.some(message));

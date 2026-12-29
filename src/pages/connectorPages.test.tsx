@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, setSystemTime, test 
 import { Option } from "effect";
 import { ConvexError } from "../convex/functions";
 import { ABSENT } from "../testDoubles/absent";
-import { firefox, links, openApp, opened, platform, resetApp, returnToApp, servers, sites, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
+import { arrival, firefox, links, openApp, opened, platform, resetApp, returnToApp, servers, sites, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
 import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
 
 /** An organization's Connectors tab, drawn whole in each of its states. */
@@ -1139,6 +1139,7 @@ describe("a connector's organization SSH key", () => {
     expect(memberApp.texts()).toContain("Not configured");
     expect(memberApp.texts()).toContain("Owners only");
     expect(memberApp.pressable()).not.toContain("Verify SSH keys");
+    await memberApp.press("Back to Connectors");
     await memberApp.close();
 
     withSshSetup({ status: { _tag: "SetupIncomplete", missing: ["sshKey"] }, setup: [{ ...SSH_STEP, sshPublicKey: ABSENT }] });
@@ -1158,6 +1159,91 @@ describe("a connector's organization SSH key", () => {
     expect(app.pressable()).toContain("Verify SSH keys");
     expect(app.pressable()).toContain("+ Add connection");
     expect(app.page()).not.toContain("app-checkbox");
+    await app.close();
+  });
+});
+
+describe("Needed for and Used by", () => {
+  const NEEDED_REPOS = {
+    ...REPOSITORIES,
+    neededFor: ["Organization repo", "CI workflows"],
+  };
+  const OPTIONAL_SITES = {
+    ...SITES,
+    neededFor: [],
+  };
+  const MODERN_GITHUB = {
+    mount: "github",
+    system: "github",
+    name: "GitHub",
+    connectHosts: ["app"],
+    connect: CONNECT,
+    resourceTypes: ["repository", "site"],
+    resourcePermissions: [NEEDED_REPOS, OPTIONAL_SITES],
+    connections: [],
+  };
+
+  test("auto-prechecks Needed for permissions on New connection and leaves others unchecked", async () => {
+    listed([MODERN_GITHUB]);
+    const app = await openConnectors();
+    await app.press("Open GitHub, Not connected");
+    await app.press("Connect");
+
+    expect(app.texts()).toContain("Needed for: Organization repo, CI workflows");
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Repositories"[^}]*"checked":true/);
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Sites"[^}]*"checked":false/);
+    await app.close();
+  });
+
+  test("shows Needed for alongside Enabled on Modify and displays Used by on Detail and Modify screens", async () => {
+    listed([
+      {
+        ...MODERN_GITHUB,
+        connections: [
+          account("github:one", "primary-org", {
+            enabled: [REPOSITORIES],
+            usedBy: ["studio/organization", "Deploy workflow"],
+          }),
+        ],
+      },
+    ]);
+    const app = await openConnectors();
+    await app.press("Open GitHub");
+    expect(app.texts()).toContain("Used by");
+    expect(app.texts()).toContain("studio/organization, Deploy workflow");
+
+    await app.press("primary-org, Connected");
+    expect(app.texts()).toContain("Needed for: Organization repo, CI workflows");
+    expect(app.texts()).toContain("Enabled");
+    expect(app.texts()).toContain("Used by");
+    expect(app.texts()).toContain("studio/organization, Deploy workflow");
+    // Modify checkboxes start unchecked so replacement safety warning stays intact
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Repositories"[^}]*"checked":false/);
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Sites"[^}]*"checked":false/);
+    await app.close();
+  });
+
+  test("deep-linking to ?connector=<system> opens that connector detail view directly", async () => {
+    const CONVEX = {
+      mount: "convex",
+      system: "convex",
+      name: "Convex",
+      connectHosts: ["app"],
+      connect: CONNECT,
+      resourceTypes: [],
+      resourcePermissions: [],
+      connections: [account("convex:one", "jive-prod", { enabled: [], usedBy: ["jive-sh"] })],
+    };
+    listed([MODERN_GITHUB, CONVEX]);
+    arrival.maybeUrl = Option.some("https://jive.sh/organizations?name=studio&connector=convex");
+    const app = await openApp();
+    expect(app.texts()).toContain("Convex");
+    expect(app.texts()).toContain("jive-prod");
+    expect(app.texts()).toContain("Used by");
+
+    await app.press("Back to Connectors");
+    expect(app.texts()).toContain("GitHub");
+    expect(app.texts()).toContain("Convex");
     await app.close();
   });
 });

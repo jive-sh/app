@@ -9,7 +9,7 @@ import { DiagramClient } from "./diagramClient";
 import { AccessTokenRefused, AccessTokenUnreachable, NoSession, unwrapConvexErrorData } from "./errors";
 import { JIVE } from "./coreServer";
 import { readOnce } from "./liveServer";
-import { getFunctionName, makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "./functions";
+import { makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "./functions";
 import { deviceStore } from "./liveData/deviceStore";
 import { LiveDataLive } from "./liveData/impl";
 import { AnswerListener, LiveData } from "./liveData/interface";
@@ -48,7 +48,7 @@ function* keepOnlyListed(answer: unknown): Effect.fn.Return<void> {
 
 const AnswerListenerLive: Layer.Layer<AnswerListener> = Layer.succeed(AnswerListener, {
   *answered({ server, query, data }) {
-    if (server === JIVE && query === getFunctionName(api.organizations.list)) yield* keepOnlyListed(data);
+    if (server === JIVE && query === "organizations:list") yield* keepOnlyListed(data);
   },
   /** An ended session closes the app, whichever query heard of it. */
   *failed({ error, args: { sessionToken } }) {

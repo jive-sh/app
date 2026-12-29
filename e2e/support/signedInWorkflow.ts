@@ -87,6 +87,49 @@ export const openSignedIn = Effect.fn(function* (path: string) {
         return { activeWithinMs: 300_000, devices: [] };
       case "organizations:list":
         return server.leftOrganization ? [] : [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
+      case "pendingGitHostConnections:options":
+        return [
+          {
+            system: "github",
+            name: "GitHub",
+            packageName: "jive-connector-github",
+            mount: "github",
+            connect: { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] },
+            resourcePermissions: [{ provider: "git-host", resourceType: "repository", label: "Repositories", description: "Git repositories" }],
+          },
+        ];
+      case "pendingGitHostConnections:list":
+        return [
+          {
+            id: `pending-${username}`,
+            system: "github",
+            mount: "github",
+            packageName: "jive-connector-github",
+            account: { id: "1", name: username },
+            expiresAt: Date.now() + 600_000,
+          },
+        ];
+      case "pendingGitHostConnections:listRepositories":
+        return {
+          status: "ok",
+          account: { id: "1", name: username },
+          repositories: [
+            {
+              owner: "e2e-org",
+              name: "starter-repo",
+              fullName: "e2e-org/starter-repo",
+              immutableId: "101",
+              ownerImmutableId: "202",
+              ownerType: "organization",
+              visibility: "private",
+              defaultBranch: "main",
+              url: "https://github.com/e2e-org/starter-repo",
+              canPush: true,
+            },
+          ],
+        };
+      case "billing:mine":
+        return { required: false, managed: { status: "comingSoon" } };
       case "organizations:requiredResources":
         return [];
       case "organizationMemberships:list":

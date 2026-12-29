@@ -87,7 +87,7 @@ const MAIN_BRANCH = "main";
 const WIDE = 1000;
 
 const workflowAddress = (organization: string, focus: WorkflowFocus) =>
-  `https://jive.sh${pathOfPlace({ page: "organization", name: organization, tab: "workflows", maybeWorkflow: Option.some(focus) })}`;
+  `https://jive.sh${pathOfPlace({ page: "organization", name: organization, tab: "workflows", maybeConnector: Option.none(), maybeWorkflow: Option.some(focus) })}`;
 
 /** Changing the path takes the address to a diagram, clearing any open comment. */
 const atSubSteps = ({ workflow, version }: Pick<WorkflowFocus, "workflow" | "version">, subSteps: ReadonlyArray<string>): WorkflowFocus => ({

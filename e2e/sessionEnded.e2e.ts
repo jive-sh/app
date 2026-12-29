@@ -20,8 +20,9 @@ const paths = [
   { name: "connectors", path: `/organizations?name=${organization}`, shown: "Connectors" },
   { name: "workflows", path: `/organizations?name=${organization}&tab=workflows`, shown: "Workflows" },
   { name: "billing", path: `/organizations?name=${organization}&tab=billing`, shown: "Billing" },
-  { name: "users", path: `/organizations?name=${organization}&tab=users`, shown: "Users" },
-  { name: "form", path: "/organizations/new", shown: "Name" },
+  { name: "teams", path: `/organizations?name=${organization}&tab=teams`, shown: "Teams" },
+  { name: "settings", path: `/organizations?name=${organization}&tab=settings`, shown: "Settings" },
+  { name: "form", path: "/organizations/new", shown: "Connect GitHub" },
   { name: "approval", path: "/login?request=fixture-request", shown: "Refuse" },
   { name: "background", path: "/keychain", shown: "Keychain" },
   { name: "request", path: "/login?request=fixture-request", shown: "Refuse" },
@@ -29,7 +30,7 @@ const paths = [
   { name: "navigate", path: "/preferences", shown: "Preferences" },
   { name: "offline form", path: "/organizations/new", shown: "Name" },
   { name: "offline approval", path: "/login?request=fixture-request", shown: "Refuse" },
-  { name: "no organizations", path: "/organizations", shown: "Name" },
+  { name: "no organizations", path: "/organizations", shown: "Connect GitHub" },
   { name: "signed out", path: "/", shown: "Sign in" },
 ] as const;
 
@@ -143,6 +144,56 @@ test.each(paths)(
                   case "organizationMemberships:list":
                     value = { role: "owner", users: [{ username: "private-account", role: "owner", you: true }] };
                     break;
+                  case "keys:sshPublicKey":
+                    value = ABSENT;
+                    break;
+                  case "pendingGitHostConnections:options":
+                    value = [
+                      {
+                        system: "github",
+                        name: "GitHub",
+                        packageName: "jive-connector-github",
+                        mount: "github",
+                        connect: { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] },
+                        resourcePermissions: [{ provider: "git-host", resourceType: "repository", label: "Repositories", description: "Git repositories" }],
+                      },
+                    ];
+                    break;
+                  case "pendingGitHostConnections:list":
+                    value =
+                      name === "offline form"
+                        ? [
+                            {
+                              id: "pending-fixture",
+                              system: "github",
+                              mount: "github",
+                              packageName: "jive-connector-github",
+                              account: { id: "1", name: "private-git" },
+                              expiresAt: Date.now() + 600_000,
+                            },
+                          ]
+                        : [];
+                    break;
+                  case "pendingGitHostConnections:listRepositories":
+                    value = {
+                      status: "ok",
+                      account: { id: "1", name: "private-git" },
+                      repositories: [
+                        {
+                          owner: "private-git",
+                          name: "org-starter",
+                          fullName: "private-git/org-starter",
+                          immutableId: "901",
+                          ownerImmutableId: "902",
+                          ownerType: "user",
+                          visibility: "private",
+                          defaultBranch: "main",
+                          url: "https://github.com/private-git/org-starter",
+                          canPush: true,
+                        },
+                      ],
+                    };
+                    break;
                   case "signInRequests:describe":
                     value = {
                       status: "pending",
@@ -168,9 +219,15 @@ test.each(paths)(
           });
 
           try {
-            yield* inBrowser("show its page", () =>
-              (shown === "Name" ? page.getByLabel("Name", { exact: true }) : page.getByText(shown, { exact: true }).first()).waitFor(),
-            );
+            if (name === "offline form") {
+              yield* inBrowser("open step 3 of the new organization form", async () => {
+                await page.getByRole("button", { name: "Continue with private-git", exact: true }).click();
+                await page.getByRole("button", { name: "private-git/org-starter, private", exact: true }).click();
+                await page.getByLabel("Name", { exact: true }).waitFor();
+              });
+            } else {
+              yield* inBrowser("show its page", () => page.getByText(shown, { exact: true }).first().waitFor());
+            }
             if (name === "signed out" || name === "no organizations") {
               yield* inBrowser("capture the page", () => page.screenshot({ path: `.e2e/layout/session-${name.replaceAll(" ", "-")}.png` }));
               return;

@@ -34,6 +34,17 @@ const RepositoryAccount = pipe(
   Schema.Struct({ id: Schema.String, name: Schema.String, maybeConnectionId: Schema.OptionFromNullOr(Schema.String) }),
   Schema.encodeKeys({ maybeConnectionId: "connectionId" }),
 );
+const ResourcePermissionEntry = pipe(
+  Schema.Struct({
+    ...Requested.fields,
+    label: Schema.String,
+    description: Schema.String,
+    permissions: Schema.Array(Schema.String),
+    maybeNeededFor: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
+  }),
+  Schema.encodeKeys({ maybeNeededFor: "neededFor" }),
+);
+
 /** An account as a server lists it. Its status and its setup are read apart, since a newer server may send kinds this app doesn't know. */
 const ListedAccount = pipe(
   Schema.Struct({
@@ -42,6 +53,7 @@ const ListedAccount = pipe(
     /** What it reaches. A server older than `enabled` lists the types it was signed in for among them. */
     maybeResources: Schema.OptionFromNullOr(Schema.Array(Schema.Union([Resource, Requested]))),
     maybeEnabled: Schema.OptionFromOptionalKey(Schema.Array(Requested)),
+    maybeUsedBy: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
     maybeStatus: Schema.OptionFromOptionalKey(Schema.Unknown),
     maybeSetup: Schema.OptionFromOptionalKey(Schema.Unknown),
     maybePasskeySetup: Schema.OptionFromOptionalKey(Schema.Unknown),
@@ -50,6 +62,7 @@ const ListedAccount = pipe(
     maybeAccountName: "accountName",
     maybeResources: "resources",
     maybeEnabled: "enabled",
+    maybeUsedBy: "usedBy",
     maybeStatus: "status",
     maybeSetup: "setup",
     maybePasskeySetup: "passkeySetup",
@@ -64,20 +77,13 @@ const ListedConnector = pipe(
     connectHosts: Schema.Array(Schema.String),
     connect: Schema.Unknown,
     resourceTypes: Schema.Array(Schema.String),
-    maybeResourcePermissions: Schema.OptionFromOptionalKey(
-      Schema.Array(
-        Schema.Struct({
-          ...Requested.fields,
-          label: Schema.String,
-          description: Schema.String,
-          permissions: Schema.Array(Schema.String),
-        }),
-      ),
-    ),
+    maybeResourcePermissions: Schema.OptionFromOptionalKey(Schema.Array(ResourcePermissionEntry)),
+    /** Backwards-compat fallback for pre-`0.77.0` organization servers that still send `offers`. */
+    maybeLegacyOffers: Schema.OptionFromOptionalKey(Schema.Array(ResourcePermissionEntry)),
     connections: Schema.Array(ListedAccount),
     maybeRepositories: Schema.OptionFromOptionalKey(Schema.Array(RepositoryAccount)),
   }),
-  Schema.encodeKeys({ maybeResourcePermissions: "offers", maybeRepositories: "repositories" }),
+  Schema.encodeKeys({ maybeResourcePermissions: "resourcePermissions", maybeLegacyOffers: "offers", maybeRepositories: "repositories" }),
 );
 const ListedGroups = pipe(
   Schema.Struct({
@@ -93,13 +99,11 @@ type Retyped<T, Fields> = { [Key in keyof T]: Key extends keyof Fields ? Fields[
 /** What the server answers, written in the parts that the names of saved copies are made from. */
 type AccountAnswer = Pick<typeof ListedAccount.Encoded, "connectionId" | "accountName"> & Omit<typeof ListedAccount.Encoded, "connectionId" | "accountName">;
 type ConnectorAnswer = Retyped<
-  Omit<typeof ListedConnector.Encoded, "offers" | "connections">,
+  Omit<typeof ListedConnector.Encoded, "resourcePermissions" | "offers" | "connections">,
   { connectHosts: ReadonlyArray<"app" | "extension">; connect: OrNothing<ConnectorConnectDeclaration> }
 > &
-  Retyped<
-    Pick<typeof ListedConnector.Encoded, "offers" | "connections">,
-    { offers: ReadonlyArray<ConnectorResourcePermission>; connections: ReadonlyArray<AccountAnswer> }
-  >;
+  Pick<typeof ListedConnector.Encoded, "resourcePermissions"> &
+  Retyped<Pick<typeof ListedConnector.Encoded, "connections">, { connections: ReadonlyArray<AccountAnswer> }>;
 type GroupsAnswer = Omit<typeof ListedGroups.Encoded, "categories"> & {
   readonly categories: ReadonlyArray<
     Omit<(typeof ListedGroups.Encoded)["categories"][number], "connectors"> & { readonly connectors: ReadonlyArray<ConnectorAnswer> }
@@ -113,6 +117,8 @@ export interface ConnectorAccount {
   readonly maybeResources: Option.Option<ReadonlyArray<ConnectorResource>>;
   /** The resource types this connection's credential was signed in for, which the gate lets its functions act on. */
   readonly enabled: ReadonlyArray<RequestedResource>;
+  /** Human-readable labels of workflows, repositories, or features currently using this connection. */
+  readonly usedBy: ReadonlyArray<string>;
   readonly status: AccountStatus;
   /** The setup steps a person does at the connector's own system (passkeys, SSH keys), done or not. */
   readonly setup: ReadonlyArray<AccountSetupStep>;
@@ -147,6 +153,7 @@ function toAccount({
   maybeAccountName,
   maybeResources,
   maybeEnabled,
+  maybeUsedBy,
   maybeStatus,
   maybeSetup,
   maybePasskeySetup,
@@ -158,16 +165,26 @@ function toAccount({
     setup,
     maybeResources: Option.map(maybeResources, (listed) => listed.filter(isResource)),
     enabled: Option.getOrElse(maybeEnabled, () => Option.match(maybeResources, { onNone: () => [], onSome: (listed) => listed.filter(isRequested) })),
+    usedBy: Option.getOrElse(maybeUsedBy, () => []),
     status: decodeAccountStatus({ maybeStatus, setup }),
   };
 }
 const readDeclaration = Schema.decodeUnknownOption(ConnectorConnectDeclaration);
-const toConnector = ({ connect, maybeResourcePermissions, connections, ...connector }: typeof ListedConnector.Type): Connector => ({
-  ...connector,
-  maybeConnect: readDeclaration(connect),
-  resourcePermissions: Option.getOrElse(maybeResourcePermissions, () => []),
-  connections: connections.map(toAccount),
-});
+const toConnector = ({ connect, maybeResourcePermissions, maybeLegacyOffers, connections, ...connector }: typeof ListedConnector.Type): Connector => {
+  const rawPermissions = Option.getOrElse(
+    Option.orElse(maybeResourcePermissions, () => maybeLegacyOffers),
+    () => [],
+  );
+  return {
+    ...connector,
+    maybeConnect: readDeclaration(connect),
+    resourcePermissions: rawPermissions.map(({ maybeNeededFor, ...rest }) => ({
+      ...rest,
+      neededFor: Option.getOrElse(maybeNeededFor, () => []),
+    })),
+    connections: connections.map(toAccount),
+  };
+};
 const readGroups = (answer: GroupsAnswer): Result.Result<ConnectorGroups, Error> =>
   Result.map(Schema.decodeUnknownResult(ListedGroups)(answer), (groups) => ({
     ...groups,

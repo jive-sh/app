@@ -138,15 +138,16 @@ export function Switch({ name, on, onPress }: { readonly name: string; readonly 
 interface CheckboxRowProps extends Pick<PressableProps, "disabled"> {
   readonly name: string;
   readonly maybeDetail: Option.Option<string>;
+  readonly maybeNote: Option.Option<string>;
   readonly maybeBadge: Option.Option<string>;
   readonly checked: boolean;
   readonly onPress: () => void;
 }
 /** A checkbox drawn as a full-width row. */
-export function CheckboxRow({ name, maybeDetail, maybeBadge, checked, onPress, ...state }: CheckboxRowProps) {
+export function CheckboxRow({ name, maybeDetail, maybeNote, maybeBadge, checked, onPress, ...state }: CheckboxRowProps) {
   const maybeDisabled = Option.fromNullishOr(state.disabled);
   const disabled = Option.contains(maybeDisabled, true);
-  const hasDetail = Option.isSome(maybeDetail);
+  const hasSecondary = Option.isSome(maybeDetail) || Option.isSome(maybeNote);
   return (
     <Checkbox
       aria-label={name}
@@ -162,7 +163,7 @@ export function CheckboxRow({ name, maybeDetail, maybeBadge, checked, onPress, .
       borderBottomWidth={1}
       borderColor="line-color"
       px="4"
-      {...(hasDetail ? { py: "2-5" } : {})}
+      {...(hasSecondary ? { py: "2-5" } : {})}
       minH={48}
       flexDirection="row"
       items="center"
@@ -179,7 +180,7 @@ export function CheckboxRow({ name, maybeDetail, maybeBadge, checked, onPress, .
         items="center"
         justify="center"
         opacity={disabled ? 0.55 : 1}
-        {...(hasDetail ? { shrink: 0 } : {})}
+        {...(hasSecondary ? { shrink: 0 } : {})}
       >
         {checked && (
           <Text color="primary-color" fontSize={14} fontWeight={WEIGHT_STRONG}>
@@ -187,21 +188,32 @@ export function CheckboxRow({ name, maybeDetail, maybeBadge, checked, onPress, .
           </Text>
         )}
       </XStack>
-      {hasDetail ? (
+      {hasSecondary ? (
         <YStack flex={1} minW={0} gap="0-5">
           <Text fontSize={16} text="left">
             {name}
           </Text>
-          <Dim fontSize={13} text="left">
-            {maybeDetail.value}
-          </Dim>
+          {Option.isSome(maybeDetail) && (
+            <Dim fontSize={13} text="left">
+              {maybeDetail.value}
+            </Dim>
+          )}
+          {Option.isSome(maybeNote) && (
+            <Text fontSize={12} fontWeight={WEIGHT_STRONG} color="muted-color" text="left">
+              {maybeNote.value}
+            </Text>
+          )}
         </YStack>
       ) : (
         <Text fontSize={16} flex={1} text="left">
           {name}
         </Text>
       )}
-      {Option.isSome(maybeBadge) && <Dim fontSize={12}>{maybeBadge.value}</Dim>}
+      {Option.isSome(maybeBadge) && (
+        <Dim fontSize={12} shrink={0}>
+          {maybeBadge.value}
+        </Dim>
+      )}
     </Checkbox>
   );
 }
@@ -210,10 +222,12 @@ export function CheckboxRow({ name, maybeDetail, maybeBadge, checked, onPress, .
 export function Fact({ name, children }: { readonly name: string; readonly children: Content }) {
   return (
     <XStack role="group" aria-label={name} borderBottomWidth={1} borderColor="line-color" px="4" py="3" gap="3">
-      <Text color="muted-color" fontSize={15} w={108}>
+      <Text color="muted-color" fontSize={15} w={116} shrink={0}>
         {name}
       </Text>
-      <YStack flex={1}>{children}</YStack>
+      <YStack flex={1} minW={0}>
+        {children}
+      </YStack>
     </XStack>
   );
 }

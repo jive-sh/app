@@ -140,6 +140,8 @@ test("returning as another account opens that account's page without the first a
         const { page, pageErrors } = yield* openSignedIn("/organizations/new");
         const name = page.getByLabel("Name", { exact: true });
         yield* inBrowser("type a draft as the first account", async () => {
+          await page.getByRole("button", { name: "Continue with first-account", exact: true }).click();
+          await page.getByRole("button", { name: "e2e-org/starter-repo, private", exact: true }).click();
           await name.waitFor();
           await name.fill("first-account-draft");
         });
@@ -148,10 +150,9 @@ test("returning as another account opens that account's page without the first a
           await page.evaluate((key) => sessionStorage.setItem(key, "second-account"), TOKEN);
           await setForeground(page, true);
         });
-        yield* inBrowser("show an empty form to the second account", async () => {
-          await page.waitForFunction(() => [...document.querySelectorAll("input")].every((input) => input.value !== "first-account-draft"));
-          await name.waitFor();
-          expect(await name.inputValue()).toBe("");
+        yield* inBrowser("show a fresh form to the second account", async () => {
+          await page.getByRole("button", { name: "Continue with second-account", exact: true }).waitFor();
+          expect(await page.evaluate(() => [...document.querySelectorAll("input")].every((input) => input.value !== "first-account-draft"))).toBe(true);
         });
         expect(pageErrors).toEqual([]);
       }),

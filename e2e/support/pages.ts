@@ -197,10 +197,25 @@ export const walkPages = Effect.fn(function* <R>(input: {
   yield* inBrowser("drop the list", () => page.getByRole("tablist", { name: "Organization", exact: true }).getByRole("tab").click());
   yield* inBrowser("list the organizations", () => button(names.plain).waitFor());
   yield* each({ name: "organizations, list dropped", required: [names.plain, names.managed, names.hosted, "+ New", "Version"] });
-  for (const { name, required } of [
-    { name: names.plain, required: ["Hosting", "None"] },
-    { name: names.managed, required: ["Managed", "This month", "Query and mutation compute"] },
-    { name: names.hosted, required: ["Self-hosted"] },
+  for (const { name, billingWait, billingRequired, settingsRequired } of [
+    {
+      name: names.plain,
+      billingWait: "No Convex server is configured for this organization yet.",
+      billingRequired: ["No Convex server is configured for this organization yet. Managed servers automatically receive per-deployment usage limits."],
+      settingsRequired: ["Convex Hosting", "None"],
+    },
+    {
+      name: names.managed,
+      billingWait: "Query and mutation compute",
+      billingRequired: ["Plan", "Query and mutation compute"],
+      settingsRequired: ["Convex Hosting", "Managed"],
+    },
+    {
+      name: names.hosted,
+      billingWait: "Usage-limit tiers apply only to Jive-managed servers.",
+      billingRequired: ["Usage-limit tiers apply only to Jive-managed servers. Configure limits directly on your self-hosted Convex deployment."],
+      settingsRequired: ["Convex Hosting", "Self-hosted"],
+    },
   ]) {
     yield* goto(`/organizations?name=${name}`);
     yield* inBrowser("show the organization", () => page.getByRole("group", { name: `Organization ${name}`, exact: true }).waitFor());
@@ -210,6 +225,8 @@ export const walkPages = Effect.fn(function* <R>(input: {
       required: [
         "Connectors",
         "Billing",
+        "Teams",
+        "Settings",
         ...(name === names.plain
           ? [
               "Couldn’t load connectors. This organization doesn’t have a server set up for connectors yet. Ask an organization owner to connect a server, or try again later.",
@@ -218,18 +235,29 @@ export const walkPages = Effect.fn(function* <R>(input: {
       ],
     });
     yield* goto(`/organizations?name=${name}&tab=billing`);
-    yield* inBrowser("show the billing", () => page.getByRole("group", { name: "Hosting", exact: true }).waitFor());
     if (name === names.managed) {
       yield* inBrowser("show the measured month", () => page.getByRole("group", { name: "This month", exact: true }).waitFor());
+    } else {
+      yield* inBrowser("show the billing message", () => page.getByText(billingWait, { exact: false }).first().waitFor());
     }
     yield* settle;
-    yield* each({ name: `organization ${name.slice(0, -9)}, billing`, required: ["Connectors", "Billing", ...required] });
+    yield* each({ name: `organization ${name.slice(0, -9)}, billing`, required: ["Connectors", "Billing", ...billingRequired] });
+    yield* goto(`/organizations?name=${name}&tab=settings`);
+    yield* inBrowser("show the settings", () => page.getByRole("group", { name: "Convex Hosting", exact: true }).waitFor());
+    yield* settle;
+    yield* each({ name: `organization ${name.slice(0, -9)}, settings`, required: ["Connectors", "Settings", ...settingsRequired] });
     yield* inBrowser("open the dropdown", () => page.getByRole("tab", { name, exact: true }).click());
     yield* each({ name: `organization ${name.slice(0, -9)}, dropdown open`, required: ["+ New"] });
   }
   yield* goto("/organizations/new");
+  yield* inBrowser("show step 1 of new organization", () => button("Connect GitHub").waitFor());
+  yield* each({ name: "new organization, git host", required: ["Connect GitHub", "Version"] });
+  yield* inBrowser("connect GitHub", () => button("Connect GitHub").click());
+  yield* inBrowser("show writable repositories", () => button("e2e-github-user/starter-one, private").waitFor());
+  yield* each({ name: "new organization, choose repository", required: ["e2e-github-user/starter-one", "Version"] });
+  yield* inBrowser("choose starter-one", () => button("e2e-github-user/starter-one, private").click());
   yield* inBrowser("show the form", () => button("Create").waitFor());
-  yield* each({ name: "new organization, managed", required: ["Name", "Managed", "Self-hosted", "Create", "Version"] });
+  yield* each({ name: "new organization, managed", required: ["Name", "Convex Hosting", "Managed", "Self-hosted", "Create", "Version"] });
   yield* inBrowser("choose Self-hosted", () => page.getByRole("radio", { name: "Self-hosted", exact: true }).click());
-  yield* each({ name: "new organization, self-hosted", required: ["Name", "Server address", "Admin key", "Create", "Version"] });
+  yield* each({ name: "new organization, self-hosted", required: ["Name", "Convex Hosting", "Server address", "Admin key", "Create", "Version"] });
 });

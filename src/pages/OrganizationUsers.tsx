@@ -133,6 +133,7 @@ export function OrganizationUsers({ organization, onLeft }: OrganizationTabProps
                 key={team.name}
                 name={team.name}
                 maybeDetail={Option.none()}
+                maybeNote={Option.none()}
                 maybeBadge={Option.none()}
                 checked={editing.teams.includes(team.name)}
                 onPress={() => setEditing(Option.some({ username, teams: toggleTeamSelection(editing.teams, team.name) }))}
@@ -301,6 +302,7 @@ function AddUser({
                   key={team.name}
                   name={team.name}
                   maybeDetail={Option.none()}
+                  maybeNote={Option.none()}
                   maybeBadge={Option.none()}
                   checked={chosenTeams.includes(team.name)}
                   disabled={adding}

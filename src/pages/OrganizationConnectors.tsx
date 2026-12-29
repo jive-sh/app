@@ -4,8 +4,10 @@ import { useHoldRestart, withoutRestart } from "../appUpdate";
 import { accountStatusLabel } from "../connectorAccountStatus";
 import { connectorKinds } from "../connectorKinds";
 import {
+  defaultCheckedResourceKeys,
   enabledResourceGroups,
   enabledResources,
+  formatNeededFor,
   formatResourcePermissionsLine,
   getDroppedResourcesText,
   getRequestedResources,
@@ -49,17 +51,20 @@ import type { OrganizationTabProps } from "./organizationTabs";
 export type ConnectorSubView =
   { readonly _tag: "Detail" } | { readonly _tag: "NewConnection" } | { readonly _tag: "ModifyConnection"; readonly connectionId: string };
 
-/** The open connector, identified by its mount or package before installation, and which screen within it is shown. */
+/** The open connector, identified by its mount or package before installation, its URL slug, and which screen within it is shown. */
 export interface ConnectorSelection {
   readonly maybeEntryId: Option.Option<string>;
+  readonly maybeSlug: Option.Option<string>;
   readonly subView: ConnectorSubView;
 }
 const DETAIL_VIEW: ConnectorSubView = { _tag: "Detail" };
-const NOTHING_OPEN: ConnectorSelection = { maybeEntryId: Option.none(), subView: DETAIL_VIEW };
+const NOTHING_OPEN: ConnectorSelection = { maybeEntryId: Option.none(), maybeSlug: Option.none(), subView: DETAIL_VIEW };
 
 /** A connector on the Connectors tab: installed on the organization's server, or only published as `jive-connector-<system>`. */
 interface ConnectorEntry {
   readonly id: string;
+  /** Short URL identifier (`?connector=<slug>`): the connector mount when installed, or system name before installation. */
+  readonly slug: string;
   readonly name: string;
   readonly packageName: string;
   readonly maybeConnector: Option.Option<Connector>;
@@ -70,14 +75,25 @@ const packageEntryId = (name: string) => `package:${name}`;
 
 const getError = <T,>(read: LiveRead<T>): Option.Option<Error> => (read._tag === "Failed" ? Option.some(read.error) : Option.none());
 
-/** The entry a selection names, none for one that is gone. */
+/** The entry a selection or `?connector=<slug>` deep link names, none for one that is gone. */
 function getOpenEntry(entries: ReadonlyArray<ConnectorEntry>, selectedId: string): Option.Option<ConnectorEntry> {
   // The package entry disappears when installation adds a mount. Follow it only if the package identifies one entry.
   const installedForPackage = entries.filter(({ packageName }) => packageEntryId(packageName) === selectedId);
-  return Option.orElse(
+  if (selectedId.startsWith("package:")) {
+    return Option.orElse(
+      Arr.findFirst(entries, ({ id }) => id === selectedId),
+      () => (installedForPackage.length === 1 ? Arr.head(installedForPackage) : Option.none()),
+    );
+  }
+  const lowered = selectedId.toLowerCase();
+  const bySystem = entries.filter(({ maybeConnector }) => Option.exists(maybeConnector, ({ system }) => system.toLowerCase() === lowered));
+  return Option.firstSomeOf([
     Arr.findFirst(entries, ({ id }) => id === selectedId),
-    () => (installedForPackage.length === 1 ? Arr.head(installedForPackage) : Option.none()),
-  );
+    Arr.findFirst(entries, ({ slug }) => slug === selectedId),
+    Arr.findFirst(entries, ({ slug }) => slug.toLowerCase() === lowered),
+    bySystem.length === 1 ? Arr.head(bySystem) : Option.none(),
+    installedForPackage.length === 1 ? Arr.head(installedForPackage) : Option.none(),
+  ]);
 }
 
 export function OrganizationConnectors({ organization, maybeConnectorSelection, onConnectorSelectionChange }: OrganizationTabProps) {
@@ -112,7 +128,7 @@ export function OrganizationConnectors({ organization, maybeConnectorSelection, 
           catalog={read.data}
           entry={open}
           subView={subView}
-          onSubView={(next) => onConnectorSelectionChange({ maybeEntryId: Option.some(open.id), subView: next })}
+          onSubView={(next) => onConnectorSelectionChange({ maybeEntryId: Option.some(open.id), maybeSlug: Option.some(open.slug), subView: next })}
           onBack={() => onConnectorSelectionChange(NOTHING_OPEN)}
         />
       ),
@@ -133,6 +149,7 @@ function connectorEntries(input: {
   const mounted = installedConnectors(input.groups);
   const installed = mounted.map((connector) => ({
     id: `mount:${connector.mount}`,
+    slug: connector.mount,
     name: mounted.some((other) => other.mount !== connector.mount && other.name === connector.name) ? `${connector.name} (${connector.mount})` : connector.name,
     packageName: connectorPackagePrefix + connector.system,
     maybeConnector: Option.some(connector),
@@ -143,7 +160,7 @@ function connectorEntries(input: {
     const perKind = input.kinds.some((kind) => system.startsWith(kind + "-"));
     return system === "" || perKind || mounted.some((connector) => connector.system === system)
       ? []
-      : [{ id: packageEntryId(name), name: system, packageName: name, maybeConnector: Option.none() }];
+      : [{ id: packageEntryId(name), slug: system, name: system, packageName: name, maybeConnector: Option.none() }];
   });
   return [...installed, ...published].sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -168,13 +185,14 @@ function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<Co
         const accounts = accountsOf(entry);
         const state = withoutAccount(entry);
         const maybeEntryId = Option.some(entry.id);
+        const maybeSlug = Option.some(entry.slug);
         return (
           <YStack key={entry.id} borderBottomWidth={1} borderColor="line-color">
             <XStack
               role="button"
               tabIndex={0}
               aria-label={accounts.length === 0 ? `Open ${entry.name}, ${state}` : `Open ${entry.name}`}
-              onPress={() => onOpen({ maybeEntryId, subView: DETAIL_VIEW })}
+              onPress={() => onOpen({ maybeEntryId, maybeSlug, subView: DETAIL_VIEW })}
               cursor="pointer"
               px="4"
               minH={52}
@@ -192,7 +210,7 @@ function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<Co
                 role="button"
                 tabIndex={0}
                 aria-label={`Open ${entry.name} ${accountLabel(account)}, ${accountStatusLabel[account.status]}`}
-                onPress={() => onOpen({ maybeEntryId, subView: { _tag: "ModifyConnection", connectionId: account.connectionId } })}
+                onPress={() => onOpen({ maybeEntryId, maybeSlug, subView: { _tag: "ModifyConnection", connectionId: account.connectionId } })}
                 cursor="pointer"
                 pl="8"
                 pr="4"
@@ -412,6 +430,15 @@ function AccountPermissionsSummary({ connector, account }: { readonly connector:
   );
 }
 
+/** Labels of resources, workflows, or repositories using an account (`account.usedBy`, falling back to repository pins on older org servers). */
+function accountUsedBy(connector: Connector, account: ConnectorAccount): ReadonlyArray<string> {
+  if (account.usedBy.length > 0) return account.usedBy;
+  return Option.match(connector.maybeRepositories, {
+    onNone: () => [],
+    onSome: (repositories) => repositories.filter(({ maybeConnectionId }) => Option.contains(maybeConnectionId, account.connectionId)).map(({ name }) => name),
+  });
+}
+
 /** Connector detail screen: compact empty state or full list of connected accounts separated by dividers. */
 function ConnectorDetailView({
   organization,
@@ -446,14 +473,7 @@ function ConnectorDetailView({
     <YStack>
       {connector.connections.map((account) => {
         const hasIncompleteSetup = account.setup.some((step) => !step.verified);
-        const usedBy = Option.match(connector.maybeRepositories, {
-          onNone: () => "",
-          onSome: (repositories) =>
-            repositories
-              .filter(({ maybeConnectionId }) => Option.contains(maybeConnectionId, account.connectionId))
-              .map(({ name }) => name)
-              .join(", "),
-        });
+        const usedBy = accountUsedBy(connector, account).join(", ");
         return (
           <YStack key={account.connectionId} borderBottomWidth={hasIncompleteSetup ? 0 : 1} borderColor="line-color">
             <XStack
@@ -524,8 +544,9 @@ function ConnectorDetailView({
 
 /**
  * Dedicated screen for adding a new connection or modifying an existing account:
- * shows connection type (and any connector-declared inputs), provider-grouped permission checkboxes (all starting
- * unchecked), the `connectors:request` scope/replacement warning, reusable setup steps, and bottom actions.
+ * shows connection type (and any connector-declared inputs), provider-grouped permission checkboxes (on New connection,
+ * permissions with `neededFor.length > 0` start pre-checked; on Modify, checkboxes start unchecked), the
+ * `connectors:request` scope/replacement warning, reusable setup steps, and bottom actions.
  */
 function ConnectorConnectionForm({
   organization,
@@ -542,7 +563,9 @@ function ConnectorConnectionForm({
   readonly onDone: () => void;
   readonly onCancel: () => void;
 }) {
-  const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set());
+  const [checked, setChecked] = useState<ReadonlySet<string>>(() =>
+    Option.isNone(maybeAccount) ? defaultCheckedResourceKeys(connector.resourcePermissions) : new Set(),
+  );
   const [inputValues, setInputValues] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [maybeSigningIn, setSigningIn] = useState(
     Option.none<{ readonly requested: ReadonlyArray<RequestedResource>; readonly inputs: Record<string, string> }>(),
@@ -711,6 +734,7 @@ function ConnectorConnectionForm({
                             key={key}
                             name={resource.label}
                             maybeDetail={resource.permissions.length > 0 ? Option.some(resource.permissions.join(", ")) : Option.none()}
+                            maybeNote={formatNeededFor(resource.neededFor)}
                             maybeBadge={replacing && enabledKeys.has(key) ? Option.some("Enabled") : Option.none()}
                             checked={checked.has(key)}
                             disabled={!canConnect || isSigningIn}
@@ -822,11 +846,7 @@ function AccountBindings({
   const maybeReassign: Option.Option<Reassign> = catalog.canConnect
     ? Option.some((repositoryId: string) => reassignRepositoryAccount({ organization, mount: connector.mount, connectionId, repositoryId }))
     : Option.none();
-  const usedBy = (repositories: ReadonlyArray<RepositoryAccount>) =>
-    repositories
-      .filter(({ maybeConnectionId }) => Option.contains(maybeConnectionId, connectionId))
-      .map(({ name }) => name)
-      .join(", ");
+  const usedBy = accountUsedBy(connector, account);
   const bindings = (
     <>
       {drawSome(
@@ -842,13 +862,15 @@ function AccountBindings({
           </YStack>
         ),
       )}
-      {drawSome(connector.maybeRepositories, (repositories) => (
+      {(usedBy.length > 0 || Option.isSome(connector.maybeRepositories)) && (
         <YStack px="4" py="3" gap="1" borderBottomWidth={1} borderColor="line-color">
           <Dim>Used by</Dim>
-          <Value>{usedBy(repositories) === "" ? "None" : usedBy(repositories)}</Value>
-          <RepositoryUsage key={connectionId} repositories={repositories} connectionId={connectionId} maybeReassign={maybeReassign} />
+          <Value>{usedBy.length === 0 ? "None" : usedBy.join(", ")}</Value>
+          {drawSome(connector.maybeRepositories, (repositories) => (
+            <RepositoryUsage key={connectionId} repositories={repositories} connectionId={connectionId} maybeReassign={maybeReassign} />
+          ))}
         </YStack>
-      ))}
+      )}
     </>
   );
   return npmTrust ? (

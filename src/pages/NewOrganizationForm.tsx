@@ -1,15 +1,32 @@
-import { Option } from "effect";
-import { useState } from "react";
-import { Spinner, YStack } from "../theme/tamagui";
+import { Array as Arr, Option } from "effect";
+import { useMemo, useState } from "react";
 import { useHoldRestart } from "../appUpdate";
-import { formatProblem } from "../problem";
-import { createOrganization, type Organization } from "../session";
-import { ErrorText, PageButton, SmallButton, TextField } from "../theme/components";
-import { drawSome } from "../theme/drawSome";
-import { Field, Segmented } from "../theme/rows";
 import { getShownBilling } from "../billingTexts";
+import { hasData } from "../liveQueries";
+import {
+  filterWritableRepositories,
+  isMissingPendingGitHostFunction,
+  listPendingGitHostRepositories,
+  maybeFirstOption,
+  pendingGitHostSignIn,
+  repositoryInputOf,
+  suggestOrganizationName,
+  unattachedPendingConnections,
+  usePendingGitHostConnections,
+  usePendingGitHostOptions,
+  type GitHostConnectorOption,
+  type PendingRepository,
+} from "../pendingGitHostData";
+import { formatFailure, formatProblem, userError } from "../problem";
+import { createOrganization } from "../session";
+import { Actions, ErrorText, PageButton, SmallButton, Text, TextField } from "../theme/components";
+import { drawSome, RowProblem } from "../theme/drawSome";
+import { Dim, Field, Row, RowAction, RowName, RowTop, Segmented, Tag } from "../theme/rows";
+import { WEIGHT_STRONG } from "../theme/shape";
+import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { BillingField, useMyBilling } from "./BillingDetails";
-import { RequiredResourcesStep } from "./RequiredResourcesStep";
+import { ConnectorSignInWithDriver } from "./ConnectorConnection";
+import { ChoiceField } from "./ConnectorField";
 
 type Hosting = "managed" | "selfHosted";
 
@@ -18,68 +35,477 @@ const HOSTINGS: ReadonlyArray<{ readonly option: Hosting; readonly label: string
   { option: "selfHosted", label: "Self-hosted" },
 ];
 
-type State =
-  | { readonly status: "editing"; readonly maybeProblem: Option.Option<string> }
-  | { readonly status: "creating" }
-  | { readonly status: "requiring"; readonly organization: Pick<Organization, "name" | "convexServer"> };
+type RepoFlowStep =
+  | { readonly status: "gitHost"; readonly signingIn: boolean }
+  | { readonly status: "loadingRepos"; readonly pendingConnectionId: string; readonly maybeAccountName: Option.Option<string> }
+  | {
+      readonly status: "chooseRepo";
+      readonly pendingConnectionId: string;
+      readonly accountName: string;
+      readonly repositories: ReadonlyArray<PendingRepository>;
+    }
+  | {
+      readonly status: "details";
+      readonly pendingConnectionId: string;
+      readonly accountName: string;
+      readonly repositories: ReadonlyArray<PendingRepository>;
+      readonly repository: PendingRepository;
+    };
 
 /**
- * "+ New": creates an organization. The person
- * names it and chooses its Convex server: Managed, a server Jive creates for it, or Self-hosted, their own server's
- * address and admin key. Create calls `organizations:create`; then the person chooses each resource every organization
- * requires (`RequiredResourcesStep`), and once none is left the new organization's page opens. Once billing
- * details are required, Managed shows the account's card or the step that saves one, and Create waits for it
- * (`BillingDetails.tsx`).
+ * "+ New": creates an organization backed by a git repository.
+ * 1. Connects a `git-host` account (reusing an existing unattached pending connection or running the shared connector sign-in flow).
+ * 2. Lists writable repositories (`canPush: true`) so the person selects their target repository.
+ * 3. Configures Organization name (auto-suggested from `<owner>-<repo>`) and `Convex Hosting` (`Managed` / `Self-hosted`), then creates the organization.
+ *
+ * When connected to a pre-`0.74.0` `@jive-sh/server` deployment without `pendingGitHostConnections:*`, falls back cleanly to the direct Name + `Convex Hosting` form.
  */
 export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: string) => Promise<void> }) {
-  const [name, setName] = useState("");
-  const [hosting, setHosting] = useState<Hosting>("managed");
-  const [url, setUrl] = useState("");
-  const [adminKey, setAdminKey] = useState("");
-  const [state, setState] = useState<State>({ status: "editing", maybeProblem: Option.none() });
-  useHoldRestart(state.status === "creating" || [name, url, adminKey].some((text) => text !== ""));
-  const maybeBilling = Option.filter(getShownBilling(useMyBilling()), () => hosting === "managed");
-  const waitsForCard = Option.exists(maybeBilling, ({ managed }) => managed.status !== "allowed");
+  const [attempt, retry] = useState(0);
+  const optionsRead = usePendingGitHostOptions();
+  const useLegacyFallback = optionsRead._tag === "Failed" && isMissingPendingGitHostFunction(optionsRead.error);
+  const connectionsRead = usePendingGitHostConnections(!useLegacyFallback);
 
-  const create = async () => {
-    setState({ status: "creating" });
-    try {
-      const trimmedName = name.trim();
-      const organization = await createOrganization({
-        name: trimmedName,
-        convexServer: hosting === "managed" ? { hosting } : { hosting, url: url.trim(), adminKey: adminKey.trim() },
-      });
-      setAdminKey("");
-      if (organization.convexServer.hosting === "managed") setState({ status: "requiring", organization });
-      else await onCreated(organization.name);
-    } catch (cause) {
-      setState({ status: "editing", maybeProblem: formatProblem(cause, "Couldn’t create this organization.") });
-    }
-  };
+  if (useLegacyFallback) {
+    return <LegacyNewOrganizationForm onCreated={onCreated} />;
+  }
 
-  if (state.status === "requiring") {
-    const { organization } = state;
+  if (optionsRead._tag === "Failed") {
     return (
       <YStack role="group" aria-label="New organization">
-        <RequiredResourcesStep organization={organization} onDone={() => onCreated(organization.name)} />
-        <SmallButton
-          emphasis="secondary"
-          onPress={() => {
-            onCreated(organization.name);
-          }}
-        >
-          Set up later
-        </SmallButton>
+        <Row>
+          <ErrorText mt="0" text="left">
+            {formatFailure(optionsRead.error, "Couldn’t load git host connectors.")}
+          </ErrorText>
+          <Actions>
+            <SmallButton emphasis="secondary" onPress={() => retry((count) => count + 1)}>
+              Retry
+            </SmallButton>
+          </Actions>
+        </Row>
       </YStack>
     );
   }
+
+  if (connectionsRead._tag === "Failed" && !isMissingPendingGitHostFunction(connectionsRead.error)) {
+    return (
+      <YStack role="group" aria-label="New organization">
+        <Row>
+          <ErrorText mt="0" text="left">
+            {formatFailure(connectionsRead.error, "Couldn’t load pending git host connections.")}
+          </ErrorText>
+          <Actions>
+            <SmallButton emphasis="secondary" onPress={() => retry((count) => count + 1)}>
+              Retry
+            </SmallButton>
+          </Actions>
+        </Row>
+      </YStack>
+    );
+  }
+
+  if (!hasData(optionsRead) || !hasData(connectionsRead)) {
+    return (
+      <YStack role="group" aria-label="New organization">
+        <Row items="center" borderBottomWidth={0}>
+          <Spinner color="color" />
+        </Row>
+      </YStack>
+    );
+  }
+
+  return <RepoBackedNewOrganizationForm key={attempt} options={optionsRead.data} pendingConnections={connectionsRead.data} onCreated={onCreated} />;
+}
+
+function RepoBackedNewOrganizationForm({
+  options,
+  pendingConnections,
+  onCreated,
+}: {
+  readonly options: ReadonlyArray<GitHostConnectorOption>;
+  readonly pendingConnections: ReadonlyArray<import("../pendingGitHostData").PendingGitHostConnection>;
+  readonly onCreated: (name: string) => Promise<void>;
+}) {
+  const [step, setStep] = useState<RepoFlowStep>({ status: "gitHost", signingIn: false });
+  const [maybeChosenSystem, setChosenSystem] = useState(Option.none<string>());
+  const [maybeChosenConnectionId, setChosenConnectionId] = useState(Option.none<string>());
+  const [repoFilter, setRepoFilter] = useState("");
+  const [name, setName] = useState("");
+  const [nameEdited, setNameEdited] = useState(false);
+  const [hosting, setHosting] = useState<Hosting>("managed");
+  const [url, setUrl] = useState("");
+  const [adminKey, setAdminKey] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
+
+  useHoldRestart(creating || step.status !== "gitHost" || step.signingIn || [name, url, adminKey].some((text) => text !== ""));
+
+  const maybeBilling = Option.filter(getShownBilling(useMyBilling()), () => hosting === "managed");
+  const waitsForCard = Option.exists(maybeBilling, ({ managed }) => managed.status !== "allowed");
+
+  const maybeOption = Option.orElse(
+    Arr.findFirst(options, ({ system }) => Option.contains(maybeChosenSystem, system)),
+    () => maybeFirstOption(options),
+  );
+  const unattached = Option.match(maybeOption, {
+    onNone: () => [],
+    onSome: (option) => unattachedPendingConnections(pendingConnections, option.system),
+  });
+  const maybeSelectedConnection = Option.orElse(
+    Arr.findFirst(unattached, ({ id }) => Option.contains(maybeChosenConnectionId, id)),
+    () => (unattached.length === 1 ? Arr.head(unattached) : Option.none()),
+  );
+
+  const activeSystem = Option.match(maybeOption, { onNone: () => "github", onSome: ({ system }) => system });
+  const signInDriver = useMemo(() => pendingGitHostSignIn(activeSystem), [activeSystem]);
+
+  const loadRepositories = async (pendingConnectionId: string, maybeAccountName: Option.Option<string>) => {
+    setProblem(Option.none());
+    setStep({ status: "loadingRepos", pendingConnectionId, maybeAccountName });
+    try {
+      const reply = await listPendingGitHostRepositories(pendingConnectionId);
+      if (reply.status === "refused") {
+        setProblem(
+          Option.some(
+            userError(
+              "Couldn’t load repositories.",
+              reply.reason.trim() === "" ? "Jive’s server couldn’t list repositories for that account." : reply.reason,
+              "Retry or connect a different account.",
+            ),
+          ),
+        );
+        return;
+      }
+      setRepoFilter("");
+      setStep({
+        status: "chooseRepo",
+        pendingConnectionId,
+        accountName: reply.account.name,
+        repositories: reply.repositories,
+      });
+    } catch (cause) {
+      setProblem(Option.some(formatFailure(cause, "Couldn’t load repositories.")));
+    }
+  };
+
+  const chooseRepository = (state: Extract<RepoFlowStep, { status: "chooseRepo" }>, repository: PendingRepository) => {
+    setProblem(Option.none());
+    if (!nameEdited) {
+      setName(suggestOrganizationName(repository.owner, repository.name));
+    }
+    setStep({
+      status: "details",
+      pendingConnectionId: state.pendingConnectionId,
+      accountName: state.accountName,
+      repositories: state.repositories,
+      repository,
+    });
+  };
+
+  const submit = async (state: Extract<RepoFlowStep, { status: "details" }>) => {
+    setCreating(true);
+    setProblem(Option.none());
+    try {
+      const trimmedName = name.trim();
+      const created = await createOrganization({
+        name: trimmedName,
+        convexServer: hosting === "managed" ? { hosting } : { hosting, url: url.trim(), adminKey: adminKey.trim() },
+        maybeRepository: Option.some(repositoryInputOf(state.repository)),
+        maybePendingConnectionId: Option.some(state.pendingConnectionId),
+      });
+      setAdminKey("");
+      await onCreated(created.name);
+    } catch (cause) {
+      setProblem(formatProblem(cause, "Couldn’t create this organization."));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  if (step.status === "gitHost") {
+    if (options.length === 0) {
+      return (
+        <YStack role="group" aria-label="New organization">
+          <Row>
+            <Dim>No git host connectors are available to create an organization right now.</Dim>
+          </Row>
+        </YStack>
+      );
+    }
+    if (step.signingIn && Option.isSome(maybeOption)) {
+      const option = maybeOption.value;
+      return (
+        <YStack role="group" aria-label="New organization" px="4" py="3" gap="3">
+          <ConnectorSignInWithDriver
+            driver={signInDriver}
+            name={option.name}
+            declaration={option.connect}
+            requested={option.resourcePermissions.map(({ provider, resourceType }) => ({ provider, resourceType }))}
+            maybeInitialInputs={Option.none()}
+            fields={<></>}
+            cancelLabel="Back"
+            startAtOnce={option.connect.inputs.length === 0}
+            onProgress={() => {}}
+            onCancel={() => {
+              setProblem(Option.none());
+              setStep({ status: "gitHost", signingIn: false });
+            }}
+            onConnected={(connectionId) => {
+              loadRepositories(connectionId, Option.none());
+            }}
+          />
+          <RowProblem maybeProblem={maybeProblem} />
+        </YStack>
+      );
+    }
+
+    return (
+      <YStack role="group" aria-label="New organization" px="4" py="3" gap="3">
+        <YStack gap="1">
+          <RowName>1. Connect a repository host</RowName>
+          <Dim fontSize={14}>Choose a git host account to pick the repository for this organization’s starter package.</Dim>
+        </YStack>
+        {options.length > 1 && (
+          <ChoiceField
+            name="Git host"
+            value={Option.match(maybeOption, { onNone: () => "Choose a git host", onSome: ({ name: label }) => label })}
+            maybeSelected={Option.map(maybeOption, ({ system }) => system)}
+            options={options.map(({ system, name: label }) => ({ key: system, label }))}
+            onChoose={(system) => {
+              setChosenSystem(Option.some(system));
+              setChosenConnectionId(Option.none());
+              setProblem(Option.none());
+            }}
+          />
+        )}
+        {unattached.length > 1 && (
+          <ChoiceField
+            name="Connected account"
+            value={Option.match(maybeSelectedConnection, { onNone: () => "Choose an account", onSome: ({ account }) => account.name })}
+            maybeSelected={Option.map(maybeSelectedConnection, ({ id }) => id)}
+            options={unattached.map(({ id, account }) => ({ key: id, label: account.name }))}
+            onChoose={(id) => {
+              setChosenConnectionId(Option.some(id));
+              setProblem(Option.none());
+            }}
+          />
+        )}
+        {unattached.length === 1 && Option.isSome(maybeSelectedConnection) && (
+          <YStack gap="0-5">
+            <Dim fontSize={13}>Connected account</Dim>
+            <Text fontSize={15} fontWeight={WEIGHT_STRONG}>
+              {maybeSelectedConnection.value.account.name}
+            </Text>
+          </YStack>
+        )}
+        <YStack gap="2">
+          {Option.isSome(maybeSelectedConnection) ? (
+            <>
+              <PageButton
+                emphasis="primary"
+                onPress={() => {
+                  const chosen = maybeSelectedConnection.value;
+                  loadRepositories(chosen.id, Option.some(chosen.account.name));
+                }}
+              >
+                {`Continue with ${maybeSelectedConnection.value.account.name}`}
+              </PageButton>
+              {Option.isSome(maybeOption) && (
+                <PageButton
+                  emphasis="secondary"
+                  onPress={() => {
+                    setProblem(Option.none());
+                    setStep({ status: "gitHost", signingIn: true });
+                  }}
+                >
+                  {`Connect a different ${maybeOption.value.name} account`}
+                </PageButton>
+              )}
+            </>
+          ) : (
+            <PageButton
+              emphasis="primary"
+              disabled={Option.isNone(maybeOption)}
+              onPress={() => {
+                setProblem(Option.none());
+                setStep({ status: "gitHost", signingIn: true });
+              }}
+            >
+              {Option.match(maybeOption, { onNone: () => "Connect", onSome: ({ name: label }) => `Connect ${label}` })}
+            </PageButton>
+          )}
+        </YStack>
+        <RowProblem maybeProblem={maybeProblem} />
+      </YStack>
+    );
+  }
+
+  if (step.status === "loadingRepos") {
+    return (
+      <YStack role="group" aria-label="New organization" px="4" py="3" gap="3">
+        <RowName>2. Select a repository</RowName>
+        {Option.isNone(maybeProblem) ? (
+          <XStack items="center" gap="2">
+            <Spinner color="color" />
+            <Dim fontSize={14}>
+              {Option.match(step.maybeAccountName, {
+                onNone: () => "Loading writable repositories…",
+                onSome: (accountName) => `Loading writable repositories for ${accountName}…`,
+              })}
+            </Dim>
+          </XStack>
+        ) : (
+          <>
+            <RowProblem maybeProblem={maybeProblem} />
+            <Actions>
+              <SmallButton
+                emphasis="primary"
+                onPress={() => {
+                  loadRepositories(step.pendingConnectionId, step.maybeAccountName);
+                }}
+              >
+                Retry
+              </SmallButton>
+              <SmallButton
+                emphasis="secondary"
+                onPress={() => {
+                  setProblem(Option.none());
+                  setStep({ status: "gitHost", signingIn: false });
+                }}
+              >
+                Back
+              </SmallButton>
+            </Actions>
+          </>
+        )}
+      </YStack>
+    );
+  }
+
+  if (step.status === "chooseRepo") {
+    const allWritable = step.repositories.filter((repo) => repo.canPush);
+    const matching = filterWritableRepositories(step.repositories, repoFilter);
+    return (
+      <YStack role="group" aria-label="New organization">
+        <Row>
+          <RowName>2. Select a repository</RowName>
+          <Dim fontSize={14}>{`Connected as ${step.accountName}. Choose an empty or starter repository you can push to.`}</Dim>
+          <RowAction
+            onPress={() => {
+              setProblem(Option.none());
+              setStep({ status: "gitHost", signingIn: false });
+            }}
+          >
+            Change account
+          </RowAction>
+        </Row>
+        {allWritable.length === 0 ? (
+          <Row gap="3">
+            <Dim fontSize={14}>No writable repositories were found for this account. Create an empty repository on GitHub, then refresh.</Dim>
+            <Actions>
+              <SmallButton
+                emphasis="primary"
+                onPress={() => {
+                  loadRepositories(step.pendingConnectionId, Option.some(step.accountName));
+                }}
+              >
+                Refresh
+              </SmallButton>
+              <SmallButton
+                emphasis="secondary"
+                onPress={() => {
+                  setProblem(Option.none());
+                  setStep({ status: "gitHost", signingIn: false });
+                }}
+              >
+                Back
+              </SmallButton>
+            </Actions>
+          </Row>
+        ) : (
+          <>
+            <Field name="Filter repositories">
+              <TextField
+                aria-label="Filter repositories"
+                placeholder="owner/repository"
+                value={repoFilter}
+                onChangeText={setRepoFilter}
+                autoCapitalize="none"
+              />
+            </Field>
+            <YStack role="list" aria-label="Repositories" mt="3" borderTopWidth={1} borderColor="line-color">
+              {matching.length === 0 ? (
+                <Row>
+                  <Dim fontSize={14}>No writable repositories match that filter.</Dim>
+                </Row>
+              ) : (
+                matching.map((repo) => (
+                  <XStack
+                    key={repo.immutableId}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${repo.fullName}, ${repo.visibility}`}
+                    onPress={() => chooseRepository(step, repo)}
+                    cursor="pointer"
+                    borderBottomWidth={1}
+                    borderColor="line-color"
+                    px="4"
+                    py="3"
+                    items="center"
+                    justify="space-between"
+                    gap="2"
+                  >
+                    <Text fontSize={15} flex={1} minW={0} numberOfLines={1}>
+                      {repo.fullName}
+                    </Text>
+                    <Tag>{repo.visibility === "public" ? "Public" : "Private"}</Tag>
+                  </XStack>
+                ))
+              )}
+            </YStack>
+          </>
+        )}
+        <RowProblem maybeProblem={maybeProblem} />
+      </YStack>
+    );
+  }
+
   return (
     <YStack role="group" aria-label="New organization">
+      <Row>
+        <RowTop justify="space-between">
+          <RowName>3. Organization details</RowName>
+          <Tag>{step.repository.visibility === "public" ? "Public" : "Private"}</Tag>
+        </RowTop>
+        <Text fontSize={15}>{step.repository.fullName}</Text>
+        <RowAction
+          onPress={() => {
+            setProblem(Option.none());
+            setStep({
+              status: "chooseRepo",
+              pendingConnectionId: step.pendingConnectionId,
+              accountName: step.accountName,
+              repositories: step.repositories,
+            });
+          }}
+        >
+          Change repository
+        </RowAction>
+      </Row>
       <Field name="Name">
-        <TextField aria-label="Name" value={name} onChangeText={setName} autoCapitalize="none" maxLength={80} />
+        <TextField
+          aria-label="Name"
+          value={name}
+          onChangeText={(value: string) => {
+            setNameEdited(true);
+            setName(value);
+          }}
+          autoCapitalize="none"
+          maxLength={64}
+        />
       </Field>
-      <Field name="Hosting">
-        <Segmented name="Hosting" options={HOSTINGS} chosen={hosting} onChoose={setHosting} />
+      <Field name="Convex Hosting">
+        <Segmented name="Convex Hosting" options={HOSTINGS} chosen={hosting} onChoose={setHosting} />
       </Field>
       {hosting === "selfHosted" && (
         <>
@@ -95,7 +521,82 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
         <BillingField billing={billing} />
       ))}
       <YStack mx="4" my="4" items="stretch">
-        {state.status === "creating" ? (
+        {creating ? (
+          <Spinner color="color" />
+        ) : (
+          <PageButton
+            emphasis={waitsForCard ? "secondary" : "primary"}
+            disabled={waitsForCard}
+            onPress={() => {
+              submit(step);
+            }}
+          >
+            Create
+          </PageButton>
+        )}
+        {drawSome(maybeProblem, (problem) => (
+          <ErrorText text="left">{problem}</ErrorText>
+        ))}
+      </YStack>
+    </YStack>
+  );
+}
+
+/** Fallback form when connected to an older `@jive-sh/server` deployment before `pendingGitHostConnections:*` (`0.74.0`). */
+function LegacyNewOrganizationForm({ onCreated }: { readonly onCreated: (name: string) => Promise<void> }) {
+  const [name, setName] = useState("");
+  const [hosting, setHosting] = useState<Hosting>("managed");
+  const [url, setUrl] = useState("");
+  const [adminKey, setAdminKey] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
+  useHoldRestart(creating || [name, url, adminKey].some((text) => text !== ""));
+  const maybeBilling = Option.filter(getShownBilling(useMyBilling()), () => hosting === "managed");
+  const waitsForCard = Option.exists(maybeBilling, ({ managed }) => managed.status !== "allowed");
+
+  const create = async () => {
+    setCreating(true);
+    setProblem(Option.none());
+    try {
+      const trimmedName = name.trim();
+      const organization = await createOrganization({
+        name: trimmedName,
+        convexServer: hosting === "managed" ? { hosting } : { hosting, url: url.trim(), adminKey: adminKey.trim() },
+        maybeRepository: Option.none(),
+        maybePendingConnectionId: Option.none(),
+      });
+      setAdminKey("");
+      await onCreated(organization.name);
+    } catch (cause) {
+      setProblem(formatProblem(cause, "Couldn’t create this organization."));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return (
+    <YStack role="group" aria-label="New organization">
+      <Field name="Name">
+        <TextField aria-label="Name" value={name} onChangeText={setName} autoCapitalize="none" maxLength={80} />
+      </Field>
+      <Field name="Convex Hosting">
+        <Segmented name="Convex Hosting" options={HOSTINGS} chosen={hosting} onChoose={setHosting} />
+      </Field>
+      {hosting === "selfHosted" && (
+        <>
+          <Field name="Server address">
+            <TextField aria-label="Server address" placeholder="https://" value={url} onChangeText={setUrl} autoCapitalize="none" />
+          </Field>
+          <Field name="Admin key">
+            <TextField aria-label="Admin key" value={adminKey} onChangeText={setAdminKey} type="password" secureTextEntry autoCapitalize="none" />
+          </Field>
+        </>
+      )}
+      {drawSome(maybeBilling, (billing) => (
+        <BillingField billing={billing} />
+      ))}
+      <YStack mx="4" my="4" items="stretch">
+        {creating ? (
           <Spinner color="color" />
         ) : (
           <PageButton
@@ -108,7 +609,9 @@ export function NewOrganizationForm({ onCreated }: { readonly onCreated: (name: 
             Create
           </PageButton>
         )}
-        {state.status === "editing" && drawSome(state.maybeProblem, (problem) => <ErrorText text="left">{problem}</ErrorText>)}
+        {drawSome(maybeProblem, (problem) => (
+          <ErrorText text="left">{problem}</ErrorText>
+        ))}
       </YStack>
     </YStack>
   );

@@ -49,12 +49,17 @@ function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & Curren
     community: { page: "communityWorkflows" },
   });
   const [connectorSelections, setConnectorSelections] = useState<ReadonlyMap<string, ConnectorSelection>>(() => new Map());
+  const connectorSlugs = useRef(new Map<string, string>());
   const workflowSelections = useRef(new Map<string, string>());
 
   useEffect(() => {
     if (isAccountPlace(place)) lastPlace.current.account = place;
     else if (isCommunityPlace(place)) lastPlace.current.community = place;
     else lastPlace.current.organizations = place;
+    if (place.page === "organization" && place.tab === "connectors") {
+      if (Option.isNone(place.maybeConnector)) connectorSlugs.current.delete(place.name);
+      else connectorSlugs.current.set(place.name, place.maybeConnector.value);
+    }
     if (place.page === "organization" && place.tab === "workflows") {
       if (Option.isNone(place.maybeWorkflow)) workflowSelections.current.delete(place.name);
       else workflowSelections.current.set(place.name, place.maybeWorkflow.value.workflow);
@@ -62,8 +67,9 @@ function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & Curren
   }, [place]);
 
   const openOrganization = (name: string, tab: OrganizationTab) => {
+    const maybeConnector = tab === "connectors" ? Option.fromUndefinedOr(connectorSlugs.current.get(name)) : Option.none();
     const maybeWorkflow = tab === "workflows" ? Option.fromUndefinedOr(workflowSelections.current.get(name)) : Option.none();
-    go({ page: "organization", name, tab, maybeWorkflow: Option.map(maybeWorkflow, currentWorkflow) });
+    go({ page: "organization", name, tab, maybeConnector, maybeWorkflow: Option.map(maybeWorkflow, currentWorkflow) });
   };
   const rememberConnector = (name: string, selection: ConnectorSelection) => setConnectorSelections((previous) => new Map(previous).set(name, selection));
   const sections = (

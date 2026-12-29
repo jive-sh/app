@@ -13,6 +13,7 @@ export type ConnectorResourcePermission = RequestedResource & {
   readonly label: string;
   readonly description: string;
   readonly permissions: ReadonlyArray<string>;
+  readonly neededFor: ReadonlyArray<string>;
 };
 
 export type ProviderResourceGroup = {
@@ -108,11 +109,13 @@ export function getDroppedResourcesText({ enabled, requested }: ReplacedResource
   });
 }
 
-/**
- * Whether an organization's page asks its viewer to choose a resource every organization requires
- * (`organizations:requiredResources`): only an owner may choose, and only while one is still unchosen.
- */
-export const asksForRequiredResource = (input: {
-  readonly role: "owner" | "member";
-  readonly resources: ReadonlyArray<{ readonly chosen: boolean }>;
-}): boolean => input.role === "owner" && input.resources.some(({ chosen }) => !chosen);
+/** Resource keys that should start pre-checked on a new connection (those with at least one `Needed for` label). */
+export function defaultCheckedResourceKeys(resourcePermissions: ReadonlyArray<ConnectorResourcePermission>): ReadonlySet<string> {
+  return new Set(resourcePermissions.filter((resource) => resource.neededFor.length > 0).map(resourceKey));
+}
+
+/** Human-readable `Needed for: <labels>` sub-line for a resource permission, or none when nothing requires it. */
+export function formatNeededFor(neededFor: ReadonlyArray<string>): Option.Option<string> {
+  const labels = neededFor.map((label) => label.trim()).filter((label) => label !== "");
+  return labels.length === 0 ? Option.none() : Option.some(`Needed for: ${labels.join(", ")}`);
+}

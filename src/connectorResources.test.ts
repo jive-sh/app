@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { Option } from "effect";
 import {
-  asksForRequiredResource,
+  defaultCheckedResourceKeys,
   enabledResourceGroups,
   enabledResources,
+  formatNeededFor,
   formatResourcePermissionsLine,
   getDroppedResourcesText,
   getRequestedResources,
@@ -12,17 +13,24 @@ import {
   type ConnectorResourcePermission,
 } from "./connectorResources";
 
-const resourcePermission = (provider: string, resourceType: string, label: string, permissions: ReadonlyArray<string> = []): ConnectorResourcePermission => ({
+const resourcePermission = (
+  provider: string,
+  resourceType: string,
+  label: string,
+  permissions: ReadonlyArray<string> = [],
+  neededFor: ReadonlyArray<string> = [],
+): ConnectorResourcePermission => ({
   provider,
   resourceType,
   label,
   description: "",
   permissions,
+  neededFor,
 });
 
-const repositories = resourcePermission("git-host", "repository", "Repositories", ["read", "write"]);
+const repositories = resourcePermission("git-host", "repository", "Repositories", ["read", "write"], ["Organization repo", "Workflow CI"]);
 const organizations = resourcePermission("git-host", "organization", "Organizations", ["read"]);
-const pages = resourcePermission("static-site-host", "site", "Pages sites", ["deploy"]);
+const pages = resourcePermission("static-site-host", "site", "Pages sites", ["deploy"], ["Docs site"]);
 const resourcePermissions = [repositories, organizations, pages];
 const keys = (...chosen: ReadonlyArray<ConnectorResourcePermission>) => new Set(chosen.map(resourceKey));
 
@@ -98,14 +106,10 @@ test.each([
   expect(getDroppedResourcesText({ enabled, requested: checked })).toEqual(maybeText);
 });
 
-test.each([
-  { name: "an owner, with the infrastructure repository unchosen", role: "owner" as const, chosen: false, asks: true },
-  { name: "an owner, with it chosen", role: "owner" as const, chosen: true, asks: false },
-  { name: "a member, with it unchosen", role: "member" as const, chosen: false, asks: false },
-])("the organization's page asks $name: $asks", ({ role, chosen, asks }) => {
-  expect(asksForRequiredResource({ role, resources: [{ chosen }] })).toBe(asks);
-});
-
-test("an organization with no required resources asks nothing", () => {
-  expect(asksForRequiredResource({ role: "owner", resources: [] })).toBe(false);
+test("pre-check only permissions with non-empty neededFor and format Needed for labels", () => {
+  expect([...defaultCheckedResourceKeys(resourcePermissions)]).toEqual(["git-host/repository", "static-site-host/site"]);
+  expect([...defaultCheckedResourceKeys([organizations])]).toEqual([]);
+  expect(formatNeededFor(["Organization repo", "Workflow CI"])).toEqual(Option.some("Needed for: Organization repo, Workflow CI"));
+  expect(formatNeededFor(["  ", ""])).toEqual(Option.none());
+  expect(formatNeededFor([])).toEqual(Option.none());
 });

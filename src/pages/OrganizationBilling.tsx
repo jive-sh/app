@@ -36,8 +36,6 @@ import {
   tierUsageMetricTexts,
 } from "./organizationTexts";
 
-const HOSTINGS = { none: "None", selfHosted: "Self-hosted", managed: "Managed" } as const;
-
 const PRICING_PAGE_OPEN_PROBLEM = userError(
   "Couldn’t open the pricing page.",
   "Your device couldn’t open the link in a browser.",
@@ -45,8 +43,9 @@ const PRICING_PAGE_OPEN_PROBLEM = userError(
 );
 
 /**
- * Billing: hosting, payer and card, active usage-limit tier synced directly to Convex, current billing-period usage
+ * Billing: payer and card, active usage-limit tier synced directly to Convex, current billing-period usage
  * against active tier limits, and a comparison of all server-configured tiers (`Free`, `Pro`, `Scale`).
+ * Convex hosting and server details live in `Settings`.
  */
 export function OrganizationBilling({ organization }: OrganizationTabProps) {
   const [retryCount, setRetryCount] = useState(0);
@@ -108,9 +107,6 @@ function OrganizationBillingView({
   const billing = summaryRead.data;
   return (
     <>
-      <Fact name="Hosting">
-        <Value fontSize={15}>{HOSTINGS[billing.hosting]}</Value>
-      </Fact>
       {billing.hosting === "none" && (
         <Row>
           <Dim>No Convex server is configured for this organization yet. Managed servers automatically receive per-deployment usage limits.</Dim>
@@ -414,16 +410,26 @@ function LegacyOrganizationBilling({
   });
   return (
     <>
-      <Fact name="Hosting">
-        <Value fontSize={15}>{HOSTINGS[hosting]}</Value>
-      </Fact>
+      {hosting === "none" && (
+        <Row>
+          <Dim>No Convex server is configured for this organization yet. Managed servers automatically receive per-deployment usage limits.</Dim>
+        </Row>
+      )}
+      {hosting === "selfHosted" && (
+        <Row>
+          <Dim>Usage-limit tiers apply only to Jive-managed servers. Configure limits directly on your self-hosted Convex deployment.</Dim>
+        </Row>
+      )}
       {hosting === "managed" && drawSome(maybeToken, (sessionToken) => <Payer sessionToken={sessionToken} name={name} />)}
       {Option.match(maybeBilling, {
-        onNone: () => (
-          <Row items="center" borderBottomWidth={0}>
-            <Spinner color="color" />
-          </Row>
-        ),
+        onNone: () =>
+          hosting === "managed" ? (
+            <Row items="center" borderBottomWidth={0}>
+              <Spinner color="color" />
+            </Row>
+          ) : (
+            <></>
+          ),
         onSome: (billing) => {
           if (billing.hosting !== "managed") return <></>;
           if (billing.usage.status === "measured") return <LegacyMonth usage={billing.usage} />;

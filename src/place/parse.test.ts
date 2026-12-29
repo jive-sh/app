@@ -2,8 +2,27 @@ import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
 import { currentWorkflow, pathOfPlace, placeOfUrl, type OrganizationTab, type Place, type WorkflowFocus } from "./parse";
 
-const inTab = (name: string, tab: OrganizationTab): Place => ({ page: "organization", name, tab, maybeWorkflow: Option.none() });
-const atWorkflow = (focus: WorkflowFocus): Place => ({ page: "organization", name: "jive-sh", tab: "workflows", maybeWorkflow: Option.some(focus) });
+const inTab = (name: string, tab: OrganizationTab): Place => ({
+  page: "organization",
+  name,
+  tab,
+  maybeConnector: Option.none(),
+  maybeWorkflow: Option.none(),
+});
+const atConnector = (name: string, connector: string): Place => ({
+  page: "organization",
+  name,
+  tab: "connectors",
+  maybeConnector: Option.some(connector),
+  maybeWorkflow: Option.none(),
+});
+const atWorkflow = (focus: WorkflowFocus): Place => ({
+  page: "organization",
+  name: "jive-sh",
+  tab: "workflows",
+  maybeConnector: Option.none(),
+  maybeWorkflow: Option.some(focus),
+});
 const element = (key: string) => ({ maybeElement: Option.some(key) });
 
 describe("the place an address names", () => {
@@ -15,7 +34,10 @@ describe("the place an address names", () => {
     { name: "Organizations", place: { page: "organizations" }, path: "/organizations" },
     { name: "Community Workflows", place: { page: "communityWorkflows" }, path: "/community" },
     { name: "one organization", place: inTab("open-empires", "connectors"), path: "/organizations?name=open-empires" },
+    { name: "one connector", place: atConnector("jive-sh", "convex"), path: "/organizations?name=jive-sh&connector=convex" },
     { name: "its billing", place: inTab("open-empires", "billing"), path: "/organizations?name=open-empires&tab=billing" },
+    { name: "its teams", place: inTab("open-empires", "teams"), path: "/organizations?name=open-empires&tab=teams" },
+    { name: "its settings", place: inTab("open-empires", "settings"), path: "/organizations?name=open-empires&tab=settings" },
     { name: "an organization named new", place: inTab("new", "connectors"), path: "/organizations?name=new" },
     { name: "a name with spaces and symbols", place: inTab("a b&c=d/é", "billing"), path: "/organizations?name=a%20b%26c%3Dd%2F%C3%A9&tab=billing" },
     {
@@ -67,8 +89,12 @@ describe("the place an address names", () => {
     { href: "https://jive.sh/organizations?name=", place: { page: "organizations" } },
     { href: "https://jive.sh/organizations?other=1&name=jive-sh#top", place: inTab("jive-sh", "connectors") },
     { href: "https://jive.sh/organizations?tab=billing&name=jive-sh", place: inTab("jive-sh", "billing") },
+    { href: "https://jive.sh/organizations?name=jive-sh&tab=users", place: inTab("jive-sh", "teams") },
     { href: "https://jive.sh/organizations?name=jive-sh&tab=resources", place: inTab("jive-sh", "connectors") },
     { href: "https://jive.sh/organizations?name=jive-sh&tab=else", place: inTab("jive-sh", "connectors") },
+    { href: "https://jive.sh/organizations?name=jive-sh&tab=connectors&connector=convex", place: atConnector("jive-sh", "convex") },
+    { href: "https://jive.sh/organizations?name=jive-sh&connector=", place: inTab("jive-sh", "connectors") },
+    { href: "https://jive.sh/organizations?name=jive-sh&tab=billing&connector=convex", place: inTab("jive-sh", "billing") },
     { href: "https://jive.sh/organizations?name=jive-sh&tab=billing&workflow=w", place: inTab("jive-sh", "billing") },
     { href: "https://jive.sh/organizations?name=jive-sh&tab=workflows&workflow=&version=pull%2F12", place: inTab("jive-sh", "workflows") },
     { href: "https://jive.sh/organizations?name=jive-sh&tab=workflows&workflow=w&comment=c", place: atWorkflow(currentWorkflow("w")) },

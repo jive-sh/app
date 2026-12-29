@@ -1,6 +1,6 @@
 import { api } from "@jive-sh/server-client";
 import { unwrapConvexErrorData } from "./convex/errors";
-import { getFunctionName, type FunctionReturnType } from "./convex/functions";
+import { getFunctionName, makeFunctionReference, type FunctionReturnType } from "./convex/functions";
 import { Data, Effect, Option, pipe, Result, Schema } from "effect";
 import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
@@ -341,7 +341,50 @@ export async function addPasskey(): Promise<void> {
   await server.action(api.auth.addPasskey, { sessionToken, challenge: options.challenge, response: passkey.response });
 }
 
-export type Organization = FunctionReturnType<typeof api.organizations.list>[number];
+const OrganizationRepositorySchema = Schema.Struct({ owner: Schema.String, name: Schema.String });
+export type OrganizationRepository = typeof OrganizationRepositorySchema.Type;
+
+const PublicConvexServerSchema = Schema.Struct({
+  hosting: Schema.Literals(["managed", "selfHosted"]),
+  url: Schema.String,
+});
+export type PublicConvexServer = typeof PublicConvexServerSchema.Type;
+
+const ListedOrganizationSchema = pipe(
+  Schema.Struct({
+    name: Schema.String,
+    codeRepositories: Schema.Array(OrganizationRepositorySchema),
+    convexServer: Schema.optionalKey(PublicConvexServerSchema),
+    maybeAwaitingFirstDeploy: Schema.OptionFromOptionalKey(Schema.Boolean),
+    maybeDeployingRepository: Schema.OptionFromOptionalKey(OrganizationRepositorySchema),
+  }),
+  Schema.encodeKeys({
+    maybeAwaitingFirstDeploy: "awaitingFirstDeploy",
+    maybeDeployingRepository: "deployingRepository",
+  }),
+);
+const ListedOrganizationsSchema = Schema.Array(ListedOrganizationSchema);
+
+export type ListedOrganization = typeof ListedOrganizationSchema.Encoded;
+
+export type Organization = Omit<ListedOrganization, "awaitingFirstDeploy" | "deployingRepository"> & {
+  readonly awaitingFirstDeploy: boolean;
+  readonly maybeDeployingRepository: Option.Option<OrganizationRepository>;
+};
+
+/** Organizations the signed-in account belongs to (`organizations:list`), including `0.74.0+` pre-deploy fields. */
+export const organizationsListQuery = api.organizations.list;
+
+const decodeListedOrganizations = Schema.decodeUnknownResult(ListedOrganizationsSchema);
+
+export const decodeOrganizations = (answer: ReadonlyArray<ListedOrganization>): Result.Result<ReadonlyArray<Organization>, Error> =>
+  Result.map(decodeListedOrganizations(answer), (listed) =>
+    listed.map(({ maybeAwaitingFirstDeploy, maybeDeployingRepository, ...rest }) => ({
+      ...rest,
+      awaitingFirstDeploy: Option.getOrElse(maybeAwaitingFirstDeploy, () => false),
+      maybeDeployingRepository,
+    })),
+  );
 
 /**
  * What creating an organization asks for its Convex server: `managed`, a server Jive creates in its own Convex team, or
@@ -349,9 +392,63 @@ export type Organization = FunctionReturnType<typeof api.organizations.list>[num
  */
 export type ConvexServerChoice = { readonly hosting: "managed" } | { readonly hosting: "selfHosted"; readonly url: string; readonly adminKey: string };
 
+/** Repository identity required by `@jive-sh/server@0.74.0` when creating an organization. */
+export interface DeployingRepositoryInput {
+  readonly owner: string;
+  readonly name: string;
+  readonly immutableId: string;
+  readonly ownerImmutableId: string;
+}
+
+export type CreatedOrganization = Schema.Struct<{
+  readonly name: typeof Schema.String;
+  readonly convexServer: typeof PublicConvexServerSchema;
+  readonly repository: Schema.optionalKey<typeof OrganizationRepositorySchema>;
+  readonly awaitingFirstDeploy: Schema.optionalKey<typeof Schema.Boolean>;
+  readonly starterCommitSha: Schema.optionalKey<typeof Schema.String>;
+}>["Encoded"];
+
+type CreateOrganizationArgs = Schema.Struct<{
+  readonly sessionToken: typeof Schema.String;
+  readonly name: typeof Schema.String;
+  readonly convexServer: Schema.Union<
+    readonly [
+      Schema.Struct<{ readonly hosting: Schema.Literal<"managed"> }>,
+      Schema.Struct<{ readonly hosting: Schema.Literal<"selfHosted">; readonly url: typeof Schema.String; readonly adminKey: typeof Schema.String }>,
+    ]
+  >;
+  readonly repository: Schema.optionalKey<
+    Schema.Struct<{
+      readonly owner: typeof Schema.String;
+      readonly name: typeof Schema.String;
+      readonly immutableId: typeof Schema.String;
+      readonly ownerImmutableId: typeof Schema.String;
+    }>
+  >;
+  readonly pendingConnectionId: Schema.optionalKey<typeof Schema.String>;
+}>["Encoded"];
+
+const createOrganizationAction = makeFunctionReference<"action", CreateOrganizationArgs, CreatedOrganization>("organizations:create");
+
 /** Creates an organization and its Convex server (`organizations:create`). */
-export async function createOrganization(input: { readonly name: string; readonly convexServer: ConvexServerChoice }) {
-  return await server.action(api.organizations.create, { sessionToken: await signedInToken(), name: input.name, convexServer: input.convexServer });
+export async function createOrganization(input: {
+  readonly name: string;
+  readonly convexServer: ConvexServerChoice;
+  readonly maybeRepository: Option.Option<DeployingRepositoryInput>;
+  readonly maybePendingConnectionId: Option.Option<string>;
+}): Promise<CreatedOrganization> {
+  return await server.action(createOrganizationAction, {
+    sessionToken: await signedInToken(),
+    name: input.name,
+    convexServer: input.convexServer,
+    ...Option.match(input.maybeRepository, { onNone: () => ({}), onSome: (repository) => ({ repository }) }),
+    ...Option.match(input.maybePendingConnectionId, { onNone: () => ({}), onSome: (pendingConnectionId) => ({ pendingConnectionId }) }),
+  });
+}
+
+/** Removes a self-hosted organization owned by the signed-in account (`organizations:remove`). */
+export async function removeOrganization(name: string): Promise<void> {
+  await server.mutation(api.organizations.remove, { sessionToken: await signedInToken(), name });
 }
 
 /** What each managed organization the account owns used this calendar month (UTC), as its deployment reports it (`organizations:usage`). */

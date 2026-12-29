@@ -133,7 +133,56 @@ test.each(widths)(
                   "keychain:list": {
                     passkeys: [passkey, { ...passkey, passkeyId: "second", name: "A second passkey", usedByThisDevice: false }],
                   },
-                  "organizations:list": [{ name: organization, codeRepositories: [repository], convexServer: { hosting: "managed", url: convexUrl } }],
+                  "organizations:list": [
+                    {
+                      name: organization,
+                      codeRepositories: [repository],
+                      deployingRepository: repository,
+                      convexServer: { hosting: "managed", url: convexUrl },
+                      awaitingFirstDeploy: false,
+                    },
+                  ],
+                  "keys:sshPublicKey": {
+                    publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILpL02tMiElRZxoVJGXM0cuw/iZybuLHh2fTo6k5a8Gf jive.sh",
+                  },
+                  "pendingGitHostConnections:options": [
+                    {
+                      system: "github",
+                      name: "GitHub",
+                      packageName: "jive-connector-github",
+                      mount: "github",
+                      connect: { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] },
+                      resourcePermissions: [{ provider: "git-host", resourceType: "repository", label: "Repositories", description: "Git repositories" }],
+                    },
+                  ],
+                  "pendingGitHostConnections:list": [
+                    {
+                      id: "pending-layout",
+                      system: "github",
+                      mount: "github",
+                      packageName: "jive-connector-github",
+                      account: { id: "1", name: "test-account" },
+                      expiresAt: now + 600_000,
+                    },
+                  ],
+                  "pendingGitHostConnections:listRepositories": {
+                    status: "ok",
+                    account: { id: "1", name: "test-account" },
+                    repositories: [
+                      {
+                        owner: "jive-sh",
+                        name: "sample-repository",
+                        fullName: "jive-sh/sample-repository",
+                        immutableId: "101",
+                        ownerImmutableId: "202",
+                        ownerType: "organization",
+                        visibility: "private",
+                        defaultBranch: "main",
+                        url: "https://github.com/jive-sh/sample-repository",
+                        canPush: true,
+                      },
+                    ],
+                  },
                   "organizations:accessToken": { token: "fixture-org-access", expiresAt: now + 120_000 },
                   "connectors:groups": fixtureGitHubGroup({
                     maybeConnected: Option.some({ account: "test-account", repositories: ["jive-sh/sample-repository"] }),
@@ -258,8 +307,9 @@ test.each(widths)(
               { path: orgPath, shown: "+ Add connection", label: "connectors" },
               { path: orgPath + "&tab=workflows", shown: "An installed workflow", label: "workflows" },
               { path: orgPath + "&tab=billing", shown: "Query and mutation compute", label: "billing" },
-              { path: orgPath + "&tab=users", shown: "Add", label: "users" },
-              { path: "/organizations/new", shown: "Create", label: "new-organization" },
+              { path: orgPath + "&tab=teams", shown: "Add", label: "teams" },
+              { path: orgPath + "&tab=settings", shown: "Convex Hosting", label: "settings" },
+              { path: "/organizations/new", shown: "Continue with test-account", label: "new-organization" },
               { path: "/community", shown: workflow, label: "community" },
               { path: "/community/feedback", shown: "New post", label: "feedback" },
               { path: requestPath, shown: "Refuse", label: "approval" },
@@ -283,6 +333,10 @@ test.each(widths)(
                   await page.getByRole("textbox", { name: "Name for Google Password Manager" }).waitFor();
                   await capture("rename-passkey");
                 } else if (label === "new-organization") {
+                  await button("Continue with test-account").click();
+                  await page.getByRole("button", { name: "jive-sh/sample-repository, private", exact: true }).click();
+                  await text("Convex Hosting").waitFor();
+                  await capture("new-organization-details");
                   await page.getByRole("radio", { name: "Self-hosted" }).click();
                   await text("Server address").waitFor();
                   await capture("self-hosted-organization");

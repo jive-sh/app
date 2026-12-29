@@ -8,10 +8,21 @@ import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
 const NOW = Date.UTC(2026, 10, 30, 12, 0);
 const MINUTE = 60_000;
 
-const STUDIO = { name: "studio", codeRepositories: [], convexServer: { hosting: "managed", url: "https://studio.convex.cloud" } };
-const BAND = { name: "band", codeRepositories: [], convexServer: { hosting: "selfHosted", url: "https://band.example.com" } };
+const STUDIO = {
+  name: "studio",
+  codeRepositories: [{ owner: "studio", name: "organization" }],
+  deployingRepository: { owner: "studio", name: "organization" },
+  convexServer: { hosting: "managed", url: "https://studio.convex.cloud" },
+  awaitingFirstDeploy: false,
+};
+const BAND = {
+  name: "band",
+  codeRepositories: [{ owner: "band", name: "org" }],
+  deployingRepository: { owner: "band", name: "org" },
+  convexServer: { hosting: "selfHosted", url: "https://band.example.com" },
+  awaitingFirstDeploy: false,
+};
 const BARE = { name: "bare", codeRepositories: [] };
-const REPOSITORY = { name: "infrastructure", label: "Infrastructure repository", provider: "git-host", type: "repository", chosen: false };
 const OWNER = {
   role: "owner",
   users: [
@@ -21,13 +32,63 @@ const OWNER = {
   ],
 };
 
+const CONNECT = { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] };
+const GITHUB_OPTION = {
+  system: "github",
+  name: "GitHub",
+  packageName: "jive-connector-github",
+  mount: "github",
+  connect: CONNECT,
+  resourcePermissions: [
+    { provider: "git-host", resourceType: "repository", label: "Repositories", description: "Read and commit to repositories you can push to." },
+  ],
+};
+const PENDING_CONNECTION = {
+  id: "pending-1",
+  system: "github",
+  mount: "github",
+  packageName: "jive-connector-github",
+  account: { id: "42", name: "alex-dev" },
+  expiresAt: NOW + 30 * MINUTE,
+};
+const WRITABLE_REPO = {
+  owner: "Acme-Org",
+  name: "Org_Starter",
+  fullName: "Acme-Org/Org_Starter",
+  immutableId: "1001",
+  ownerImmutableId: "2002",
+  ownerType: "organization",
+  visibility: "private",
+  defaultBranch: "main",
+  url: "https://github.com/Acme-Org/Org_Starter",
+  canPush: true,
+};
+const READONLY_REPO = {
+  owner: "Acme-Org",
+  name: "Read_Only",
+  fullName: "Acme-Org/Read_Only",
+  immutableId: "1002",
+  ownerImmutableId: "2002",
+  ownerType: "organization",
+  visibility: "public",
+  defaultBranch: "main",
+  url: "https://github.com/Acme-Org/Read_Only",
+  canPush: false,
+};
+const WAITING = {
+  status: "waiting",
+  requestId: "r1",
+  step: { kind: "device-code", verificationUrl: "https://example.com/device", userCode: "ABCD-1234", expiresAt: NOW + 10 * MINUTE, pollAfterMs: 5 * MINUTE },
+};
+
 beforeEach(async () => {
   setSystemTime(NOW);
   await resetApp();
   servers.answer("organizations:list", [STUDIO, BAND, BARE]);
-  servers.answer("organizations:requiredResources", [{ ...REPOSITORY, chosen: true }]);
   servers.answer("organizationMemberships:list", OWNER);
   servers.answer("packageIndex:list", []);
+  servers.answer("pendingGitHostConnections:options", [GITHUB_OPTION]);
+  servers.answer("pendingGitHostConnections:list", []);
 });
 afterAll(() => {
   setSystemTime();
@@ -74,272 +135,215 @@ describe("a new organization", () => {
     servers.answer("billing:mine", { required: false, managed: { status: "comingSoon" } });
   });
 
-  test("on the person's own server is created and opens", async () => {
-    servers.reply("organizations:create", refusing("That name is taken."));
+  test("connects GitHub, selects a writable repository, auto-suggests name, and opens awaiting Settings", async () => {
+    servers.reply("pendingGitHostConnections:startSignIn", async () => ({ ...WAITING, step: { ...WAITING.step, pollAfterMs: 15 } }));
+    servers.reply("pendingGitHostConnections:pollSignIn", async () => ({ status: "completed", step: { kind: "done", connectionId: "pending-new-1" } }));
+    servers.reply("pendingGitHostConnections:listRepositories", async () => ({
+      status: "ok",
+      account: { id: "42", name: "alex-dev" },
+      repositories: [WRITABLE_REPO, READONLY_REPO],
+    }));
+    servers.reply("organizations:create", async () => ({
+      name: "acme-org-org-starter",
+      convexServer: { hosting: "selfHosted", url: "https://starter.example.com" },
+      repository: { owner: "Acme-Org", name: "Org_Starter" },
+      awaitingFirstDeploy: true,
+      starterCommitSha: "abc123",
+    }));
+
     const app = await openOrganizations();
-    await walk(app, [
-      ["self-hosted", () => app.press("Self-hosted")],
-      [
-        "not created",
-        async () => {
-          await app.type("Name", " band ");
-          await app.type("Server address", " https://band.example.com ");
-          await app.type("Admin key", " fixture-key ");
-          await app.press("Create");
-        },
-      ],
-      [
-        "created",
-        async () => {
-          servers.reply("organizations:create", async () => ({ name: "band", convexServer: BAND.convexServer }));
-          await app.press("Create");
-        },
-      ],
-      [
-        "opened once the account is in it",
-        async () => {
-          servers.answer("organizations:list", [BAND]);
-          await app.settle();
-        },
-      ],
+    expect(app.texts()).toContain("1. Connect a repository host");
+    await app.press("Connect GitHub");
+    await Bun.sleep(40);
+    await app.settle();
+
+    // Step 2: only writable repos are listed
+    expect(app.texts()).toContain("2. Select a repository");
+    expect(app.texts()).toContain("Acme-Org/Org_Starter");
+    expect(app.texts()).not.toContain("Acme-Org/Read_Only");
+    await app.press("Acme-Org/Org_Starter, private");
+
+    // Step 3: Name auto-suggested and Convex Hosting label shown (never bare "Hosting")
+    expect(app.texts()).toContain("3. Organization details");
+    expect(app.texts()).toContain("Convex Hosting");
+    expect(app.texts()).not.toContain("Hosting");
+    expect(app.page()).toContain(`"value":"acme-org-org-starter"`);
+    await app.press("Self-hosted");
+    await app.type("Server address", " https://starter.example.com ");
+    await app.type("Admin key", " fixture-key ");
+    await app.press("Create");
+
+    expect(servers.callsOf("organizations:create")).toEqual([
+      {
+        sessionToken: TOKEN,
+        name: "acme-org-org-starter",
+        convexServer: { hosting: "selfHosted", url: "https://starter.example.com", adminKey: "fixture-key" },
+        repository: { owner: "Acme-Org", name: "Org_Starter", immutableId: "1001", ownerImmutableId: "2002" },
+        pendingConnectionId: "pending-new-1",
+      },
     ]);
-    const sent = { sessionToken: TOKEN, name: "band", convexServer: { hosting: "selfHosted", url: "https://band.example.com", adminKey: "fixture-key" } };
-    expect(servers.callsOf("organizations:create")).toEqual([sent, sent]);
+
+    // Once organizations:list updates with awaitingFirstDeploy: true, opens Settings-only view
+    servers.answer("organizations:list", [
+      {
+        name: "acme-org-org-starter",
+        codeRepositories: [{ owner: "Acme-Org", name: "Org_Starter" }],
+        deployingRepository: { owner: "Acme-Org", name: "Org_Starter" },
+        convexServer: { hosting: "selfHosted", url: "https://starter.example.com" },
+        awaitingFirstDeploy: true,
+      },
+    ]);
+    await app.settle();
+    expect(app.texts()).toContain("Awaiting deployment from Acme-Org/Org_Starter");
+    expect(app.texts()).not.toContain("Connectors");
+    expect(app.texts()).not.toContain("Workflows");
+    expect(app.texts()).not.toContain("Billing");
+    expect(app.texts()).not.toContain("Teams");
+    await app.close();
   });
 
-  test("on a server Jive makes waits for a card", async () => {
+  test("reuses an existing unattached pending git-host connection and waits for a card on Managed", async () => {
+    servers.answer("pendingGitHostConnections:list", [PENDING_CONNECTION]);
+    servers.reply("pendingGitHostConnections:listRepositories", async () => ({
+      status: "ok",
+      account: { id: "42", name: "alex-dev" },
+      repositories: [WRITABLE_REPO],
+    }));
     servers.answer("billing:mine", { required: true, managed: { status: "needsBilling" }, server: "https://billing.convex.cloud" });
     servers.answer("billing:card", ABSENT);
-    servers.reply("billing:setupCard", unreachable);
+    servers.reply("billing:setupCard", async () => ({ url: "https://stripe.example.com/setup" }));
+
     const app = await openOrganizations();
-    await walk(app, [
-      ["no card", nothing],
-      ["Stripe can't be opened", () => app.press("Add card")],
-      [
-        "Stripe opened",
-        async () => {
-          servers.reply("billing:setupCard", async () => ({ url: "https://stripe.example.com/setup" }));
-          await app.press("Add card");
-        },
-      ],
-      [
-        "a failed payment",
-        async () => {
-          servers.answer("billing:mine", { required: true, managed: { status: "paymentFailed" }, status: "paymentFailed" });
-          await app.settle();
-        },
-      ],
-      [
-        "a saved card",
-        async () => {
-          servers.answer("billing:card", { brand: "visa", last4: "4242", expMonth: 8, expYear: 2029 });
-          servers.answer("billing:mine", { required: true, managed: { status: "allowed" }, status: "cardOnFile", server: "https://billing.convex.cloud" });
-          await app.settle();
-        },
-      ],
-    ]);
+    await app.press("Continue with alex-dev");
+    await app.press("Acme-Org/Org_Starter, private");
+    expect(app.texts()).toContain("Convex Hosting");
+    expect(app.texts()).toContain("⚠ No card");
+    await app.press("Add card");
     expect(opened).toEqual(["https://stripe.example.com/setup"]);
-    expect(servers.callsOf("billing:setupCard")).toEqual([{ returnUrl: "https://jive.sh/" }, { returnUrl: "https://jive.sh/" }]);
+    expect(servers.callsOf("billing:setupCard")).toEqual([{ returnUrl: "https://jive.sh/" }]);
+
+    servers.answer("billing:card", { brand: "visa", last4: "4242", expMonth: 8, expYear: 2029 });
+    servers.answer("billing:mine", { required: true, managed: { status: "allowed" }, status: "cardOnFile", server: "https://billing.convex.cloud" });
+    await app.settle();
+    expect(app.texts()).toContain("✓ Visa •••• 4242");
+    await app.close();
   });
 
-  test("a card can't be added while billing names no server", async () => {
-    servers.answer("billing:mine", { required: true, managed: { status: "needsBilling" } });
+  test("falls back cleanly to Name + Convex Hosting on pre-0.74.0 servers without pendingGitHostConnections", async () => {
+    servers.fail("pendingGitHostConnections:options", new Error("Could not find public function for 'pendingGitHostConnections:options'"));
+    servers.reply("organizations:create", refusing("That name is taken."));
     const app = await openOrganizations();
-    await walk(app, [["billing unavailable", () => app.press("Add card")]]);
-  });
-});
-
-const CONNECT = { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] };
-const OFFER = { provider: "git-host", resourceType: "repository", label: "Repositories", description: "Its repositories", permissions: [] };
-const GITHUB = {
-  mount: "github",
-  system: "github",
-  name: "GitHub",
-  connectHosts: ["app"],
-  connect: CONNECT,
-  resourceTypes: ["repository"],
-  offers: [OFFER],
-  connections: [],
-};
-const account = (connectionId: string, accountName: unknown) => ({ connectionId, accountName, resources: ABSENT, enabled: [OFFER] });
-const groups = (...connectors: ReadonlyArray<object>) => ({ canConnect: true, categories: [{ kind: "git-host", name: "Git host", connectors }] });
-const WAITING = {
-  status: "waiting",
-  requestId: "r1",
-  step: { kind: "device-code", verificationUrl: "https://example.com/device", userCode: "ABCD-1234", expiresAt: NOW + 10 * MINUTE, pollAfterMs: 5 * MINUTE },
-};
-
-describe("the resources an organization requires", () => {
-  beforeEach(() => {
-    servers.answer("organizations:list", [STUDIO]);
-    servers.answer("organizations:requiredResources", [REPOSITORY]);
-  });
-
-  test("are asked of an owner, connector by connector, until each is chosen", async () => {
-    servers.answer(
-      "connectors:groups",
-      groups(GITHUB, { ...GITHUB, mount: "gitea", system: "gitea", name: "Gitea", connections: [account("gitea:one", "first"), account("gitea:two", ABSENT)] }),
-    );
-    servers.reply("connectors:startSignIn", async () => WAITING);
-    const app = await openOrganizations();
-    await walk(app, [
-      ["choosing a connector", nothing],
-      ["the connectors", () => app.press("Connector")],
-      ["one with accounts", () => app.press("Gitea")],
-      ["its accounts", () => app.press("Connected account")],
-      [
-        "one without accounts",
-        async () => {
-          await app.press("Connector");
-          await app.press("GitHub");
-        },
-      ],
-      ["signing in", () => app.press("Connect GitHub")],
-      [
-        "its page can't be opened, its code copied",
-        async () => {
-          await app.press("Open GitHub");
-          await app.press("Copy code");
-        },
-      ],
-      ["given up", () => app.press("Back")],
-      [
-        "refused",
-        async () => {
-          servers.reply("connectors:startSignIn", async () => ({ status: "refused", reason: "denied" }));
-          await app.press("Connect GitHub");
-        },
-      ],
+    expect(app.texts()).toContain("Convex Hosting");
+    expect(app.texts()).not.toContain("Hosting");
+    await app.press("Self-hosted");
+    await app.type("Name", " band ");
+    await app.type("Server address", " https://band.example.com ");
+    await app.type("Admin key", " fixture-key ");
+    await app.press("Create");
+    expect(app.texts()).toContain("Couldn’t create this organization. The server couldn’t complete that request. Try again in a moment.");
+    servers.reply("organizations:create", async () => ({ name: "band", convexServer: BAND.convexServer }));
+    await app.press("Create");
+    servers.answer("organizations:list", [BAND]);
+    await app.settle();
+    expect(servers.callsOf("organizations:create")).toEqual([
+      { sessionToken: TOKEN, name: "band", convexServer: { hosting: "selfHosted", url: "https://band.example.com", adminKey: "fixture-key" } },
+      { sessionToken: TOKEN, name: "band", convexServer: { hosting: "selfHosted", url: "https://band.example.com", adminKey: "fixture-key" } },
     ]);
-    expect(opened).toEqual(["org.mozilla.firefox: https://example.com/device", "copied ABCD-1234"]);
-    const started = { mount: "github", inputs: {}, requested: [{ provider: "git-host", resourceType: "repository" }] };
-    expect(servers.callsOf("connectors:startSignIn")).toEqual([started, started]);
-  });
-
-  test.each([
-    { name: "names another connector's account", reply: { status: "completed", step: { kind: "done", connectionId: "gitea:one" } } },
-    {
-      name: "is done another way than declared",
-      reply: { ...WAITING, step: { kind: "oauth-pkce", authorizationUrl: "https://example.com/approve", expiresAt: NOW + MINUTE, pollAfterMs: 1 } },
-    },
-    { name: "sends the person to an address that isn't https", reply: { ...WAITING, step: { ...WAITING.step, verificationUrl: "http://example.com/device" } } },
-    {
-      name: "sends the person to an address with credentials",
-      reply: { ...WAITING, step: { ...WAITING.step, verificationUrlComplete: "https://someone:secret@example.com/device" } },
-    },
-    { name: "is out of reach", reply: ABSENT },
-  ])("a sign-in that $name connects nothing", async ({ name, reply }) => {
-    servers.answer("connectors:groups", groups(GITHUB));
-    servers.reply("connectors:startSignIn", reply === ABSENT ? unreachable : async () => reply);
-    const app = await openOrganizations();
-    await walk(app, [[name, () => app.press("Connect GitHub")]]);
-    expect(servers.callsOf("connectors:repositoryChoices")).toEqual([]);
-    expect(opened).toEqual([]);
-  });
-
-  test("a sign-in that nobody approves in time ends", async () => {
-    servers.answer("connectors:groups", groups(GITHUB));
-    servers.reply("connectors:startSignIn", async () => ({ ...WAITING, step: { ...WAITING.step, pollAfterMs: 10 } }));
-    // As on a phone that slept, whose own timer for the end hasn't run yet.
-    servers.reply("connectors:pollSignIn", async () => {
-      setSystemTime(NOW + 11 * MINUTE);
-      return { ...WAITING, step: { ...WAITING.step, pollAfterMs: 10 } };
-    });
-    const app = await openOrganizations();
-    await walk(app, [
-      [
-        "too late",
-        async () => {
-          await app.press("Connect GitHub");
-          await Bun.sleep(60);
-          await app.settle();
-        },
-      ],
-    ]);
-    expect(servers.callsOf("connectors:pollSignIn").length).toBe(1);
-  });
-
-  test("are chosen from what the account reaches, and Jive checks the choice", async () => {
-    servers.answer("connectors:groups", groups({ ...GITHUB, connections: [account("github:one", "first")] }));
-    servers.reply("connectors:repositoryChoices", async () => ({ status: "refused", reason: "Sign in again" }));
-    servers.reply("organizations:chooseRequiredResource", async () => ({ status: "refused", reason: "That repository isn't reachable." }));
-    const app = await openOrganizations();
-    await walk(app, [
-      ["one connector with one account", nothing],
-      ["its repositories can't be read", () => app.press("Continue")],
-      [
-        "its repositories",
-        async () => {
-          servers.reply("connectors:repositoryChoices", async () => ({
-            status: "listed",
-            repositories: [{ id: "7", name: "studio/infra", defaultBranch: "main" }],
-          }));
-          await app.press("Retry");
-        },
-      ],
-      [
-        "one picked",
-        async () => {
-          await app.press("Repository");
-          await app.press("studio/infra");
-        },
-      ],
-      ["the choice refused", () => app.press("Choose")],
-      [
-        "the choice recorded",
-        async () => {
-          servers.reply("organizations:chooseRequiredResource", async () => ({ status: "recorded", repository: { owner: "studio", name: "infra" } }));
-          servers.answer("organizations:requiredResources", [{ ...REPOSITORY, chosen: true }]);
-          await app.press("Choose");
-        },
-      ],
-    ]);
-    const asked = { resource: "infrastructure", connection: "github:one" };
-    expect(servers.callsOf("connectors:repositoryChoices")).toEqual([asked, asked]);
-    const chosen = { sessionToken: TOKEN, name: "studio", resource: "infrastructure", connection: "github:one", instance: "7" };
-    expect(servers.callsOf("organizations:chooseRequiredResource")).toEqual([chosen, chosen]);
-  });
-
-  test.each([
-    { name: "a member is asked nothing", users: { ...OWNER, role: "member" }, catalog: groups(GITHUB) },
-    { name: "an owner who may not connect", users: OWNER, catalog: { ...groups(GITHUB), canConnect: false } },
-    { name: "no connector offers it", users: OWNER, catalog: groups() },
-  ])("$name", async ({ name, users, catalog }) => {
-    servers.answer("organizationMemberships:list", users);
-    servers.answer("connectors:groups", catalog);
-    const app = await openOrganizations();
-    await walk(app, [[name, nothing]]);
-  });
-
-  test("say when the organization's server can't be read", async () => {
-    servers.fail("connectors:groups", new TypeError("Network request failed"));
-    const app = await openOrganizations();
-    await walk(app, [
-      ["out of reach", nothing],
-      ["tried again", () => app.press("Retry")],
-    ]);
-  });
-
-  test("do not stack over an open connector page", async () => {
-    servers.answer("connectors:groups", groups(GITHUB));
-    const app = await openOrganizations();
-    expect(app.texts()).toContain("Infrastructure repository");
-    await app.press("Open GitHub, Not connected");
-    expect(app.texts()).not.toContain("Infrastructure repository");
-    expect(app.texts()).toContain("No accounts connected.");
-    await app.press("Back to Connectors");
-    expect(app.texts()).toContain("Infrastructure repository");
     await app.close();
   });
 });
 
-describe("Users", () => {
+describe("Settings and pre-deployed state", () => {
+  const SSH_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyData1234567890 jive.sh";
+
+  test("shows Repository, Convex Hosting, Server, SSH key with Copy, and Leave/Remove actions", async () => {
+    servers.answer("keys:sshPublicKey", { publicKey: SSH_KEY });
+    servers.answer("teams:listMemberships", { teams: [], memberships: [], canManage: false });
+    servers.reply("organizationMemberships:remove", async () => ABSENT);
+    const app = await openOrganizations();
+    await app.press("Settings");
+
+    expect(app.texts()).toContain("studio/organization");
+    expect(app.texts()).toContain("Convex Hosting");
+    expect(app.texts()).toContain("Managed");
+    expect(app.texts()).toContain("https://studio.convex.cloud");
+    expect(app.texts()).toContain(SSH_KEY);
+    expect(app.texts()).not.toContain("Not bound");
+    expect(app.texts()).not.toContain("Bind repository");
+
+    await app.press("Copy SSH key");
+    expect(opened).toEqual(["copied " + SSH_KEY]);
+    expect(app.texts()).toContain("Copied");
+
+    // Owner with another owner can leave after confirmation
+    await app.press("Leave organization");
+    expect(app.texts()).toContain("Leave studio?");
+    await app.press("Cancel");
+    await app.press("Leave organization");
+    await app.press("Confirm leave organization");
+    expect(servers.callsOf("organizationMemberships:remove")).toEqual([{ sessionToken: TOKEN, name: "studio", username: "amber-river-stone" }]);
+    await app.close();
+  });
+
+  test("disables Leave for sole owner, allows removing a self-hosted org, and degrades gracefully when SSH key is unavailable", async () => {
+    servers.answer("organizations:list", [BAND]);
+    servers.answer("organizationMemberships:list", {
+      role: "owner",
+      users: [{ username: "amber-river-stone", role: "owner", you: true }],
+    });
+    servers.fail("keys:sshPublicKey", new Error("Could not find public function for 'keys:sshPublicKey'"));
+    servers.reply("organizations:remove", async () => ABSENT);
+    const app = await openOrganizations();
+    await app.press("Settings");
+
+    expect(app.texts()).toContain("band/org");
+    expect(app.texts()).toContain("Self-hosted");
+    expect(app.texts()).toContain("https://band.example.com");
+    expect(app.texts()).toContain("Not supported by this organization’s server yet.");
+    expect(app.texts()).toContain("Add another owner in Teams before leaving this organization.");
+
+    await app.press("Remove organization");
+    expect(app.texts()).toContain("Remove band?");
+    await app.press("Confirm remove organization");
+    expect(servers.callsOf("organizations:remove")).toEqual([{ sessionToken: TOKEN, name: "band" }]);
+    await app.close();
+  });
+
+  test("shows ONLY Settings with Awaiting deployment banner while awaitingFirstDeploy is true, then reveals all 5 tabs", async () => {
+    const awaiting = { ...STUDIO, awaitingFirstDeploy: true };
+    servers.answer("organizations:list", [awaiting]);
+    servers.answer("keys:sshPublicKey", { publicKey: SSH_KEY });
+    const app = await openOrganizations();
+
+    expect(app.texts()).toContain("Awaiting deployment from studio/organization");
+    expect(app.texts()).toContain("Open GitHub Actions");
+    expect(app.texts()).toContain("Available after the first deploy completes.");
+    expect(app.texts()).not.toContain("Connectors");
+    expect(app.texts()).not.toContain("Workflows");
+    expect(app.texts()).not.toContain("Billing");
+    expect(app.texts()).not.toContain("Teams");
+    expect(servers.asked.some(({ name }) => name === "keys:sshPublicKey")).toBe(false);
+
+    // Once first deploy lands, awaitingFirstDeploy becomes false and all 5 tabs appear
+    servers.answer("organizations:list", [STUDIO]);
+    await app.settle();
+    expect(app.texts()).toContain("Connectors");
+    expect(app.texts()).toContain("Workflows");
+    expect(app.texts()).toContain("Billing");
+    expect(app.texts()).toContain("Teams");
+    expect(app.texts()).toContain("Settings");
+    expect(app.texts()).not.toContain("Awaiting deployment from studio/organization");
+    await app.close();
+  });
+});
+
+describe("Teams", () => {
   test("lets an owner change roles, remove and add", async () => {
     for (const name of ["setRole", "remove", "add"]) servers.reply("organizationMemberships:" + name, async () => ABSENT);
     servers.answer("organizationMemberships:list", { ...OWNER, users: OWNER.users.slice(0, 2) });
     const app = await openOrganizations();
     await walk(app, [
-      ["the users", () => app.press("Users")],
+      ["the users", () => app.press("Teams")],
       ["removing one", () => app.press("Remove cedar")],
       ["kept", () => app.press("Cancel")],
       [
@@ -384,13 +388,13 @@ describe("Users", () => {
   test("shows a member who is in it, and nothing to change", async () => {
     servers.answer("organizationMemberships:list", { ...OWNER, role: "member" });
     const app = await openOrganizations();
-    await walk(app, [["a member", () => app.press("Users")]]);
+    await walk(app, [["a member", () => app.press("Teams")]]);
   });
 
   test("goes back to the organizations when the person leaves", async () => {
     servers.reply("organizationMemberships:remove", async () => ABSENT);
     const app = await openOrganizations();
-    await app.press("Users");
+    await app.press("Teams");
     await app.press("Remove amber-river-stone");
     await app.press("Remove amber-river-stone for good");
     expect(app.tree()).toContain(`"aria-label":"Connectors","aria-selected":true`);
@@ -400,7 +404,7 @@ describe("Users", () => {
   test("says when they can't be read", async () => {
     servers.fail("organizationMemberships:list", new TypeError("Network request failed"));
     const app = await openOrganizations();
-    await walk(app, [["out of reach", () => app.press("Users")]]);
+    await walk(app, [["out of reach", () => app.press("Teams")]]);
   });
 });
 
@@ -469,7 +473,7 @@ describe("Billing", () => {
     usage,
   });
 
-  test("shows active tier, usage vs limits, tier comparison, payer and card", async () => {
+  test("shows active tier, usage vs limits, tier comparison, payer and card without Hosting row", async () => {
     servers.answer("billing:organization", MANAGED_SUMMARY(MEASURED));
     servers.answer("billing:payer", { kind: "account", username: "amber-river-stone", you: true });
     servers.answer("billing:mine", { required: true, managed: { status: "allowed" }, status: "cardOnFile", server: "https://billing.convex.cloud" });
@@ -478,6 +482,7 @@ describe("Billing", () => {
     const app = await openOrganizations();
     await app.press("Billing");
     const rendered = app.tree();
+    expect(rendered).not.toContain(`"aria-label":"Hosting"`);
     expect(rendered).toContain("✓ Pro");
     expect(rendered).toContain("✓ Limits synced to Convex");
     expect(rendered).toContain("12.6 GB / 15 GB");
@@ -523,7 +528,12 @@ describe("Billing", () => {
       payer: { kind: "jive" },
       expects: "Convex usage-limit sync failed",
     },
-    { name: "self-hosted server", billing: { hosting: "selfHosted" }, payer: { kind: "none" }, expects: "Self-hosted" },
+    {
+      name: "self-hosted server",
+      billing: { hosting: "selfHosted" },
+      payer: { kind: "none" },
+      expects: "Usage-limit tiers apply only to Jive-managed servers",
+    },
     { name: "no server", billing: { hosting: "none" }, payer: { kind: "none" }, expects: "No Convex server is configured" },
   ])("$name", async ({ billing, payer, expects }) => {
     servers.answer("billing:organization", billing);
@@ -545,6 +555,20 @@ describe("Billing", () => {
     await app.close();
   });
 });
+
+const OFFER = { provider: "git-host", resourceType: "repository", label: "Repositories", description: "Its repositories", permissions: [] };
+const GITHUB = {
+  mount: "github",
+  system: "github",
+  name: "GitHub",
+  connectHosts: ["app"],
+  connect: CONNECT,
+  resourceTypes: ["repository"],
+  resourcePermissions: [OFFER],
+  connections: [],
+};
+const account = (connectionId: string, accountName: unknown) => ({ connectionId, accountName, resources: ABSENT, enabled: [OFFER] });
+const groups = (...connectors: ReadonlyArray<object>) => ({ canConnect: true, categories: [{ kind: "git-host", name: "Git host", connectors }] });
 
 describe("Connectors", () => {
   test("installs a published one, and shows its commit", async () => {

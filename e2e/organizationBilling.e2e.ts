@@ -133,6 +133,7 @@ test("Organization Billing displays active tier, usage progress against limits, 
           await page.getByRole("group", { name: "Free tier" }).getByText("5 GB / month", { exact: true }).first().waitFor();
           await page.getByRole("group", { name: "Pro tier" }).getByText("✓ Current", { exact: true }).waitFor();
           await page.getByRole("group", { name: "Scale tier" }).getByText("50 GB / month", { exact: true }).first().waitFor();
+          expect(await page.getByRole("group", { name: "Hosting", exact: true }).count()).toBe(0);
           const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
           expect(overflow).toBe(false);
         });

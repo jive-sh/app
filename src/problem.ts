@@ -256,6 +256,47 @@ const REFUSALS: ReadonlyArray<{ readonly says: RegExp; readonly detail: ErrorDet
     says: /^npm could not verify that package/,
     detail: { why: "npm couldn’t verify that package right now.", recoveryAction: "Check the package name or try again in a moment." },
   },
+  {
+    says: /already has a conflicting package\.json/,
+    detail: {
+      why: "That repository already contains a package.json for another project.",
+      recoveryAction: "Choose an empty repository or one configured for this organization.",
+    },
+  },
+  {
+    says: /does not have push access to/,
+    detail: {
+      why: "Your connected GitHub account doesn’t have push access to that repository.",
+      recoveryAction: "Choose a repository you can push to, or connect a different GitHub account.",
+    },
+  },
+  {
+    says: /is archived and cannot be initialized/,
+    detail: { why: "That repository is archived.", recoveryAction: "Unarchive it or choose a different repository." },
+  },
+  {
+    says: /^This pending git-host connection has expired/,
+    detail: { why: "Your GitHub sign-in expired before the organization was created.", recoveryAction: "Connect GitHub again and try once more." },
+  },
+  {
+    says: /^This pending git-host connection is unavailable|already attached to another organization/,
+    detail: { why: "That GitHub sign-in can’t be used for this organization.", recoveryAction: "Connect GitHub again to continue." },
+  },
+  {
+    says: /already bound to another organization|already belongs to another organization|already registered to another organization/,
+    detail: { why: "That repository is already linked to another organization.", recoveryAction: "Choose a different repository and try again." },
+  },
+  {
+    says: /^Only a self-hosted organization can be removed/,
+    detail: { why: "Only self-hosted organizations can be removed here.", recoveryAction: "Leave the organization instead." },
+  },
+  {
+    says: /^Remove the organization's repositories and connections first/,
+    detail: {
+      why: "This organization still has active repositories or connections.",
+      recoveryAction: "Remove its repositories and connections first, then try removing it again.",
+    },
+  },
 ];
 
 const UNEXPECTED_DETAIL: ErrorDetail = {

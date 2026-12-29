@@ -11,6 +11,7 @@ import { defaultFeedbackCategory, feedbackCategoryOf, type FeedbackCategory } fr
  * - `/profile` is Account, Profile;
  * - `/organizations` is Organizations, showing the first one;
  * - `/organizations?name=<name>` is that organization's first tab;
+ * - `/organizations?name=<name>&connector=<connector>` opens one connector on its Connectors tab;
  * - `/organizations?name=<name>&tab=<tab>` is another of its tabs (`ORGANIZATION_TABS`);
  * - `/organizations?name=<name>&tab=workflows&workflow=<workflow>` opens one of its workflows, adding
  *   `&version=<ref>` for a proposal (current without it), repeated `&subworkflow=<step>` for its path of sub-workflow
@@ -25,7 +26,7 @@ import { defaultFeedbackCategory, feedbackCategoryOf, type FeedbackCategory } fr
 export type AccountPlace = { readonly page: "linkedDevices" } | { readonly page: "keychain" } | { readonly page: "preferences" } | { readonly page: "profile" };
 
 /** The tabs under one organization, in their order; the first is the one its bare address opens. */
-export const ORGANIZATION_TABS = ["connectors", "workflows", "billing", "users"] as const;
+export const ORGANIZATION_TABS = ["connectors", "workflows", "billing", "teams", "settings"] as const;
 export type OrganizationTab = (typeof ORGANIZATION_TABS)[number];
 export const FIRST_ORGANIZATION_TAB: OrganizationTab = ORGANIZATION_TABS[0];
 
@@ -57,7 +58,13 @@ export const currentWorkflow = (workflow: string): WorkflowFocus => ({
 
 export type OrganizationsPlace =
   | { readonly page: "organizations" }
-  | { readonly page: "organization"; readonly name: string; readonly tab: OrganizationTab; readonly maybeWorkflow: Option.Option<WorkflowFocus> }
+  | {
+      readonly page: "organization";
+      readonly name: string;
+      readonly tab: OrganizationTab;
+      readonly maybeConnector: Option.Option<string>;
+      readonly maybeWorkflow: Option.Option<WorkflowFocus>;
+    }
   | { readonly page: "newOrganization" };
 
 export type CommunityPlace = { readonly page: "communityWorkflows" } | { readonly page: "communityFeedback"; readonly section: FeedbackCategory };
@@ -107,11 +114,12 @@ export function placeOfUrl(href: string): Place {
   if (path !== ORGANIZATIONS_PATH) return { page: "linkedDevices" };
   const maybeName = getQueryValue({ query, key: "name" });
   if (Option.isNone(maybeName)) return { page: "organizations" };
-  const maybeAsked = getQueryValue({ query, key: "tab" });
+  const maybeAsked = Option.map(getQueryValue({ query, key: "tab" }), (value) => (value === "users" ? "teams" : value));
   const tab = Option.getOrElse(
     Arr.findFirst(ORGANIZATION_TABS, (one) => Option.contains(maybeAsked, one)),
     () => FIRST_ORGANIZATION_TAB,
   );
+  const maybeConnector = Option.filter(getQueryValue({ query, key: "connector" }), () => tab === "connectors");
   const maybeElement = getQueryValue({ query, key: "element" });
   const maybeWorkflow = pipe(
     getQueryValue({ query, key: "workflow" }),
@@ -124,7 +132,7 @@ export function placeOfUrl(href: string): Place {
       maybeComment: Option.flatMap(maybeElement, () => getQueryValue({ query, key: "comment" })),
     })),
   );
-  return { page: "organization", name: maybeName.value, tab, maybeWorkflow };
+  return { page: "organization", name: maybeName.value, tab, maybeConnector, maybeWorkflow };
 }
 
 function workflowQuery({ workflow, version, subSteps, maybeElement, maybeComment }: WorkflowFocus): string {
@@ -161,7 +169,7 @@ export function pathOfPlace(place: Place): string {
     case "organizations":
       return ORGANIZATIONS_PATH;
     case "organization":
-      return `${ORGANIZATIONS_PATH}?name=${encodeURIComponent(place.name)}${place.tab === FIRST_ORGANIZATION_TAB ? "" : `&tab=${place.tab}`}${Option.match(place.maybeWorkflow, { onNone: () => "", onSome: workflowQuery })}`;
+      return `${ORGANIZATIONS_PATH}?name=${encodeURIComponent(place.name)}${place.tab === FIRST_ORGANIZATION_TAB ? "" : `&tab=${place.tab}`}${place.tab === "connectors" ? Option.match(place.maybeConnector, { onNone: () => "", onSome: (connector) => `&connector=${encodeURIComponent(connector)}` }) : ""}${Option.match(place.maybeWorkflow, { onNone: () => "", onSome: workflowQuery })}`;
     case "newOrganization":
       return NEW_ORGANIZATION_PATH;
   }

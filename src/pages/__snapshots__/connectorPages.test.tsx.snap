@@ -243,7 +243,7 @@ exports[`the connectors are listed once each, with every account and its status,
 +                      "Repositories"
 +                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","text":"left"}
 +                      "read, write"
-+                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
++                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
 +                    "Enabled"
 +            y {"pt":"1"}
 +              text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
@@ -299,7 +299,7 @@ exports[`the connectors are listed once each, with every account and its status,
 -                      "Repositories"
 -                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","text":"left"}
 -                      "read, write"
--                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+-                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
 -                    "Enabled"
 -            y {"pt":"1"}
 -              text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
@@ -558,7 +558,7 @@ exports[`the connectors are listed once each, with every account and its status,
 +                      "Repositories"
 +                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","text":"left"}
 +                      "read, write"
-+                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
++                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
 +                    "Enabled"
 +            y {"pt":"1"}
 +              text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
@@ -613,7 +613,7 @@ exports[`the connectors are listed once each, with every account and its status,
 -                      "Repositories"
 -                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","text":"left"}
 -                      "read, write"
--                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+-                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
 -                    "Enabled"
 -            y {"pt":"1"}
 -              text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
@@ -1305,7 +1305,7 @@ exports[`a connector's resources say what a new sign-in stops, and show what the
 +                      "Repositories"
 +                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","text":"left"}
 +                      "read, write"
-+                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
++                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
 +                    "Enabled"
 +            y {"pt":"1"}
 +              text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
@@ -1318,7 +1318,7 @@ exports[`a connector's resources say what a new sign-in stops, and show what the
 +                      "Sites"
 +                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","text":"left"}
 +                      "deploy"
-+                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
++                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
 +                    "Enabled"
 +          y
 +            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pt":"3","px":"4"}
@@ -1391,7 +1391,7 @@ exports[`a connector's resources say what a new sign-in stops, and show what the
 -                      "Repositories"
 -                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","text":"left"}
 -                      "read, write"
--                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+-                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
 -                    "Enabled"
 -            y {"pt":"1"}
 -              text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
@@ -1406,7 +1406,7 @@ exports[`a connector's resources say what a new sign-in stops, and show what the
 -                      "Sites"
 -                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","text":"left"}
 -                      "deploy"
--                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+-                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
 -                    "Enabled"
 -          y {"pt":"3","px":"4"}
 -            y {"borderColor":"border-color","borderStyle":"dashed","borderWidth":"border-width","gap":"1","p":"3","rounded":"radius-control"}
@@ -1568,7 +1568,7 @@ exports[`a connector's resources can't be ticked by a member, who signs in to no
                       "Repositories"
                     text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","text":"left"}
                       "read, write"
-                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
                     "Enabled"
             y {"pt":"1"}
               text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
@@ -1916,7 +1916,7 @@ exports[`an account is disconnected only once that is confirmed: the account 1`]
                       "Repositories"
                     text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","text":"left"}
                       "read, write"
-                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
                     "Enabled"
             y {"pt":"1"}
               text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
@@ -2019,7 +2019,7 @@ exports[`an account is disconnected only once that is confirmed: disconnected 1`
 -                      "Repositories"
 -                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","text":"left"}
 -                      "read, write"
--                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+-                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
 -                    "Enabled"
 -            y {"pt":"1"}
 -              text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
@@ -2133,7 +2133,7 @@ exports[`an account takes over a repository, which its server may refuse: the ac
                       "Repositories"
                     text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","text":"left"}
                       "read, write"
-                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
                     "Enabled"
             y {"pt":"1"}
               text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
