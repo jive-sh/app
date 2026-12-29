@@ -504,24 +504,27 @@ async function checkOverDiagram(appearance: Appearance) {
   });
   const embeddedTooltip = need(embedded.maybeTooltip, "the model tooltip");
   await targetIn(await tree(), embedded).press(need(embedded.maybeExpand, "Expand workflow control"));
-  const full = await requireDiagram({
-    ready: ({ fullscreen, groupOpen, width, height, maybeTooltip, canvas }) =>
-      fullscreen &&
-      groupOpen &&
-      width > embedded.width &&
-      Option.exists(
-        maybeTooltip,
-        (tooltip) =>
-          tooltip.side === embeddedTooltip.side &&
-          Math.abs(tooltip.width - embeddedTooltip.width) < 1 &&
-          tooltip.left >= 0 &&
-          tooltip.right <= width &&
-          tooltip.top >= canvas.top &&
-          tooltip.bottom <= height,
-      ),
-    failure: "The model tooltip did not stay open and in view beside its group in fullscreen",
-  });
-  const { press, screenX, screenY } = targetIn(await shot("model-tooltip"), full);
+  const expanded = ({ fullscreen, groupOpen, width, height, maybeTooltip, canvas, hasRuntime, maybeActiveChip }: DrawnDiagram) =>
+    fullscreen &&
+    hasRuntime &&
+    groupOpen &&
+    width > embedded.width &&
+    Option.exists(
+      maybeTooltip,
+      (tooltip) =>
+        Option.exists(maybeActiveChip, (chip) => (tooltip.side === "above" && tooltip.bottom < chip.y) || (tooltip.side === "below" && tooltip.top > chip.y)) &&
+        Math.abs(tooltip.width - embeddedTooltip.width) < 1 &&
+        tooltip.left >= 0 &&
+        tooltip.right <= width &&
+        tooltip.top >= canvas.top &&
+        tooltip.bottom <= height,
+    );
+  await requireDiagram({ ready: expanded, failure: "The model tooltip did not stay open and in view beside its group in fullscreen" });
+  // The Android host can finish resizing after the first wider frame. Compare against the view just before the tap.
+  const screen = await shot("model-tooltip");
+  const full = await requireDiagram({ ready: expanded, failure: "The subscription did not stay open through the fullscreen resize" });
+  await keep(appearance + "-over-before-tap.json", written(full));
+  const { press, screenX, screenY } = targetIn(screen, full);
   await press(need(full.maybeFirstChip, "the first model chip"));
   const first = await requireDiagram({
     ready: (frame) => frame.fullscreen && frame.grouped && frame.firstAccountOpen && frame.scale === full.scale && isPlacedAs(frame, full),
