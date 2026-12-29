@@ -22,7 +22,7 @@
   "organizations:requiredResources": "7810855239363e33",
   "organizations:workflowCatalog": "2f579a0d6d7a9d44",
   "packageIndex:list": "4a66efbfad389819",
-  "proposals:get": "84739bac98ab016c",
+  "proposals:get": "74a3cc7f61ff8f48",
   "proposals:list": "3612c446c86ddd50",
   "sessions:passkeyProviders": "a189186aea657ec1",
   "signInRequests:describe": "047650cec69db81f",
@@ -36,6 +36,6 @@
   "workflowView:spendingLimit": "efda861c483dc523",
   "workflowView:stepRuns": "6f3feb6162552fbc",
   "workflowView:stepStats": "adf01ec82efab7a3",
-  "workflowView:workflow": "ed04c9efb15cc2d1",
+  "workflowView:workflow": "6b2bf1ff87f61c31",
   "workflowView:workflowPause": "d0288be0eaed4bce"
 }
