@@ -10,6 +10,7 @@ declare global {
   interface Window {
     showRunning(count: number): void;
     swapAccounts(): void;
+    showSkillWriters(): void;
     showComments(count: number): void;
     readonly opened: string[];
   }
@@ -58,6 +59,16 @@ Object.assign(window, {
   opened,
   showRunning: (count: number) => {
     shown = { ...shown, maybeRuntime: Option.some(snapshot(count)) };
+    view.update(shown);
+  },
+  showSkillWriters: () => {
+    const writers = withAgentModels(today, "skill-writers");
+    const workflow = activityOfGraph(writers);
+    const runtime = finishedActivityRuntime(
+      { workflow, asOf, modelGroups: memberModels(writers), queued: [], attempts: [], completions: [], running: [] },
+      { localCounts: "available" },
+    );
+    shown = { ...shown, workflow, maybeRuntime: Option.some(runtime) };
     view.update(shown);
   },
   swapAccounts: () => {

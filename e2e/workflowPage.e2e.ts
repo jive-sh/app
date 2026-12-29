@@ -282,6 +282,11 @@ async function checkModelDetails({
   const kind = card.locator(".badges > button.kind");
   const stack = card.locator(".badges > .model-stack");
   const models = stack.locator("button.model");
+  const canvas = activity.locator(".canvas");
+  const label = card.locator(".badges > .model-group-label");
+  expect(await textOf(label)).toBe("Writing");
+  const groupLabel = await boxOf(label);
+  expect(groupLabel.y + groupLabel.height).toBeLessThanOrEqual((await boxOf(stack)).y);
   expect(await stack.count()).toBe(1);
   expect(await models.count()).toBe(2);
   expect(await getAttribute(models.first(), "data-active")).toEqual(Option.none());
@@ -325,17 +330,20 @@ async function checkModelDetails({
       })),
     );
   const original = await geometry();
+  const initial = await viewportOf(canvas);
   expect(original.map(({ dot }) => dot)).toEqual([false, true]);
   const checkSelection = async (index: number) => {
     expect(await getAttribute(models.nth(index), "aria-describedby")).toEqual(Option.some("hint"));
     expect(await stack.locator(".model[aria-describedby=hint]").count()).toBe(1);
     expect(await geometry()).toEqual(original);
+    expect(await viewportOf(canvas)).toEqual(initial);
     expect(await models.evaluateAll((icons) => icons.map((icon) => icon.matches("[data-active=true]")))).toEqual([false, true]);
     expect(await stack.evaluate((group) => [getComputedStyle(group).boxShadow, getComputedStyle(group).outlineStyle])).toEqual(["none", "none"]);
     const layers = await models.evaluateAll((icons) => icons.map((icon) => Number(getComputedStyle(icon).zIndex)));
     expect(layers.indexOf(Math.max(...layers))).toBe(index);
     expect(new Set(layers).size).toBe(2);
-    expect(await textOf(hint.locator("strong").first())).toBe("Writing · 2 models");
+    expect(await textOf(hint.locator("strong").first())).toBe("2 models");
+    expect(await textOf(hint)).not.toContain("Writing");
     expect(await textOf(hint)).toContain(index === 0 ? "First account" : "Second account");
     expect(await textOf(hint)).not.toContain(index === 0 ? "Second account" : "First account");
     expect(await hint.locator(".usage-window").count()).toBe(2);
@@ -345,7 +353,9 @@ async function checkModelDetails({
   await checkSelection(0);
   expect(await hint.locator(".usage-fill").count()).toBe(1);
   const [panel, icons] = [await boxOf(hint), await boxOf(stack)];
-  expect(panel.x + panel.width).toBeLessThanOrEqual(icons.x);
+  expect(panel.x + panel.width <= icons.x || panel.x >= icons.x + icons.width || panel.y + panel.height <= icons.y || panel.y >= icons.y + icons.height).toBe(
+    true,
+  );
   expect(await hint.locator(".subscription-usage").evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   await models.last().hover();
   await checkSelection(1);
@@ -361,6 +371,8 @@ async function checkModelDetails({
   expect(await models.first().evaluate((button) => button.matches(":focus-visible"))).toBe(true);
   await checkSelection(0);
   await models.first().press("Tab");
+  await checkSelection(1);
+  await models.last().press("Enter");
   await checkSelection(1);
   await models.first().hover();
   await checkSelection(0);
@@ -408,8 +420,10 @@ async function checkModelDetails({
         await devtools.send("Emulation.setTouchEmulationEnabled", { enabled: false });
       }
     };
+    const zoomed = await viewportOf(canvas);
     await touch(models.first(), 0);
     await hint.locator(".usage-plan", { hasText: "First account" }).waitFor();
+    expect(await viewportOf(canvas)).toEqual(zoomed);
     await touch(models.last(), 0);
     await hint.locator(".usage-plan", { hasText: "Second account" }).waitFor();
     await page.waitForFunction(
@@ -419,13 +433,14 @@ async function checkModelDetails({
       },
       await handleOf(hint),
     );
+    expect(await viewportOf(canvas)).toEqual(zoomed);
     await shot("model-stack-touch");
     const offset = async () => {
       const [panel, icons] = [await boxOf(hint), await boxOf(stack)];
       return { x: Math.round(panel.x + panel.width - icons.x), y: Math.round(panel.y - icons.y), top: panel.y };
     };
     const opened = await offset();
-    await touch(hint, -24);
+    await touch(hint.locator(":scope > strong"), -24);
     const panned = await offset();
     expect({ x: panned.x, y: panned.y }).toEqual({ x: opened.x, y: opened.y });
     expect(panned.top - opened.top).toBeCloseTo(-24, 0);

@@ -9,17 +9,23 @@ const accessTo = ({ maybeAccess, resources }: { readonly maybeAccess: Option.Opt
 };
 
 /** The same model is installed on two accounts. Only the backup can take new work. */
-export function withAgentModels(graph: WorkflowGraph, order: "primary-first" | "backup-first" = "primary-first"): WorkflowGraph {
+export function withAgentModels(graph: WorkflowGraph, order: "primary-first" | "backup-first" | "skill-writers" = "primary-first"): WorkflowGraph {
   const inference = { provider: "agentic", type: "generative-inference", permissions: ["generate"] };
   const priority = [
     { resource: "primaryInference", model: "claude-opus-5-5" },
     { resource: "backupInference", model: "claude-opus-5-5" },
   ];
-  const choices = order === "primary-first" ? priority : priority.toReversed();
+  if (order === "skill-writers") {
+    priority.push({ resource: "thirdInference", model: "claude-opus-5-5" }, { resource: "codexInference", model: "gpt-6.2-sol" });
+  }
+  const choices = order === "backup-first" ? priority.toReversed() : priority;
   return {
     ...graph,
-    resources: { ...Option.getOrElse(Option.fromUndefinedOr(graph.resources), () => ({})), primaryInference: inference, backupInference: inference },
-    modelGroups: { writing: { kind: "agent", title: "Writing", choices } },
+    resources: {
+      ...Option.getOrElse(Option.fromUndefinedOr(graph.resources), () => ({})),
+      ...Object.fromEntries(choices.map(({ resource }) => [resource, inference])),
+    },
+    modelGroups: { writing: { kind: "agent", title: order === "skill-writers" ? "Skill writers" : "Writing", choices } },
     steps: graph.steps.map((step) =>
       step.kind !== "agent"
         ? step

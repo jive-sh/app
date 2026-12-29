@@ -20,11 +20,12 @@ const getRoot = (): Option.Option<ShadowRoot> =>
 const FLOW = ".flow:not(.measuring)";
 const getStack = (flow: Element) => first(HTMLElement, "[data-step=answer] .badges > .model-stack", flow);
 
-/** Whether the answer step shows both accounts' models, with the second one active, and the panels say the same. */
+/** Whether the answer step shows all four models, with the second one active, and the panels say the same. */
 const isGrouped = (root: ShadowRoot, flow: Element): boolean =>
   Option.getOrElse(
     Option.gen(function* () {
       const stack = yield* getStack(flow);
+      const label = yield* first(Element, "[data-step=answer] .badges > .model-group-label", flow);
       const panels = yield* first(Element, ".canvas + .model-panels", root);
       const badges = all(Element, ".model", stack);
       const resting = yield* Arr.get(badges, 0);
@@ -36,7 +37,10 @@ const isGrouped = (root: ShadowRoot, flow: Element): boolean =>
       const secondBox = active.getBoundingClientRect();
       const chosen = ".model-choice[aria-current=true]";
       return (
-        badges.length === 2 &&
+        badges.length === 4 &&
+        badges
+          .filter((badge) => badge !== active)
+          .every((badge) => badge.getBoundingClientRect().width < secondBox.width && getComputedStyle(badge, "::after").content === "none") &&
         attribute(active, "data-active") === "true" &&
         attribute(resting, "data-active") === "" &&
         activeGlyph.getBoundingClientRect().width > 0 &&
@@ -45,7 +49,10 @@ const isGrouped = (root: ShadowRoot, flow: Element): boolean =>
         firstBox.top < secondBox.top &&
         firstBox.bottom > secondBox.top &&
         firstBox.width < secondBox.width &&
-        attribute(stack, "aria-label").includes("Writing") &&
+        wholeText(label) === "Skill writers" &&
+        label.getBoundingClientRect().bottom <= firstBox.top &&
+        getComputedStyle(active, "::after").content !== "none" &&
+        attribute(stack, "aria-label").includes("Skill writers") &&
         attribute(active, "aria-label").includes("Second account") &&
         textIn(panels, `${chosen} .model-connector`) === "Second account" &&
         textIn(panels, `${chosen} .model-allowance`).includes("62.5% remaining") &&
@@ -188,12 +195,12 @@ const getDrawnDiagram = (): Option.Option<DrawnDiagram> =>
       maybeFirstChip: center(`${FLOW} [data-step=answer] .model-stack > .model:first-child`),
       maybeActiveChip: center(`${FLOW} [data-step=answer] .model-stack > .model[data-active=true]`),
       firstAccountOpen:
-        textIn(root, "#hint strong") === "Writing · 2 models" &&
+        textIn(root, "#hint strong") === "4 models" &&
         textIn(root, "#hint .usage-plan") === "Claude Max (First account)" &&
         percentages.join(" ") === "100% Unknown" &&
         has(flow, "[data-step=answer] .model:first-child[aria-describedby=hint]"),
       groupOpen:
-        textIn(root, "#hint strong") === "Writing · 2 models" &&
+        textIn(root, "#hint strong") === "4 models" &&
         textIn(root, "#hint .usage-plan") === "Claude Max (Second account)" &&
         percentages.join(" ") === "37.5% 20%" &&
         textIn(root, "#hint .usage-now") === "Now: day 4 of 7",
@@ -251,13 +258,6 @@ const jiveDiagram = {
         rootChildren: all(Element, "#root > *").length,
       })),
     ),
-  /** Opens the subscription in use on the answer step. */
-  openModels() {
-    const stack = Option.getOrThrowWith(Option.flatMap(getFlow(), getStack), () => new Error("The answer step shows no models"));
-    const active = Option.getOrThrow(first(HTMLButtonElement, ".model[data-active=true]", stack));
-    active.focus({ preventScroll: true });
-    active.click();
-  },
   /** Marks the open document and its drawing, so a later read tells whether they are still the same ones. */
   mark() {
     maybeMarked = Option.some(Option.getOrThrowWith(getFlow(), () => new Error("No diagram to mark")));

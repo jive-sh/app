@@ -347,15 +347,18 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
     },
   });
   console.log("Android fixture PID", process.pid);
-  // Keep the released graph as-is for the first launch. The second adds the v4 model declarations and a sub-workflow.
+  // Keep the released graph as-is for the first launch. The second adds the four Skill writers choices and a sub-workflow.
   function configure(appearance: "dark" | "light") {
     const definition =
       appearance === "dark"
         ? graph
-        : withAgentModels({
-            ...graph,
-            steps: graph.steps.map((step) => (step.id === "acknowledge" ? { ...step, kind: "workflow" as const, workflow: { name: child.name } } : step)),
-          });
+        : withAgentModels(
+            {
+              ...graph,
+              steps: graph.steps.map((step) => (step.id === "acknowledge" ? { ...step, kind: "workflow" as const, workflow: { name: child.name } } : step)),
+            },
+            "skill-writers",
+          );
     maybeRunningUpdate = Option.none();
     graphReads = activityReads = 0;
     answers.set("accounts:preferences", { appearance, tabStyle: "flat" });

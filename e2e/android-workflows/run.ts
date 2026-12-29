@@ -171,7 +171,7 @@ const getProcessId = async () =>
 const readPages = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ url: Schema.String, webSocketDebuggerUrl: Schema.String })));
 
 /** Calls one of `readDiagram.ts`'s functions in the diagram's page, which gets that file the first time. */
-async function callInDiagram(name: "read" | "openModels" | "mark" | "marks"): Promise<unknown> {
+async function callInDiagram(name: "read" | "mark" | "marks"): Promise<unknown> {
   const endpoint = "webview_devtools_remote_" + need(await getProcessId(), "the app's process");
   await device.forward("tcp:9222", "localabstract:" + endpoint);
   try {
@@ -460,6 +460,30 @@ async function checkFullscreen({
   });
 }
 
+/** Bring the offscreen answer step into view by hand. Leave space above its chips for the subscription. */
+async function panToModels(initial: DrawnDiagram, view: Bounds) {
+  const { canvas, width } = initial;
+  const { pixels, screenX, screenY } = touchTarget({ view, width });
+  const bottom = Math.min(canvas.bottom, (view.bottom - view.top) / pixels);
+  const x = (canvas.left + canvas.right) / 2;
+  const y = (canvas.top + bottom) / 2;
+  const stroke = (distance: number, length: number) => Math.sign(distance) * Math.min(Math.abs(distance), length * 0.7);
+  let frame = initial;
+  for (let attempt = 0; ; attempt++) {
+    const chip = need(frame.maybeActiveChip, "the active chip on the answer step");
+    const dx = stroke(x - chip.x, canvas.width);
+    const dy = stroke(bottom - 62 - chip.y, bottom - canvas.top);
+    if (Math.abs(dx) < 16 && Math.abs(dy) < 16) return frame;
+    if (attempt === 8) throw new Error("Could not pan to the answer step's model group");
+    await shell("input", "swipe", screenX(x - dx / 2), screenY(y - dy / 2), screenX(x + dx / 2), screenY(y + dy / 2), "450");
+    const before = frame;
+    frame = await requireDiagram({
+      ready: (next) => !next.nativeScroll && !isPlacedAs(next, before),
+      failure: "The diagram did not follow the swipe toward the answer step",
+    });
+  }
+}
+
 /** Uses the model tooltip, the comment box with Android's keyboard, and a sub-workflow without leaving fullscreen. */
 async function checkOverDiagram(appearance: Appearance) {
   const shot = (name: string) => capture(appearance + "-over-" + name);
@@ -488,29 +512,29 @@ async function checkOverDiagram(appearance: Appearance) {
       Option.exists(
         maybeTooltip,
         (tooltip) =>
-          tooltip.side === "left" &&
+          tooltip.side === embeddedTooltip.side &&
           Math.abs(tooltip.width - embeddedTooltip.width) < 1 &&
           tooltip.left >= 0 &&
           tooltip.right <= width &&
           tooltip.top >= canvas.top &&
           tooltip.bottom <= height,
       ),
-    failure: "The model tooltip did not stay open and in view to the left of its icons in fullscreen",
+    failure: "The model tooltip did not stay open and in view beside its group in fullscreen",
   });
   const { press, screenX, screenY } = targetIn(await shot("model-tooltip"), full);
   await press(need(full.maybeFirstChip, "the first model chip"));
   const first = await requireDiagram({
-    ready: (frame) => frame.fullscreen && frame.grouped && frame.firstAccountOpen,
+    ready: (frame) => frame.fullscreen && frame.grouped && frame.firstAccountOpen && frame.scale === full.scale && isPlacedAs(frame, full),
     failure: "Tapping the first account did not show its limits with the second account still active",
   });
   await shot("first-account");
   await press(need(first.maybeActiveChip, "the active model chip"));
-  await requireDiagram({
-    ready: (frame) => frame.fullscreen && frame.groupOpen,
-    failure: "Tapping the active account did not restore its limits",
+  const restored = await requireDiagram({
+    ready: (frame) => frame.fullscreen && frame.grouped && frame.groupOpen && frame.scale === full.scale && isPlacedAs(frame, full),
+    failure: "Tapping the active account did not restore its limits in place",
   });
   const { canvas } = full;
-  const tooltip = need(full.maybeTooltip, "the model tooltip in fullscreen");
+  const tooltip = need(restored.maybeTooltip, "the model tooltip in fullscreen");
   await keep(appearance + "-over-model-tooltip.json", { tooltip, canvas, width: full.width });
   await press(need(full.maybeZoomIn, "Zoom in beside the model tooltip"));
   const zoomed = await requireDiagram({ ready: (frame) => frame.scale > full.scale && frame.groupOpen, failure: "Zooming closed the model tooltip" });
@@ -968,8 +992,23 @@ async function checkDiagram(appearance: Appearance) {
   if (entry.x !== entryBefore.x || entry.y !== entryBefore.y || scrolled.scale !== reset.scale || scrolled.nativeScroll)
     throw new Error("A page swipe changed the diagram");
   if (appearance === "light") {
-    await callInDiagram("openModels");
-    await requireDiagram({ ready: (frame) => frame.groupOpen, failure: "Missing model group or active subscription usage" });
+    const positioned = await panToModels(scrolled, afterSwipe);
+    const active = need(positioned.maybeActiveChip, "the active subscription");
+    const target = touchTarget({ view: afterSwipe, width: positioned.width });
+    const bottom = (afterSwipe.bottom - afterSwipe.top) / target.pixels;
+    await target.press(active);
+    await requireDiagram({
+      ready: (frame) =>
+        frame.groupOpen &&
+        frame.grouped &&
+        frame.scale === positioned.scale &&
+        isPlacedAs(frame, positioned) &&
+        Option.exists(
+          frame.maybeTooltip,
+          (panel) => panel.left >= 0 && panel.right <= frame.width && panel.top >= frame.canvas.top && panel.bottom <= bottom + 1,
+        ),
+      failure: "Tapping the active subscription did not open its limits at the same pan and zoom",
+    });
     await shot("active-model");
     await checkOverDiagram(appearance);
   }

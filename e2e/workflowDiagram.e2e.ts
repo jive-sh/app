@@ -59,12 +59,22 @@ async function anchor(target: Locator) {
   });
   const box = await target.evaluate((node) => {
     const { left, top, right, bottom, width, height } = node.getBoundingClientRect();
-    const edge = node.matches(".model") ? window.inPage.around(node, ".model-stack").getBoundingClientRect().left : left;
-    return { left: edge, top, right, bottom, x: left + width / 2, y: top + height / 2 };
+    const edge = node.matches(".model") ? window.inPage.around(node, ".model-stack").getBoundingClientRect() : { left, top, right, bottom };
+    const above = node.matches(".model")
+      ? window.inPage.pick(Element, ".model-group-label", window.inPage.around(node, ".badges")).getBoundingClientRect().top
+      : top;
+    return { left: edge.left, top: above, right: edge.right, bottom: edge.bottom, x: left + width / 2, y: top + height / 2 };
   });
   expect(panel.triangle).toBe(true);
-  const beside = panel.side === "left";
-  const gap = beside ? box.left - panel.right : panel.side === "above" ? box.top - panel.bottom : panel.top - box.bottom;
+  const beside = panel.side === "left" || panel.side === "right";
+  const gap =
+    panel.side === "left"
+      ? box.left - panel.right
+      : panel.side === "right"
+        ? panel.left - box.right
+        : panel.side === "above"
+          ? box.top - panel.bottom
+          : panel.top - box.bottom;
   expect(gap / scale).toBeCloseTo(10, 0);
   const tip = beside ? panel.top + panel.pointer * scale : panel.left + panel.pointer * scale;
   expect(Math.abs(tip - (beside ? box.y : box.x)) / scale).toBeLessThan(1);
@@ -96,7 +106,11 @@ for (const size of [
           await panTo(target);
           await target.click();
           await hint.waitFor();
-          expect((await anchor(target)).side === "left").toBe(name === "models");
+          const { side } = await anchor(target);
+          if (name === "models" && size.width > 1000) expect(side).toBe("left");
+          else expect(["above", "below"]).toContain(side);
+          await page.keyboard.press("Escape");
+          await hint.waitFor({ state: "hidden" });
         }
 
         const { models } = targets;
@@ -153,6 +167,47 @@ for (const size of [
 }
 
 test(
+  "Skill writers keeps the active chip large and marked while a different subscription is inspected",
+  () =>
+    withDiagram({ width: 412, height: 915 }, async (page) => {
+      await page.evaluate(() => window.showSkillWriters());
+      const step = judge(page);
+      const stack = step.locator(".model-stack");
+      const chips = stack.locator(".model");
+      const hint = page.getByRole("tooltip");
+      const canvas = page.locator(".canvas");
+      await step.locator(".model-group-label", { hasText: "Skill writers" }).waitFor();
+      await panTo(stack);
+      const before = await viewportOf(canvas);
+      const appearance = () =>
+        chips.evaluateAll((buttons) =>
+          buttons.map((button) => {
+            const mark = getComputedStyle(button, "::after");
+            return {
+              width: button.getBoundingClientRect().width,
+              active: button.matches("[data-active=true]"),
+              marked: mark.content !== "none" && parseFloat(mark.width) === 8 && parseFloat(mark.top) <= 0 && parseFloat(mark.right) <= 0,
+            };
+          }),
+        );
+      const small = { width: 20, active: false, marked: false };
+      const expected = [small, { width: 26, active: true, marked: true }, small, small];
+      expect(await appearance()).toEqual(expected);
+      for (const slot of [0, 2, 3, 1]) {
+        await chips.nth(slot).tap();
+        await hint.getByText("4 models", { exact: true }).waitFor();
+        await frames(page);
+        expect(await chips.nth(slot).evaluate((button) => button.matches("[aria-describedby=hint]"))).toBe(true);
+        expect(await hint.locator(".usage-percent").allTextContents()).toEqual(slot === 0 ? ["100%", "Unknown"] : slot === 1 ? ["37.5%", "20%"] : []);
+        expect(await appearance()).toEqual(expected);
+        expect(await viewportOf(canvas)).toEqual(before);
+      }
+      await page.screenshot({ path: ".e2e/workflow-page/412-dark-skill-writers.png" });
+    }),
+  60_000,
+);
+
+test(
   "a pinned subscription stays on its account when identical model icons change order",
   () =>
     withDiagram({ width: 1280, height: 800 }, async (page) => {
@@ -172,7 +227,7 @@ test(
 );
 
 test(
-  "a tooltip past the edge is revealed by the smallest pan at the same zoom",
+  "a subscription opens to the right of the leftmost chip without moving the viewport",
   () =>
     withDiagram({ width: 390, height: 844 }, async (page) => {
       const models = judge(page).locator(".model-stack .model[data-active=true]");
@@ -181,23 +236,33 @@ test(
       await panTo(models);
       const box = await boxOf(models);
       const frame = await boxOf(canvas);
-      // Leave the icons at the left edge, where nothing fits beside them.
+      // Leave room only to the right of the icons.
       await page.mouse.move(frame.x + 200, frame.y + 20);
       await page.mouse.down();
       await page.mouse.move(frame.x + 200 - (box.x - frame.x - 12), frame.y + 20, { steps: 4 });
       await page.mouse.up();
-      const before = await viewportOf(canvas);
-      await models.click();
-      await hint.waitFor();
-      await page.waitForFunction((node) => node.getBoundingClientRect().left >= 0, await handleOf(hint));
       await frames(page);
-      const after = await viewportOf(canvas);
-      expect(after.scale).toBe(before.scale);
-      expect(after.top).toBeCloseTo(before.top, 1);
-      const panel = await boxOf(hint);
-      expect(panel.x - frame.x).toBeCloseTo(8, 0);
+      const before = await viewportOf(canvas);
       const icons = await boxOf(models);
-      expect(icons.x + icons.width).toBeLessThanOrEqual(frame.x + frame.width);
+      const stationary = async () => {
+        await hint.waitFor();
+        expect((await anchor(models)).side).toBe("right");
+        expect(await viewportOf(canvas)).toEqual(before);
+        expect(await boxOf(models)).toEqual(icons);
+        const panel = await boxOf(hint);
+        expect(panel.x + panel.width).toBeLessThanOrEqual(frame.x + frame.width);
+      };
+      await models.hover();
+      await stationary();
+      await models.click();
+      await stationary();
+      await page.keyboard.press("Escape");
+      await hint.waitFor({ state: "hidden" });
+      await page.touchscreen.tap(icons.x + icons.width / 2, icons.y + icons.height / 2);
+      await stationary();
+      await page.evaluate(() => window.showRunning(3));
+      await judge(page).getByText("3 running", { exact: true }).waitFor();
+      await stationary();
     }),
   60_000,
 );
