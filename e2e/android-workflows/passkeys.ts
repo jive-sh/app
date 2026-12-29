@@ -93,7 +93,7 @@ const fixture = startFixture({
       "keys:signPasskeyAssertion",
       async (args) => {
         const { rpId, credentialId, signedBytes } = readAssertion(args);
-        if (rpId !== saved.rpId || credentialId !== saved.credentialId) throw new Error("Jive asked to sign for " + JSON.stringify(args));
+        if (rpId !== saved.rpId || credentialId !== saved.credentialId) throw new Error("Jive asked to sign for a different site or credential");
         signatures++;
         const signature = sign("sha256", Buffer.from(signedBytes.$bytes, "base64"), { key: keys.privateKey, dsaEncoding: "ieee-p1363" });
         return { signature: { $bytes: signature.toString("base64") } };

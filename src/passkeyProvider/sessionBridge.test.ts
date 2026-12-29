@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { convexUrl } from "@jive-sh/server-client";
+import { deriveOrgMasterKey } from "../convex/orgSessionToken";
 import { Option } from "effect";
 import { resetPhone } from "../testDoubles/phone";
 
@@ -16,14 +16,14 @@ afterEach(() => {
   uninstall();
 });
 
-test("session lifecycle mirrors sessionToken to JivePasskeyProvider and clears shared storage on sign-out", async () => {
-  const syncedSessions: Array<{ token: string; serverUrl: string }> = [];
+test("session lifecycle sends only the derived master key to JivePasskeyProvider and clears shared storage on sign-out", async () => {
+  const syncedKeys: string[][] = [];
   let clearCalls = 0;
 
   install({
     JivePasskeyProvider: {
-      async syncSession(token: string, serverUrl: string) {
-        syncedSessions.push({ token, serverUrl });
+      async syncOrgMasterKey(...args: string[]) {
+        syncedKeys.push(args);
       },
       async syncOrganizations() {},
       async syncPasskeys() {},
@@ -39,14 +39,14 @@ test("session lifecycle mirrors sessionToken to JivePasskeyProvider and clears s
   expect(passkeyProviderBridge.isSupported).toBe(true);
 
   await rememberSession("tok-a", Date.now() + 60_000);
-  expect(syncedSessions).toEqual([{ token: "tok-a", serverUrl: convexUrl }]);
+  expect(syncedKeys).toEqual([[deriveOrgMasterKey("tok-a")]]);
   // First rememberSession clears stale caches from previous/empty session before storing.
   const clearsAfterFirst = clearCalls;
 
-  // Replacing session with a new token clears old shared state then syncs the new token.
+  // Replacing session with a new token clears old shared state then syncs the new key.
   await rememberSession("tok-b", Date.now() + 60_000);
   expect(clearCalls).toBe(clearsAfterFirst + 1);
-  expect(syncedSessions.map(({ token }) => token)).toEqual(["tok-a", "tok-b"]);
+  expect(syncedKeys).toEqual([[deriveOrgMasterKey("tok-a")], [deriveOrgMasterKey("tok-b")]]);
 
   // Late endSession for old token must NOT clear the active session.
   await endSession("tok-a");
@@ -61,7 +61,7 @@ test("session lifecycle mirrors sessionToken to JivePasskeyProvider and clears s
   expect(clearCalls).toBe(clearsAfterFirst + 3);
 });
 
-test("provider status & settings bridge handles 0.11.0 native, 0.10.0 OTA fallback, missing module, and web cleanly", async () => {
+test("provider status & settings bridge handles native settings, optional methods, missing module, and web cleanly", async () => {
   // Absent module (0.9.0 or earlier) degrades safely without throwing.
   uninstall();
   expect(passkeyProviderBridge.isSupported).toBe(false);
@@ -70,8 +70,13 @@ test("provider status & settings bridge handles 0.11.0 native, 0.10.0 OTA fallba
   expect(await passkeyProviderBridge.getProviderStatus()).toBe("unavailable");
   expect(await passkeyProviderBridge.openProviderSettings()).toBe(false);
 
-  // 0.10.0 native module: has sync + stub getProviderState, lacks isProviderEnabled / openProviderSettings.
-  const syncs = { async syncSession() {}, async syncOrganizations() {}, async syncPasskeys() {}, async clearAll() {} };
+  // Partial module: has sync + stub getProviderState, lacks isProviderEnabled / openProviderSettings.
+  const syncs = {
+    async syncOrgMasterKey() {},
+    async syncOrganizations() {},
+    async syncPasskeys() {},
+    async clearAll() {},
+  };
   install({
     JivePasskeyProvider: {
       ...syncs,
@@ -87,7 +92,7 @@ test("provider status & settings bridge handles 0.11.0 native, 0.10.0 OTA fallba
   expect(await passkeyProviderBridge.getProviderStatus()).toBe("unavailable");
   expect(await passkeyProviderBridge.openProviderSettings()).toBe(false);
 
-  // 0.11.0 native module: reports real disabled -> enabled -> unsupported-os states and opens settings.
+  // Full module: reports real disabled -> enabled -> unsupported-os states and opens settings.
   let enabled = false;
   let supported = true;
   let openedCount = 0;

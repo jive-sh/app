@@ -798,7 +798,7 @@ const readProbe = Schema.decodeUnknownSync(
 );
 
 /**
- * Keeps the open workflow through a lost connection, through being offline for longer than an access token lasts, and
+ * Keeps the open workflow through a lost connection, through an extended offline period, and
  * through Android ending the app. Runs all three before failing, so one run says which of them hold.
  */
 async function checkKept(appearance: Appearance) {
@@ -837,7 +837,6 @@ async function checkKept(appearance: Appearance) {
   const after = await read("reconnected", beforeDrop);
   await record("reconnect", { reconnected, during, after }, reconnected && untouched(during) && untouched(after));
 
-  fixture.setTokenSeconds(45);
   const beforeOffline = await open("offline");
   await device.removeReverse("tcp:8765");
   fixture.dropConnections();
@@ -853,13 +852,7 @@ async function checkKept(appearance: Appearance) {
   const recovered = fixture.memberReads() > reads;
   await Bun.sleep(3000);
   const online = await read("online", beforeOffline);
-  const expiredTokensSent = fixture.expiredTokens();
-  await record(
-    "offline past the access token",
-    { recovered, expiredTokensSent, offline, online },
-    recovered && expiredTokensSent === 0 && untouched(offline) && untouched(online),
-  );
-  fixture.setTokenSeconds(600);
+  await record("offline and back online", { recovered, offline, online }, recovered && untouched(offline) && untouched(online));
 
   await open("process-ended");
   await leaveJive();

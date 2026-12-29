@@ -52,7 +52,7 @@ export interface PasskeyProviderBridge {
   readonly canCheckProviderStatus: boolean;
   /** True when this runtime exposes a native intent/opener for OS passkey provider settings. */
   readonly canOpenProviderSettings: boolean;
-  syncSession(input: { readonly sessionToken: string; readonly serverUrl: string }): Promise<void>;
+  syncOrgMasterKey(orgMasterKey: string): Promise<void>;
   syncOrganizations(organizations: ReadonlyArray<CachedOrganization>): Promise<void>;
   syncPasskeys(identities: ReadonlyArray<ProviderPasskeyIdentity>): Promise<void>;
   clearAll(): Promise<void>;

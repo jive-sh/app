@@ -31,7 +31,7 @@ import java.util.concurrent.Executor
 /** What a phone around `JivePasskeyActivity` holds in a test: a signed-in Jive with one passkey, and each prompt it was shown. */
 internal object FakePhone {
   var server = FakePasskeyServer()
-  var sessionToken: String? = "session"
+  var orgMasterKey: String? = TEST_ORG_MASTER_KEY
   val prompts = mutableListOf<OpenedPrompt>()
   private val acme = CachedOrganization("acme", "https://acme.example")
   val organizations = listOf(acme)
@@ -39,7 +39,7 @@ internal object FakePhone {
 
   fun reset() {
     server = FakePasskeyServer()
-    sessionToken = "session"
+    orgMasterKey = TEST_ORG_MASTER_KEY
     prompts.clear()
   }
 
@@ -136,16 +136,12 @@ internal class RecordedBiometricPrompt {
 @Implements(JiveConvexClient::class)
 internal class FakeConvexClient {
   @Implementation
-  fun requestOrganizationAccessToken(serverUrl: String, sessionToken: String, organization: String): String =
-    FakePhone.server.requestOrganizationAccessToken(serverUrl, sessionToken, organization)
+  fun createPasskey(orgConvexUrl: String, sessionToken: String, rpId: String, origin: String, challenge: String): OrgPasskeyResult =
+    FakePhone.server.createPasskey(orgConvexUrl, sessionToken, rpId, origin, challenge)
 
   @Implementation
-  fun createPasskey(orgConvexUrl: String, accessToken: String, rpId: String, origin: String, challenge: String): OrgPasskeyResult =
-    FakePhone.server.createPasskey(orgConvexUrl, accessToken, rpId, origin, challenge)
-
-  @Implementation
-  fun signPasskeyAssertion(orgConvexUrl: String, accessToken: String, rpId: String, credentialId: String, signedBytes: ByteArray): ByteArray =
-    FakePhone.server.signPasskeyAssertion(orgConvexUrl, accessToken, rpId, credentialId, signedBytes)
+  fun signPasskeyAssertion(orgConvexUrl: String, sessionToken: String, rpId: String, credentialId: String, signedBytes: ByteArray): ByteArray =
+    FakePhone.server.signPasskeyAssertion(orgConvexUrl, sessionToken, rpId, credentialId, signedBytes)
 }
 
 /** The real store keeps its values under a key of Android's Keystore, which a unit test doesn't have. */
@@ -156,10 +152,7 @@ internal class FakePasskeyStore {
   fun __constructor__(context: Context) = Unit
 
   @Implementation
-  fun readSessionToken(): String? = FakePhone.sessionToken
-
-  @Implementation
-  fun readServerUrl(): String = "https://jive.example"
+  fun readOrgMasterKey(): String? = FakePhone.orgMasterKey
 
   @Implementation
   fun readOrganizations(): List<CachedOrganization> = FakePhone.organizations

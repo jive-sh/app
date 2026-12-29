@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { deriveOrgSessionToken, ORG_MASTER_LABEL, ORG_SESSION_LABEL_PREFIX, ORG_SESSION_TOKEN_PREFIX } from "./orgSessionToken";
+import { deriveOrgMasterKey, deriveOrgSessionToken, ORG_MASTER_LABEL, ORG_SESSION_LABEL_PREFIX, ORG_SESSION_TOKEN_PREFIX } from "./orgSessionToken";
 
 const nodeDerive = (sessionToken: string, organization: string): string => {
   const orgMaster = createHmac("sha256", Buffer.from(sessionToken, "utf8")).update(ORG_MASTER_LABEL, "utf8").digest();
@@ -11,6 +11,11 @@ const nodeDerive = (sessionToken: string, organization: string): string => {
 };
 
 describe("deriveOrgSessionToken (Hermes-safe pure JS)", () => {
+  test("matches the native passkey providers' master key and organization session vector", () => {
+    expect(deriveOrgMasterKey("jive_session_short")).toBe("wok5IeT3wvAYmiM5Rco3pIvGa4d0tDiyUz4uDEVlpbM");
+    expect(deriveOrgSessionToken("jive_session_short", "acme")).toBe("jive_org_XEmyoEzpgAojbDI2BtW1bmtaVHPMuHRtZhVXKREp4uk");
+  });
+
   test("matches Node crypto HMAC-SHA256 byte-for-byte across short, long, and UTF-8 inputs", () => {
     const cases: ReadonlyArray<readonly [string, string]> = [
       ["jive_session_short", "acme"],

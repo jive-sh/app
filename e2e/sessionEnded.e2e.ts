@@ -122,9 +122,6 @@ test.each(paths)(
                             },
                           ];
                     break;
-                  case "organizations:accessToken":
-                    value = { token: "fixture-org-access", expiresAt: Date.now() + 60_000 };
-                    break;
                   case "connectors:request":
                     value = { warning: "Can write repositories." };
                     break;

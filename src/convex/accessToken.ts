@@ -1,7 +1,7 @@
-import { Data, Effect, Match, Option, pipe, Schema } from "effect";
-import { AccessTokenRefused, AccessTokenUnreachable, NoSession, type TokenDenied } from "./errors";
+import { Effect, Option, pipe, Schema } from "effect";
+import { AccessTokenUnreachable, type TokenDenied } from "./errors";
 
-/** A short-lived token for a Convex server and when it runs out, in milliseconds since the epoch. */
+/** A short-lived token for the billing server and when it runs out, in milliseconds since the epoch. */
 export interface AccessToken {
   readonly token: string;
   readonly expiresAt: number;
@@ -44,35 +44,3 @@ export const requestHeldToken = Effect.fn(function* (request: RequestAccessToken
   if (trustedUntil <= Date.now()) return yield* Effect.fail(new AccessTokenUnreachable({ cause: "The token ran out on its way here" }));
   return { token, trustedUntil } satisfies HeldToken;
 });
-
-/** What asking for a token came to, as plain data, for the diagram's webview, which only JSON reaches. */
-export type AccessTokenAnswer = Data.TaggedEnum<{
-  Granted: { readonly accessToken: AccessToken };
-  NoSession: {};
-  Refused: {};
-  Unreachable: {};
-}>;
-export const AccessTokenAnswer = Data.taggedEnum<AccessTokenAnswer>();
-
-export const toAccessTokenAnswer = (request: Effect.Effect<AccessToken, TokenDenied | AccessTokenUnreachable>): Effect.Effect<AccessTokenAnswer> =>
-  Effect.match(request, {
-    onSuccess: (accessToken) => AccessTokenAnswer.Granted({ accessToken }),
-    onFailure: (error): AccessTokenAnswer =>
-      pipe(
-        Match.value(error),
-        Match.tag("NoSession", () => AccessTokenAnswer.NoSession()),
-        Match.tag("AccessTokenRefused", () => AccessTokenAnswer.Refused()),
-        Match.tag("AccessTokenUnreachable", () => AccessTokenAnswer.Unreachable()),
-        Match.exhaustive,
-      ),
-  });
-
-export const fromAccessTokenAnswer = (answer: AccessTokenAnswer): Effect.Effect<AccessToken, TokenDenied | AccessTokenUnreachable> =>
-  pipe(
-    Match.value(answer),
-    Match.tag("Granted", ({ accessToken }) => Effect.succeed(accessToken)),
-    Match.tag("NoSession", () => Effect.fail(new NoSession())),
-    Match.tag("Refused", (cause) => Effect.fail(new AccessTokenRefused({ cause }))),
-    Match.tag("Unreachable", (cause) => Effect.fail(new AccessTokenUnreachable({ cause }))),
-    Match.exhaustive,
-  );

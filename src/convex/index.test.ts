@@ -12,7 +12,7 @@ import { deriveOrgSessionToken } from "./orgSessionToken";
 
 playJiveServer();
 
-const { accessTokenFor, liveData } = await import(".");
+const { orgSessionTokenFor, liveData } = await import(".");
 const { endSession, rememberSession } = await import("../sessionState");
 const { isOrganizationRefused } = await import("../problem");
 
@@ -114,21 +114,12 @@ test("a saved list shown at launch deletes nothing before the server answers", a
   expect(filesOf("left").length).toBe(1);
 });
 
-test("accessTokenFor derives the per-organization session token locally without calling @jive-sh/server", async () => {
-  const addressA = { organization: "org-a", url: "https://happy-animal-123.convex.cloud" };
-  const addressB = { organization: "org-b", url: "https://other-animal-456.convex.cloud" };
-  const grantedA = await accessTokenFor(addressA);
-  const grantedB = await accessTokenFor(addressB);
-  expect(grantedA._tag).toBe("Granted");
-  expect(grantedB._tag).toBe("Granted");
-  if (grantedA._tag === "Granted" && grantedB._tag === "Granted") {
-    expect(grantedA.accessToken.token).toBe(deriveOrgSessionToken(SESSION, "org-a"));
-    expect(grantedB.accessToken.token).toBe(deriveOrgSessionToken(SESSION, "org-b"));
-    expect(grantedA.accessToken.token).not.toBe(grantedB.accessToken.token);
-    expect(grantedA.accessToken.token).not.toBe(SESSION);
+test("orgSessionTokenFor derives the per-organization session token locally without calling @jive-sh/server", async () => {
+  for (const organization of ["org-a", "org-b"]) {
+    expect(await orgSessionTokenFor({ organization })).toEqual({ _tag: "SignedIn", sessionToken: deriveOrgSessionToken(SESSION, organization) });
   }
   await endSession(SESSION);
-  expect((await accessTokenFor(addressA))._tag).toBe("NoSession");
+  expect(await orgSessionTokenFor({ organization: "org-a" })).toEqual({ _tag: "SignedOut" });
 });
 
 test("an organization refusal deletes all of that organization's saved copies while keeping the failed read visible", async () => {

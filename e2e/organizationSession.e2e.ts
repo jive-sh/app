@@ -71,10 +71,6 @@ test("signing out discards the owner's organization list and its pending refresh
                       return UNREACHABLE;
                     }
                     break;
-                  case "organizations:accessToken":
-                    if (token !== ownerToken) return UNREACHABLE;
-                    value = { token: "fixture-org-access", expiresAt: Date.now() + 60_000 };
-                    break;
                   case "packageIndex:list":
                     value = publicIndex(args.kind);
                     break;

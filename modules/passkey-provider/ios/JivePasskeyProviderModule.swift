@@ -60,8 +60,8 @@ public final class JivePasskeyProviderModule: Module {
   public func definition() -> ModuleDefinition {
     Name("JivePasskeyProvider")
 
-    AsyncFunction("syncSession") { (sessionToken: String, serverUrl: String) in
-      try self.store.saveSession(token: sessionToken, serverUrl: serverUrl)
+    AsyncFunction("syncOrgMasterKey") { (orgMasterKey: String) in
+      try self.store.saveOrgMasterKey(orgMasterKey)
     }
 
     AsyncFunction("syncOrganizations") { (organizationsJson: String) in

@@ -75,13 +75,12 @@ class JivePasskeyActivity : Activity() {
     }
 
     val store = JivePasskeyStore(applicationContext)
-    val sessionToken = store.readSessionToken()
-    val serverUrl = store.readServerUrl()
-    if (sessionToken == null || serverUrl == null) {
+    val orgMasterKey = store.readOrgMasterKey()
+    if (orgMasterKey == null) {
       failCreate(CreateCredentialUnknownException("Sign in to the Jive app first"))
       return
     }
-    val ceremony = PasskeyCeremony(sessionToken = sessionToken, serverUrl = serverUrl)
+    val ceremony = PasskeyCeremony(orgMasterKey)
     val site = try {
       ceremony.checkCreation(publicKeyRequest.requestJson, caller)
     } catch (error: Exception) {
@@ -169,9 +168,8 @@ class JivePasskeyActivity : Activity() {
     }
 
     val store = JivePasskeyStore(applicationContext)
-    val sessionToken = store.readSessionToken()
-    val serverUrl = store.readServerUrl()
-    if (sessionToken == null || serverUrl == null) {
+    val orgMasterKey = store.readOrgMasterKey()
+    if (orgMasterKey == null) {
       failGet(GetCredentialUnknownException("Sign in to the Jive app first"))
       return
     }
@@ -185,7 +183,7 @@ class JivePasskeyActivity : Activity() {
       return
     }
 
-    val ceremony = PasskeyCeremony(sessionToken = sessionToken, serverUrl = serverUrl)
+    val ceremony = PasskeyCeremony(orgMasterKey)
     val site = try {
       ceremony.checkSignIn(organization, passkey, option.requestJson, caller)
     } catch (error: Exception) {

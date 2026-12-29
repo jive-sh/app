@@ -1,7 +1,10 @@
 import Foundation
 
-/// Which passkeys the iOS and macOS extension offers. Runs without Apple's frameworks:
-/// `swiftc plugins/passkeyProvider/ios/JivePasskeyOffers.swift plugins/passkeyProvider/iosTests/main.swift -o <file>`, then the file.
+// The same synthetic session as src/convex/orgSessionToken.test.ts and PasskeyCeremonyTest.kt.
+let derived = try JiveWebAuthn.orgSessionToken(
+  orgMasterKey: "wok5IeT3wvAYmiM5Rco3pIvGa4d0tDiyUz4uDEVlpbM", organization: "acme"
+)
+precondition(derived == "jive_org_XEmyoEzpgAojbDI2BtW1bmtaVHPMuHRtZhVXKREp4uk", "Organization session derivation differs from JavaScript")
 
 func passkey(_ organization: String, _ rpId: String, _ credentialId: String) -> JiveCachedPasskey {
   JiveCachedPasskey(

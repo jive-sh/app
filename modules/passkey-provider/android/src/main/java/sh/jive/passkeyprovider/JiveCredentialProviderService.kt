@@ -45,7 +45,7 @@ class JiveCredentialProviderService : CredentialProviderService() {
 
     try {
       val store = JivePasskeyStore(applicationContext)
-      if (store.readSessionToken() == null || store.readServerUrl() == null || isRefused(request.callingAppInfo)) {
+      if (store.readOrgMasterKey() == null || isRefused(request.callingAppInfo)) {
         callback.onResult(BeginCreateCredentialResponse(emptyList()))
         return
       }
@@ -76,7 +76,7 @@ class JiveCredentialProviderService : CredentialProviderService() {
   ) {
     try {
       val store = JivePasskeyStore(applicationContext)
-      if (store.readSessionToken() == null || store.readServerUrl() == null || isRefused(request.callingAppInfo)) {
+      if (store.readOrgMasterKey() == null || isRefused(request.callingAppInfo)) {
         callback.onResult(BeginGetCredentialResponse())
         return
       }

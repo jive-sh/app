@@ -1,8 +1,8 @@
 import { Option, pipe, Predicate, Schema } from "effect";
 import type { PasskeyProviderBridge } from "./interface";
 
-/** What every build that carries the module has. */
-const REQUIRED = ["syncSession", "syncOrganizations", "syncPasskeys", "clearAll", "getProviderState"] as const;
+/** The passkey bridge from native runtime 0.13.0 onward. */
+const REQUIRED = ["syncOrgMasterKey", "syncOrganizations", "syncPasskeys", "clearAll", "getProviderState"] as const;
 /** Added in native runtime 0.11.0, so OTA updates keep running cleanly on 0.10.0 builds. */
 type Added = "isProviderEnabled" | "openProviderSettings";
 type NativeFunction = (typeof REQUIRED)[number] | Added;
@@ -62,7 +62,7 @@ export const passkeyProviderBridge: PasskeyProviderBridge = {
   get canOpenProviderSettings(): boolean {
     return Option.isSome(getModuleWith("openProviderSettings"));
   },
-  syncSession: ({ sessionToken, serverUrl }) => run("syncSession", [sessionToken, serverUrl]),
+  syncOrgMasterKey: (orgMasterKey) => run("syncOrgMasterKey", [orgMasterKey]),
   syncOrganizations: (organizations) => run("syncOrganizations", [JSON.stringify(organizations)]),
   syncPasskeys: (identities) => run("syncPasskeys", [JSON.stringify(identities)]),
   clearAll: () => run("clearAll", []),

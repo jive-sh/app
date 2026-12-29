@@ -75,14 +75,17 @@ test("going offline keeps the workflow with locally derived org credentials, whi
           await leaveAndReturn(page);
           await page.waitForTimeout(1500);
           const returned = await readPage(page);
-          await page.screenshot({ path: `${evidence}/token-refreshed.png` });
+          await page.screenshot({ path: `${evidence}/reconnected.png` });
           await page.getByText("7 waiting", { exact: true }).first().waitFor({ timeout: 15_000 });
           return returned;
         });
-        expect({ during, after, tokensAsked: server.tokensAsked, untrusted: yield* inBrowser("read what was sent", () => site.untrustedMessages()) }).toEqual({
+        expect({
+          during,
+          after,
+          untrusted: yield* inBrowser("read what was sent", () => site.untrustedMessages()),
+        }).toEqual({
           during: UNTOUCHED,
           after: UNTOUCHED,
-          tokensAsked: 0,
           untrusted: [],
         });
         expect(pageErrors).toEqual([]);
@@ -91,13 +94,12 @@ test("going offline keeps the workflow with locally derived org credentials, whi
   );
 }, 90_000);
 
-test("a suspension longer than the access token lasts sends nothing with an expired token", async () => {
+test("the workflow reconnects with its organization session after a long suspension", async () => {
   await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
         const site = yield* openSignedIn("/");
         const { page, pageErrors, server } = site;
-        server.tokenSeconds = 600;
         yield* inBrowser("open the workflow", async () => {
           await page.goto(new URL(workflowPath, page.url()).href);
           await awaitDiagram(page);
@@ -110,7 +112,7 @@ test("a suspension longer than the access token lasts sends nothing with an expi
           await page.getByText("7 waiting", { exact: true }).first().waitFor({ timeout: 15_000 });
           return { untrusted: await site.untrustedMessages(), page: await readPage(page) };
         });
-        expect({ ...after, tokensAsked: server.tokensAsked }).toEqual({ untrusted: [], page: UNTOUCHED, tokensAsked: 0 });
+        expect(after).toEqual({ untrusted: [], page: UNTOUCHED });
         expect(pageErrors).toEqual([]);
       }),
     ),

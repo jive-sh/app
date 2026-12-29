@@ -92,7 +92,7 @@ class JivePasskeyActivityTest {
 
       prompt.pass()
       assertEquals(0x05 or ask.attested, (answerOf(activity) as Answer.Passkey).flags)
-      assertEquals(2, phone.server.calls.size)
+      assertEquals(1, phone.server.calls.size)
       assertEquals(1, phone.prompts.size)
     }
   }
@@ -179,7 +179,7 @@ class JivePasskeyActivityTest {
     )
     for (intent in refused) assertTrue(answerOf(open(intent).get()) is Answer.Error)
 
-    phone.sessionToken = null
+    phone.orgMasterKey = null
     for (ask in Ask.entries) assertTrue(answerOf(open(intentFor(ask, "")).get()) is Answer.Error)
 
     assertEquals(emptyList<OpenedPrompt>(), phone.prompts)

@@ -1,4 +1,3 @@
-import { convexUrl } from "@jive-sh/server-client";
 import { Option } from "effect";
 import { useEffect } from "react";
 import { callsTo, organizationServerAt } from "../convex";
@@ -17,7 +16,6 @@ const listPasskeysRef = makeFunctionReference<"query", Record<string, never>, Re
 
 const passkeySync = createPasskeyProviderSync({
   bridge: passkeyProviderBridge,
-  serverUrl: convexUrl,
   isCurrentSession: sessionIsCurrent,
   // The list of organizations names no role. An account removed from one is refused, and owns it no more.
   isOwner: (asked) =>

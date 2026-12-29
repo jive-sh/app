@@ -13,61 +13,39 @@ data class OrgPasskeyResult(
   val rpId: String,
 )
 
-/** What a passkey ceremony asks Jive's server and the organization's own. */
+/** What a passkey ceremony asks the organization's server. */
 internal interface PasskeyServer {
-  fun requestOrganizationAccessToken(serverUrl: String, sessionToken: String, organization: String): String
-  fun createPasskey(orgConvexUrl: String, accessToken: String, rpId: String, origin: String, challenge: String): OrgPasskeyResult
+  fun createPasskey(orgConvexUrl: String, sessionToken: String, rpId: String, origin: String, challenge: String): OrgPasskeyResult
   /** The 64-byte raw signature (`r || s`). */
-  fun signPasskeyAssertion(orgConvexUrl: String, accessToken: String, rpId: String, credentialId: String, signedBytes: ByteArray): ByteArray
+  fun signPasskeyAssertion(orgConvexUrl: String, sessionToken: String, rpId: String, credentialId: String, signedBytes: ByteArray): ByteArray
 }
 
 /**
  * Minimal Convex HTTP API (`/api/action`) client speaking `convex_encoded_json`
- * and `$bytes` wrappers for `@jive-sh/server` and organization Convex servers.
+ * and `$bytes` wrappers for organization Convex servers.
  */
 internal class JiveConvexClient(private val timeoutMs: Int = 15_000) : PasskeyServer {
 
-  override fun requestOrganizationAccessToken(
-    serverUrl: String,
-    sessionToken: String,
-    organization: String,
-  ): String {
-    val value = invoke(
-      baseUrl = serverUrl,
-      endpoint = "api/action",
-      path = "organizations:accessToken",
-      args = JSONObject()
-        .put("sessionToken", sessionToken)
-        .put("organization", organization),
-      bearerToken = null,
-    )
-    val obj = value as? JSONObject ?: throw IOException("Malformed organizations:accessToken response")
-    val token = obj.optString("token", "")
-    if (token.isEmpty()) throw IOException("Missing token in organizations:accessToken response")
-    return token
-  }
-
   override fun createPasskey(
     orgConvexUrl: String,
-    accessToken: String,
+    sessionToken: String,
     rpId: String,
     origin: String,
     challenge: String,
   ): OrgPasskeyResult {
-    val args = JSONObject().put("rpId", rpId).put("origin", origin).put("challenge", challenge)
+    val args = JSONObject().put("sessionToken", sessionToken).put("rpId", rpId).put("origin", origin).put("challenge", challenge)
     val value = invoke(
       baseUrl = orgConvexUrl,
       endpoint = "api/action",
       path = "keys:createPasskey",
       args = args,
-      bearerToken = accessToken,
     )
     return parsePasskeyRecord(value)
   }
 
   override fun signPasskeyAssertion(
     orgConvexUrl: String,
-    accessToken: String,
+    sessionToken: String,
     rpId: String,
     credentialId: String,
     signedBytes: ByteArray,
@@ -81,10 +59,10 @@ internal class JiveConvexClient(private val timeoutMs: Int = 15_000) : PasskeySe
       endpoint = "api/action",
       path = "keys:signPasskeyAssertion",
       args = JSONObject()
+        .put("sessionToken", sessionToken)
         .put("rpId", rpId)
         .put("credentialId", credentialId)
         .put("signedBytes", bytesWrapper),
-      bearerToken = accessToken,
     )
     val obj = value as? JSONObject ?: throw IOException("Malformed keys:signPasskeyAssertion response")
     val sigWrapper = obj.optJSONObject("signature") ?: throw IOException("Missing signature wrapper")
@@ -109,7 +87,6 @@ internal class JiveConvexClient(private val timeoutMs: Int = 15_000) : PasskeySe
     endpoint: String,
     path: String,
     args: JSONObject,
-    bearerToken: String?,
   ): Any? {
     val trimmed = baseUrl.trimEnd('/')
     val conn = (URL("$trimmed/$endpoint").openConnection() as HttpURLConnection).apply {
@@ -118,9 +95,6 @@ internal class JiveConvexClient(private val timeoutMs: Int = 15_000) : PasskeySe
       readTimeout = timeoutMs
       doOutput = true
       setRequestProperty("Content-Type", "application/json")
-      if (bearerToken != null) {
-        setRequestProperty("Authorization", "Bearer $bearerToken")
-      }
     }
 
     val requestPayload = JSONObject()

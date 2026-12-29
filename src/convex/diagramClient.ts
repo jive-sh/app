@@ -1,8 +1,15 @@
 import { ConvexClient } from "convex/browser";
-import { Effect, Stream } from "effect";
+import { Data, Effect, Stream } from "effect";
 import { formatFailure } from "../problem";
 import type { AnyQuery, FunctionArgs, FunctionReturnType } from "./functions";
 import { Answer, readOnce, type LiveServer } from "./liveServer";
+
+/** Expo passes the session to the diagram as JSON. */
+export type DiagramSession = Data.TaggedEnum<{
+  SignedIn: { readonly sessionToken: string };
+  SignedOut: {};
+}>;
+export const DiagramSession = Data.taggedEnum<DiagramSession>();
 
 const DIAGRAM_WHAT_FAILED = "Couldn’t load workflow details.";
 

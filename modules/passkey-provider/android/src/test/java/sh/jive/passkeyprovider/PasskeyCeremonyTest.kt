@@ -15,11 +15,19 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], manifest = Config.NONE)
 class PasskeyCeremonyTest {
   private val server = FakePasskeyServer()
-  private val ceremony = PasskeyCeremony(sessionToken = "session", serverUrl = "https://jive.example", server = server)
+  private val ceremony = PasskeyCeremony(orgMasterKey = TEST_ORG_MASTER_KEY, server = server)
   private val acme = CachedOrganization("acme", "https://acme.example")
   private val saved = passkey("acme", "npmjs.com", server.credentialId)
   private val npm = RequestCaller.Browser("https://www.npmjs.com")
   private val signInRequest = """{"challenge":"Y2hhbGxlbmdl","rpId":"npmjs.com","allowCredentials":[{"type":"public-key","id":"${server.credentialId}"}]}"""
+
+  @Test
+  fun `both ceremonies use the JavaScript organization session vector`() {
+    val expected = "jive_org_XEmyoEzpgAojbDI2BtW1bmtaVHPMuHRtZhVXKREp4uk"
+    ceremony.create(acme, """{"challenge":"Y2hhbGxlbmdl","rp":{"id":"npmjs.com"}}""", npm, isUserVerified = true)
+    ceremony.signIn(acme, saved, signInRequest, null, npm, isUserVerified = true)
+    assertEquals(listOf(expected, expected), server.receivedTokens)
+  }
 
   @Test
   fun `a browser that gives its own client data hash gets that hash signed`() {
@@ -62,7 +70,7 @@ class PasskeyCeremonyTest {
     for ((request, site) in listOf(named to "npmjs.com", unnamed to "www.npmjs.com")) {
       server.calls.clear()
       val created = ceremony.create(acme, request, npm, isUserVerified = true)
-      assertEquals(listOf("token acme", "create $site https://www.npmjs.com Y2hhbGxlbmdl"), server.calls)
+      assertEquals(listOf("create $site https://www.npmjs.com Y2hhbGxlbmdl"), server.calls)
       assertEquals(site, created.passkey.rpId)
       assertEquals("acme:${server.credentialId}", created.passkey.recordIdentifier)
       val response = responseOf(created.responseJson)

@@ -1,7 +1,6 @@
 import { Effect } from "effect";
-import { fromAccessTokenAnswer, type AccessTokenAnswer } from "./accessToken";
-import { DiagramClient } from "./diagramClient";
-import { AccessTokenUnreachable } from "./errors";
+import { DiagramClient, type DiagramSession } from "./diagramClient";
+import { AccessTokenUnreachable, NoSession } from "./errors";
 import { makeSignedInServer } from "./signedInServers/signedInServer";
 
 /**
@@ -11,22 +10,27 @@ import { makeSignedInServer } from "./signedInServers/signedInServer";
 export function openWebviewDiagramClient({
   organization,
   url,
-  getAccessToken,
+  getOrgSessionToken,
 }: {
   readonly organization: string;
   readonly url: string;
-  readonly getAccessToken: () => Promise<AccessTokenAnswer>;
+  readonly getOrgSessionToken: () => Promise<DiagramSession>;
 }): DiagramClient {
   const server = Effect.runSync(
     makeSignedInServer({
       name: organization,
       url,
-      authMode: "sessionToken",
-      *requestToken() {
-        return yield* fromAccessTokenAnswer(yield* Effect.tryPromise({ try: getAccessToken, catch: (cause) => new AccessTokenUnreachable({ cause }) }));
+      auth: {
+        kind: "organization",
+        *session() {
+          const session = yield* Effect.tryPromise({
+            try: getOrgSessionToken,
+            catch: (cause) => new AccessTokenUnreachable({ cause }),
+          });
+          if (session._tag === "SignedOut") return yield* Effect.fail(new NoSession());
+          return session.sessionToken;
+        },
       },
-      // The app asked for the token (`accessTokenFor`) and deleted its copies when it was refused. There are none here.
-      refused: function* () {},
     }),
   );
   return new DiagramClient({

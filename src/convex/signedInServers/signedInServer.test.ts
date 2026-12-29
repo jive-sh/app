@@ -144,19 +144,26 @@ function signIn(url: string, seconds = 600) {
   const core: { says: Core; asked: number; refusals: number } = { says: "grants", asked: 0, refusals: 0 };
   const server = Effect.runSync(
     makeSignedInServer({
-      name: "organization:fixture",
+      name: "billing",
       url,
-      authMode: "jwt",
-      *requestToken() {
-        core.asked++;
-        if (core.says === "unreachable") return yield* Effect.fail(new AccessTokenUnreachable({ cause: new Error("Failed to fetch") }));
-        if (core.says === "signedOut") return yield* Effect.fail(new NoSession());
-        if (core.says === "breaks") return yield* Effect.die(new Error("The keystore can't be read"));
-        if (core.says === "refuses") return yield* Effect.fail(new AccessTokenRefused({ cause: "Not a member" }));
-        return tokenLasting(seconds, core.asked);
-      },
-      *refused() {
-        core.refusals++;
+      auth: {
+        kind: "billing",
+        *requestToken() {
+          core.asked++;
+          if (core.says === "unreachable")
+            return yield* Effect.fail(
+              new AccessTokenUnreachable({
+                cause: new Error("Failed to fetch"),
+              }),
+            );
+          if (core.says === "signedOut") return yield* Effect.fail(new NoSession());
+          if (core.says === "breaks") return yield* Effect.die(new Error("The keystore can't be read"));
+          if (core.says === "refuses") return yield* Effect.fail(new AccessTokenRefused({ cause: "Not a member" }));
+          return tokenLasting(seconds, core.asked);
+        },
+        *refused() {
+          core.refusals++;
+        },
       },
     }),
   );
@@ -422,7 +429,7 @@ const SessionTokenPacket = Schema.fromJsonString(
   ]),
 );
 
-test("sessionToken authMode injects sessionToken into query, mutation, and action args without sending Authenticate JWTs", async () => {
+test("organization clients send sessionToken in query, mutation, and action args without Authenticate", async () => {
   const seenArgs: Array<Record<string, unknown>> = [];
   const seenTypes: Array<string> = [];
   const server = Bun.serve<{ counter: number; version: { querySet: number; identity: number; ts: string } }>({
@@ -484,11 +491,12 @@ test("sessionToken authMode injects sessionToken into query, mutation, and actio
     makeSignedInServer({
       name: "organization:acme",
       url: server.url.origin,
-      authMode: "sessionToken",
-      *requestToken() {
-        return { token: derivedToken, expiresAt: Number.MAX_SAFE_INTEGER };
+      auth: {
+        kind: "organization",
+        *session() {
+          return derivedToken;
+        },
       },
-      *refused() {},
     }),
   );
   opened.push(() => {

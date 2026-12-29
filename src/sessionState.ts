@@ -1,5 +1,5 @@
-import { convexUrl } from "@jive-sh/server-client";
 import { Option } from "effect";
+import { deriveOrgMasterKey } from "./convex/orgSessionToken";
 import { deviceCredentials } from "./device";
 import { passkeyProviderBridge } from "./passkeyProvider";
 import { forgetLastPlace } from "./place/storage";
@@ -30,7 +30,7 @@ export const rememberSession = (token: string, expiresAt: number) =>
     if (!(await isStored(token))) await forgetSessionCaches();
     await deviceCredentials.storeToken(token);
     await deviceCredentials.storeSessionExpiry(expiresAt);
-    await passkeyProviderBridge.syncSession({ sessionToken: token, serverUrl: convexUrl }).catch(ignore);
+    await passkeyProviderBridge.syncOrgMasterKey(deriveOrgMasterKey(token)).catch(ignore);
   });
 
 export const sessionIsCurrent = (token: string) => change(() => isStored(token));

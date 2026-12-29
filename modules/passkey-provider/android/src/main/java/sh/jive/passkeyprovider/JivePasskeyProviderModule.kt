@@ -61,8 +61,8 @@ class JivePasskeyProviderModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("JivePasskeyProvider")
 
-    AsyncFunction("syncSession") { sessionToken: String, serverUrl: String ->
-      store.saveSession(sessionToken = sessionToken, serverUrl = serverUrl)
+    AsyncFunction("syncOrgMasterKey") { orgMasterKey: String ->
+      store.saveOrgMasterKey(orgMasterKey)
     }
 
     AsyncFunction("syncOrganizations") { organizationsJson: String ->

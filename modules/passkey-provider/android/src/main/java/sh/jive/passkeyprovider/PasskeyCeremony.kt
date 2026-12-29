@@ -10,8 +10,7 @@ internal data class CreatedPasskey(val responseJson: String, val passkey: Cached
  * true only when the person passed Android's prompt for this very request.
  */
 internal class PasskeyCeremony(
-  private val sessionToken: String,
-  private val serverUrl: String,
+  private val orgMasterKey: String,
   private val server: PasskeyServer = JiveConvexClient(),
 ) {
   /** The site a new passkey is for. Throws for a request that [create] refuses, so that nobody is prompted for one. */
@@ -39,7 +38,7 @@ internal class PasskeyCeremony(
     val challenge = readChallenge(requestJson)
     val created = server.createPasskey(
       orgConvexUrl = organization.convexUrl,
-      accessToken = accessTokenFor(organization),
+      sessionToken = JiveWebAuthn.orgSessionToken(orgMasterKey, organization.name),
       rpId = rpId,
       origin = caller.origin,
       challenge = challenge,
@@ -92,7 +91,7 @@ internal class PasskeyCeremony(
     }
     val signature = server.signPasskeyAssertion(
       orgConvexUrl = organization.convexUrl,
-      accessToken = accessTokenFor(organization),
+      sessionToken = JiveWebAuthn.orgSessionToken(orgMasterKey, organization.name),
       rpId = rpId,
       credentialId = passkey.credentialId,
       signedBytes = JiveWebAuthn.concat(authenticatorData, signedHash),
@@ -111,12 +110,6 @@ internal class PasskeyCeremony(
       throw PasskeyRefusedException("$rpId requires a fingerprint, a face or the screen lock")
     }
   }
-
-  private fun accessTokenFor(organization: CachedOrganization): String = server.requestOrganizationAccessToken(
-    serverUrl = serverUrl,
-    sessionToken = sessionToken,
-    organization = organization.name,
-  )
 
   private fun clientDataOf(kind: String, challenge: String, caller: RequestCaller): ByteArray = JiveWebAuthn.buildClientDataJson(
     kind = kind,

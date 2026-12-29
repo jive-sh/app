@@ -208,7 +208,12 @@ test(
     // The app deletes an organization's saved copies on these two answers, which it can only tell by their words.
     const isRefusedFor = (sessionToken: string) =>
       Effect.promise(() =>
-        server.action(api.organizations.accessToken, { sessionToken, organization: "not-a-member" }).then(() => false, isOrganizationRefused),
+        server
+          .query(api.organizationMemberships.list, {
+            sessionToken,
+            name: "not-a-member",
+          })
+          .then(() => false, isOrganizationRefused),
       );
     expect(yield* isRefusedFor(token)).toBe(true);
     expect(yield* isRefusedFor("jive_no_such_session")).toBe(true);

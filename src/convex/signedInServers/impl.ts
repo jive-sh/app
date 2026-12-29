@@ -24,9 +24,17 @@ class SignedInServersImpl implements ISignedInServers {
     const server: SignedInServer = yield* makeSignedInServer({
       name,
       url,
-      authMode: address._tag === "Organization" ? "sessionToken" : "jwt",
-      requestToken: () => this.access.requestToken(address),
-      refused: () => this.access.refused(name),
+      auth:
+        address._tag === "Organization"
+          ? {
+              kind: "organization",
+              session: () => this.access.organizationSession(address.organization),
+            }
+          : {
+              kind: "billing",
+              requestToken: () => this.access.requestBillingToken(),
+              refused: () => this.access.refused(name),
+            },
     });
     this.known.set(name, { url, server });
     return server;

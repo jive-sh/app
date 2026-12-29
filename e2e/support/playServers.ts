@@ -8,8 +8,6 @@ export interface ServerCall extends PostedCall {
   readonly url: URL;
   /** A live query's read, as against a one-time call over HTTP. */
   readonly subscription: boolean;
-  /** The access token of a call to an organization's own server. */
-  readonly maybeToken: Option.Option<string>;
 }
 
 /** What a server answers when it refuses, in its own words. */
@@ -45,7 +43,6 @@ export const playServers = (page: Page, { origin, answer }: { readonly origin: s
       ...maybeCall.value,
       url,
       subscription: "x-jive-fixture-subscription" in sent,
-      maybeToken: Option.fromUndefinedOr(sent["x-jive-fixture-token"]),
     });
     if (reply === UNREACHABLE) return await route.abort();
     const json =

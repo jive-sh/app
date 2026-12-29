@@ -68,8 +68,6 @@ test.each(MOBILE_WIDTHS)(
                     return { appearance: "dark", tabStyle: "flat" };
                   case "organizations:list":
                     return organizationsList();
-                  case "organizations:accessToken":
-                    return { token: "fixture-org-token", expiresAt: Date.now() + 600_000 };
                   case "organizationMemberships:list":
                     return {
                       role: "owner",

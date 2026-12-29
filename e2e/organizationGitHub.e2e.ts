@@ -62,9 +62,6 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
                 case "organizations:list":
                   value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
                   break;
-                case "organizations:accessToken":
-                  value = { token: "fixture-org-access", expiresAt: Date.now() + 60_000 };
-                  break;
                 case "connectors:request":
                   value = { warning: "Can write repositories." };
                   break;

@@ -46,10 +46,7 @@ export const isSessionEndedReason = (reason: unknown): boolean =>
 
 export const isSessionEnded = (cause: unknown): boolean => Option.exists(unwrapConvexErrorData(cause), isSessionEndedReason);
 
-/**
- * Whether `@jive-sh/server` refused the account this organization. Its other refusals to sign an access token, such as a
- * signing key that isn't ready, say nothing about the account's access.
- */
+/** Whether the session ended or the account lost access to this organization. */
 export const isOrganizationRefused = (cause: unknown): boolean =>
   isSessionEnded(cause) || Option.exists(unwrapConvexErrorData(cause), (data) => /^This organization is unavailable to this account/.test(String(data)));
 

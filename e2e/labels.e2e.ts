@@ -183,7 +183,6 @@ test.each(widths)(
                       },
                     ],
                   },
-                  "organizations:accessToken": { token: "fixture-org-access", expiresAt: now + 120_000 },
                   "connectors:groups": fixtureGitHubGroup({
                     maybeConnected: Option.some({ account: "test-account", repositories: ["jive-sh/sample-repository"] }),
                     owner: true,

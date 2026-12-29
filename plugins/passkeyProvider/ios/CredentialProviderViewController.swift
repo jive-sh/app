@@ -7,7 +7,7 @@ import AppKit
 #endif
 
 /// Native iOS 17+ / macOS 14+ AutoFill Credential Provider Extension (`ASCredentialProviderViewController`)
-/// backing organization passkeys (`Jive (<org>)`) through `@jive-sh/server` and each organization's Convex server.
+/// backing organization passkeys (`Jive (<org>)`) through each organization's Convex server.
 final class CredentialProviderViewController: ASCredentialProviderViewController {
   private enum Mode {
     case idle
@@ -55,8 +55,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   override func provideCredentialWithoutUserInteraction(for credentialRequest: any ASCredentialRequest) {
     guard let passkeyRequest = credentialRequest as? ASPasskeyCredentialRequest,
           let identity = passkeyRequest.credentialIdentity as? ASPasskeyCredentialIdentity,
-          let sessionToken = store.readSessionToken(),
-          let serverUrl = store.readServerUrl(),
+          let orgMasterKey = store.readOrgMasterKey(),
           let offer = offers(rpId: identity.relyingPartyIdentifier, acceptedCredentialIds: [identity.credentialID])
             .first(where: { $0.passkey.recordIdentifier == identity.recordIdentifier })
     else {
@@ -67,8 +66,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     Task {
       do {
         let credential = try await performAssertion(
-          sessionToken: sessionToken,
-          serverUrl: serverUrl,
+          orgMasterKey: orgMasterKey,
           org: offer.organization,
           rpId: identity.relyingPartyIdentifier,
           credentialId: offer.passkey.credentialId,
@@ -100,7 +98,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     let rpId = identity.relyingPartyIdentifier
     mode = .register(rpId: rpId, clientDataHash: passkeyRequest.clientDataHash)
     let orgs = store.readOrganizations()
-    let hasSession = store.readSessionToken() != nil && store.readServerUrl() != nil
+    let hasSession = store.readOrgMasterKey() != nil
 
     if !hasSession {
       choices = []
@@ -154,7 +152,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   override func prepareInterfaceForExtensionConfiguration() {
     mode = .configuration
     choices = []
-    let hasSession = store.readSessionToken() != nil
+    let hasSession = store.readOrgMasterKey() != nil
     let orgs = store.readOrganizations()
     let passkeys = store.readPasskeys()
     let status = hasSession
@@ -176,7 +174,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
   @available(iOS 17.0, macOS 14.0, *)
   private func loadAssertionChoices(rpId: String, clientDataHash: Data, acceptedCredentialIds: [Data]) {
-    guard store.readSessionToken() != nil, store.readServerUrl() != nil else {
+    guard store.readOrgMasterKey() != nil else {
       choices = []
       renderState(title: "Sign In with Jive", status: "Sign in to the Jive app first to use an organization passkey.")
       return
@@ -196,7 +194,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   private func selectChoice(at index: Int) {
     guard !busy, index >= 0, index < choices.count else { return }
     let row = choices[index]
-    guard let sessionToken = store.readSessionToken(), let serverUrl = store.readServerUrl() else {
+    guard let orgMasterKey = store.readOrgMasterKey() else {
       renderState(title: "Jive", status: "Session expired. Sign in to the Jive app and try again.")
       return
     }
@@ -208,8 +206,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         Task {
           do {
             let credential = try await performRegistration(
-              sessionToken: sessionToken,
-              serverUrl: serverUrl,
+              orgMasterKey: orgMasterKey,
               org: row.organization,
               rpId: rpId,
               clientDataHash: clientDataHash
@@ -229,13 +226,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         setBusy(true, status: "Signing in with \(row.organization.displayName)…")
         Task {
           do {
-            let accessToken = try await convex.requestOrganizationAccessToken(
-              serverUrl: serverUrl,
-              sessionToken: sessionToken,
-              organization: row.organization.name
-            )
-            let credential = try await performAssertionWithAccessToken(
-              accessToken: accessToken,
+            let credential = try await performAssertion(
+              orgMasterKey: orgMasterKey,
               org: row.organization,
               rpId: rpId,
               credentialId: passkey.credentialId,
@@ -260,20 +252,14 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
   @available(iOS 17.0, macOS 14.0, *)
   private func performRegistration(
-    sessionToken: String,
-    serverUrl: String,
+    orgMasterKey: String,
     org: JiveCachedOrganization,
     rpId: String,
     clientDataHash: Data
   ) async throws -> ASPasskeyRegistrationCredential {
-    let accessToken = try await convex.requestOrganizationAccessToken(
-      serverUrl: serverUrl,
-      sessionToken: sessionToken,
-      organization: org.name
-    )
     let created = try await convex.createPasskey(
       orgConvexUrl: org.convexUrl,
-      accessToken: accessToken,
+      sessionToken: try JiveWebAuthn.orgSessionToken(orgMasterKey: orgMasterKey, organization: org.name),
       rpId: rpId
     )
     let credentialIdData = try JiveWebAuthn.base64UrlDecode(created.credentialId)
@@ -317,32 +303,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
   @available(iOS 17.0, macOS 14.0, *)
   private func performAssertion(
-    sessionToken: String,
-    serverUrl: String,
-    org: JiveCachedOrganization,
-    rpId: String,
-    credentialId: String,
-    clientDataHash: Data,
-    userHandle: Data
-  ) async throws -> ASPasskeyAssertionCredential {
-    let accessToken = try await convex.requestOrganizationAccessToken(
-      serverUrl: serverUrl,
-      sessionToken: sessionToken,
-      organization: org.name
-    )
-    return try await performAssertionWithAccessToken(
-      accessToken: accessToken,
-      org: org,
-      rpId: rpId,
-      credentialId: credentialId,
-      clientDataHash: clientDataHash,
-      userHandle: userHandle
-    )
-  }
-
-  @available(iOS 17.0, macOS 14.0, *)
-  private func performAssertionWithAccessToken(
-    accessToken: String,
+    orgMasterKey: String,
     org: JiveCachedOrganization,
     rpId: String,
     credentialId: String,
@@ -353,7 +314,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     let signedBytes = authData + clientDataHash
     let rawSignature = try await convex.signPasskeyAssertion(
       orgConvexUrl: org.convexUrl,
-      accessToken: accessToken,
+      sessionToken: try JiveWebAuthn.orgSessionToken(orgMasterKey: orgMasterKey, organization: org.name),
       rpId: rpId,
       credentialId: credentialId,
       signedBytes: signedBytes

@@ -4,8 +4,8 @@ import { isOrganizationRefused, isSessionEnded, Problem } from "../problem";
 import { serverWithoutRenewal } from "../server";
 import type { Organization } from "../session";
 import { endSession, getSessionToken, onSessionChanged } from "../sessionState";
-import { toAccessTokenAnswer, type AccessToken, type AccessTokenAnswer, type RequestAccessToken } from "./accessToken";
-import { DiagramClient } from "./diagramClient";
+import type { RequestAccessToken } from "./accessToken";
+import { DiagramClient, DiagramSession } from "./diagramClient";
 import { AccessTokenRefused, AccessTokenUnreachable, NoSession, unwrapConvexErrorData } from "./errors";
 import { JIVE } from "./coreServer";
 import { readOnce } from "./liveServer";
@@ -65,32 +65,21 @@ const AnswerListenerLive: Layer.Layer<AnswerListener> = Layer.succeed(AnswerList
   },
 });
 
-/**
- * Produces the credential for an organization or billing server:
- * - Organization servers use a locally derived per-organization session token (`deriveOrgSessionToken`), with zero
- *   calls to `@jive-sh/server` and zero 10-minute org tokens.
- * - The billing server still exchanges for a short-lived ES256 JWT (`billing:accessToken`).
- */
-function* requestToken(address: ServerAddress): ReturnType<RequestAccessToken> {
-  const maybeSessionToken = yield* Effect.promise(getSessionToken);
-  if (Option.isNone(maybeSessionToken)) return yield* Effect.fail(new NoSession());
-  const sessionToken = maybeSessionToken.value;
-  const ask = (run: () => Promise<AccessToken>, isRefusal: (cause: unknown) => boolean) =>
-    Effect.tryPromise({
-      try: run,
-      catch: (cause) => (isRefusal(cause) ? new AccessTokenRefused({ cause }) : new AccessTokenUnreachable({ cause })),
-    });
-  return yield* ServerAddress.$match(address, {
-    Organization: ({ organization }) =>
-      Effect.succeed<AccessToken>({
-        token: deriveOrgSessionToken(sessionToken, organization),
-        expiresAt: Number.MAX_SAFE_INTEGER,
-      }),
-    Billing: () =>
-      ask(
-        () => serverWithoutRenewal.action(api.billing.accessToken, { sessionToken }),
-        (cause) => Option.isSome(unwrapConvexErrorData(cause)),
-      ),
+function* currentSession() {
+  const maybeSession = yield* Effect.promise(getSessionToken);
+  if (Option.isNone(maybeSession)) return yield* Effect.fail(new NoSession());
+  return maybeSession.value;
+}
+
+function* organizationSession(organization: string) {
+  return deriveOrgSessionToken(yield* currentSession(), organization);
+}
+
+function* requestBillingToken(): ReturnType<RequestAccessToken> {
+  const sessionToken = yield* currentSession();
+  return yield* Effect.tryPromise({
+    try: () => serverWithoutRenewal.action(api.billing.accessToken, { sessionToken }),
+    catch: (cause) => (Option.isSome(unwrapConvexErrorData(cause)) ? new AccessTokenRefused({ cause }) : new AccessTokenUnreachable({ cause })),
   });
 }
 
@@ -99,7 +88,8 @@ const ServerAccessLive = Layer.effect(
   Effect.gen(function* () {
     const live = yield* LiveData;
     return {
-      requestToken,
+      organizationSession,
+      requestBillingToken,
       *refused(server: string) {
         yield* live.forgetServer(server);
       },
@@ -188,16 +178,11 @@ export const reconnectToOrganization = (organization: OrganizationAddress): void
 export const openDiagramClient = (address: { readonly organization: string; readonly url: string }) =>
   new DiagramClient({ url: address.url, server: organizationServerAt(address), onClose: () => {} });
 
-/**
- * A token for a diagram in the app's webview, which can't read the session. The webview asks over Expo's bridge. It has no
- * copies of its own, so a refusal it hears of deletes the app's.
- */
-export const accessTokenFor = (address: { readonly organization: string; readonly url: string }): Promise<AccessTokenAnswer> =>
+/** Only the selected organization's session crosses the JSON bridge to the diagram. */
+export const orgSessionTokenFor = ({ organization }: { readonly organization: string }): Promise<DiagramSession> =>
   Effect.runPromise(
-    toAccessTokenAnswer(
-      pipe(
-        Effect.gen(() => requestToken(ServerAddress.Organization(address))),
-        Effect.tapErrorTag("AccessTokenRefused", () => Effect.gen(() => loseServer(organizationServerName(address.organization)))),
-      ),
+    pipe(
+      Effect.gen(() => organizationSession(organization)),
+      Effect.match({ onSuccess: (sessionToken) => DiagramSession.SignedIn({ sessionToken }), onFailure: () => DiagramSession.SignedOut() }),
     ),
   );

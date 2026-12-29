@@ -13,7 +13,7 @@ import {
   type QueryBuilder,
 } from "convex/server";
 import { v } from "convex/values";
-import { Option, pipe, Schema } from "effect";
+import { Option } from "effect";
 import type schema from "./schema";
 
 /** Convex's function builders, which know this fixture's tables. A real server has these generated. */
@@ -46,29 +46,21 @@ const lookupSessionRole = makeFunctionReference<
   { readonly found: false } | { readonly found: true; readonly role: "owner" | "member" }
 >("functions:sessionRole");
 
-type RoleCtx = Pick<GenericQueryCtx<DataModel>, "auth" | "db"> | Pick<GenericActionCtx<DataModel>, "auth" | "runQuery">;
+type RoleCtx = Pick<GenericQueryCtx<DataModel>, "db"> | Pick<GenericActionCtx<DataModel>, "runQuery">;
 
-/** What the caller is in the organization, from `syncedSessions` (derived org `sessionToken`) or verified JWT. None for a stranger. */
-const readRole = Schema.decodeUnknownOption(Schema.Struct({ role: Schema.Literals(["owner", "member"]) }));
-export const getRole = async (ctx: RoleCtx, maybeSessionToken: Option.Option<string> = Option.none()): Promise<Option.Option<"owner" | "member">> => {
-  if (Option.isSome(maybeSessionToken)) {
-    if ("db" in ctx) {
-      const maybeRow = Option.fromNullOr(
-        await ctx.db
-          .query("syncedSessions")
-          .withIndex("by_session_token", (q) => q.eq("sessionToken", maybeSessionToken.value))
-          .unique(),
-      );
-      return Option.map(maybeRow, ({ role }) => role);
-    }
-    const answer = await ctx.runQuery(lookupSessionRole, { sessionToken: maybeSessionToken.value });
-    return answer.found ? Option.some(answer.role) : Option.none();
+/** Only a session synced to this organization can authorize a call. */
+export const getRole = async (ctx: RoleCtx, sessionToken: string): Promise<Option.Option<"owner" | "member">> => {
+  if ("db" in ctx) {
+    const maybeRow = Option.fromNullOr(
+      await ctx.db
+        .query("syncedSessions")
+        .withIndex("by_session_token", (q) => q.eq("sessionToken", sessionToken))
+        .unique(),
+    );
+    return Option.map(maybeRow, ({ role }) => role);
   }
-  return pipe(
-    Option.fromNullOr(await ctx.auth.getUserIdentity()),
-    Option.flatMap((identity) => readRole(identity)),
-    Option.map(({ role }) => role),
-  );
+  const answer = await ctx.runQuery(lookupSessionRole, { sessionToken });
+  return answer.found ? Option.some(answer.role) : Option.none();
 };
 
 type Reader = Pick<GenericQueryCtx<DataModel>, "db">;

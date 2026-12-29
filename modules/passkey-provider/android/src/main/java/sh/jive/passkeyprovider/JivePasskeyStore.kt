@@ -44,20 +44,15 @@ internal class JivePasskeyStore(context: Context) {
     )
   }
 
-  fun saveSession(sessionToken: String, serverUrl: String) {
+  fun saveOrgMasterKey(orgMasterKey: String) {
     prefs.edit()
-      .putString(KEY_SESSION_TOKEN, sessionToken)
-      .putString(KEY_SERVER_URL, serverUrl.trimEnd('/'))
+      .remove("sessionToken")
+      .remove("serverUrl")
+      .putString(KEY_ORG_MASTER, orgMasterKey)
       .apply()
   }
 
-  fun readSessionToken(): String? {
-    return prefs.getString(KEY_SESSION_TOKEN, null)?.takeIf { it.isNotEmpty() }
-  }
-
-  fun readServerUrl(): String? {
-    return prefs.getString(KEY_SERVER_URL, null)?.trimEnd('/')?.takeIf { it.isNotEmpty() }
-  }
+  fun readOrgMasterKey(): String? = prefs.getString(KEY_ORG_MASTER, null)?.takeIf { it.isNotEmpty() }
 
   fun saveOrganizationsJson(json: String) {
     prefs.edit().putString(KEY_ORGANIZATIONS_JSON, json).apply()
@@ -139,18 +134,12 @@ internal class JivePasskeyStore(context: Context) {
   }
 
   fun clearAll() {
-    prefs.edit()
-      .remove(KEY_SESSION_TOKEN)
-      .remove(KEY_SERVER_URL)
-      .remove(KEY_ORGANIZATIONS_JSON)
-      .remove(KEY_PASSKEYS_JSON)
-      .apply()
+    prefs.edit().clear().apply()
   }
 
   companion object {
     private const val PREFS_FILE = "jive_passkey_provider_prefs"
-    private const val KEY_SESSION_TOKEN = "sessionToken"
-    private const val KEY_SERVER_URL = "serverUrl"
+    private const val KEY_ORG_MASTER = "orgMasterKey"
     private const val KEY_ORGANIZATIONS_JSON = "organizationsJson"
     private const val KEY_PASSKEYS_JSON = "passkeysJson"
   }

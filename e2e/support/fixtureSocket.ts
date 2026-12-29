@@ -16,7 +16,6 @@ const Answer = Schema.Union([
 type Answer = typeof Answer.Type;
 
 const readAnswer = Schema.decodeUnknownSync(Answer);
-const readExpiry = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ exp: Schema.Number })));
 const readSessionTokenArg = Schema.decodeUnknownOption(Schema.Struct({ sessionToken: Schema.String }));
 const sessionTokenIn = (args: ReadonlyArray<unknown>): Option.Option<string> =>
   pipe(
@@ -31,7 +30,7 @@ const failureOf = ({ status: _, logLines: __, ...failure }: Extract<Answer, { re
 
 declare global {
   interface Window {
-    /** Every message an organization's server got with an expired token, or a read or call it got with none. */
+    /** Organization calls that did not include a session argument. */
     readonly fixtureUntrusted: ReadonlyArray<string>;
   }
 }
@@ -79,10 +78,6 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
   window.addEventListener("fixture-suspended", (event) => {
     if (event instanceof CustomEvent) suspendedFor += Number(event.detail);
   });
-  const isExpired = (token: string): boolean => {
-    const [, ...claims] = token.split(".");
-    return Option.exists(Arr.head(claims), (text) => readExpiry(atob(text.replaceAll("-", "+").replaceAll("_", "/"))).exp * 1000 <= Date.now());
-  };
   const untrusted: Array<string> = [];
   Object.assign(window, { fixtureUntrusted: untrusted });
   const needsToken = (path: string) => /^(connectors|workflowView|workflows|proposals|workflowComments)[:.]/.test(path);
@@ -96,20 +91,16 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
   async function call({
     operation,
     query,
-    maybeToken,
   }: {
     readonly operation: "query" | "mutation" | "action";
     readonly query: Pick<Query, "udfPath" | "args">;
-    readonly maybeToken: Option.Option<string>;
   }): Promise<Answer> {
     try {
-      const maybeEffectiveToken = Option.orElse(maybeToken, () => sessionTokenIn(query.args));
       const response = await request(origin + "/api/" + operation, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           ...(operation === "query" ? { "X-Jive-Fixture-Subscription": "true" } : {}),
-          ...Option.match(maybeEffectiveToken, { onNone: () => ({}), onSome: (token) => ({ "X-Jive-Fixture-Token": token }) }),
         },
         body: JSON.stringify({ path: query.udfPath, args: query.args, format: "convex_encoded_json" }),
       });
@@ -136,9 +127,6 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
     private readsMade = 0;
     private version = { querySet: 0, identity: 0, ts: timestamp(0) };
     private counter = 0;
-    private maybeToken = Option.none<string>();
-    /** The last token sent, whether or not it was accepted yet. */
-    private maybePresented = Option.none<string>();
     private pendingMutations = Promise.resolve();
 
     constructor() {
@@ -175,7 +163,7 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
       const { queryId } = query;
       const read = ++this.readsMade;
       this.reads.set(queryId, read);
-      const result = await call({ operation: "query", query, maybeToken: this.maybeToken });
+      const result = await call({ operation: "query", query });
       if (!Option.contains(Option.fromUndefinedOr(this.reads.get(queryId)), read)) return Option.none();
       const metadata = { queryId, logLines: [], journal: ABSENT };
       return Option.some(
@@ -210,10 +198,12 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
       for (const query of this.queries.values()) this.update(query);
     }
 
-    private authenticate({ tokenType, maybeToken, baseVersion }: Extract<Message, { readonly type: "Authenticate" }>) {
-      if (Option.exists(maybeToken, isExpired)) return this.publish({ type: "AuthError", error: "Token expired", baseVersion, authUpdateAttempted: true });
-      this.maybeToken = tokenType === "User" ? maybeToken : Option.none();
-      this.transition({ modifications: [], change: { identity: baseVersion + 1 }, before: () => {} });
+    private authenticate({ baseVersion }: Extract<Message, { readonly type: "Authenticate" }>) {
+      this.transition({
+        modifications: [],
+        change: { identity: baseVersion + 1 },
+        before: () => {},
+      });
       this.refresh();
     }
 
@@ -233,7 +223,10 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
     private async run(message: Extract<Message, { readonly requestId: number }>) {
       const { requestId } = message;
       const isAction = message.type === "Action";
-      const result = await call({ operation: isAction ? "action" : "mutation", query: message, maybeToken: this.maybeToken });
+      const result = await call({
+        operation: isAction ? "action" : "mutation",
+        query: message,
+      });
       const type = isAction ? "ActionResponse" : "MutationResponse";
       if (result.status === "error") {
         const { errorMessage, ...data } = failureOf(result);
@@ -251,16 +244,13 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
 
     send(data: string) {
       const message = readMessage(data);
-      if (message.type === "Authenticate") this.maybePresented = message.maybeToken;
-      if (Option.exists(this.maybePresented, isExpired)) untrusted.push(message.type + " with an expired token");
       const calls =
         message.type === "Mutation" || message.type === "Action"
           ? [{ udfPath: message.udfPath, args: message.args }]
           : message.type === "ModifyQuerySet"
             ? message.modifications.flatMap((change) => (change.type === "Add" ? [{ udfPath: change.udfPath, args: change.args }] : []))
             : [];
-      if (calls.some(({ udfPath, args }) => needsToken(udfPath) && Option.isNone(this.maybePresented) && Option.isNone(sessionTokenIn(args))))
-        untrusted.push(message.type + " with no token");
+      if (calls.some(({ udfPath, args }) => needsToken(udfPath) && Option.isNone(sessionTokenIn(args)))) untrusted.push(message.type + " with no token");
       if (message.type === "Authenticate") queueMicrotask(() => this.authenticate(message));
       if (message.type === "ModifyQuerySet") queueMicrotask(() => this.modify(message));
       if (message.type === "Mutation" || message.type === "Action") this.pendingMutations = this.pendingMutations.then(() => this.run(message));

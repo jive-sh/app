@@ -2,6 +2,7 @@ import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { activityOfGraph, finishedActivityRuntime } from "@jive-sh/workflow-platform";
 import { Effect, Option } from "effect";
 import type { Page } from "playwright";
+import { deriveOrgSessionToken } from "../../src/convex/orgSessionToken";
 import { today } from "../../src/reviews/skillRefinement";
 import { ABSENT } from "../../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./browser";
@@ -26,13 +27,6 @@ interface Hold {
   readonly release: () => void;
 }
 
-/** An access token as the organization's server gets one: Convex's client reads its lifetime to know when to ask again. */
-const accessToken = ({ number, seconds, now }: { readonly number: number; readonly seconds: number; readonly now: number }) => {
-  const iat = Math.floor(now / 1000);
-  const claims = Buffer.from(JSON.stringify({ iat, exp: iat + seconds, number })).toString("base64url");
-  return { token: `eyJhbGciOiJub25lIn0.${claims}.`, expiresAt: (iat + seconds) * 1000 };
-};
-
 /** Opens a page whose servers are answered here, each account by its own session token. */
 export const openSignedIn = Effect.fn(function* (path: string) {
   const { origin } = yield* serveWebsite();
@@ -50,10 +44,6 @@ export const openSignedIn = Effect.fn(function* (path: string) {
     refusesOrganization: false,
     leftOrganization: false,
     waiting: 0,
-    tokenSeconds: 3_600,
-    tokensAsked: 0,
-    /** How far the clock has moved on while the page was suspended. */
-    suspendedFor: 0,
   };
   const holds = new Set<{ readonly matches: (call: Call) => boolean; readonly ask: () => void; readonly released: Promise<void> }>();
   const hold = (matches: (call: Call) => boolean): Hold => {
@@ -134,8 +124,6 @@ export const openSignedIn = Effect.fn(function* (path: string) {
         return [];
       case "organizationMemberships:list":
         return { role: "member", users: [] };
-      case "organizations:accessToken":
-        return accessToken({ number: ++server.tokensAsked, seconds: server.tokenSeconds, now: Date.now() + server.suspendedFor });
       case "connectors:groups":
         return { canConnect: false, categories: [] };
       case "workflowView:list":
@@ -180,7 +168,8 @@ export const openSignedIn = Effect.fn(function* (path: string) {
     }
   };
   const getAnswer = Option.liftThrowable(answer);
-  /** Read from an organization's own server, which sees no one without an access token. */
+  /** Read from an organization's own server, which requires a synced session. */
+  const organizationSessions = new Set(["first-account", "second-account"].map((session) => deriveOrgSessionToken(session, organization)));
   const ofOrganizationServer = (name: string) => /^(connectors|workflowView|workflows|proposals|workflowComments):/.test(name);
 
   yield* inBrowser("open the page signed in", async () => {
@@ -202,16 +191,12 @@ export const openSignedIn = Effect.fn(function* (path: string) {
         held.ask();
         await held.released;
       }
-      if (server.offline) {
-        if (name === "organizations:accessToken") server.tokensAsked++;
-        return await route.abort();
-      }
+      if (server.offline) return await route.abort();
       const refuse = (reason: string) =>
         route.fulfill({ status: 200, headers, json: { status: "error", errorData: reason, errorMessage: reason, logLines: [] } });
       if (server.sessionEnded && name === "organizations:list") return await refuse(SESSION_ENDED);
-      if ((server.refusesOrganization || server.leftOrganization) && (name === "organizations:accessToken" || ofOrganizationServer(name)))
-        return await refuse(NOT_A_MEMBER);
-      if (ofOrganizationServer(name) && !("x-jive-fixture-token" in sent)) return await refuse("Not a member");
+      if ((server.refusesOrganization || server.leftOrganization) && ofOrganizationServer(name)) return await refuse(NOT_A_MEMBER);
+      if (ofOrganizationServer(name) && !organizationSessions.has(textArg(call, "sessionToken"))) return await refuse("Not a member");
       const maybeValue = getAnswer(call);
       if (Option.isNone(maybeValue)) return await route.abort();
       await route.fulfill({ status: 200, headers, json: { status: "success", value: maybeValue.value, logLines: [] } });
@@ -243,7 +228,6 @@ export const openSignedIn = Effect.fn(function* (path: string) {
     },
     /** Suspends the page for this long: its clock moves on, none of its timers ran, and its connections are gone. */
     suspend: async (milliseconds: number) => {
-      server.suspendedFor += milliseconds;
       await page.evaluate((detail) => {
         window.dispatchEvent(new CustomEvent("fixture-suspended", { detail }));
       }, milliseconds);

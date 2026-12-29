@@ -44,8 +44,6 @@ test("new readings, and readings that fail, change the counts of a live workflow
               return { activeWithinMs: 300_000, devices: [] };
             case "organizations:list":
               return [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
-            case "organizations:accessToken":
-              return { token: "fixture-member", expiresAt: Date.now() + 3_600_000 };
             case "connectors:groups":
               return { canConnect: false, categories: [] };
             case "workflowView:list":

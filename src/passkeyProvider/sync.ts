@@ -1,4 +1,5 @@
 import { Option, pipe } from "effect";
+import { deriveOrgMasterKey } from "../convex/orgSessionToken";
 import { bytesToBase64Url, utf8ToBytes } from "./bytes";
 import type { CachedOrganization, PasskeyProviderBridge, PasskeyProviderStatus, ProviderPasskeyIdentity } from "./interface";
 
@@ -121,7 +122,6 @@ export function diffPasskeyIdentities(previous: ReadonlyArray<ProviderPasskeyIde
 
 export interface PasskeyProviderSyncDeps {
   readonly bridge: PasskeyProviderBridge;
-  readonly serverUrl: string;
   readonly isCurrentSession: (sessionToken: string) => Promise<boolean>;
   /** Whether the session's account owns the organization now. Fails when Jive's server doesn't say. */
   readonly isOwner: (input: { readonly sessionToken: string; readonly organization: string }) => Promise<boolean>;
@@ -188,7 +188,7 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
       };
 
       if (!(await mayWrite())) return { ...resultSoFar(), aborted: true };
-      await deps.bridge.syncSession({ sessionToken, serverUrl: deps.serverUrl });
+      await deps.bridge.syncOrgMasterKey(deriveOrgMasterKey(sessionToken));
 
       const reachable = await Promise.all(
         extractCachedOrganizations(input.organizations).map(async (org) => ({

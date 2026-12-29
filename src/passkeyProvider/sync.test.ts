@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { deriveOrgMasterKey } from "../convex/orgSessionToken";
 import { Option } from "effect";
 import { base64UrlToBytes } from "./bytes";
 import type { CachedOrganization, PasskeyProviderBridge, PasskeyProviderStatus, ProviderPasskeyIdentity } from "./interface";
@@ -16,7 +17,7 @@ import {
 } from "./sync";
 
 function makeMemoryBridge(supported = true) {
-  let maybeSession = Option.none<{ readonly sessionToken: string; readonly serverUrl: string }>();
+  let maybeOrgMasterKey = Option.none<string>();
   let organizations: ReadonlyArray<CachedOrganization> = [];
   let passkeys: ReadonlyArray<ProviderPasskeyIdentity> = [];
   let clearCount = 0;
@@ -25,8 +26,8 @@ function makeMemoryBridge(supported = true) {
     isSupported: supported,
     canCheckProviderStatus: supported,
     canOpenProviderSettings: supported,
-    async syncSession(input) {
-      maybeSession = Option.some(input);
+    async syncOrgMasterKey(input) {
+      maybeOrgMasterKey = Option.some(input);
     },
     async syncOrganizations(orgs) {
       organizations = orgs;
@@ -36,7 +37,7 @@ function makeMemoryBridge(supported = true) {
     },
     async clearAll() {
       clearCount++;
-      maybeSession = Option.none();
+      maybeOrgMasterKey = Option.none();
       organizations = [];
       passkeys = [];
     },
@@ -53,7 +54,12 @@ function makeMemoryBridge(supported = true) {
 
   return {
     bridge,
-    snapshot: () => ({ maybeSession, organizations, passkeys, clearCount }),
+    snapshot: () => ({
+      maybeOrgMasterKey,
+      organizations,
+      passkeys,
+      clearCount,
+    }),
   };
 }
 
@@ -161,7 +167,6 @@ describe("createPasskeyProviderSync", () => {
     const mem = makeMemoryBridge(true);
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
-      serverUrl: "https://server.jive.sh",
       isCurrentSession: async (token) => token === "sess-1",
       isOwner: async () => true,
       async listOrgPasskeys(org): Promise<ReadonlyArray<OrgServerPasskey>> {
@@ -185,7 +190,7 @@ describe("createPasskeyProviderSync", () => {
       failedOrganizations: ["broken"],
       aborted: false,
     });
-    expect(mem.snapshot().maybeSession).toEqual(Option.some({ sessionToken: "sess-1", serverUrl: "https://server.jive.sh" }));
+    expect(mem.snapshot().maybeOrgMasterKey).toEqual(Option.some(deriveOrgMasterKey("sess-1")));
     expect(mem.snapshot().organizations.map((o) => o.name)).toEqual(["broken", "jive-sh"]);
     expect(mem.snapshot().passkeys.map(({ displayName }) => displayName)).toEqual(["Jive (jive-sh)"]);
   });
@@ -195,7 +200,6 @@ describe("createPasskeyProviderSync", () => {
     let maybeActiveSession = Option.some("sess-1");
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
-      serverUrl: "https://server.jive.sh",
       isCurrentSession: async (token) => Option.contains(maybeActiveSession, token),
       isOwner: async () => true,
       async listOrgPasskeys() {
@@ -212,7 +216,7 @@ describe("createPasskeyProviderSync", () => {
     });
 
     expect(outcome.aborted).toBe(true);
-    expect(mem.snapshot().maybeSession).toEqual(Option.none());
+    expect(mem.snapshot().maybeOrgMasterKey).toEqual(Option.none());
     expect(mem.snapshot().passkeys).toEqual([]);
   });
 
@@ -221,7 +225,6 @@ describe("createPasskeyProviderSync", () => {
     let queried = false;
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
-      serverUrl: "https://server.jive.sh",
       isCurrentSession: async () => true,
       async isOwner() {
         queried = true;
@@ -254,7 +257,6 @@ describe("createPasskeyProviderSync", () => {
     const asked: Array<string> = [];
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
-      serverUrl: "https://server.jive.sh",
       isCurrentSession: async () => true,
       isOwner: async ({ sessionToken, organization }) => {
         if (organization === "unknown") throw new Error("unreachable");
@@ -283,7 +285,6 @@ describe("createPasskeyProviderSync", () => {
     };
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
-      serverUrl: "https://server.jive.sh",
       isCurrentSession: async () => true,
       isOwner: async ({ organization }) => answering(owned.includes(organization)),
       listOrgPasskeys: async () => answering(ids.map(passkeyOf)),
@@ -319,7 +320,6 @@ describe("createPasskeyProviderSync", () => {
     let reads = 0;
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
-      serverUrl: "https://server.jive.sh",
       isCurrentSession: async () => true,
       isOwner: async () => true,
       async listOrgPasskeys() {

@@ -3,14 +3,13 @@ import Security
 
 /// Shared storage between the main Jive app and the `JiveCredentialProvider` extension.
 ///
-/// The bearer `sessionToken` lives in the shared Data Protection Keychain (`kSecUseDataProtectionKeychain`), while
-/// non-secret metadata (`serverUrl`, cached organizations, and cached passkeys) lives in the App Group `UserDefaults`.
+/// The organization master key lives in the shared Data Protection Keychain (`kSecUseDataProtectionKeychain`), while
+/// non-secret metadata (cached organizations and passkeys) lives in the App Group `UserDefaults`.
 final class JivePasskeyProviderStore {
   static let defaultAppGroup = "group.sh.jive.app"
   static let keychainService = "sh.jive.app.passkey-provider"
-  static let keychainAccount = "sessionToken"
+  static let keychainAccount = "orgMasterKey"
 
-  private static let serverUrlKey = "jive.passkeyProvider.serverUrl"
   private static let organizationsKey = "jive.passkeyProvider.organizationsJson"
   private static let passkeysKey = "jive.passkeyProvider.passkeysJson"
 
@@ -39,15 +38,20 @@ final class JivePasskeyProviderStore {
     return query
   }
 
-  func saveSession(token: String, serverUrl: String) throws {
-    guard let data = token.data(using: .utf8) else {
-      throw NSError(domain: "JivePasskeyProvider", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid session token encoding"])
-    }
+  private func removeLegacySession() {
+    var query = baseKeychainQuery()
+    query[kSecAttrAccount as String] = "sessionToken"
+    SecItemDelete(query as CFDictionary)
+    defaults?.removeObject(forKey: "jive.passkeyProvider.serverUrl")
+  }
+
+  func saveOrgMasterKey(_ orgMasterKey: String) throws {
+    removeLegacySession()
     let query = baseKeychainQuery()
     SecItemDelete(query as CFDictionary)
 
     var item = query
-    item[kSecValueData as String] = data
+    item[kSecValueData as String] = Data(orgMasterKey.utf8)
     item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
     let status = SecItemAdd(item as CFDictionary, nil)
@@ -55,12 +59,9 @@ final class JivePasskeyProviderStore {
       throw NSError(
         domain: NSOSStatusErrorDomain,
         code: Int(status),
-        userInfo: [NSLocalizedDescriptionKey: "Failed to store session token in shared Keychain (OSStatus \(status))"]
+        userInfo: [NSLocalizedDescriptionKey: "Failed to store organization master key in shared Keychain (OSStatus \(status))"]
       )
     }
-
-    defaults?.set(serverUrl, forKey: Self.serverUrlKey)
-    defaults?.synchronize()
   }
 
   func saveOrganizationsJson(_ json: String) {
@@ -75,7 +76,7 @@ final class JivePasskeyProviderStore {
 
   func clearAll() {
     SecItemDelete(baseKeychainQuery() as CFDictionary)
-    defaults?.removeObject(forKey: Self.serverUrlKey)
+    removeLegacySession()
     defaults?.removeObject(forKey: Self.organizationsKey)
     defaults?.removeObject(forKey: Self.passkeysKey)
     defaults?.synchronize()

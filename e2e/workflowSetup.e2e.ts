@@ -80,9 +80,6 @@ test.each(views)(
                   case "organizations:list":
                     value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
                     break;
-                  case "organizations:accessToken":
-                    value = { token: "fixture-org-access", expiresAt: Date.now() + 600_000 };
-                    break;
                   case "workflowView:list":
                     value = installed;
                     break;

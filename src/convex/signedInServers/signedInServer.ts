@@ -1,13 +1,22 @@
 import type { ConvexReactClient } from "convex/react";
 import { Data, Deferred, Effect, Exit, Fiber, Option, pipe, Schedule, Stream, SubscriptionRef } from "effect";
 import { requestHeldToken, type RequestAccessToken } from "../accessToken";
-import { AccessTokenUnreachable, classifyConvexError, ConnectionLost, type TokenDenied } from "../errors";
+import { AccessTokenUnreachable, classifyConvexError, ConnectionLost, type NoSession, type TokenDenied } from "../errors";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "../functions";
 import { Answer, clientAnswers, type LiveCall } from "../liveServer";
 import type { CallFailed, SignedInServer } from "./interface";
 import { openSessionTokenClient, openSignedInClient, type SignedInClient } from "./signedInClient";
 
-export type SignedInAuthMode = "sessionToken" | "jwt";
+type ServerAuth =
+  | {
+      readonly kind: "organization";
+      readonly session: () => Effect.fn.Return<string, NoSession | AccessTokenUnreachable>;
+    }
+  | {
+      readonly kind: "billing";
+      readonly requestToken: RequestAccessToken;
+      readonly refused: () => Effect.fn.Return<void>;
+    };
 
 type Connection = Data.TaggedEnum<{
   /** Nothing has asked for this server yet, or it was closed. */
@@ -47,9 +56,7 @@ class SignedInServerImpl implements SignedInServer {
   constructor(
     readonly name: string,
     private readonly url: string,
-    private readonly authMode: SignedInAuthMode,
-    private readonly requestToken: RequestAccessToken,
-    private readonly refused: () => Effect.fn.Return<void>,
+    private readonly auth: ServerAuth,
     private readonly connection: SubscriptionRef.SubscriptionRef<Connection>,
   ) {}
 
@@ -145,10 +152,7 @@ class SignedInServerImpl implements SignedInServer {
       untilReached,
       Effect.forever,
       Effect.catchTag("AccessTokenRefused", (cause) =>
-        Effect.andThen(
-          Effect.gen(() => this.refused()),
-          Effect.fail(cause),
-        ),
+        Effect.andThen(this.auth.kind === "billing" ? Effect.gen(this.auth.refused) : Effect.void, Effect.fail(cause)),
       ),
       Effect.catch((cause) => {
         this.maybeHolding = Option.none();
@@ -159,18 +163,18 @@ class SignedInServerImpl implements SignedInServer {
 
   private *openOnce() {
     const signedIn =
-      this.authMode === "sessionToken"
+      this.auth.kind === "organization"
         ? yield* openSessionTokenClient({
             url: this.url,
-            sessionToken: (yield* pipe(
-              Effect.gen(this.requestToken),
+            sessionToken: yield* pipe(
+              Effect.gen(this.auth.session),
               Effect.catchDefect((cause) => Effect.fail(new AccessTokenUnreachable({ cause }))),
-            )).token,
+            ),
           })
         : yield* openSignedInClient({
             url: this.url,
-            token: yield* requestHeldToken(this.requestToken),
-            renew: untilReached(requestHeldToken(this.requestToken)),
+            token: yield* requestHeldToken(this.auth.requestToken),
+            renew: untilReached(requestHeldToken(this.auth.requestToken)),
           });
     yield* SubscriptionRef.set(this.connection, Connection.Open(signedIn));
     yield* Deferred.await(signedIn.ended);
@@ -178,19 +182,7 @@ class SignedInServerImpl implements SignedInServer {
   }
 }
 
-export const makeSignedInServer = Effect.fn(function* ({
-  name,
-  url,
-  authMode,
-  requestToken,
-  refused,
-}: {
-  readonly name: string;
-  readonly url: string;
-  readonly authMode: SignedInAuthMode;
-  readonly requestToken: RequestAccessToken;
-  readonly refused: () => Effect.fn.Return<void>;
-}) {
+export const makeSignedInServer = Effect.fn(function* ({ name, url, auth }: { readonly name: string; readonly url: string; readonly auth: ServerAuth }) {
   const connection = yield* SubscriptionRef.make<Connection>(Connection.Closed());
-  return new SignedInServerImpl(name, url, authMode, requestToken, refused, connection) satisfies SignedInServer;
+  return new SignedInServerImpl(name, url, auth, connection) satisfies SignedInServer;
 });

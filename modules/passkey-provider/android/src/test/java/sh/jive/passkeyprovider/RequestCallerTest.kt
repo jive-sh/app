@@ -54,7 +54,7 @@ class RequestCallerTest {
   @Test
   fun `only a browser's hash is signed, since it hides which website it is for`() {
     val server = FakePasskeyServer()
-    val ceremony = PasskeyCeremony(sessionToken = "session", serverUrl = "https://jive.example", server = server)
+    val ceremony = PasskeyCeremony(orgMasterKey = TEST_ORG_MASTER_KEY, server = server)
     val forged = """{"type":"webauthn.get","challenge":"Y2hhbGxlbmdl","origin":"https://www.npmjs.com"}""".toByteArray()
     val app = RequestCaller.App(origin = "android:apk-key-hash:abc", packageName = "com.example.app")
     val response = responseOf(

@@ -4,7 +4,7 @@ import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from
 import { Option, Schema } from "effect";
 import { useEffect, useMemo, useRef, useState, type createRef } from "react";
 import type { ActivityView, DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
-import type { AccessTokenAnswer } from "../convex/accessToken";
+import type { DiagramSession } from "../convex/diagramClient";
 import { openWebviewDiagramClient } from "../convex/webviewDiagram";
 import { useStableOption } from "../stableOption";
 import { usePanRelay, type PanDelta } from "./usePanRelay";
@@ -17,7 +17,7 @@ interface AppCalls {
   readonly getVisibleRange: (viewportHeight: number) => Promise<typeof VisiblePart.Encoded>;
   readonly onFullscreenChange: (isFullscreen: boolean) => Promise<void>;
   readonly onPan: (delta: PanDelta) => Promise<void>;
-  readonly getAccessToken: () => Promise<AccessTokenAnswer>;
+  readonly getOrgSessionToken: () => Promise<DiagramSession>;
   readonly onElement: (element: TappedElement) => Promise<void>;
   readonly onOpenSubWorkflow: (step: string) => Promise<void>;
 }
@@ -29,8 +29,7 @@ const readDelta = Schema.decodeUnknownOption(Schema.Tuple([Schema.Number, Schema
 /**
  * The app's diagram: a DOM component, which Expo bundles with each update and the app shows in a WebView, so
  * the website's own renderer (`DiagramCanvas`) draws it. Props cross from the app as JSON and its functions as async
- * calls back into the app. The webview holds no session: its client asks the app for each ten-minute token for the
- * organization's server, so the session token stays in the app's keystore.
+ * calls back into the app. The app gives the webview only the selected organization's session token.
  */
 export default function WorkflowDiagramDom({
   ref,
@@ -38,7 +37,7 @@ export default function WorkflowDiagramDom({
   getVisibleRange,
   onFullscreenChange,
   onPan,
-  getAccessToken,
+  getOrgSessionToken,
   onElement,
   onOpenSubWorkflow,
   ...sent
@@ -73,7 +72,7 @@ export default function WorkflowDiagramDom({
   const counts = useMemo(() => new Map(Object.entries(sent.commentCounts)), [sent.commentCounts]);
   const maybeConnection = Option.map(maybeServer, ({ organization, url }) => ({
     key: `${organization} ${url}`,
-    open: () => openWebviewDiagramClient({ organization, url, getAccessToken }),
+    open: () => openWebviewDiagramClient({ organization, url, getOrgSessionToken }),
   }));
 
   useEffect(() => {

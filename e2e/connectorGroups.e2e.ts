@@ -115,9 +115,6 @@ test.each(matrix)(
                   case "organizations:list":
                     value = [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
                     break;
-                  case "organizations:accessToken":
-                    value = { token: "fixture-org-access", expiresAt: Date.now() + 60_000 };
-                    break;
                   case "connectors:groups":
                     value = catalog();
                     break;

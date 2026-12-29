@@ -15,10 +15,8 @@ import { playServers, UNREACHABLE } from "./support/playServers";
 import { boxOf, getAttribute } from "./support/read";
 
 /**
- * The Connectors tab's sign-in against an organization's own server: an anonymous local Convex backend standing in for
- * it (`support/connectorServer/`), whose `customJwt` provider verifies the app's token the way an organization's does.
- * The test signs tokens in @jive-sh/server's place (`organizations:accessToken`), and answers Jive's other calls from
- * fixtures. Each connector's page offers its resource types as checkboxes, and a sign-in asks for exactly the checked ones.
+ * The Connectors tab signs in to an anonymous Convex backend with a synced organization session.
+ * Fixtures answer Jive's other calls. Each connector's page offers its resource types as checkboxes, and a sign-in asks for exactly the checked ones.
  */
 
 const SERVER_DIR = resolve(import.meta.dir, "support/connectorServer");
@@ -56,14 +54,6 @@ const held = makeFunctionReference<"query", Record<string, never>, ReadonlyArray
   "connectors:held",
 );
 
-const toBase64Url = (bytes: Uint8Array) =>
-  btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-const encode = (value: unknown) => toBase64Url(new TextEncoder().encode(JSON.stringify(value)));
-
-let signingKey: CryptoKey;
 /** Stops the local backend, once there is one. */
 let stopServer = async (): Promise<void> => {};
 let serverUrl: string;
@@ -84,32 +74,9 @@ function localUrl(): string {
   return url;
 }
 
-async function signedToken(role: "owner" | "member", audience = organization): Promise<string> {
-  const iat = Math.floor(Date.now() / 1000);
-  const unsigned =
-    encode({ alg: "ES256", typ: "jive-organization-access+jwt", kid: "test-key" }) +
-    "." +
-    encode({
-      iss: "https://api.jive.sh",
-      aud: `jive-organization-access:${audience}`,
-      sub: "account-of-" + role,
-      iat,
-      exp: iat + 600,
-      organization,
-      role,
-    });
-  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signingKey, new TextEncoder().encode(unsigned));
-  return unsigned + "." + toBase64Url(new Uint8Array(signature));
-}
-
 beforeAll(async () => {
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-  signingKey = pair.privateKey;
-  const jwks = JSON.stringify({ keys: [{ ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), alg: "ES256", use: "sig", kid: "test-key" }] });
   await convex(["init"]);
   localUrl();
-  await convex(["env", "set", "JIVE_JWKS_URL", `data:text/plain;charset=utf-8;base64,${Buffer.from(jwks).toString("base64")}`]);
-  await convex(["env", "set", "ACCEPTED_AUDIENCE", `jive-organization-access:${organization}`]);
   const devServer = Bun.spawn(["bunx", "convex", "dev", "--tail-logs", "disable", "--typecheck", "disable"], {
     cwd: SERVER_DIR,
     env: localConvexEnvironment,
@@ -157,7 +124,6 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         productionSiteUrl: convexSiteUrl,
         localSiteUrl: origin,
       });
-      const tokensAsked: Array<unknown> = [];
       mkdirSync(".e2e/layout", { recursive: true });
       const capture = async (name: string) => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -210,10 +176,6 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
               case "organizationMemberships:list":
                 value = { role, users: [] };
                 break;
-              case "organizations:accessToken":
-                tokensAsked.push(args);
-                value = { token: await signedToken(role, organization), expiresAt: Date.now() + 600_000 };
-                break;
               case "packageIndex:list": {
                 const { kind } = args;
                 const names =
@@ -246,7 +208,6 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         const cloudflareRows =
           scenario === "sign-in" ? ["Open Cloudflare", "Open Cloudflare fixture-cloudflare, Connected"] : ["Open Cloudflare, Not connected"];
         await button(scenario === "sign-in" ? "Open Cloudflare" : "Open Cloudflare, Not connected").waitFor();
-        expect(tokensAsked).toEqual([]);
         const githubRows =
           scenario === "coexistence"
             ? ["Open GitHub (gitHostGithub)", "Open GitHub (gitHostGithub) legacy-github, Connected", "Open GitHub (github), Not connected"]

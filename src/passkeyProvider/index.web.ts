@@ -6,7 +6,7 @@ export const passkeyProviderBridge: PasskeyProviderBridge = {
   isSupported: false,
   canCheckProviderStatus: false,
   canOpenProviderSettings: false,
-  async syncSession() {},
+  async syncOrgMasterKey() {},
   async syncOrganizations() {},
   async syncPasskeys() {},
   async clearAll() {},

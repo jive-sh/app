@@ -10,6 +10,22 @@ on:
   workflow_dispatch:
 
 jobs:
+  apple-passkeys:
+    name: Apple passkey offers and organization sessions
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/check/')
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the extension's CryptoKit derivation and passkey offers
+        working-directory: plugins/passkeyProvider
+        run: |
+          swiftc -typecheck ios/JiveConvexClient.swift ios/JiveSharedStore.swift ios/JivePasskeyOffers.swift ../../modules/passkey-provider/ios/JivePasskeyProviderStore.swift
+          swiftc ios/JiveWebAuthn.swift ios/JivePasskeyOffers.swift iosTests/main.swift -o "$RUNNER_TEMP/passkey-offers"
+          "$RUNNER_TEMP/passkey-offers"
   android-workflows:
     name: Workflows diagram on Android
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/check/')
@@ -28,11 +44,6 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - run: bun install --frozen-lockfile
-      - name: Test what the iOS and macOS passkey provider offers
-        run: |
-          mkdir -p .e2e
-          swiftc plugins/passkeyProvider/ios/JivePasskeyOffers.swift plugins/passkeyProvider/iosTests/main.swift -o .e2e/passkey-offers
-          .e2e/passkey-offers
       - name: Room for the build and the emulator
         run: |
           for directory in /usr/share/dotnet /opt/ghc /usr/local/.ghcup; do
@@ -81,7 +92,7 @@ jobs:
           retention-days: 14
   pipeline:
     name: Pipeline
-    needs: android-workflows
+    needs: [apple-passkeys, android-workflows]
     uses: jive-sh/jive/.github/workflows/reusable-pipeline.yml@main
     secrets: inherit
     permissions:

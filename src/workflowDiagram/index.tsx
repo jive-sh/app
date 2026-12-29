@@ -2,8 +2,8 @@ import { Option, Schema } from "effect";
 import type { DOMImperativeFactory } from "expo/dom";
 import { createRef, useMemo, useState } from "react";
 import { Platform, View, useWindowDimensions } from "react-native";
-import { accessTokenFor } from "../convex";
-import { AccessTokenAnswer } from "../convex/accessToken";
+import { orgSessionTokenFor } from "../convex";
+import { DiagramSession } from "../convex/diagramClient";
 
 import { useStableOption } from "../stableOption";
 import { useAppearance } from "../theme";
@@ -78,7 +78,12 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
         onFullscreenChange={async (open) => setFullscreen(open ? Option.some({ frame, address: props.address }) : Option.none())}
         getVisibleRange={(viewportHeight) => Promise.resolve(viewportHeight).then(getVisibleRange).then(writeVisiblePart)}
         onPan={async (delta) => receive(delta)}
-        getAccessToken={() => Option.match(maybeServer, { onNone: async () => AccessTokenAnswer.Unreachable(), onSome: accessTokenFor })}
+        getOrgSessionToken={() =>
+          Option.match(maybeServer, {
+            onNone: async () => DiagramSession.SignedOut(),
+            onSome: orgSessionTokenFor,
+          })
+        }
         onElement={async (tapped) => props.onElement(tapped)}
         onOpenSubWorkflow={async (step) => {
           if (Option.isSome(props.maybeOnOpenSubWorkflow)) props.maybeOnOpenSubWorkflow.value(step);

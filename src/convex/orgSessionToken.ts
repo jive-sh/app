@@ -185,9 +185,12 @@ const toBase64Url = (bytes: Uint8Array): string => {
   return result;
 };
 
-/** Derives the per-organization session credential (`jive_org_...`) locally from `sessionToken`. */
+const orgMasterBytes = (sessionToken: string) => hmacSha256Bytes(utf8Encode(sessionToken), utf8Encode(ORG_MASTER_LABEL));
+
+/** Only the unpadded base64url master key crosses the native passkey bridge. */
+export const deriveOrgMasterKey = (sessionToken: string): string => toBase64Url(orgMasterBytes(sessionToken));
+
 export const deriveOrgSessionToken = (sessionToken: string, organization: string): string => {
-  const orgMaster = hmacSha256Bytes(utf8Encode(sessionToken), utf8Encode(ORG_MASTER_LABEL));
-  const derived = hmacSha256Bytes(orgMaster, utf8Encode(ORG_SESSION_LABEL_PREFIX + organization));
+  const derived = hmacSha256Bytes(orgMasterBytes(sessionToken), utf8Encode(ORG_SESSION_LABEL_PREFIX + organization));
   return ORG_SESSION_TOKEN_PREFIX + toBase64Url(derived);
 };

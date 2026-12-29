@@ -9,7 +9,7 @@ const RENEWAL_LEEWAY_SECONDS = 30;
 /** A client that is signed in, for as long as its credential can be trusted. */
 export interface SignedInClient {
   readonly client: ConvexReactClient;
-  /** Derived per-organization `sessionToken` injected into every query/mutation/action arg; none for JWT (`setAuth`) clients. */
+  /** Derived per-organization `sessionToken` injected into every query/mutation/action arg; none for billing. */
   readonly maybeSessionToken: Option.Option<string>;
   /** Whether its credential can be sent now. Once false, it stays false and `ended` completes. */
   readonly isTrusted: () => boolean;
@@ -19,8 +19,7 @@ export interface SignedInClient {
 
 /**
  * Opens a plain Convex client authenticated via a locally derived per-organization `sessionToken` (`jive_org_...`)
- * passed in each function's arguments. No `setAuth`, no 10-minute JWT expiry timer, and instant reactive cutoff when
- * `@jive-sh/server` pushes a revocation to the organization's `syncedSessions` table.
+ * passed in each function's arguments. Revocations in the organization's `syncedSessions` table cut off subscriptions.
  */
 export const openSessionTokenClient = Effect.fn(function* ({ url, sessionToken }: { readonly url: string; readonly sessionToken: string }) {
   const ended = yield* Deferred.make<void, TokenDenied | AccessTokenUnreachable>();

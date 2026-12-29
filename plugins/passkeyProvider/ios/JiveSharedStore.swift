@@ -5,9 +5,8 @@ import Security
 final class JiveSharedStore {
   static let defaultAppGroup = "group.sh.jive.app"
   static let keychainService = "sh.jive.app.passkey-provider"
-  static let keychainAccount = "sessionToken"
+  static let keychainAccount = "orgMasterKey"
 
-  private static let serverUrlKey = "jive.passkeyProvider.serverUrl"
   private static let organizationsKey = "jive.passkeyProvider.organizationsJson"
   private static let passkeysKey = "jive.passkeyProvider.passkeysJson"
 
@@ -23,7 +22,7 @@ final class JiveSharedStore {
     self.defaults = UserDefaults(suiteName: self.appGroup)
   }
 
-  func readSessionToken() -> String? {
+  func readOrgMasterKey() -> String? {
     var query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: Self.keychainService,
@@ -40,15 +39,7 @@ final class JiveSharedStore {
     guard status == errSecSuccess, let data = result as? Data else {
       return nil
     }
-    let token = String(data: data, encoding: .utf8)
-    return token?.isEmpty == false ? token : nil
-  }
-
-  func readServerUrl() -> String? {
-    guard let url = defaults?.string(forKey: Self.serverUrlKey), !url.isEmpty else {
-      return nil
-    }
-    return url.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    return data.isEmpty ? nil : String(data: data, encoding: .utf8)
   }
 
   func readOrganizations() -> [JiveCachedOrganization] {

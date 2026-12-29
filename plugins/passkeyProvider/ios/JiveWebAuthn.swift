@@ -55,6 +55,14 @@ enum JiveWebAuthn {
     return data
   }
 
+  static func orgSessionToken(orgMasterKey: String, organization: String) throws -> String {
+    let key = try base64UrlDecode(orgMasterKey)
+    guard key.count == 32 else { throw JiveWebAuthnError.invalidBase64 }
+    let message = Data("jive-org-session-v1:\(organization)".utf8)
+    let digest = HMAC<SHA256>.authenticationCode(for: message, using: SymmetricKey(data: key))
+    return "jive_org_" + base64UrlEncode(Data(digest))
+  }
+
   static func organizationUserHandle(_ organization: String) -> Data {
     Data("jive:\(organization)".utf8)
   }

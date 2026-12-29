@@ -15,7 +15,7 @@ beforeEach(async () => {
       ...Option.getOrElse(maybeExpo, () => ({})),
       modules: {
         JivePasskeyProvider: {
-          async syncSession() {},
+          async syncOrgMasterKey() {},
           async syncOrganizations(json: string) {
             synced.organizations = json;
           },

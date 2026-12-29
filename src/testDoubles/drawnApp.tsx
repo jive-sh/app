@@ -181,7 +181,7 @@ const webview = {
  * The diagram, without what says that there is nothing: no other graphs, no diagram beside it, and no server to ask a
  * token for. As Expo does, it gives its functions only to a ref object that is still empty.
  */
-const Diagram = ({ ref, compare, isPanShared, onPan, getAccessToken, ...props }: Props) => {
+const Diagram = ({ ref, compare, isPanShared, onPan, getOrgSessionToken, ...props }: Props) => {
   if (Predicate.hasProperty(ref, "current") && Option.isNone(Option.fromNullishOr(ref.current))) Reflect.set(ref, "current", webview);
   const comparison = Predicate.isObject(compare)
     ? Object.entries(compare).filter(([name, value]) => name !== "otherGraphs" || JSON.stringify(value) !== "{}")
@@ -190,7 +190,7 @@ const Diagram = ({ ref, compare, isPanShared, onPan, getAccessToken, ...props }:
     ...props,
     ...(comparison.length === 0 ? {} : { compare: Object.fromEntries(comparison) }),
     ...(isPanShared === false ? {} : { onPan }),
-    ...("server" in props ? { getAccessToken } : {}),
+    ...("server" in props ? { getOrgSessionToken } : {}),
   });
 };
 await mock.module("../workflowDiagram/WorkflowDiagramDom", () => ({ default: Diagram }));

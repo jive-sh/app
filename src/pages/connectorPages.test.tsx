@@ -650,7 +650,7 @@ describe("a connector's passkey", () => {
   /** The phone's own passkey provider, as the native module answers for it. */
   const provider = { isEnabled: async (): Promise<boolean> => false, supported: true, opensSettings: async (): Promise<boolean> => true };
   const base = {
-    async syncSession() {},
+    async syncOrgMasterKey() {},
     async syncOrganizations() {},
     async syncPasskeys() {},
     async clearAll() {},

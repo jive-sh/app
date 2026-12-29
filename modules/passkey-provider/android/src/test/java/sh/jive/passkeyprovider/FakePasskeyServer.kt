@@ -5,23 +5,25 @@ import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 
+// Derived from the same synthetic session as src/convex/orgSessionToken.test.ts.
+internal const val TEST_ORG_MASTER_KEY = "wok5IeT3wvAYmiM5Rco3pIvGa4d0tDiyUz4uDEVlpbM"
+
 /** An organization's server with one real key, and the calls it heard. */
 internal class FakePasskeyServer : PasskeyServer {
   val credentialId = "bXktcGFzc2tleQ"
   val calls = mutableListOf<String>()
   private val keys = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
 
-  override fun requestOrganizationAccessToken(serverUrl: String, sessionToken: String, organization: String): String {
-    calls.add("token $organization")
-    return "token"
-  }
+  val receivedTokens = mutableListOf<String>()
 
-  override fun createPasskey(orgConvexUrl: String, accessToken: String, rpId: String, origin: String, challenge: String): OrgPasskeyResult {
+  override fun createPasskey(orgConvexUrl: String, sessionToken: String, rpId: String, origin: String, challenge: String): OrgPasskeyResult {
+    receivedTokens.add(sessionToken)
     calls.add("create $rpId $origin $challenge")
     return OrgPasskeyResult(credentialId = credentialId, publicKeySpki = JiveWebAuthn.base64UrlEncode(keys.public.encoded), rpId = rpId)
   }
 
-  override fun signPasskeyAssertion(orgConvexUrl: String, accessToken: String, rpId: String, credentialId: String, signedBytes: ByteArray): ByteArray {
+  override fun signPasskeyAssertion(orgConvexUrl: String, sessionToken: String, rpId: String, credentialId: String, signedBytes: ByteArray): ByteArray {
+    receivedTokens.add(sessionToken)
     calls.add("sign $rpId $credentialId")
     val der = Signature.getInstance("SHA256withECDSA").run {
       initSign(keys.private)

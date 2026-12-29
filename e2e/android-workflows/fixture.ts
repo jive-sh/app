@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename, extname, join } from "node:path";
 import { activityOfGraph, finishedActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import { Array as Arr, Option, pipe, Schema } from "effect";
-import { ORG_SESSION_TOKEN_PREFIX } from "../../src/convex/orgSessionToken";
+import { deriveOrgSessionToken } from "../../src/convex/orgSessionToken";
 import { today } from "../../src/reviews/skillRefinement";
 import { ABSENT } from "../../src/testDoubles/absent";
 import { Graph } from "../../src/workflowDiagram/graph";
@@ -56,19 +56,7 @@ const manifest = {
 };
 
 const now = Date.now();
-/** Real access tokens last ten minutes. A test shortens them to outlast one while Jive is away. */
-let tokenSeconds = 600;
-let tokensIssued = 0;
-const issueToken = () => {
-  const iat = Math.floor(Date.now() / 1000);
-  const claims = Buffer.from(JSON.stringify({ iat, exp: iat + tokenSeconds, number: ++tokensIssued })).toString("base64url");
-  return { token: "eyJhbGciOiJub25lIn0." + claims + ".", expiresAt: (iat + tokenSeconds) * 1000 };
-};
-const readClaims = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ exp: Schema.Number })));
-const tokenExpired = (token: string): boolean => {
-  const claims = Option.getOrThrowWith(Arr.get(token.split("."), 1), () => new Error("The app sent a token without claims"));
-  return readClaims(Buffer.from(claims, "base64url").toString()).exp * 1000 <= Date.now();
-};
+const expectedSession = deriveOrgSessionToken("android-workflows-fixture", "jive-sh");
 const budget = { inUse: 0, limit: 1 };
 const budgets = { agents: budget, cpu: budget };
 const figures = { lines: [], steps: [], ends: [], budgets };
@@ -159,13 +147,12 @@ const hasOrgSessionToken = (args: ReadonlyArray<unknown>): boolean =>
   pipe(
     Arr.head(args),
     Option.flatMap(readSessionTokenArg),
-    Option.exists(({ sessionToken }) => sessionToken.startsWith(ORG_SESSION_TOKEN_PREFIX)),
+    Option.exists(({ sessionToken }) => sessionToken === expectedSession),
   );
 
 const resolve = (call: Call, source: string): Result => {
   const path = pathOf(call);
   console.log(source, path);
-  if (path === "organizations:accessToken") return { status: "success", value: issueToken() };
   if (call.args.slice(0, 1).some((args) => isAboutChild(args)) && childAnswers.has(path)) return { status: "success", value: childAnswers.get(path) };
   return answers.has(path) ? { status: "success", value: answers.get(path) } : { status: "error", errorMessage: "No Android fixture answer for " + path };
 };
@@ -200,8 +187,6 @@ interface SocketState {
   readonly id: number;
   version: ReturnType<typeof version>;
   counter: number;
-  member: boolean;
-  maybeToken: Option.Option<string>;
 }
 
 /** What another test plays beside the workflows: pages of a website, and functions that answer what they are called with. */
@@ -217,7 +202,6 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
   let activityReads = 0;
   let connections = 0;
   let maybeSessionCheck = Option.none<SessionCheck>();
-  let expiredTokens = 0;
   let memberReads = 0;
   const sockets = new Set<Bun.ServerWebSocket<SocketState>>();
   let maybeHold = Option.none<Hold>();
@@ -227,8 +211,12 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
     const { queryId } = query;
     const metadata = { queryId, journal: ABSENT, logLines: [] };
     const path = pathOf(query);
-    if (/^(connectors|workflowView|workflows|proposals|workflowComments):/.test(path) && !state.member && !hasOrgSessionToken(query.args)) {
-      return { type: "QueryFailed", ...metadata, errorMessage: "Missing organization token" };
+    if (/^(connectors|workflowView|workflows|proposals|workflowComments):/.test(path) && !hasOrgSessionToken(query.args)) {
+      return {
+        type: "QueryFailed",
+        ...metadata,
+        errorMessage: "Missing organization token",
+      };
     }
     if (path === "workflowView:workflow") graphReads++;
     if (path === "workflowView:list") memberReads++;
@@ -252,15 +240,14 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
       state.version = { ...startVersion, ...change, ts: timestamp(++state.counter) };
       send({ type: "Transition", startVersion, endVersion: state.version, modifications });
     };
-    if (packet.type === "Authenticate") state.maybeToken = packet.maybeToken;
-    const isExpired = Option.exists(state.maybeToken, tokenExpired);
-    if (isExpired) expiredTokens++;
     if (packet.type === "Authenticate") {
-      if (isExpired) return send({ type: "AuthError", error: "Token expired", baseVersion: packet.baseVersion, authUpdateAttempted: true });
-      state.member = packet.tokenType === "User";
-      transition({ identity: packet.baseVersion + 1 }, []);
+      return send({
+        type: "AuthError",
+        error: "Use session arguments",
+        baseVersion: packet.baseVersion,
+        authUpdateAttempted: true,
+      });
     } else if (packet.type === "ModifyQuerySet") {
-      // An organization's server confirms the token first, so held reads leave the app signed in with no data.
       const answer = () =>
         transition(
           { querySet: packet.newVersion },
@@ -300,7 +287,9 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
       const url = new URL(request.url);
       if (
         url.pathname.endsWith("/sync") &&
-        server.upgrade(request, { data: { id: ++connections, version: version(), counter: 0, member: false, maybeToken: Option.none() } })
+        server.upgrade(request, {
+          data: { id: ++connections, version: version(), counter: 0 },
+        })
       )
         return;
       if (url.pathname === "/updates") {
@@ -340,7 +329,19 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
         await released.promise;
       }
       if (Option.isNone(maybeCall)) return notFound();
-      return Response.json({ ...(await answerPosted(maybeCall.value)), logLines: [] });
+      if (pathOf(maybeCall.value).startsWith("keys:") && (request.headers.has("authorization") || !hasOrgSessionToken(maybeCall.value.args))) {
+        return Response.json(
+          {
+            status: "error",
+            errorMessage: "Expected the organization's session argument only",
+          },
+          { status: 401 },
+        );
+      }
+      return Response.json({
+        ...(await answerPosted(maybeCall.value)),
+        logLines: [],
+      });
     },
     websocket: {
       open(socket) {
@@ -418,10 +419,6 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
     holdAnswers,
     dropConnections,
     offerUpdate,
-    setTokenSeconds: (seconds: number) => {
-      tokenSeconds = seconds;
-    },
-    expiredTokens: () => expiredTokens,
     memberReads: () => memberReads,
     isRunningUpdate: () => Option.contains(maybeRunningUpdate, update.id),
     graphReads: () => graphReads,

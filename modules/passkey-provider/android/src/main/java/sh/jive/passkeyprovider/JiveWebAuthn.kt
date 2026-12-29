@@ -5,6 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Pure Kotlin WebAuthn attestation, authenticatorData, COSE_Key, and ASN.1 DER signature helpers.
@@ -32,6 +34,15 @@ internal object JiveWebAuthn {
       else -> cleaned
     }
     return Base64.decode(padded, Base64.DEFAULT)
+  }
+
+  fun orgSessionToken(orgMasterKey: String, organization: String): String {
+    val key = base64UrlDecode(orgMasterKey)
+    require(key.size == 32) { "Invalid organization master key" }
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(key, "HmacSHA256"))
+    val digest = mac.doFinal("jive-org-session-v1:$organization".toByteArray(Charsets.UTF_8))
+    return "jive_org_" + base64UrlEncode(digest)
   }
 
   fun organizationUserHandle(organization: String): ByteArray {

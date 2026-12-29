@@ -1,10 +1,10 @@
 import { Context, Data, type Effect } from "effect";
 import type { RequestAccessToken } from "../accessToken";
-import type { ConvexCallError } from "../errors";
+import type { ConvexCallError, NoSession } from "../errors";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "../functions";
 import type { LiveServer } from "../liveServer";
 
-/** A server the app signs in to with short-lived tokens from @jive-sh/server. */
+/** A server reached with an organization session or a billing credential. */
 export type ServerAddress = Data.TaggedEnum<{
   /** An organization's own server, from `organizations:list`'s `convexServer`. */
   Organization: { readonly organization: string; readonly url: string };
@@ -53,7 +53,8 @@ export class SignedInServers extends Context.Service<SignedInServers, ISignedInS
 
 /** What signing in to a server takes from the app. */
 export interface IServerAccess {
-  requestToken(address: ServerAddress): ReturnType<RequestAccessToken>;
+  organizationSession(organization: string): Effect.fn.Return<string, NoSession>;
+  requestBillingToken(): ReturnType<RequestAccessToken>;
   /** @jive-sh/server refused the account this server. Being out of reach is not a refusal. */
   refused(server: string): Effect.fn.Return<void>;
 }

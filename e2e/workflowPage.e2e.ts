@@ -578,7 +578,7 @@ test.each(views)(
             await page.addInitScript(() => sessionStorage.setItem("jive.session.token", "workflow-page-fixture"));
             await playServers(page, {
               origin,
-              answer: async ({ name: called, args, maybeToken }) => {
+              answer: async ({ name: called, args }) => {
                 const asked = textArg({ args }, "workflow");
                 let value: unknown;
                 switch (called) {
@@ -593,10 +593,6 @@ test.each(views)(
                     break;
                   case "organizations:list":
                     value = [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
-                    break;
-                  case "organizations:accessToken":
-                    if (args.sessionToken !== "workflow-page-fixture" || args.organization !== name) return UNREACHABLE;
-                    value = { token: memberToken, expiresAt: deadline };
                     break;
                   case "connectors:groups":
                     value = {
@@ -706,7 +702,7 @@ test.each(views)(
                               : ABSENT;
                     break;
                   case "workflowView:activityRuntime": {
-                    expect(maybeToken).toEqual(Option.some(memberToken));
+                    expect(args.sessionToken).toBe(memberToken);
                     const asOf = Number(args.asOf);
                     expect(Number.isSafeInteger(asOf)).toBe(true);
                     activityReads.add(asked);
