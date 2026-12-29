@@ -6,6 +6,7 @@ import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 import { textArg } from "./support/postedCall";
+import { deriveOrgSessionToken } from "../src/convex/orgSessionToken";
 import { ABSENT } from "../src/testDoubles/absent";
 
 /** The Connectors list with several accounts in each status, and what an owner does from there. Every name is invented. */
@@ -258,9 +259,10 @@ test.each([
             keyAdded = true;
             await button("I've added the key").click();
             await page.getByText("✓ Passkey registered", { exact: true }).waitFor();
+            const orgSessionToken = deriveOrgSessionToken(sessionToken, organization);
             expect(completions).toEqual([
-              { connectionId: "npm:1", step: "passkey" },
-              { connectionId: "npm:1", step: "passkey" },
+              { connectionId: "npm:1", step: "passkey", sessionToken: orgSessionToken },
+              { connectionId: "npm:1", step: "passkey", sessionToken: orgSessionToken },
             ]);
             await back();
             await button("Open npm fixture-npm-bot, Connected").waitFor();

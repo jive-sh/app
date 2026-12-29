@@ -1,6 +1,7 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { Effect, Option } from "effect";
+import { deriveOrgSessionToken } from "../src/convex/orgSessionToken";
 import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { accountReaching, chooseGitHub, fixtureGitHubGroup, publicIndex, startGitHubSignIn } from "./support/connectorGroups";
@@ -31,6 +32,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
         let sessionEnded = false;
         const pollFailed = Promise.withResolvers<void>();
         const name = "fixture-org";
+        const orgSessionToken = deriveOrgSessionToken("fixture-session", name);
         const expiresAt = Date.now() + 90_000;
         const waiting = (pollAfterMs: number) => ({
           status: "waiting",
@@ -77,12 +79,17 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
                   break;
                 case "connectors:startSignIn":
                   expect(role).toBe("owner");
-                  expect(args).toEqual({ mount: "github", inputs: {}, requested: [{ provider: "git-host", resourceType: "repository" }] });
+                  expect(args).toEqual({
+                    mount: "github",
+                    inputs: {},
+                    requested: [{ provider: "git-host", resourceType: "repository" }],
+                    sessionToken: orgSessionToken,
+                  });
                   ++issued;
                   value = waiting(50);
                   break;
                 case "connectors:pollSignIn":
-                  expect(args).toEqual({ mount: "github", requestId: "private-device-request" });
+                  expect(args).toEqual({ mount: "github", requestId: "private-device-request", sessionToken: orgSessionToken });
                   polls++;
                   if (pollOffline) {
                     pollOffline = false;
@@ -98,7 +105,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
                   break;
                 case "connectors:disconnect":
                   expect(role).toBe("owner");
-                  expect(args).toEqual({ connectionId: "fixture-connection" });
+                  expect(args).toEqual({ connectionId: "fixture-connection", sessionToken: orgSessionToken });
                   disconnected++;
                   connected = false;
                   value = { status: "disconnected" };

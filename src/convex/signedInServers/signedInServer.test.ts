@@ -146,6 +146,7 @@ function signIn(url: string, seconds = 600) {
     makeSignedInServer({
       name: "organization:fixture",
       url,
+      authMode: "jwt",
       *requestToken() {
         core.asked++;
         if (core.says === "unreachable") return yield* Effect.fail(new AccessTokenUnreachable({ cause: new Error("Failed to fetch") }));
@@ -398,3 +399,105 @@ for (const { when, ask } of renewals) {
     20_000,
   );
 }
+
+const SessionTokenPacket = Schema.fromJsonString(
+  Schema.Union([
+    Schema.Struct({
+      type: Schema.Literal("ModifyQuerySet"),
+      newVersion: Schema.Number,
+      modifications: Schema.Array(
+        Schema.Struct({
+          type: Schema.String,
+          queryId: Schema.Number,
+          args: Schema.OptionFromOptionalKey(Schema.Array(Schema.Record(Schema.String, Schema.Unknown))),
+        }),
+      ),
+    }),
+    Schema.Struct({
+      type: Schema.Literals(["Mutation", "Action"]),
+      requestId: Schema.Number,
+      args: Schema.OptionFromOptionalKey(Schema.Array(Schema.Record(Schema.String, Schema.Unknown))),
+    }),
+    Schema.Struct({ type: Schema.Literals(["Authenticate", "Connect", "Event"]) }),
+  ]),
+);
+
+test("sessionToken authMode injects sessionToken into query, mutation, and action args without sending Authenticate JWTs", async () => {
+  const seenArgs: Array<Record<string, unknown>> = [];
+  const seenTypes: Array<string> = [];
+  const server = Bun.serve<{ counter: number; version: { querySet: number; identity: number; ts: string } }>({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request, self) => {
+      const isSocket = self.upgrade(request, { data: { counter: 0, version: { querySet: 0, identity: 0, ts: timestamp(0) } } });
+      return isSocket ? Function.constVoid() : new Response("", { status: 404 });
+    },
+    websocket: {
+      message(socket, raw) {
+        const packet = Schema.decodeUnknownSync(SessionTokenPacket)(String(raw));
+        seenTypes.push(packet.type);
+        const session = socket.data;
+        const send = (value: object) => {
+          socket.send(JSON.stringify(value));
+        };
+        const transition = (change: object, modifications: ReadonlyArray<object>) => {
+          const startVersion = session.version;
+          session.version = { ...startVersion, ...change, ts: timestamp(++session.counter) };
+          send({ type: "Transition", startVersion, endVersion: session.version, modifications });
+        };
+        if (packet.type === "ModifyQuerySet") {
+          for (const mod of packet.modifications) {
+            if (mod.type === "Add" && Option.isSome(mod.args)) {
+              const maybeFirst = Arr.head(mod.args.value);
+              if (Option.isSome(maybeFirst)) seenArgs.push(maybeFirst.value);
+            }
+          }
+          transition(
+            { querySet: packet.newVersion },
+            packet.modifications.map(({ type, queryId }) =>
+              type === "Remove" ? { type: "QueryRemoved", queryId } : { type: "QueryUpdated", queryId, value: "answer", journal: ABSENT, logLines: [] },
+            ),
+          );
+        } else if (packet.type === "Mutation") {
+          if (Option.isSome(packet.args)) {
+            const maybeFirst = Arr.head(packet.args.value);
+            if (Option.isSome(maybeFirst)) seenArgs.push(maybeFirst.value);
+          }
+          send({ type: "MutationResponse", requestId: packet.requestId, success: true, result: "written", ts: timestamp(session.counter + 1), logLines: [] });
+          transition({}, []);
+        } else if (packet.type === "Action") {
+          if (Option.isSome(packet.args)) {
+            const maybeFirst = Arr.head(packet.args.value);
+            if (Option.isSome(maybeFirst)) seenArgs.push(maybeFirst.value);
+          }
+          send({ type: "ActionResponse", requestId: packet.requestId, success: true, result: "done", logLines: [] });
+        }
+      },
+    },
+  });
+  opened.push(() => {
+    server.stop(true);
+  });
+
+  const derivedToken = "jive_org_derived_test_token";
+  const client = Effect.runSync(
+    makeSignedInServer({
+      name: "organization:acme",
+      url: server.url.origin,
+      authMode: "sessionToken",
+      *requestToken() {
+        return { token: derivedToken, expiresAt: Number.MAX_SAFE_INTEGER };
+      },
+      *refused() {},
+    }),
+  );
+  opened.push(() => {
+    Effect.runFork(Effect.gen(() => client.close()));
+  });
+
+  expect(await Effect.runPromise(readOnce(client, { query: read, args: {} }))).toBe("answer");
+  expect(await Effect.runPromise(Effect.gen(() => client.mutation(write, {})))).toBe("written");
+  expect(await Effect.runPromise(Effect.gen(() => client.action(act, {})))).toBe("done");
+  expect(seenTypes).not.toContain("Authenticate");
+  expect(seenArgs).toEqual([{ sessionToken: derivedToken }, { sessionToken: derivedToken }, { sessionToken: derivedToken }]);
+});

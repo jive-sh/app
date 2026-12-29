@@ -34,6 +34,8 @@ export interface ILiveData {
   getServers(): Effect.fn.Return<ReadonlySet<string>>;
   /** Deletes the copies of a server the account may no longer read. */
   forgetServer(server: string): Effect.fn.Return<void>;
+  /** Deletes all saved copies of a server on disk and drops unread in-memory entries, keeping active failed reads visible. */
+  forgetServerCopies(server: string): Effect.fn.Return<void>;
   /** Deletes the copies no component reads now, so the next one starts from the server's answer. */
   forgetUnread(): Effect.fn.Return<void>;
   /** Changes with each `forget`, after which a component asks for its queries again. */
@@ -45,7 +47,7 @@ export class LiveData extends Context.Service<LiveData, ILiveData>()("LiveData")
 /** Hears what servers answer as they answer it, never a saved copy, for what an answer means beyond its own query. */
 export interface IAnswerListener {
   answered(answer: { readonly server: string; readonly query: string; readonly data: unknown }): Effect.fn.Return<void>;
-  failed(failure: { readonly error: Error; readonly args: LiveCall["args"] }): Effect.fn.Return<void>;
+  failed(failure: { readonly server: string; readonly error: Error; readonly args: LiveCall["args"] }): Effect.fn.Return<void>;
 }
 export class AnswerListener extends Context.Service<AnswerListener, IAnswerListener>()("AnswerListener") {}
 

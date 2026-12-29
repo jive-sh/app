@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { basename, extname, join } from "node:path";
 import { activityOfGraph, finishedActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import { Array as Arr, Option, pipe, Schema } from "effect";
+import { ORG_SESSION_TOKEN_PREFIX } from "../../src/convex/orgSessionToken";
 import { today } from "../../src/reviews/skillRefinement";
 import { ABSENT } from "../../src/testDoubles/absent";
 import { Graph } from "../../src/workflowDiagram/graph";
@@ -153,6 +154,13 @@ type Call = Pick<Query, "udfPath" | "args">;
 type Result = { readonly status: "success"; readonly value: unknown } | { readonly status: "error"; readonly errorMessage: string };
 const pathOf = ({ udfPath }: Pick<Call, "udfPath">) => udfPath.replace(".js:", ":");
 const isAboutChild = Schema.is(Schema.Struct({ workflow: Schema.Literal(child.name) }));
+const readSessionTokenArg = Schema.decodeUnknownOption(Schema.Struct({ sessionToken: Schema.String }));
+const hasOrgSessionToken = (args: ReadonlyArray<unknown>): boolean =>
+  pipe(
+    Arr.head(args),
+    Option.flatMap(readSessionTokenArg),
+    Option.exists(({ sessionToken }) => sessionToken.startsWith(ORG_SESSION_TOKEN_PREFIX)),
+  );
 
 const resolve = (call: Call, source: string): Result => {
   const path = pathOf(call);
@@ -219,7 +227,7 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
     const { queryId } = query;
     const metadata = { queryId, journal: ABSENT, logLines: [] };
     const path = pathOf(query);
-    if (/^(connectors|workflowView|workflows|proposals|workflowComments):/.test(path) && !state.member) {
+    if (/^(connectors|workflowView|workflows|proposals|workflowComments):/.test(path) && !state.member && !hasOrgSessionToken(query.args)) {
       return { type: "QueryFailed", ...metadata, errorMessage: "Missing organization token" };
     }
     if (path === "workflowView:workflow") graphReads++;

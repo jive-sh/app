@@ -107,9 +107,9 @@ const getOffers = (mount: string, requested: ReadonlyArray<Requested>): Option.O
 };
 
 export const groups = query({
-  args: {},
-  handler: async (ctx) => {
-    const role = Option.getOrThrowWith(await getRole(ctx), () => new Error(MEMBERS_ONLY));
+  args: { sessionToken: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const role = Option.getOrThrowWith(await getRole(ctx, Option.fromUndefinedOr(args.sessionToken)), () => new Error(MEMBERS_ONLY));
     const connections = await ctx.db.query("connections").withIndex("by_creation_time").take(256);
     const maybeDeployment = await getDeployment(ctx);
     const available = [
@@ -152,9 +152,9 @@ export const groups = query({
 
 /** What the new credential could do, as the connector's `connection.request` answers it. */
 export const request = query({
-  args: { mount: v.string(), requested: v.array(requestedResource) },
+  args: { mount: v.string(), requested: v.array(requestedResource), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    if (Option.isNone(await getRole(ctx))) throw new Error(MEMBERS_ONLY);
+    if (Option.isNone(await getRole(ctx, Option.fromUndefinedOr(args.sessionToken)))) throw new Error(MEMBERS_ONLY);
     const chosen = Option.getOrThrowWith(getOffers(args.mount, args.requested), () => new Error("This connector doesn't offer what was asked for."));
     return { warning: chosen.map(({ grants }) => grants).join(" ") };
   },
@@ -213,9 +213,9 @@ const waiting = ({ mount, code }: FixtureConnector, requestId: string) => ({
 });
 
 export const startSignIn = action({
-  args: { mount: v.string(), inputs: v.record(v.string(), v.string()), requested: v.array(requestedResource) },
+  args: { mount: v.string(), inputs: v.record(v.string(), v.string()), requested: v.array(requestedResource), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    if (!Option.contains(await getRole(ctx), "owner")) return refused("Only an owner connects a connector.");
+    if (!Option.contains(await getRole(ctx, Option.fromUndefinedOr(args.sessionToken)), "owner")) return refused("Only an owner connects a connector.");
     const maybeConnector = getConnector(args.mount);
     if (Option.isNone(maybeConnector)) return refused("This organization has no such connector.");
     const connector = maybeConnector.value;
@@ -229,12 +229,12 @@ export const startSignIn = action({
 });
 
 export const pollSignIn = action({
-  args: { mount: v.string(), requestId: v.string() },
+  args: { mount: v.string(), requestId: v.string(), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    if (!Option.contains(await getRole(ctx), "owner")) return refused("Only an owner connects a connector.");
+    if (!Option.contains(await getRole(ctx, Option.fromUndefinedOr(args.sessionToken)), "owner")) return refused("Only an owner connects a connector.");
     const maybeConnector = getConnector(args.mount);
     if (Option.isNone(maybeConnector)) return refused("This organization has no such connector.");
-    return Option.match(Arr.head(await ctx.runMutation(finish, args)), {
+    return Option.match(Arr.head(await ctx.runMutation(finish, { mount: args.mount, requestId: args.requestId })), {
       onNone: () => waiting(maybeConnector.value, args.requestId),
       onSome: (connectionId) => ({ status: "completed" as const, step: { kind: "done" as const, connectionId } }),
     });
@@ -242,9 +242,9 @@ export const pollSignIn = action({
 });
 
 export const disconnect = action({
-  args: { connectionId: v.string() },
-  handler: async (ctx) => {
-    if (!Option.contains(await getRole(ctx), "owner")) return refused("Only an owner disconnects a connector.");
+  args: { connectionId: v.string(), sessionToken: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    if (!Option.contains(await getRole(ctx, Option.fromUndefinedOr(args.sessionToken)), "owner")) return refused("Only an owner disconnects a connector.");
     return { status: "disconnected" as const };
   },
 });
@@ -282,11 +282,18 @@ export const held = query({
     (await ctx.db.query("connections").withIndex("by_creation_time").take(256)).map(({ mount, connectionId, enabled }) => ({ mount, connectionId, enabled })),
 });
 
+export const syncSession = mutation({
+  args: { sessionToken: v.string(), role: v.union(v.literal("owner"), v.literal("member")) },
+  handler: async (ctx, args) => {
+    await ctx.db.insert("syncedSessions", args);
+  },
+});
+
 /** The anonymous backend keeps its database between runs, so each scenario starts with a clean fixture. */
 export const reset = mutation({
   args: {},
   handler: async (ctx) => {
-    for (const table of ["signIns", "connections", "dependencyDeployments", "repositories"] as const) {
+    for (const table of ["signIns", "connections", "dependencyDeployments", "repositories", "syncedSessions"] as const) {
       for (const row of await ctx.db.query(table).withIndex("by_creation_time").take(256)) await ctx.db.delete(row._id);
     }
   },
@@ -310,9 +317,10 @@ const listRepositories = makeFunctionReference<"query", Record<string, never>, A
 );
 
 export const repositoryChoices = action({
-  args: { resource: v.string(), connection: v.string() },
+  args: { resource: v.string(), connection: v.string(), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    if (!Option.contains(await getRole(ctx), "owner") || args.resource !== "infrastructureRepository") return refused("Not allowed");
+    if (!Option.contains(await getRole(ctx, Option.fromUndefinedOr(args.sessionToken)), "owner") || args.resource !== "infrastructureRepository")
+      return refused("Not allowed");
     const connections = await ctx.runQuery(listHeld, {});
     if (!connections.some(({ connectionId }) => connectionId === args.connection)) return refused("Unknown connection");
     const repositories = await ctx.runQuery(listRepositories, {});

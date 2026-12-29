@@ -78,6 +78,18 @@ class LiveDataImpl implements ILiveData {
     }
   }
 
+  *forgetServerCopies(name: string) {
+    yield* this.copies.removeServer(name);
+    for (const [server, entries] of this.servers) {
+      if (server.name !== name) continue;
+      for (const [key, entry] of entries) {
+        if (entry.isRead()) continue;
+        entries.delete(key);
+        entry.reset();
+      }
+    }
+  }
+
   *forgetUnread() {
     for (const entries of this.servers.values()) {
       for (const [key, entry] of entries) {
@@ -128,7 +140,7 @@ class LiveDataImpl implements ILiveData {
         }
         registry.set(copy, LiveRead.Failed({ error }));
         if (cache) yield* copies.remove(name);
-        yield* listener.failed({ error, args });
+        yield* listener.failed({ server: name.server, error, args });
       }),
       Unavailable: ({ error }) =>
         Effect.sync(() => {

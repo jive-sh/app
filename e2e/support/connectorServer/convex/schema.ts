@@ -10,4 +10,5 @@ export default defineSchema({
     .index("by_mount", ["mount"]),
   dependencyDeployments: defineTable({ deployed: v.boolean(), installBlocked: v.optional(v.string()) }),
   connections: defineTable({ mount: v.string(), connectionId: v.string(), accountName: v.string(), enabled: requested }).index("by_mount", ["mount"]),
+  syncedSessions: defineTable({ sessionToken: v.string(), role: v.union(v.literal("owner"), v.literal("member")) }).index("by_session_token", ["sessionToken"]),
 });

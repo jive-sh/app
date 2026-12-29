@@ -1,27 +1,43 @@
 import { ConvexReactClient } from "convex/react";
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Option } from "effect";
 import type { HeldToken } from "../accessToken";
 import { AccessTokenUnreachable, type TokenDenied } from "../errors";
 
 /** Convex renews a token this long before it runs out, which leaves time to reach @jive-sh/server first. */
 const RENEWAL_LEEWAY_SECONDS = 30;
 
-/** A client that is signed in, for as long as its token can be trusted. */
+/** A client that is signed in, for as long as its credential can be trusted. */
 export interface SignedInClient {
   readonly client: ConvexReactClient;
-  /** Whether its token can be sent now. Once false, it stays false and `ended` completes. */
+  /** Derived per-organization `sessionToken` injected into every query/mutation/action arg; none for JWT (`setAuth`) clients. */
+  readonly maybeSessionToken: Option.Option<string>;
+  /** Whether its credential can be sent now. Once false, it stays false and `ended` completes. */
   readonly isTrusted: () => boolean;
-  /** Completes when the client must be replaced. Fails when there is no token to replace it with. */
+  /** Completes when the client must be replaced. Fails when there is no credential to replace it with. */
   readonly ended: Deferred.Deferred<void, TokenDenied | AccessTokenUnreachable>;
 }
 
 /**
- * Opens a Convex client with a token already in hand, and closes it with the scope.
- *
- * Convex's own client renews its token with a timer, which stands still while the app is suspended, and sends the token
- * it remembers on every new connection without looking at its age. So everything it sends passes through a socket that
- * looks first: once the token can't be trusted, nothing more leaves the device and the client ends. Convex is never told
- * there is no token either, which would have it carry on signed out. A renewal that is refused ends the client instead.
+ * Opens a plain Convex client authenticated via a locally derived per-organization `sessionToken` (`jive_org_...`)
+ * passed in each function's arguments. No `setAuth`, no 10-minute JWT expiry timer, and instant reactive cutoff when
+ * `@jive-sh/server` pushes a revocation to the organization's `syncedSessions` table.
+ */
+export const openSessionTokenClient = Effect.fn(function* ({ url, sessionToken }: { readonly url: string; readonly sessionToken: string }) {
+  const ended = yield* Deferred.make<void, TokenDenied | AccessTokenUnreachable>();
+  const isTrusted = () => !Deferred.isDoneUnsafe(ended);
+  const client = yield* Effect.acquireRelease(
+    Effect.sync(() => new ConvexReactClient(url)),
+    (opened) =>
+      Effect.sync(() => {
+        Deferred.doneUnsafe(ended, Effect.void);
+        opened.close();
+      }),
+  );
+  return { client, maybeSessionToken: Option.some(sessionToken), isTrusted, ended } satisfies SignedInClient;
+});
+
+/**
+ * Opens a Convex client with a short-lived JWT already in hand (used for the billing server), and closes it with the scope.
  */
 export const openSignedInClient = Effect.fn(function* ({
   url,
@@ -100,5 +116,5 @@ export const openSignedInClient = Effect.fn(function* ({
       while (isTrusted()) yield* Effect.sleep(trustedUntil - Date.now());
     }),
   );
-  return { client, isTrusted, ended } satisfies SignedInClient;
+  return { client, maybeSessionToken: Option.none(), isTrusted, ended } satisfies SignedInClient;
 });

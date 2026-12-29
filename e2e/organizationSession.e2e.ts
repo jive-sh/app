@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { accountReaching, chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
+import { setForeground } from "./support/foreground";
 import { playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 
@@ -122,9 +123,11 @@ test("signing out discards the owner's organization list and its pending refresh
           yield* inBrowser("wait for the owner's private list and details", () =>
             page.getByText("private-owner/private-repository", { exact: true }).waitFor(),
           );
-          yield* inBrowser("close and reopen Organizations", async () => {
+          yield* inBrowser("close and reopen Organizations and trigger a refresh", async () => {
             await tab("Account").click();
             await tab("Organizations").click();
+            await setForeground(page, false);
+            await setForeground(page, true);
           });
           yield* inBrowser("wait for the pending owner refresh", () => ownerRefresh.promise);
           yield* inBrowser("sign out while the owner's refresh is pending", async () => {

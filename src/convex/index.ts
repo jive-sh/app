@@ -9,7 +9,8 @@ import { DiagramClient } from "./diagramClient";
 import { AccessTokenRefused, AccessTokenUnreachable, NoSession, unwrapConvexErrorData } from "./errors";
 import { JIVE } from "./coreServer";
 import { readOnce } from "./liveServer";
-import { makeFunctionReference, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "./functions";
+import { type FunctionArgs, type FunctionReference, type FunctionReturnType } from "./functions";
+import { deriveOrgSessionToken } from "./orgSessionToken";
 import { deviceStore } from "./liveData/deviceStore";
 import { LiveDataLive } from "./liveData/impl";
 import { AnswerListener, LiveData } from "./liveData/interface";
@@ -50,18 +51,26 @@ const AnswerListenerLive: Layer.Layer<AnswerListener> = Layer.succeed(AnswerList
   *answered({ server, query, data }) {
     if (server === JIVE && query === "organizations:list") yield* keepOnlyListed(data);
   },
-  /** An ended session closes the app, whichever query heard of it. */
-  *failed({ error, args: { sessionToken } }) {
-    if (typeof sessionToken === "string" && isSessionEnded(error))
+  /** An ended session closes the app; an organization refusal wipes that organization's saved copies. */
+  *failed({ server, error, args: { sessionToken } }) {
+    if (typeof sessionToken === "string" && isSessionEnded(error)) {
       yield* Effect.sync(() => {
         endSession(sessionToken);
       });
+      return;
+    }
+    if (isOrganizationServerName(server) && isOrganizationRefused(error)) {
+      yield* liveData.forgetServerCopies(server);
+    }
   },
 });
 
-const organizationToken = makeFunctionReference<"action", { sessionToken: string; organization: string }, AccessToken>("organizations:accessToken");
-
-/** One request for a token. Asking isn't a use of the session, as a poll isn't, so it doesn't renew it. */
+/**
+ * Produces the credential for an organization or billing server:
+ * - Organization servers use a locally derived per-organization session token (`deriveOrgSessionToken`), with zero
+ *   calls to `@jive-sh/server` and zero 10-minute org tokens.
+ * - The billing server still exchanges for a short-lived ES256 JWT (`billing:accessToken`).
+ */
 function* requestToken(address: ServerAddress): ReturnType<RequestAccessToken> {
   const maybeSessionToken = yield* Effect.promise(getSessionToken);
   if (Option.isNone(maybeSessionToken)) return yield* Effect.fail(new NoSession());
@@ -72,7 +81,11 @@ function* requestToken(address: ServerAddress): ReturnType<RequestAccessToken> {
       catch: (cause) => (isRefusal(cause) ? new AccessTokenRefused({ cause }) : new AccessTokenUnreachable({ cause })),
     });
   return yield* ServerAddress.$match(address, {
-    Organization: ({ organization }) => ask(() => serverWithoutRenewal.action(organizationToken, { sessionToken, organization }), isOrganizationRefused),
+    Organization: ({ organization }) =>
+      Effect.succeed<AccessToken>({
+        token: deriveOrgSessionToken(sessionToken, organization),
+        expiresAt: Number.MAX_SAFE_INTEGER,
+      }),
     Billing: () =>
       ask(
         () => serverWithoutRenewal.action(api.billing.accessToken, { sessionToken }),

@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { Effect, Option, Schema } from "effect";
 import { mkdirSync } from "node:fs";
 import type { CDPSession, Locator } from "playwright";
+import { deriveOrgSessionToken } from "../src/convex/orgSessionToken";
 import { ABSENT, orAbsent } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { checkOutcomes, checkEntry, checkLinkedPanes, checkTapKeepsPanes, clickInDiagram, dragUp, panTo, viewportOf } from "./support/activityCanvas";
@@ -478,7 +479,7 @@ test.each(views)(
             localSiteUrl: origin,
           });
           const deadline = Date.now() + 90_000;
-          const memberToken = "workflow-member-fixture";
+          const memberToken = deriveOrgSessionToken("workflow-page-fixture", name);
           const stepRuns = stepRunsAt(Date.now());
           const folder = `.e2e/workflow-page`;
           mkdirSync(folder, { recursive: true });
@@ -1079,7 +1080,7 @@ test.each(views)(
               expect(await refinement.getByText(/^CPU:/).count()).toBe(0);
               await refinement.getByRole("button", { name: "Raise skillRefinement's agent limit" }).click();
               await refinement.getByText("Agents: 1 running of 4", { exact: true }).waitFor();
-              expect(budgetCalls).toEqual([{ workflow: "skillRefinement", budgets: { agents: 4, cpu: 0 } }]);
+              expect(budgetCalls).toEqual([{ workflow: "skillRefinement", budgets: { agents: 4, cpu: 0 }, sessionToken: memberToken }]);
               await shot("limits");
               const runLimit = refinement.getByRole("group", { name: "Run limit" });
               await runLimit.getByText("Runs: 2 in progress of 3", { exact: true }).waitFor();
@@ -1098,10 +1099,10 @@ test.each(views)(
               await runLimit.getByText("Runs: 2 in progress · No overall limit", { exact: true }).waitFor();
               await runLimit.getByText("Definition limit: 1 per group", { exact: true }).waitFor();
               expect(runLimitCalls).toEqual([
-                { workflow: "skillRefinement", limit: 2 },
-                { workflow: "skillRefinement", limit: 1 },
-                { workflow: "skillRefinement", limit: 2 },
-                { workflow: "skillRefinement", limit: ABSENT },
+                { workflow: "skillRefinement", limit: 2, sessionToken: memberToken },
+                { workflow: "skillRefinement", limit: 1, sessionToken: memberToken },
+                { workflow: "skillRefinement", limit: 2, sessionToken: memberToken },
+                { workflow: "skillRefinement", limit: ABSENT, sessionToken: memberToken },
               ]);
 
               // Where the shown workflow's runs stopped, step by step, adding up.
@@ -1542,7 +1543,7 @@ test.each(views)(
               }
               await computeLimit.getByRole("button", { name: "Set run limit" }).click();
               await computeLimit.getByText("Runs: 0 in progress of 1", { exact: true }).waitFor();
-              expect(runLimitCalls.slice(-1)).toEqual([{ workflow: "computeCheck", limit: 1 }]);
+              expect(runLimitCalls.slice(-1)).toEqual([{ workflow: "computeCheck", limit: 1, sessionToken: memberToken }]);
               await empty.getByText("No runs kept yet", { exact: true }).waitFor();
               await empty.getByRole("listitem", { name: "check" }).getByText("0 runs", { exact: true }).waitFor();
               expect(await empty.getByText(/^Median /).count()).toBe(0);

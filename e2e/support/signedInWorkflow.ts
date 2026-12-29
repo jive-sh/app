@@ -209,7 +209,8 @@ export const openSignedIn = Effect.fn(function* (path: string) {
       const refuse = (reason: string) =>
         route.fulfill({ status: 200, headers, json: { status: "error", errorData: reason, errorMessage: reason, logLines: [] } });
       if (server.sessionEnded && name === "organizations:list") return await refuse(SESSION_ENDED);
-      if ((server.refusesOrganization || server.leftOrganization) && name === "organizations:accessToken") return await refuse(NOT_A_MEMBER);
+      if ((server.refusesOrganization || server.leftOrganization) && (name === "organizations:accessToken" || ofOrganizationServer(name)))
+        return await refuse(NOT_A_MEMBER);
       if (ofOrganizationServer(name) && !("x-jive-fixture-token" in sent)) return await refuse("Not a member");
       const maybeValue = getAnswer(call);
       if (Option.isNone(maybeValue)) return await route.abort();

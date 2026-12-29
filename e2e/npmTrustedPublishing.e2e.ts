@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import type { FunctionReturnType } from "../src/convex/functions";
+import { deriveOrgSessionToken } from "../src/convex/orgSessionToken";
 import { orAbsent } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { publicIndex } from "./support/connectorGroups";
@@ -112,7 +113,7 @@ test.each([360, 412])(
                     };
                     break;
                   case "connectors:markPasskeyVerified":
-                    expect(args).toEqual({ connectionId });
+                    expect(args).toEqual({ connectionId, sessionToken: deriveOrgSessionToken(sessionToken, organization) });
                     if (!passkeyRegistered) {
                       value = { status: "refused", reason: missingPasskeyReason };
                     } else {

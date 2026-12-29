@@ -5,6 +5,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { deriveOrgSessionToken } from "../src/convex/orgSessionToken";
 import { ORGANIZATION_DEPENDENCY_ADD_ENABLED } from "../src/organizationDependencyAdd";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { isAnonymous, readDeployment } from "./support/localDeployment";
@@ -25,6 +26,7 @@ const TIMEOUT = 5 * 60 * 1000;
 const organization = "fixture-org";
 const sessionToken = "connector-sign-in-fixture";
 const reset = makeFunctionReference<"mutation", Record<string, never>, unknown>("connectors:reset");
+const syncSession = makeFunctionReference<"mutation", { sessionToken: string; role: "owner" | "member" }, unknown>("connectors:syncSession");
 const publish = makeFunctionReference<"mutation", { deployed: boolean } | { deployed: boolean; installBlocked: string }, unknown>("dependencies:publish");
 const lockBlocked = "This organization’s lockfile requires lockfile preparation.";
 /** Connector packages by account type, and two by provider kind and system, the layout before jive-abstract-connector 0.10.0, which the tab doesn't offer. */
@@ -176,6 +178,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
 
       yield* inBrowser("open the Connectors tab", async () => {
         await page.setViewportSize({ width: 390, height: 844 });
+        await client.mutation(syncSession, { sessionToken: deriveOrgSessionToken(sessionToken, organization), role });
         if (scenario === "install-blocked") await client.mutation(publish, { deployed: false, installBlocked: lockBlocked });
         if (scenario === "sign-in")
           await client.mutation(connect, {
@@ -243,7 +246,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         const cloudflareRows =
           scenario === "sign-in" ? ["Open Cloudflare", "Open Cloudflare fixture-cloudflare, Connected"] : ["Open Cloudflare, Not connected"];
         await button(scenario === "sign-in" ? "Open Cloudflare" : "Open Cloudflare, Not connected").waitFor();
-        expect(tokensAsked.slice(0, 1)).toEqual([{ sessionToken, organization }]);
+        expect(tokensAsked).toEqual([]);
         const githubRows =
           scenario === "coexistence"
             ? ["Open GitHub (gitHostGithub)", "Open GitHub (gitHostGithub) legacy-github, Connected", "Open GitHub (github), Not connected"]

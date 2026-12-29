@@ -2,15 +2,17 @@ import {
   actionGeneric,
   internalMutationGeneric,
   internalQueryGeneric,
+  makeFunctionReference,
   mutationGeneric,
   queryGeneric,
   type ActionBuilder,
-  type Auth,
   type DataModelFromSchemaDefinition,
+  type GenericActionCtx,
   type GenericQueryCtx,
   type MutationBuilder,
   type QueryBuilder,
 } from "convex/server";
+import { v } from "convex/values";
 import { Option, pipe, Schema } from "effect";
 import type schema from "./schema";
 
@@ -22,14 +24,52 @@ export const action: ActionBuilder<DataModel, "public"> = actionGeneric;
 export const internalQuery: QueryBuilder<DataModel, "internal"> = internalQueryGeneric;
 export const internalMutation: MutationBuilder<DataModel, "internal"> = internalMutationGeneric;
 
-/** What the caller is in the organization, as the token says that the server verified. None for a stranger. */
+export const sessionRole = internalQuery({
+  args: { sessionToken: v.string() },
+  handler: async (ctx, args) => {
+    const maybeRow = Option.fromNullOr(
+      await ctx.db
+        .query("syncedSessions")
+        .withIndex("by_session_token", (q) => q.eq("sessionToken", args.sessionToken))
+        .unique(),
+    );
+    return Option.match(maybeRow, {
+      onNone: () => ({ found: false as const }),
+      onSome: ({ role }) => ({ found: true as const, role }),
+    });
+  },
+});
+
+const lookupSessionRole = makeFunctionReference<
+  "query",
+  { sessionToken: string },
+  { readonly found: false } | { readonly found: true; readonly role: "owner" | "member" }
+>("functions:sessionRole");
+
+type RoleCtx = Pick<GenericQueryCtx<DataModel>, "auth" | "db"> | Pick<GenericActionCtx<DataModel>, "auth" | "runQuery">;
+
+/** What the caller is in the organization, from `syncedSessions` (derived org `sessionToken`) or verified JWT. None for a stranger. */
 const readRole = Schema.decodeUnknownOption(Schema.Struct({ role: Schema.Literals(["owner", "member"]) }));
-export const getRole = async ({ auth }: { readonly auth: Auth }) =>
-  pipe(
-    Option.fromNullOr(await auth.getUserIdentity()),
+export const getRole = async (ctx: RoleCtx, maybeSessionToken: Option.Option<string> = Option.none()): Promise<Option.Option<"owner" | "member">> => {
+  if (Option.isSome(maybeSessionToken)) {
+    if ("db" in ctx) {
+      const maybeRow = Option.fromNullOr(
+        await ctx.db
+          .query("syncedSessions")
+          .withIndex("by_session_token", (q) => q.eq("sessionToken", maybeSessionToken.value))
+          .unique(),
+      );
+      return Option.map(maybeRow, ({ role }) => role);
+    }
+    const answer = await ctx.runQuery(lookupSessionRole, { sessionToken: maybeSessionToken.value });
+    return answer.found ? Option.some(answer.role) : Option.none();
+  }
+  return pipe(
+    Option.fromNullOr(await ctx.auth.getUserIdentity()),
     Option.flatMap((identity) => readRole(identity)),
     Option.map(({ role }) => role),
   );
+};
 
 type Reader = Pick<GenericQueryCtx<DataModel>, "db">;
 /** The one deployment a test described, none before it did. */

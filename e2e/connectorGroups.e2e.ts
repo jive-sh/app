@@ -2,6 +2,7 @@ import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { mkdirSync } from "node:fs";
+import { deriveOrgSessionToken } from "../src/convex/orgSessionToken";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { accountReaching, chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
 import { playServers, UNREACHABLE } from "./support/playServers";
@@ -132,6 +133,7 @@ test.each(matrix)(
                       mount: "npm",
                       inputs: { registry: "Private" },
                       requested: [{ provider: "package-registry", resourceType: "package" }],
+                      sessionToken: deriveOrgSessionToken(sessionToken, organization),
                     });
                     ++started;
                     value = {

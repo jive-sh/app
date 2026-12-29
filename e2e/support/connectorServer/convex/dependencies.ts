@@ -11,18 +11,19 @@ const receipt = {
 };
 
 export const add = action({
-  args: { package: v.string() },
+  args: { package: v.string(), sessionToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    if (!Option.contains(await getRole(ctx), "owner")) return { status: "refused", reason: "Only an owner can add a connector." };
+    if (!Option.contains(await getRole(ctx, Option.fromUndefinedOr(args.sessionToken)), "owner"))
+      return { status: "refused", reason: "Only an owner can add a connector." };
     if (args.package !== receipt.package) return { status: "refused", reason: "Unknown package." };
     return { status: "committed", ...receipt };
   },
 });
 
 export const additions = query({
-  args: {},
-  handler: async (ctx) => {
-    if (Option.isNone(await getRole(ctx))) return { status: "refused", reason: "Members only." };
+  args: { sessionToken: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    if (Option.isNone(await getRole(ctx, Option.fromUndefinedOr(args.sessionToken)))) return { status: "refused", reason: "Members only." };
     const deployments = Option.toArray(await getDeployment(ctx));
     return {
       status: "read",
@@ -55,9 +56,9 @@ export const writeAccessFixture = internalQuery({
 const writeAccess = makeFunctionReference<"query", Record<string, never>, { connected: boolean; blocked: Array<string> }>("dependencies:writeAccessFixture");
 
 export const installAvailability = action({
-  args: {},
-  handler: async (ctx) => {
-    if (!Option.contains(await getRole(ctx), "owner")) return { available: false, reason: "Owners only" };
+  args: { sessionToken: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    if (!Option.contains(await getRole(ctx, Option.fromUndefinedOr(args.sessionToken)), "owner")) return { available: false, reason: "Owners only" };
     const { connected, blocked } = await ctx.runQuery(writeAccess, {});
     if (!connected) return { available: false, reason: "Needs a git-host account that can write to fixture-org/fixture-org-organization" };
     return blocked.length === 0 ? { available: true } : { available: false, reason: blocked.join() };

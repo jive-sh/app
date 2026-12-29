@@ -53,24 +53,20 @@ test("a dropped connection leaves the open workflow in place until its reads are
   );
 }, 60_000);
 
-test("an access token that can't be fetched offline keeps the workflow, which is live again once online", async () => {
+test("going offline keeps the workflow with locally derived org credentials, which is live again once online", async () => {
   await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
         const site = yield* openSignedIn("/");
         const { page, pageErrors, server } = site;
-        // The next token is asked for 30 seconds before this one runs out.
-        server.tokenSeconds = 40;
         yield* inBrowser("open the workflow", async () => {
           await page.goto(new URL(workflowPath, page.url()).href);
           await awaitDiagram(page);
           await markPage(page);
         });
-        const during = yield* inBrowser("go offline until the next token was asked for", async () => {
+        const during = yield* inBrowser("go offline and keep the open workflow", async () => {
           await site.goOffline();
-          const asked = server.tokensAsked;
-          while (server.tokensAsked === asked) await page.waitForTimeout(50);
-          await page.waitForTimeout(300);
+          await page.waitForTimeout(500);
           return await readPage(page);
         });
         server.waiting = 7;
@@ -83,9 +79,10 @@ test("an access token that can't be fetched offline keeps the workflow, which is
           await page.getByText("7 waiting", { exact: true }).first().waitFor({ timeout: 15_000 });
           return returned;
         });
-        expect({ during, after, untrusted: yield* inBrowser("read what was sent", () => site.untrustedMessages()) }).toEqual({
+        expect({ during, after, tokensAsked: server.tokensAsked, untrusted: yield* inBrowser("read what was sent", () => site.untrustedMessages()) }).toEqual({
           during: UNTOUCHED,
           after: UNTOUCHED,
+          tokensAsked: 0,
           untrusted: [],
         });
         expect(pageErrors).toEqual([]);
@@ -113,7 +110,7 @@ test("a suspension longer than the access token lasts sends nothing with an expi
           await page.getByText("7 waiting", { exact: true }).first().waitFor({ timeout: 15_000 });
           return { untrusted: await site.untrustedMessages(), page: await readPage(page) };
         });
-        expect(after).toEqual({ untrusted: [], page: UNTOUCHED });
+        expect({ ...after, tokensAsked: server.tokensAsked }).toEqual({ untrusted: [], page: UNTOUCHED, tokensAsked: 0 });
         expect(pageErrors).toEqual([]);
       }),
     ),
