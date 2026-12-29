@@ -19,6 +19,26 @@ const getRoot = (): Option.Option<ShadowRoot> =>
   );
 const FLOW = ".flow:not(.measuring)";
 const getStack = (flow: Element) => first(HTMLElement, "[data-step=answer] .badges > .model-stack", flow);
+const observedRoots = new WeakMap<ShadowRoot, { clicks: number }>();
+
+/** Counts trusted clicks delivered to `.canvas` on this diagram shadow root without altering event handling. */
+function observeCanvasClicks(root: ShadowRoot): number {
+  const maybeState = Option.fromUndefinedOr(observedRoots.get(root));
+  if (Option.isSome(maybeState)) return maybeState.value.clicks;
+  const state = { clicks: 0 };
+  observedRoots.set(root, state);
+  root.addEventListener(
+    "click",
+    (event) => {
+      if (!event.isTrusted) return;
+      if (Option.exists(first(HTMLElement, ".canvas", root), (canvas) => event.composedPath().includes(canvas))) {
+        state.clicks++;
+      }
+    },
+    { capture: true, passive: true },
+  );
+  return state.clicks;
+}
 
 /** Whether the answer step shows all four models, with the second one active, and the panels say the same. */
 const isGrouped = (root: ShadowRoot, flow: Element): boolean =>
@@ -227,6 +247,9 @@ const getDrawnDiagram = (): Option.Option<DrawnDiagram> =>
       maybeOtherMode: center("[data-control=mode] [aria-pressed=false]"),
       maybeInputWire: Option.map(maybeSegment, (segment) => along(segment, 0.5)),
       inputTraced: Option.exists(maybeInput, isTraced) && Option.exists(maybeSegment, isTraced),
+      dragging: scroller.classList.contains("dragging"),
+      canvasFocused: Option.exists(Option.fromNullOr(root.activeElement), (active) => active === scroller),
+      canvasClicks: observeCanvasClicks(root),
       maybeTask: inView("[data-step=decide] .copy .name"),
       maybeLabel: inView("[data-step=decide] > .outcomes > button.outcome"),
       // It runs past the right edge of a phone. Tap the part in view.

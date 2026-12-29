@@ -1,6 +1,15 @@
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { bundle } from "../support/bundle";
 import { createAdbClient } from "./adb";
+import {
+  DEFAULT_CLEAR_CHECK_POLL_MS,
+  DEFAULT_CLEAR_CHECK_POLLS,
+  DEFAULT_CLEAR_TAP_ATTEMPTS,
+  DEFAULT_POST_SWIPE_SETTLE_MS,
+  DEFAULT_TAP_DURATION_MS,
+  stationaryTapArgs,
+  tapEmptyCanvasToClearPath,
+} from "./canvasTap";
 import { Frame, Marks, type DrawnDiagram, type Point } from "./drawnDiagram";
 import { startFixture } from "./fixture";
 
@@ -74,7 +83,7 @@ function touchTarget({ view, width }: { readonly view: Bounds; readonly width: n
   const pixels = (view.right - view.left) / width;
   const screenY = (y: number) => String(Math.round(view.top + y * pixels));
   const screenX = (x: number) => String(Math.round(view.left + x * pixels));
-  const press = (point: Point) => shell("input", "tap", screenX(point.x), screenY(point.y));
+  const press = (point: Point) => shell(...stationaryTapArgs({ x: screenX(point.x), y: screenY(point.y), durationMs: DEFAULT_TAP_DURATION_MS }));
   return { pixels, screenX, screenY, press };
 }
 
@@ -239,6 +248,45 @@ async function requireDiagram({ ready, failure }: { readonly ready: (frame: Draw
   return Option.getOrThrowWith(maybeReady, () => new Error(failure + ". Last frame: " + JSON.stringify(Option.toArray(Option.map(maybeLatest, written)))));
 }
 
+async function clearPathByTappingEmptyCanvas({
+  before,
+  isCleared,
+  press,
+  failure,
+}: {
+  readonly before: DrawnDiagram;
+  readonly isCleared: (frame: DrawnDiagram) => boolean;
+  readonly press: () => Promise<unknown>;
+  readonly failure: string;
+}): Promise<DrawnDiagram> {
+  const result = await tapEmptyCanvasToClearPath({
+    before,
+    isCleared,
+    press,
+    readFrame: async () => {
+      try {
+        const frame = await inspectDiagram();
+        return frame.kind === "drawn" ? Option.some(frame) : Option.none();
+      } catch (error) {
+        console.log(String(error));
+        return Option.none();
+      }
+    },
+    sleep: (milliseconds) => Bun.sleep(milliseconds),
+    log: (line) => console.log(line),
+    postSwipeSettleMs: DEFAULT_POST_SWIPE_SETTLE_MS,
+    maxAttempts: DEFAULT_CLEAR_TAP_ATTEMPTS,
+    pollsPerAttempt: DEFAULT_CLEAR_CHECK_POLLS,
+    pollMs: DEFAULT_CLEAR_CHECK_POLL_MS,
+  });
+  if (!result.cleared) {
+    throw new Error(
+      `${failure} (${result.reason}, attempts=${result.attempts}, deliveredClick=${String(result.deliveredClick)}). Last frame: ${JSON.stringify([written(result.lastFrame)])}`,
+    );
+  }
+  return result.lastFrame;
+}
+
 /** Wait for native controls, which the app draws outside the WebView. */
 async function awaitComments(shown: boolean, name: string) {
   const deadline = Date.now() + 25000;
@@ -377,11 +425,15 @@ async function checkFullscreen({
       const y = full.canvas.top + 20;
       await shell("input", "swipe", x, expanded.screenY(y), x, expanded.screenY(y + 80), "350");
       const moved = await requireDiagram({
-        ready: (frame) => frame.fullscreen && frame.inputTraced && movedDown(full, frame) > 20,
+        ready: (frame) => frame.fullscreen && !frame.dragging && frame.inputTraced && movedDown(full, frame) > 20,
         failure: "Panning in fullscreen did not move the selected graph",
       });
-      await expanded.press({ x: full.width / 2, y });
-      await requireDiagram({ ready: (frame) => frame.fullscreen && frame.hasRuntime && !frame.inputTraced, failure: "Fullscreen selection did not clear" });
+      await clearPathByTappingEmptyCanvas({
+        before: moved,
+        isCleared: (frame) => frame.fullscreen && frame.hasRuntime && !frame.inputTraced,
+        press: () => expanded.press({ x: full.width / 2, y }),
+        failure: "Fullscreen selection did not clear",
+      });
       const zoomIn = need(moved.maybeZoomIn, "fullscreen zoom control");
       await expanded.press(need(moved.maybeInputWire, "fullscreen line"));
       await requireDiagram({ ready: (frame) => frame.fullscreen && frame.inputTraced, failure: "Tapping a line in fullscreen did not select it" });
@@ -964,15 +1016,19 @@ async function checkDiagram(appearance: Appearance) {
   const swipe = async ({ before, down }: { readonly before: DrawnDiagram; readonly down: boolean }) => {
     await shell("input", "swipe", x, down ? upper : lower, x, down ? lower : upper, "350");
     return await requireDiagram({
-      ready: (frame) => !frame.nativeScroll && movedDown(before, frame) * (down ? 1 : -1) > 20,
+      ready: (frame) => !frame.nativeScroll && !frame.dragging && movedDown(before, frame) * (down ? 1 : -1) > 20,
       failure: "The graph did not follow the swipe from " + JSON.stringify(Option.toArray(before.maybeEntry)),
     });
   };
   // Pull the graph below its starting position, then swipe on the newly exposed background.
   const panned = await swipe({ before: current, down: true });
   if (!panned.inputTraced) throw new Error("Panning cleared the selected path");
-  await press({ x: diagram.width / 2, y: diagram.canvas.top + 20 });
-  await requireDiagram({ ready: (frame) => frame.hasRuntime && !frame.inputTraced, failure: "Tapping empty canvas did not clear the path" });
+  await clearPathByTappingEmptyCanvas({
+    before: panned,
+    isCleared: (frame) => frame.hasRuntime && !frame.inputTraced,
+    press: () => press({ x: diagram.width / 2, y: diagram.canvas.top + 20 }),
+    failure: "Tapping empty canvas did not clear the path",
+  });
   if (!isScrolledAs(await shot("panned"), webView)) throw new Error("Swiping inside the diagram moved the Android page");
   const fromBlank = await swipe({ before: panned, down: true });
   const reversed = await swipe({ before: fromBlank, down: false });
