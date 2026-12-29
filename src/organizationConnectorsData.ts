@@ -22,8 +22,8 @@ import type { Organization } from "./session";
 
 /**
  * An organization's connectors, read from and signed in on the organization's own server, which installs them
- * (`connectors:groups`, `connectors:startSignIn`, `connectors:pollSignIn` there), with the token Jive's server signs
- * for the signed-in account (`convex/`). Jive's own server keeps no connector data.
+ * (`connectors:groups`, `connectors:startSignIn`, `connectors:pollSignIn` there), with the organization session
+ * the app derives locally (`convex/`). Jive's own server keeps no connector data.
  */
 
 type OrganizationServer = Pick<Organization, "name" | "convexServer">;

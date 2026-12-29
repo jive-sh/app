@@ -216,10 +216,10 @@ describe("typed Effect errors from src/convex/errors.ts", () => {
       expectsRecovery: /try again/i,
     },
     {
-      name: "AccessTokenRefused with organization refusal",
-      cause: new AccessTokenRefused({ cause: new ConvexRefusal({ server: "jive", data: "This organization is unavailable to this account.", cause: "x" }) }),
-      expectsWhy: /isn’t available to your account/i,
-      expectsRecovery: /organizations list/i,
+      name: "AccessTokenRefused with billing unavailable",
+      cause: new AccessTokenRefused({ cause: new ConvexRefusal({ server: "jive", data: "Billing details aren't available yet.", cause: "x" }) }),
+      expectsWhy: /billing details/i,
+      expectsRecovery: /try again/i,
     },
     {
       name: "AccessTokenUnreachable with network error",

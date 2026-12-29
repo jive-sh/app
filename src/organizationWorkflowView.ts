@@ -8,8 +8,8 @@ import type { Organization } from "./session";
 import { Graph } from "./workflowDiagram/graph";
 
 /**
- * An organization's workflows as a member sees them, read from the organization's own server with the token Jive's
- * server signs for the signed-in account: the installed workflows with their counts (`workflowView:list`), each
+ * An organization's workflows as a member sees them, read from the organization's own server with a locally derived
+ * organization session. These include the installed workflows with their counts (`workflowView:list`), each
  * workflow's resources (`workflows:requirements`), its proposed versions (`proposals:list`, `proposals:get`) and the
  * comments on its elements (`workflowComments:*`). Jive's own server keeps none of it.
  */
