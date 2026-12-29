@@ -1008,10 +1008,21 @@ async function checkDiagram(appearance: Appearance) {
   if (entry.x !== entryBefore.x || entry.y !== entryBefore.y || scrolled.scale !== reset.scale || scrolled.nativeScroll)
     throw new Error("A page swipe changed the diagram");
   if (appearance === "light") {
-    const positioned = await panToModels(scrolled, afterSwipe);
+    // A swipe can still be moving when its first frame is visible over the debugging connection.
+    let last = await panToModels(scrolled, afterSwipe);
+    const view = need(webViewIn(await shot("before-model-tap")), "the diagram after panning to the model");
+    const positioned = await requireDiagram({
+      ready: (frame) => {
+        const still = isPlacedAs(frame, last);
+        last = frame;
+        return still && frame.grouped && !frame.groupOpen && !frame.nativeScroll && frame.scale === scrolled.scale;
+      },
+      failure: "The model stack did not settle after the swipe",
+    });
+    await keep(appearance + "-before-model-tap.json", written(positioned));
     const active = need(positioned.maybeActiveChip, "the active subscription");
-    const target = touchTarget({ view: afterSwipe, width: positioned.width });
-    const bottom = (afterSwipe.bottom - afterSwipe.top) / target.pixels;
+    const target = touchTarget({ view, width: positioned.width });
+    const bottom = (view.bottom - view.top) / target.pixels;
     await target.press(active);
     await requireDiagram({
       ready: (frame) =>
