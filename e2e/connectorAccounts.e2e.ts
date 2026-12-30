@@ -14,6 +14,16 @@ const organization = "fixture-org";
 const sessionToken = "connector-accounts-fixture";
 const connected = { _tag: "Connected" };
 const deviceCode = { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] };
+const githubOptions = [
+  { ...deviceCode, id: "personal-account", label: "Personal account", description: "Use a personal account." },
+  {
+    ...deviceCode,
+    id: "jive-app",
+    label: "Jive GitHub App",
+    description: "Choose an organization.",
+    inputs: [{ name: "organization", input: { _tag: "FreeText" } }],
+  },
+];
 const offer = (provider: string, resourceType: string, label: string) => ({ provider, resourceType, label, description: label, permissions: ["read"] });
 const packages = offer("package-registry", "package", "Packages");
 const passkeyStep = {
@@ -60,15 +70,42 @@ test.each([
                 kind: "git-host",
                 name: "Git host",
                 connectors: [
-                  connector({
-                    mount: "github",
-                    name: "GitHub",
-                    offers: [offer("git-host", "repository", "Repositories")],
-                    connections: [
-                      { connectionId: "github:1", accountName: "fixture-owner", resources: ABSENT, enabled: [], status: connected },
-                      { connectionId: "github:2", accountName: "fixture-release-bot", resources: ABSENT, enabled: [], status: { _tag: "SignInExpired" } },
-                    ],
-                  }),
+                  {
+                    ...connector({
+                      mount: "github",
+                      name: "GitHub",
+                      offers: [offer("git-host", "repository", "Repositories")],
+                      connections: [
+                        {
+                          connectionId: "github:1",
+                          method: "personal-account",
+                          accountName: "fixture-owner",
+                          resources: ABSENT,
+                          enabled: [],
+                          status: { _tag: "SetupIncomplete", missing: ["sshKey"] },
+                          setup: [
+                            {
+                              _tag: "OrganizationSshKey",
+                              step: "sshKey",
+                              keyTitle: "Jive - fixture-org",
+                              instructions: "Add the organization key.",
+                              url: "https://github.com/settings/ssh/new",
+                            },
+                          ],
+                        },
+                        {
+                          connectionId: "github:2",
+                          method: "jive-app",
+                          accountName: "fixture-release-bot",
+                          resources: ABSENT,
+                          enabled: [],
+                          status: { _tag: "SignInExpired" },
+                        },
+                      ],
+                    }),
+                    connect: ABSENT,
+                    connectOptions: githubOptions,
+                  },
                   connector({
                     mount: "npm",
                     name: "npm",
@@ -200,7 +237,7 @@ test.each([
               "Open Cloudflare Fixture Domains, Sign-in expired",
               "Open DigitalOcean, Not connected",
               "Open GitHub",
-              "Open GitHub fixture-owner, Connected",
+              "Open GitHub fixture-owner, Setup incomplete",
               "Open GitHub fixture-release-bot, Sign-in expired",
               "Open Jira",
               "Open Jira Fixture Person at fixture.example, Sign-in expired",
@@ -208,18 +245,30 @@ test.each([
               "Open npm",
               "Open npm fixture-npm-bot, Setup incomplete",
             ]);
+            await button("Open GitHub fixture-owner, Setup incomplete").getByText("· Personal account", { exact: true }).waitFor();
+            await button("Open GitHub fixture-release-bot, Sign-in expired").getByText("· Jive GitHub App", { exact: true }).waitFor();
             await capture("list");
           });
 
           yield* inBrowser("open the connector detail view with several accounts and navigate via breadcrumb", async () => {
             await button("Open GitHub").click();
-            await page.getByRole("button", { name: "fixture-owner, Connected", exact: true }).waitFor();
+            await page.getByRole("button", { name: "fixture-owner, Setup incomplete", exact: true }).waitFor();
             await page.getByRole("button", { name: "fixture-release-bot, Sign-in expired", exact: true }).waitFor();
             await page.getByText("⚠ Sign-in expired", { exact: true }).waitFor();
             await button("+ Add connection").waitFor();
+            await button("fixture-owner, Setup incomplete").getByText("Personal account", { exact: true }).waitFor();
+            await button("fixture-release-bot, Sign-in expired").getByText("Jive GitHub App", { exact: true }).waitFor();
+            expect(await page.getByText("Add organization SSH key", { exact: true }).count()).toBe(0);
+            expect(await page.getByText("Unavailable", { exact: true }).count()).toBe(0);
             await capture("several-accounts");
+            await button("fixture-owner, Setup incomplete").click();
+            await page.getByText("Add organization SSH key", { exact: true }).waitFor();
+            await page.getByText("Personal account", { exact: true }).waitFor();
+            await page.getByRole("link", { name: "Back to GitHub", exact: true }).click();
             await page.getByRole("button", { name: "fixture-release-bot, Sign-in expired", exact: true }).click();
             await page.getByRole("link", { name: "Back to GitHub", exact: true }).waitFor();
+            await page.getByText("Jive GitHub App", { exact: true }).waitFor();
+            expect(await button("Connection type").count()).toBe(0);
             await page.getByText("⚠ Sign-in expired", { exact: true }).waitFor();
             await page.getByRole("link", { name: "Back to GitHub", exact: true }).click();
             await button("+ Add connection").waitFor();
@@ -243,7 +292,11 @@ test.each([
           });
 
           yield* inBrowser("complete npm's step only once npm accepts the key", async () => {
-            await button("Open npm fixture-npm-bot, Setup incomplete").click();
+            await button("Open npm").click();
+            await button("fixture-npm-bot, Setup incomplete").waitFor();
+            expect(await page.getByText("Register passkey for automated 2FA", { exact: true }).count()).toBe(0);
+            await button("fixture-npm-bot, Setup incomplete").click();
+            await page.getByText("Register passkey for automated 2FA", { exact: true }).waitFor();
             await page.getByText("⚠ Setup incomplete", { exact: true }).waitFor();
             await button("I've added the key").click();
             await page

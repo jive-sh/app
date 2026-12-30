@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Linking } from "react-native";
 import { withoutRestart } from "../appUpdate";
 import { connectorKinds } from "../connectorKinds";
-import { getSignInHere, useConnectorIndex, type Connector } from "../organizationConnectorsData";
+import { useConnectorIndex, type Connector } from "../organizationConnectorsData";
 import { addDependency, useDependencyAdditions, type DependencyCommit, type InstallAvailability } from "../organizationDependenciesData";
 import { formatFailure, userError } from "../problem";
 import type { Organization } from "../session";
@@ -12,7 +12,7 @@ import { Actions, ErrorText, SmallButton, Value } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
 import { Dim, RowName } from "../theme/rows";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
-import { ConnectorSignIn } from "./ConnectorConnection";
+import { ConnectionTypeChoice, ConnectorSignIn } from "./ConnectorConnection";
 import { ChoiceField } from "./ConnectorField";
 
 const connectorPrefix = (kind: string) => `jive-connector-${kind}-`;
@@ -37,6 +37,7 @@ export function AddConnector({
 }) {
   const [kind, setKind] = useState(initialKind);
   const [maybeChosenPackage, setChosenPackage] = useState(Option.none<string>());
+  const [maybeMethod, setMethod] = useState(Option.none<string>());
   const [adding, setAdding] = useState(false);
   const submitting = useRef(false);
   const [maybeReceipt, setReceipt] = useState(Option.none<{ readonly label: string; readonly commit: DependencyCommit }>());
@@ -108,6 +109,7 @@ export function AddConnector({
         maybeSelected={Option.some(kind)}
         onChoose={(next) => {
           setKind(next);
+          setMethod(Option.none());
           setChosenPackage(Option.none());
           setProblem(Option.none());
         }}
@@ -122,6 +124,7 @@ export function AddConnector({
         maybeSelected={Option.map(maybeChosen, ({ name }) => name)}
         onChoose={(next) => {
           setChosenPackage(Option.some(next));
+          setMethod(Option.none());
           setProblem(Option.none());
         }}
       />
@@ -142,16 +145,22 @@ export function AddConnector({
   if (Option.isSome(maybeInstalled)) {
     const connector = maybeInstalled.value;
     // A connector mounted without resource selection lists no resource permissions, and its sign-in asks for none.
+    const options = connector.connectOptions;
+    const maybeSelected = Option.orElse(
+      Arr.findFirst(options, ({ id }) => Option.contains(maybeMethod, id)),
+      () => Arr.head(options),
+    );
     const selectsResources = connector.resourcePermissions.length > 0;
     const requested = connector.resourcePermissions.filter(({ provider }) => provider === kind);
     return (
       <YStack px="4" py="3" gap="3">
         {Option.match(
-          Option.filter(getSignInHere(connector), () => !selectsResources || requested.length > 0),
+          Option.filter(maybeSelected, () => !selectsResources || requested.length > 0),
           {
             onSome: (declaration) => (
               <ConnectorSignIn
-                key={connector.mount}
+                key={JSON.stringify([connector.mount, declaration.id])}
+                maybeMethod={declaration.maybeMethod}
                 organization={organization}
                 mount={connector.mount}
                 name={connector.system}
@@ -159,7 +168,12 @@ export function AddConnector({
                 requested={requested}
                 maybeInitialInputs={Option.none()}
                 startAtOnce={false}
-                fields={fields}
+                fields={
+                  <>
+                    {fields}
+                    {options.length > 1 && <ConnectionTypeChoice options={options} selected={declaration} onChoose={(id) => setMethod(Option.some(id))} />}
+                  </>
+                }
                 cancelLabel={cancelLabel}
                 onProgress={() => {}}
                 onCancel={onCancel}

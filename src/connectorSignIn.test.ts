@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { Option } from "effect";
 import {
+  accountSignIn,
+  signInOptions,
   connectionTypeLabel,
   connectorApprovalUrl,
   getConnectionOf,
@@ -10,6 +12,42 @@ import {
   type ConnectorInput,
   type WaitingForConnector,
 } from "./connectorSignIn";
+
+const device: ConnectorConnectDeclaration = { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] };
+const personal = { ...device, id: "personal-account", label: "Personal account", description: "Use your account" };
+const installed = {
+  id: "jive-app",
+  label: "Jive GitHub App",
+  description: "Install for an organization",
+  inputs: [{ name: "organization", input: { _tag: "FreeText" } }],
+  steps: [{ kind: "done" }],
+} as const;
+
+test("prefer declared methods, omit unsupported flows, and match accounts by id", () => {
+  const input = {
+    connectHosts: ["app"],
+    connect: device,
+    maybeConnectOptions: Option.some([personal, { ...installed, id: "future", steps: [{ kind: "future" }] }, installed]),
+  };
+  const options = signInOptions(input);
+  expect(options.map(({ label, maybeMethod }) => ({ label, maybeMethod }))).toEqual([
+    { label: personal.label, maybeMethod: Option.some(personal.id) },
+    { label: installed.label, maybeMethod: Option.some(installed.id) },
+  ]);
+  expect(Option.map(accountSignIn(options, Option.some(installed.id)), ({ inputs }) => inputs)).toEqual(Option.some(installed.inputs));
+  expect(accountSignIn(options, Option.none())).toEqual(Option.none());
+  expect(accountSignIn(options, Option.some("removed"))).toEqual(Option.none());
+  expect(signInOptions({ ...input, connectHosts: ["extension"] })).toEqual([]);
+});
+
+test("legacy and default flows omit method, while a single named option retains it", () => {
+  const legacy = { connectHosts: ["app"], connect: device };
+  const expected = [{ ...device, id: "default", label: "Device code", description: "", maybeMethod: Option.none<string>() }];
+  expect(signInOptions({ ...legacy, maybeConnectOptions: Option.none() })).toEqual(expected);
+  expect(signInOptions({ ...legacy, maybeConnectOptions: Option.some([]) })).toEqual(expected);
+  expect(signInOptions({ ...legacy, maybeConnectOptions: Option.some([{ ...device, id: "default", label: "Default", description: "" }]) })).toEqual(expected);
+  expect(signInOptions({ ...legacy, maybeConnectOptions: Option.some([personal]) })).toEqual([{ ...personal, maybeMethod: Option.some(personal.id) }]);
+});
 
 const timing = { expiresAt: 10_000, pollAfterMs: 250 };
 const fields: ReadonlyArray<ConnectorInput> = [

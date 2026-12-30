@@ -12,6 +12,7 @@ import {
   type ConnectorConnectDeclaration,
   type ConnectorSignInReply,
   type WaitingForConnector,
+  type SignInOption,
 } from "../connectorSignIn";
 import { connectorSignIn } from "../organizationConnectorsData";
 import { onForeground } from "../foreground";
@@ -55,6 +56,7 @@ interface ConnectorSignInBaseProps {
 interface ConnectorSignInProps extends ConnectorSignInBaseProps {
   readonly organization: Pick<Organization, "name" | "convexServer">;
   readonly mount: string;
+  readonly maybeMethod: Option.Option<string>;
 }
 
 interface ConnectorSignInWithDriverProps extends ConnectorSignInBaseProps {
@@ -82,8 +84,31 @@ function refusalText(reason: string, name: string): string {
   return userError(`Couldn’t connect ${name}.`, "Only organization owners can connect accounts here.", "Ask an organization owner to connect this account.");
 }
 
-export function ConnectorSignIn({ organization, mount, ...rest }: ConnectorSignInProps) {
-  const driver = useMemo<ConnectorSignInDriver>(() => connectorSignIn({ organization, mount }), [organization, mount]);
+export function ConnectionTypeChoice({
+  options,
+  selected,
+  onChoose,
+}: {
+  readonly options: ReadonlyArray<SignInOption>;
+  readonly selected: SignInOption;
+  readonly onChoose: (id: string) => void;
+}) {
+  return (
+    <>
+      <ChoiceField
+        name="Connection type"
+        value={selected.label}
+        options={options.map(({ id, label }) => ({ key: id, label }))}
+        maybeSelected={Option.some(selected.id)}
+        onChoose={onChoose}
+      />
+      {selected.description !== "" && <Dim>{selected.description}</Dim>}
+    </>
+  );
+}
+
+export function ConnectorSignIn({ organization, mount, maybeMethod, ...rest }: ConnectorSignInProps) {
+  const driver = useMemo<ConnectorSignInDriver>(() => connectorSignIn({ organization, mount, maybeMethod }), [organization, mount, maybeMethod]);
   return <ConnectorSignInWithDriver driver={driver} {...rest} />;
 }
 

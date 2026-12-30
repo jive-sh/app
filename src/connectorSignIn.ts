@@ -1,4 +1,4 @@
-import { Option, pipe, Schema } from "effect";
+import { Array as Arr, Option, pipe, Schema } from "effect";
 import { Problem } from "./problem";
 
 const ConnectorInput = Schema.Struct({
@@ -14,6 +14,61 @@ export const ConnectorConnectDeclaration = Schema.Struct({
   steps: Schema.Union([Schema.Tuple([Approval, Done]), Schema.Tuple([Done])]),
 });
 export type ConnectorConnectDeclaration = typeof ConnectorConnectDeclaration.Type;
+
+/** Keep an unfamiliar declaration from disabling the other choices on the same connector. */
+export const ConnectOptionSchema = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  description: Schema.String,
+  inputs: Schema.Unknown,
+  steps: Schema.Unknown,
+});
+
+export interface SignInOption extends ConnectorConnectDeclaration {
+  readonly id: string;
+  readonly label: string;
+  readonly description: string;
+  readonly maybeMethod: Option.Option<string>;
+}
+
+const readDeclaration = Schema.decodeUnknownOption(ConnectorConnectDeclaration);
+export function signInOptions(input: {
+  readonly connectHosts: ReadonlyArray<string>;
+  readonly connect: unknown;
+  readonly maybeConnectOptions: Option.Option<ReadonlyArray<typeof ConnectOptionSchema.Type>>;
+}): ReadonlyArray<SignInOption> {
+  if (!input.connectHosts.includes("app")) return [];
+  const options = Option.getOrElse(input.maybeConnectOptions, () => []);
+  if (options.length === 0) {
+    const maybeConnect = readDeclaration(input.connect);
+    return Option.toArray(
+      Option.map(maybeConnect, (declaration) => ({
+        ...declaration,
+        id: "default",
+        label: connectionTypeLabel({ connectHosts: input.connectHosts, maybeConnect }),
+        description: "",
+        maybeMethod: Option.none<string>(),
+      })),
+    );
+  }
+  return Arr.getSomes(
+    options.map((option) =>
+      Option.map(readDeclaration(option), (declaration) => {
+        const implicit = options.length === 1 && option.id === "default";
+        return {
+          ...declaration,
+          id: option.id,
+          description: option.description,
+          label: implicit ? connectionTypeLabel({ connectHosts: input.connectHosts, maybeConnect: Option.some(declaration) }) : option.label,
+          maybeMethod: implicit ? Option.none<string>() : Option.some(option.id),
+        };
+      }),
+    ),
+  );
+}
+
+export const accountSignIn = (options: ReadonlyArray<SignInOption>, maybeMethod: Option.Option<string>) =>
+  options.length === 1 ? Arr.head(options) : Arr.findFirst(options, ({ id }) => Option.contains(maybeMethod, id));
 
 const timing = { expiresAt: Schema.Number, pollAfterMs: Schema.Number };
 /** The person types a code on the outside system's page. Some systems give a link that fills it in. */

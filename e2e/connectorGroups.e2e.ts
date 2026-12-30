@@ -204,13 +204,13 @@ test.each(matrix)(
             await back();
           });
 
-          yield* inBrowser("handle several connected accounts and keep the unsupported redirect unavailable", async () => {
+          yield* inBrowser("handle several connected accounts and offer the declared redirect", async () => {
             await button("Open DigitalOcean").click();
             await page.getByRole("button", { name: "A different team, Connected", exact: true }).waitFor();
             const account = page.getByRole("button", { name: "Your DigitalOcean team, Connected", exact: true });
             await account.click();
-            await page.getByText("Sign-in unavailable", { exact: true }).waitFor();
-            expect(await button("Save & reconnect").count()).toBe(0);
+            await page.getByText("OAuth redirect", { exact: true }).waitFor();
+            await button("Save & reconnect").waitFor();
             await capture("accounts");
             await back();
             owner = false;

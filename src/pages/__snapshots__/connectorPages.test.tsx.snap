@@ -18,15 +18,21 @@ exports[`the connectors are listed once each, with every account and its status,
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "›"
           x {"aria-label":"Open GitHub first, Connected","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
-            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
-              "first"
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            x {"flex":1,"gap":"1-5","items":"center","minW":0}
+              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1,"shrink":1}
+                "first"
+              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","numberOfLines":1,"shrink":0}
+                "· Device code"
+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","shrink":0}
               "Connected"
               " ›"
           x {"aria-label":"Open GitHub Account, Sign-in expired","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
-            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
-              "Account"
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            x {"flex":1,"gap":"1-5","items":"center","minW":0}
+              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1,"shrink":1}
+                "Account"
+              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","numberOfLines":1,"shrink":0}
+                "· Device code"
+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","shrink":0}
               "Sign-in expired"
               " ›"
         y {"borderBottomWidth":1,"borderColor":"line-color"}
@@ -60,15 +66,21 @@ exports[`the connectors are listed once each, with every account and its status,
 -            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -              "›"
 -          x {"aria-label":"Open GitHub first, Connected","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
--            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
--              "first"
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+-            x {"flex":1,"gap":"1-5","items":"center","minW":0}
+-              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1,"shrink":1}
+-                "first"
+-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","numberOfLines":1,"shrink":0}
+-                "· Device code"
+-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","shrink":0}
 -              "Connected"
 -              " ›"
 -          x {"aria-label":"Open GitHub Account, Sign-in expired","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
--            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
--              "Account"
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+-            x {"flex":1,"gap":"1-5","items":"center","minW":0}
+-              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1,"shrink":1}
+-                "Account"
+-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","numberOfLines":1,"shrink":0}
+-                "· Device code"
+-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","shrink":0}
 -              "Sign-in expired"
 -              " ›"
 -        y {"borderBottomWidth":1,"borderColor":"line-color"}
@@ -460,15 +472,21 @@ exports[`the connectors are listed once each, with every account and its status,
 +            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 +              "›"
 +          x {"aria-label":"Open GitHub first, Connected","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
-+            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
-+              "first"
-+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++            x {"flex":1,"gap":"1-5","items":"center","minW":0}
++              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1,"shrink":1}
++                "first"
++              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","numberOfLines":1,"shrink":0}
++                "· Device code"
++            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","shrink":0}
 +              "Connected"
 +              " ›"
 +          x {"aria-label":"Open GitHub Account, Sign-in expired","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
-+            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
-+              "Account"
-+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++            x {"flex":1,"gap":"1-5","items":"center","minW":0}
++              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1,"shrink":1}
++                "Account"
++              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","numberOfLines":1,"shrink":0}
++                "· Device code"
++            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","shrink":0}
 +              "Sign-in expired"
 +              " ›"
 +        y {"borderBottomWidth":1,"borderColor":"line-color"}
@@ -500,15 +518,21 @@ exports[`the connectors are listed once each, with every account and its status,
 -            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -              "›"
 -          x {"aria-label":"Open GitHub first, Connected","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
--            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
--              "first"
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+-            x {"flex":1,"gap":"1-5","items":"center","minW":0}
+-              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1,"shrink":1}
+-                "first"
+-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","numberOfLines":1,"shrink":0}
+-                "· Device code"
+-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","shrink":0}
 -              "Connected"
 -              " ›"
 -          x {"aria-label":"Open GitHub Account, Sign-in expired","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
--            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
--              "Account"
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+-            x {"flex":1,"gap":"1-5","items":"center","minW":0}
+-              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1,"shrink":1}
+-                "Account"
+-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","numberOfLines":1,"shrink":0}
+-                "· Device code"
+-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","shrink":0}
 -              "Sign-in expired"
 -              " ›"
 -        y {"borderBottomWidth":1,"borderColor":"line-color"}
@@ -1658,7 +1682,7 @@ exports[`a connector's resources can't be signed in for with its sign-in in the 
 +            "Jira""
 `;
 
-exports[`a connector's resources can't be signed in for with a sign-in that comes back to a page: a sign-in that comes back to a page 1`] = `
+exports[`a connector's resources can't be signed in for with an unsupported sign-in step: an unsupported sign-in step 1`] = `
 "scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
   y {"grow":1,"shrink":0}
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
@@ -1680,7 +1704,7 @@ exports[`a connector's resources can't be signed in for with a sign-in that come
     "0.0.0""
 `;
 
-exports[`a connector's resources can't be signed in for with a sign-in that comes back to a page: a sign-in that comes back to a page, without resources 1`] = `
+exports[`a connector's resources can't be signed in for with an unsupported sign-in step: an unsupported sign-in step, without resources 1`] = `
 "@ 12
 -            "GitHub"
 +            "Jira""
@@ -2641,15 +2665,21 @@ exports[`an account is joined by another, beside it: back to the list 1`] = `
 -                "+ Add connection"
 +              "›"
 +          x {"aria-label":"Open GitHub first, Connected","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
-+            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
-+              "first"
-+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++            x {"flex":1,"gap":"1-5","items":"center","minW":0}
++              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1,"shrink":1}
++                "first"
++              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","numberOfLines":1,"shrink":0}
++                "· Device code"
++            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","shrink":0}
 +              "Connected"
 +              " ›"
 +          x {"aria-label":"Open GitHub second, Connected","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
-+            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
-+              "second"
-+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++            x {"flex":1,"gap":"1-5","items":"center","minW":0}
++              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1,"shrink":1}
++                "second"
++              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","numberOfLines":1,"shrink":0}
++                "· Device code"
++            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","shrink":0}
 +              "Connected"
 +              " ›""
 `;

@@ -312,7 +312,7 @@ describe("a connector's resources", () => {
   test.each([
     { name: "no way to connect", more: { connect: ABSENT } },
     { name: "its sign-in in the extension only", more: { connectHosts: ["extension"] } },
-    { name: "a sign-in that comes back to a page", more: { connect: { inputs: [], steps: [{ kind: "oauth-pkce" }, { kind: "done" }] } } },
+    { name: "an unsupported sign-in step", more: { connect: { inputs: [], steps: [{ kind: "unknown" }, { kind: "done" }] } } },
   ])("can't be signed in for with $name", async ({ name, more }) => {
     listed([
       { ...GITHUB, ...more },
@@ -329,6 +329,75 @@ describe("a connector's resources", () => {
         },
       ],
     ]);
+  });
+});
+
+describe("connection types", () => {
+  const personal = { ...CONNECT, id: "personal-account", label: "Personal account", description: "Sign in as yourself." };
+  const installation = {
+    ...CONNECT,
+    id: "jive-app",
+    label: "Jive GitHub App",
+    description: "Install for an organization.",
+    inputs: [{ name: "organization", input: { _tag: "FreeText" } }],
+  };
+  const github = { ...GITHUB, connect: ABSENT, connectOptions: [personal, installation] };
+  const requested = [{ provider: "git-host", resourceType: "repository" }];
+
+  test("shows each account's type and reconnects with its recorded method", async () => {
+    listed([{ ...github, connections: [account("github:1", "owner", { method: personal.id }), account("github:2", "studio", { method: installation.id })] }]);
+    servers.reply("connectors:startSignIn", async () => WAITING);
+    const app = await openConnectors();
+    expect(app.texts()).toContain("· Personal account");
+    expect(app.texts()).toContain("· Jive GitHub App");
+    await app.press("Open GitHub");
+    expect(app.texts()).toContain(personal.label);
+    expect(app.texts()).toContain(installation.label);
+    expect(app.texts()).not.toContain("Unavailable");
+    expect(app.pressable()).toContain("+ Add connection");
+    await app.press("studio, Connected");
+    expect(app.texts()).toContain(installation.label);
+    expect(app.pressable()).not.toContain("Connection type");
+    await app.type("Organization", "studio");
+    await app.tick("Repositories");
+    await app.press("Save & reconnect");
+    const request = { mount: "github", method: installation.id, requested };
+    expect(servers.asked.filter(({ name }) => name === "connectors:request").map(({ args }) => args)).toContainEqual(request);
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([{ ...request, inputs: { organization: "studio" } }]);
+    await app.close();
+  });
+
+  test.each([
+    { name: "new", existing: false },
+    { name: "without a recorded method", existing: true },
+  ])("chooses a method for an account $name", async ({ existing }) => {
+    listed([{ ...github, connections: existing ? [account("github:1", "owner")] : [] }]);
+    servers.reply("connectors:startSignIn", async () => WAITING);
+    const app = await openConnectors();
+    await app.press(existing ? "Open GitHub" : "Open GitHub, Not connected");
+    if (existing) expect(app.texts()).toContain("Not specified");
+    await app.press(existing ? "owner, Connected" : "Connect");
+    expect(app.texts()).toContain(personal.description);
+    await app.tick("Repositories");
+    await app.press("Connection type");
+    await app.press(installation.label);
+    expect(app.texts()).toContain(installation.description);
+    await app.type("Organization", "previous");
+    await app.press("Connection type");
+    await app.press(personal.label);
+    expect(app.texts()).not.toContain("Organization");
+    await app.press("Connection type");
+    await app.press(installation.label);
+    const submit = existing ? "Save & reconnect" : "Connect";
+    await app.press(submit);
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([]);
+    await app.type("Organization", "studio");
+    await app.press(submit);
+    const warnings = servers.asked.filter(({ name }) => name === "connectors:request").map(({ args }) => args);
+    expect(warnings).toContainEqual({ mount: "github", method: personal.id, requested });
+    expect(warnings).toContainEqual({ mount: "github", method: installation.id, requested });
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "github", method: installation.id, requested, inputs: { organization: "studio" } }]);
+    await app.close();
   });
 });
 
@@ -672,6 +741,16 @@ describe("a connector's passkey", () => {
   /** What can be pressed among the setup's own buttons. */
   const offered = (app: DrawnApp) =>
     [ENABLED, ADDED, OPEN_SITE, "Open Passkey Settings", "Open Settings", "Check again"].filter((name) => app.pressable().includes(name));
+
+  test("opens the passkey instructions only inside the account", async () => {
+    const app = await openConnectors();
+    await app.press("Open Registry");
+    expect(app.texts()).toContain("⚠ Setup incomplete");
+    expect(app.texts()).not.toContain("Register passkey for automated 2FA");
+    await app.press("bot, Setup incomplete");
+    expect(app.texts()).toContain("Register passkey for automated 2FA");
+    await app.close();
+  });
 
   test("is registered once the phone's provider is on, and the registry has checked it", async () => {
     install(current);
@@ -1150,15 +1229,18 @@ describe("a connector's organization SSH key", () => {
     await ownerApp.close();
   });
 
-  test("renders incomplete setup card directly on the connector detail view without stacking inline sign-in checkboxes", async () => {
+  test("shows only the warning until the account opens", async () => {
     withSshSetup({ status: { _tag: "SetupIncomplete", missing: ["sshKey"] }, setup: [SSH_STEP] });
     const app = await openConnectors();
     await app.press("Open GitHub");
     expect(app.texts()).toContain("⚠ Setup incomplete");
-    expect(app.texts()).toContain("Add organization SSH key");
-    expect(app.pressable()).toContain("Verify SSH keys");
+    expect(app.texts()).not.toContain("Add organization SSH key");
+    expect(app.pressable()).not.toContain("Verify SSH keys");
     expect(app.pressable()).toContain("+ Add connection");
     expect(app.page()).not.toContain("app-checkbox");
+    await app.press("octocat, Setup incomplete");
+    expect(app.texts()).toContain("Add organization SSH key");
+    expect(app.pressable()).toContain("Verify SSH keys");
     await app.close();
   });
 });

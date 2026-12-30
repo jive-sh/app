@@ -15,7 +15,7 @@ import {
   type SetupCompletion,
 } from "./connectorPasskeySetup";
 import type { ConnectorResourcePermission, RequestedResource } from "./connectorResources";
-import { ConnectorConnectDeclaration, type WaitingForConnector } from "./connectorSignIn";
+import { ConnectOptionSchema, signInOptions, type SignInOption, type ConnectorConnectDeclaration, type WaitingForConnector } from "./connectorSignIn";
 import { type LiveRead, useDecodedRead, useLiveQuery, useOrganizationQuery } from "./liveQueries";
 import { Problem, serverUnavailableProblem } from "./problem";
 import type { Organization } from "./session";
@@ -49,6 +49,7 @@ const ResourcePermissionEntry = pipe(
 const ListedAccount = pipe(
   Schema.Struct({
     connectionId: Schema.String,
+    maybeMethod: Schema.OptionFromOptionalKey(Schema.String),
     maybeAccountName: Schema.OptionFromNullOr(Schema.String),
     /** What it reaches. A server older than `enabled` lists the types it was signed in for among them. */
     maybeResources: Schema.OptionFromNullOr(Schema.Array(Schema.Union([Resource, Requested]))),
@@ -59,6 +60,7 @@ const ListedAccount = pipe(
     maybePasskeySetup: Schema.OptionFromOptionalKey(Schema.Unknown),
   }),
   Schema.encodeKeys({
+    maybeMethod: "method",
     maybeAccountName: "accountName",
     maybeResources: "resources",
     maybeEnabled: "enabled",
@@ -76,6 +78,7 @@ const ListedConnector = pipe(
     name: Schema.String,
     connectHosts: Schema.Array(Schema.String),
     connect: Schema.Unknown,
+    maybeConnectOptions: Schema.OptionFromOptionalKey(Schema.Array(ConnectOptionSchema)),
     resourceTypes: Schema.Array(Schema.String),
     maybeResourcePermissions: Schema.OptionFromOptionalKey(Schema.Array(ResourcePermissionEntry)),
     /** Backwards-compat fallback for pre-`0.77.0` organization servers that still send `offers`. */
@@ -83,7 +86,12 @@ const ListedConnector = pipe(
     connections: Schema.Array(ListedAccount),
     maybeRepositories: Schema.OptionFromOptionalKey(Schema.Array(RepositoryAccount)),
   }),
-  Schema.encodeKeys({ maybeResourcePermissions: "resourcePermissions", maybeLegacyOffers: "offers", maybeRepositories: "repositories" }),
+  Schema.encodeKeys({
+    maybeConnectOptions: "connectOptions",
+    maybeResourcePermissions: "resourcePermissions",
+    maybeLegacyOffers: "offers",
+    maybeRepositories: "repositories",
+  }),
 );
 const ListedGroups = pipe(
   Schema.Struct({
@@ -113,6 +121,7 @@ type GroupsAnswer = Omit<typeof ListedGroups.Encoded, "categories"> & {
 export type ConnectorResource = typeof Resource.Type;
 export interface ConnectorAccount {
   readonly connectionId: string;
+  readonly maybeMethod: Option.Option<string>;
   readonly maybeAccountName: Option.Option<string>;
   readonly maybeResources: Option.Option<ReadonlyArray<ConnectorResource>>;
   /** The resource types this connection's credential was signed in for, which the gate lets its functions act on. */
@@ -126,7 +135,7 @@ export interface ConnectorAccount {
 export type RepositoryAccount = typeof RepositoryAccount.Type;
 /** `mount` is the name the organization's server mounts the connector's component under, which its sign-in calls name. */
 export interface Connector extends Pick<typeof ListedConnector.Type, "mount" | "system" | "name" | "connectHosts" | "resourceTypes" | "maybeRepositories"> {
-  readonly maybeConnect: Option.Option<ConnectorConnectDeclaration>;
+  readonly connectOptions: ReadonlyArray<SignInOption>;
   /** Every resource type and its declared permissions across every provider the connector implements. */
   readonly resourcePermissions: ReadonlyArray<ConnectorResourcePermission>;
   readonly connections: ReadonlyArray<ConnectorAccount>;
@@ -138,18 +147,11 @@ export interface ConnectorGroups {
   readonly categories: ReadonlyArray<{ readonly kind: string; readonly name: string; readonly connectors: ReadonlyArray<Connector> }>;
 }
 
-/**
- * How to sign in to this connector, if the app can: in the app, by a device code, the one kind the organization's server
- * signs in today. A redirect (oauth-pkce) sign-in waits for the shared callback's design; when the server signs those
- * in, this admits them and `ConnectorSignIn` already shows their step.
- */
-export const getSignInHere = ({ maybeConnect, connectHosts }: Connector): Option.Option<ConnectorConnectDeclaration> =>
-  Option.filter(maybeConnect, ({ steps }) => steps[0].kind === "device-code" && connectHosts.includes("app"));
-
 const isResource = (listed: ConnectorResource | RequestedResource): listed is ConnectorResource => "id" in listed;
 const isRequested = (listed: ConnectorResource | RequestedResource): listed is RequestedResource => "provider" in listed;
 function toAccount({
   connectionId,
+  maybeMethod,
   maybeAccountName,
   maybeResources,
   maybeEnabled,
@@ -161,6 +163,7 @@ function toAccount({
   const setup = decodeAccountSetup({ maybeSetup, maybePasskeySetup });
   return {
     connectionId,
+    maybeMethod,
     maybeAccountName,
     setup,
     maybeResources: Option.map(maybeResources, (listed) => listed.filter(isResource)),
@@ -169,15 +172,21 @@ function toAccount({
     status: decodeAccountStatus({ maybeStatus, setup }),
   };
 }
-const readDeclaration = Schema.decodeUnknownOption(ConnectorConnectDeclaration);
-const toConnector = ({ connect, maybeResourcePermissions, maybeLegacyOffers, connections, ...connector }: typeof ListedConnector.Type): Connector => {
+const toConnector = ({
+  connect,
+  maybeConnectOptions,
+  maybeResourcePermissions,
+  maybeLegacyOffers,
+  connections,
+  ...connector
+}: typeof ListedConnector.Type): Connector => {
   const rawPermissions = Option.getOrElse(
     Option.orElse(maybeResourcePermissions, () => maybeLegacyOffers),
     () => [],
   );
   return {
     ...connector,
-    maybeConnect: readDeclaration(connect),
+    connectOptions: signInOptions({ connectHosts: connector.connectHosts, connect, maybeConnectOptions }),
     resourcePermissions: rawPermissions.map(({ maybeNeededFor, ...rest }) => ({
       ...rest,
       neededFor: Option.getOrElse(maybeNeededFor, () => []),
@@ -192,10 +201,10 @@ const readGroups = (answer: GroupsAnswer): Result.Result<ConnectorGroups, Error>
   }));
 
 const groups = makeFunctionReference<"query", Record<string, never>, GroupsAnswer>("connectors:groups");
-const startSignIn = makeFunctionReference<"action", { mount: string; inputs: Record<string, string>; requested: ReadonlyArray<RequestedResource> }, unknown>(
-  "connectors:startSignIn",
-);
-const request = makeFunctionReference<"query", { mount: string; requested: ReadonlyArray<RequestedResource> }, { warning: string }>("connectors:request");
+type ConnectionRequest = { mount: string; requested: ReadonlyArray<RequestedResource> } & Pick<typeof ListedAccount.Encoded, "method">;
+const methodArgs = (maybeMethod: Option.Option<string>) => Option.match(maybeMethod, { onNone: () => ({}), onSome: (method) => ({ method }) });
+const startSignIn = makeFunctionReference<"action", ConnectionRequest & { inputs: Record<string, string> }, unknown>("connectors:startSignIn");
+const request = makeFunctionReference<"query", ConnectionRequest, { warning: string }>("connectors:request");
 const pollSignIn = makeFunctionReference<"action", { mount: string; requestId: string }, unknown>("connectors:pollSignIn");
 const reassign = makeFunctionReference<"mutation", { mount: string; repositoryId: string; connectionId: string }, boolean>("repositoryAccounts:reassign");
 const disconnect = makeFunctionReference<"action", { connectionId: string }, { status: "disconnected" } | { status: "refused"; reason: string }>(
@@ -238,17 +247,19 @@ export function installedConnectors(groups: ConnectorGroups): ReadonlyArray<Conn
 export const useConnectorRequestWarning = ({
   organization,
   mount,
+  maybeMethod,
   maybeRequested,
 }: {
   readonly organization: OrganizationServer;
   readonly mount: string;
+  readonly maybeMethod: Option.Option<string>;
   readonly maybeRequested: Option.Option<ReadonlyArray<RequestedResource>>;
 }): LiveRead<{ warning: string }> =>
   useOrganizationQuery(
     organization,
     {
       query: request,
-      args: Option.match(maybeRequested, { onNone: () => "skip" as const, onSome: (requested) => ({ mount, requested }) }),
+      args: Option.match(maybeRequested, { onNone: () => "skip" as const, onSome: (requested) => ({ mount, requested, ...methodArgs(maybeMethod) }) }),
       unavailable: CONNECTORS_UNAVAILABLE,
     },
     { cache: false },
@@ -271,12 +282,13 @@ export function useConnectorIndex() {
 }
 
 /** One connector's sign-in on the organization's own server: a device code to approve at the outside system, polled until done. */
-export function connectorSignIn(input: { readonly organization: OrganizationServer; readonly mount: string }) {
+export function connectorSignIn(input: { readonly organization: OrganizationServer; readonly mount: string; readonly maybeMethod: Option.Option<string> }) {
   const calls = () => organizationCalls(input.organization, CONNECTORS_UNAVAILABLE);
   return {
     start: (asked: { readonly inputs: Record<string, string>; readonly requested: ReadonlyArray<RequestedResource> }) =>
       calls().action(startSignIn, {
         mount: input.mount,
+        ...methodArgs(input.maybeMethod),
         inputs: asked.inputs,
         requested: asked.requested.map(({ provider, resourceType }) => ({ provider, resourceType })),
       }),

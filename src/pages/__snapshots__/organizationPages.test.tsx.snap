@@ -364,9 +364,12 @@ exports[`Connectors installs a published one, and shows its commit: the connecto
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "›"
           x {"aria-label":"Open GitHub first, Connected","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
-            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
-              "first"
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            x {"flex":1,"gap":"1-5","items":"center","minW":0}
+              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1,"shrink":1}
+                "first"
+              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","numberOfLines":1,"shrink":0}
+                "· Device code"
+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","shrink":0}
               "Connected"
               " ›"
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
@@ -385,14 +388,17 @@ exports[`Connectors installs a published one, and shows its commit: one that isn
 -          x {"aria-label":"Open GitHub","cursor":"pointer","gap":"3","items":"center","minH":52,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
 -            text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text"}
 -              "GitHub"
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "›"
--          x {"aria-label":"Open GitHub first, Connected","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
--            text {"color":"color","flex":1,"fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1}
--              "first"
 +        x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
 +          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
 @ 8
+-              "›"
+-          x {"aria-label":"Open GitHub first, Connected","cursor":"pointer","gap":"3","items":"center","minH":44,"onPress":"ƒ","pl":"8","pr":"4","role":"button","tabIndex":0}
+-            x {"flex":1,"gap":"1-5","items":"center","minW":0}
+-              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text","numberOfLines":1,"shrink":1}
+-                "first"
+-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","numberOfLines":1,"shrink":0}
+-                "· Device code"
+-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","shrink":0}
 -              "Connected"
 -              " ›"
 +              "‹ Connectors"

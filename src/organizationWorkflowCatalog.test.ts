@@ -7,6 +7,7 @@ const repository = { type: "repository", id: "repo", name: "org/source" };
 const unrelated = { type: "board", id: "board", name: "Tickets" };
 const connected = (connectionId: string, resources: ReadonlyArray<ConnectorResource>): ConnectorAccount => ({
   connectionId,
+  maybeMethod: Option.none(),
   maybeAccountName: Option.some("Org"),
   maybeResources: Option.some(resources),
   enabled: [],
@@ -14,7 +15,7 @@ const connected = (connectionId: string, resources: ReadonlyArray<ConnectorResou
   status: "Connected",
   setup: [],
 });
-const unused = { maybeConnect: Option.none(), maybeRepositories: Option.none(), resourcePermissions: [] };
+const unused = { connectOptions: [], maybeRepositories: Option.none(), resourcePermissions: [] };
 const groups: ConnectorGroups = {
   canConnect: true,
   maybeInstallBlocked: Option.none(),

@@ -1,6 +1,7 @@
 import { makeFunctionReference } from "convex/server";
 import { v } from "convex/values";
 import { Array as Arr, Option } from "effect";
+import { ABSENT } from "../../../../src/testDoubles/absent";
 import { action, getBlock, getDeployment, getRole, internalMutation, mutation, query } from "./functions";
 
 /**
@@ -95,6 +96,23 @@ const connectors = [...installed, jira, legacyGitHub];
 const getConnector = (mount: string) => Arr.findFirst(connectors, (one) => one.mount === mount);
 const requestedResource = v.object({ provider: v.string(), resourceType: v.string() });
 
+const githubOptions = [
+  {
+    id: "personal-account",
+    label: "Personal account",
+    description: "Use your personal account.",
+    inputs: [],
+    steps: [{ kind: "device-code" }, { kind: "done" }],
+  },
+  {
+    id: "jive-app",
+    label: "Jive GitHub App",
+    description: "Install for an organization.",
+    inputs: [{ name: "organization", input: { _tag: "FreeText" } }],
+    steps: [{ kind: "device-code" }, { kind: "done" }],
+  },
+];
+
 const MEMBERS_ONLY = "This organization's server answers only its members.";
 const refused = (reason: string) => ({ status: "refused" as const, reason });
 /** The connector's offers a request names, none when it names none or one the connector doesn't offer. */
@@ -128,7 +146,9 @@ export const groups = query({
           system,
           name: connectorName,
           connectHosts: ["app"],
-          connect: { inputs: [], steps: [{ kind: approval }, { kind: "done" }] },
+          ...(mount === "github"
+            ? { connect: ABSENT, connectOptions: githubOptions }
+            : { connect: { inputs: [], steps: [{ kind: approval }, { kind: "done" }] } }),
           resourceTypes: types.filter(({ provider }) => provider === kind).map(({ resourceType }) => resourceType),
           offers: offers.map(({ provider, resourceType, label }) => ({
             provider,
@@ -154,13 +174,19 @@ export const groups = query({
 export const request = query({
   args: {
     mount: v.string(),
+    method: v.optional(v.string()),
     requested: v.array(requestedResource),
     sessionToken: v.string(),
   },
   handler: async (ctx, args) => {
     if (Option.isNone(await getRole(ctx, args.sessionToken))) throw new Error(MEMBERS_ONLY);
     const chosen = Option.getOrThrowWith(getOffers(args.mount, args.requested), () => new Error("This connector doesn't offer what was asked for."));
-    return { warning: chosen.map(({ grants }) => grants).join(" ") };
+    const warning = chosen.map(({ grants }) => grants).join(" ");
+    if (args.mount !== "github") return { warning };
+    const maybeMethod = Option.fromUndefinedOr(args.method);
+    if (Option.contains(maybeMethod, "jive-app")) return { warning: "Install the app. " + warning };
+    if (!Option.contains(maybeMethod, "personal-account")) throw new Error("Choose the GitHub connection type.");
+    return { warning };
   },
 });
 
@@ -219,6 +245,7 @@ const waiting = ({ mount, code }: FixtureConnector, requestId: string) => ({
 export const startSignIn = action({
   args: {
     mount: v.string(),
+    method: v.optional(v.string()),
     inputs: v.record(v.string(), v.string()),
     requested: v.array(requestedResource),
     sessionToken: v.string(),
@@ -231,6 +258,13 @@ export const startSignIn = action({
     if (connector.approval !== "device-code") return refused("This connector's sign-in is unavailable.");
     if (connector.offers.length === 0 && args.requested.length > 0) return refused("This connector does not offer resource selection.");
     if (connector.offers.length > 0 && Option.isNone(getOffers(args.mount, args.requested))) return refused("Choose resources this connector offers.");
+    if (args.mount === "github") {
+      const maybeMethod = Option.fromUndefinedOr(args.method);
+      if (Option.contains(maybeMethod, "jive-app")) {
+        if (!Option.contains(Option.fromUndefinedOr(args.inputs.organization), "fixture-org")) return refused("Wrong organization.");
+      } else if (!Option.contains(maybeMethod, "personal-account") || Object.keys(args.inputs).length !== 0)
+        return refused("Choose the GitHub connection type.");
+    }
     const requestId = `request-${args.mount}-${Date.now()}`;
     await ctx.runMutation(record, { mount: args.mount, requestId, requested: args.requested });
     return waiting(connector, requestId);

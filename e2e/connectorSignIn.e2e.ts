@@ -329,6 +329,26 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await page
           .getByText("Read and write every repository the account can reach, including private ones. Publish the repositories' Pages sites.", { exact: true })
           .waitFor();
+        await button("Connection type").getByText("Personal account", { exact: true }).waitFor();
+        await page.getByText("Use your personal account.", { exact: true }).waitFor();
+        const organizationInput = page.getByRole("textbox", { name: "Organization", exact: true });
+        expect(await organizationInput.count()).toBe(0);
+        await button("Connection type").click();
+        await button("Jive GitHub App").click();
+        await page.getByText("Install for an organization.", { exact: true }).waitFor();
+        await page
+          .getByText("Install the app. Read and write every repository the account can reach, including private ones. Publish the repositories' Pages sites.", {
+            exact: true,
+          })
+          .waitFor();
+        await organizationInput.fill("discarded");
+        await button("Connection type").click();
+        await button("Personal account").click();
+        expect(await organizationInput.count()).toBe(0);
+        await button("Connection type").click();
+        await button("Jive GitHub App").click();
+        expect(await organizationInput.inputValue()).toBe("");
+        await organizationInput.fill(organization);
         await capture("2-github-checked");
         await button("Connect").click();
         await page.getByText("GHUB-1111", { exact: true }).waitFor();

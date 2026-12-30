@@ -15,11 +15,10 @@ import {
   resourceKey,
   type RequestedResource,
 } from "../connectorResources";
-import { connectionTypeLabel, connectorLabel, getConnectorInputs, type ConnectorConnectDeclaration } from "../connectorSignIn";
+import { accountSignIn, connectionTypeLabel, connectorLabel, getConnectorInputs, type SignInOption } from "../connectorSignIn";
 import { dataOf, hasData, type LiveRead } from "../liveQueries";
 import {
   disconnectConnection,
-  getSignInHere,
   installedConnectors,
   reassignRepositoryAccount,
   useConnectorKinds,
@@ -40,7 +39,7 @@ import { CheckboxRow, DenseRow, Dim, Row, RowLabel } from "../theme/rows";
 import { MONO_FAMILY, OUTLINE, RADIUS_CONTROL, WEIGHT_STRONG } from "../theme/shape";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { CommitLink } from "./AddConnector";
-import { ConnectorSignIn } from "./ConnectorConnection";
+import { ConnectionTypeChoice, ConnectorSignIn } from "./ConnectorConnection";
 import { ChoiceField } from "./ConnectorField";
 import { ConnectorPasskeySetup } from "./ConnectorPasskeySetup";
 import { ConnectorSshKeySetup } from "./ConnectorSshKeySetup";
@@ -171,6 +170,13 @@ const accountsOf = ({ maybeConnector }: ConnectorEntry): ReadonlyArray<Connector
   Option.match(maybeConnector, { onNone: () => [], onSome: ({ connections }) => connections });
 const accountLabel = ({ maybeAccountName }: ConnectorAccount) => Option.getOrElse(maybeAccountName, () => "Account");
 
+function accountType(connector: Connector, account: ConnectorAccount): Option.Option<string> {
+  if (!connector.connectHosts.includes("app")) return Option.some(connectionTypeLabel({ connectHosts: connector.connectHosts, maybeConnect: Option.none() }));
+  return Option.map(accountSignIn(connector.connectOptions, account.maybeMethod), ({ label }) => label);
+}
+
+const unspecifiedType = (connector: Connector) => (connector.connectOptions.length > 1 ? "Not specified" : "Unavailable");
+
 /** Every connector, with each of its accounts and that account's status under it. */
 function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<ConnectorEntry>; readonly onOpen: (selection: ConnectorSelection) => void }) {
   if (entries.length === 0)
@@ -204,26 +210,34 @@ function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<Co
               </Text>
               <Dim>{accounts.length === 0 ? `${state} ›` : "›"}</Dim>
             </XStack>
-            {accounts.map((account) => (
-              <XStack
-                key={account.connectionId}
-                role="button"
-                tabIndex={0}
-                aria-label={`Open ${entry.name} ${accountLabel(account)}, ${accountStatusLabel[account.status]}`}
-                onPress={() => onOpen({ maybeEntryId, maybeSlug, subView: { _tag: "ModifyConnection", connectionId: account.connectionId } })}
-                cursor="pointer"
-                pl="8"
-                pr="4"
-                minH={44}
-                items="center"
-                gap="3"
-              >
-                <Text fontSize={15} flex={1} numberOfLines={1}>
-                  {accountLabel(account)}
-                </Text>
-                <Dim>{accountStatusLabel[account.status]} ›</Dim>
-              </XStack>
-            ))}
+            {accounts.map((account) => {
+              const maybeType = Option.flatMap(entry.maybeConnector, (connector) => accountType(connector, account));
+              return (
+                <XStack
+                  key={account.connectionId}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Open ${entry.name} ${accountLabel(account)}, ${accountStatusLabel[account.status]}`}
+                  onPress={() => onOpen({ maybeEntryId, maybeSlug, subView: { _tag: "ModifyConnection", connectionId: account.connectionId } })}
+                  cursor="pointer"
+                  pl="8"
+                  pr="4"
+                  minH={44}
+                  items="center"
+                  gap="3"
+                >
+                  <XStack flex={1} minW={0} items="center" gap="1-5">
+                    <Text fontSize={15} shrink={1} numberOfLines={1}>
+                      {accountLabel(account)}
+                    </Text>
+                    {drawSome(maybeType, (type) => (
+                      <Dim fontSize={13} shrink={0} numberOfLines={1}>{`· ${type}`}</Dim>
+                    ))}
+                  </XStack>
+                  <Dim shrink={0}>{accountStatusLabel[account.status]} ›</Dim>
+                </XStack>
+              );
+            })}
           </YStack>
         );
       })}
@@ -287,18 +301,15 @@ function AccountSetupSteps({
   connectorName,
   account,
   canConnect,
-  incompleteOnly,
 }: {
   readonly organization: Organization;
   readonly connectorName: string;
   readonly account: ConnectorAccount;
   readonly canConnect: boolean;
-  readonly incompleteOnly: boolean;
 }) {
-  const steps = incompleteOnly ? account.setup.filter((step) => !step.verified) : account.setup;
   return (
     <>
-      {steps.map((step) =>
+      {account.setup.map((step) =>
         step._tag === "OrganizationPasskey" ? (
           <ConnectorPasskeySetup
             key={`${account.connectionId}/${step.rpId}`}
@@ -394,7 +405,6 @@ function ConnectorPage({
     <>
       <ConnectorBreadcrumb connectorName={entry.name} maybeLeaf={Option.none()} onConnectors={onBack} onConnector={toDetail} />
       <ConnectorDetailView
-        organization={organization}
         catalog={catalog}
         connector={connector}
         onAddConnection={() => onSubView({ _tag: "NewConnection" })}
@@ -441,26 +451,22 @@ function accountUsedBy(connector: Connector, account: ConnectorAccount): Readonl
 
 /** Connector detail screen: compact empty state or full list of connected accounts separated by dividers. */
 function ConnectorDetailView({
-  organization,
   catalog,
   connector,
   onAddConnection,
   onModifyAccount,
 }: {
-  readonly organization: Organization;
   readonly catalog: ConnectorGroups;
   readonly connector: Connector;
   readonly onAddConnection: () => void;
   readonly onModifyAccount: (connectionId: string) => void;
 }) {
-  const maybeSignIn = getSignInHere(connector);
-  const canSignIn = catalog.canConnect && Option.isSome(maybeSignIn);
-  const connectionType = connectionTypeLabel(connector);
+  const canSignIn = catalog.canConnect && connector.connectOptions.length > 0;
   if (connector.connections.length === 0) {
     return (
       <YStack px="4" py="3" gap="3">
         <Dim>No accounts connected.</Dim>
-        {catalog.canConnect && Option.isNone(maybeSignIn) && <Dim>Sign-in unavailable</Dim>}
+        {catalog.canConnect && !canSignIn && <Dim>Sign-in unavailable</Dim>}
         {canSignIn && (
           <PageButton emphasis="primary" onPress={onAddConnection}>
             Connect
@@ -472,10 +478,9 @@ function ConnectorDetailView({
   return (
     <YStack>
       {connector.connections.map((account) => {
-        const hasIncompleteSetup = account.setup.some((step) => !step.verified);
         const usedBy = accountUsedBy(connector, account).join(", ");
         return (
-          <YStack key={account.connectionId} borderBottomWidth={hasIncompleteSetup ? 0 : 1} borderColor="line-color">
+          <YStack key={account.connectionId} borderBottomWidth={1} borderColor="line-color">
             <XStack
               role="button"
               tabIndex={0}
@@ -492,7 +497,7 @@ function ConnectorDetailView({
                   <XStack items="center" gap="1-5" flexWrap="wrap">
                     <Dim fontSize={13}>Connection type:</Dim>
                     <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
-                      {connectionType}
+                      {Option.getOrElse(accountType(connector, account), () => unspecifiedType(connector))}
                     </Text>
                   </XStack>
                   <AccountStatusPill status={account.status} />
@@ -527,7 +532,6 @@ function ConnectorDetailView({
                 <Text fontSize={13}>{usedBy}</Text>
               </YStack>
             )}
-            <AccountSetupSteps organization={organization} connectorName={connector.name} account={account} canConnect={catalog.canConnect} incompleteOnly />
           </YStack>
         );
       })}
@@ -566,9 +570,10 @@ function ConnectorConnectionForm({
   const [checked, setChecked] = useState<ReadonlySet<string>>(() =>
     Option.isNone(maybeAccount) ? defaultCheckedResourceKeys(connector.resourcePermissions) : new Set(),
   );
+  const [maybeChoice, setChoice] = useState(Option.none<string>());
   const [inputValues, setInputValues] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [maybeSigningIn, setSigningIn] = useState(
-    Option.none<{ readonly requested: ReadonlyArray<RequestedResource>; readonly inputs: Record<string, string> }>(),
+    Option.none<{ readonly option: SignInOption; readonly requested: ReadonlyArray<RequestedResource>; readonly inputs: Record<string, string> }>(),
   );
   const [disconnecting, setDisconnecting] = useState(false);
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
@@ -579,7 +584,15 @@ function ConnectorConnectionForm({
 
   const { canConnect } = catalog;
   const replacing = Option.isSome(maybeAccount);
-  const maybeSignIn = getSignInHere(connector);
+  const options = connector.connectOptions;
+  const maybeKnown = Option.flatMap(maybeAccount, (account) => accountSignIn(options, account.maybeMethod));
+  const canChoose = canConnect && options.length > 1 && Option.isNone(maybeKnown);
+  const maybeSignIn = Option.firstSomeOf([
+    Option.map(maybeSigningIn, ({ option }) => option),
+    maybeKnown,
+    Arr.findFirst(options, ({ id }) => Option.contains(maybeChoice, id)),
+    Arr.head(options),
+  ]);
   const resourcePermissions = connector.resourcePermissions;
   const selectsResources = resourcePermissions.length > 0;
   const enabled = enabledResources({
@@ -594,7 +607,8 @@ function ConnectorConnectionForm({
   const warning = useConnectorRequestWarning({
     organization,
     mount: connector.mount,
-    maybeRequested: Option.filter(maybeRequested, () => canConnect && selectsResources),
+    maybeMethod: Option.flatMap(maybeSignIn, ({ maybeMethod }) => maybeMethod),
+    maybeRequested: Option.filter(maybeRequested, () => canConnect && selectsResources && Option.isSome(maybeSignIn)),
   });
 
   const toggle = (key: string) =>
@@ -608,7 +622,7 @@ function ConnectorConnectionForm({
     setProblem(Option.none());
   };
 
-  const startConnect = (declaration: ConnectorConnectDeclaration) => {
+  const startConnect = (declaration: SignInOption) => {
     const requested = selectsResources ? Option.getOrElse(maybeRequested, () => []) : [];
     if (selectsResources && requested.length === 0) return;
     const maybeInputs = getConnectorInputs(declaration.inputs, inputValues);
@@ -621,7 +635,7 @@ function ConnectorConnectionForm({
       return;
     }
     setProblem(Option.none());
-    setSigningIn(Option.some({ requested, inputs: maybeInputs.value }));
+    setSigningIn(Option.some({ option: declaration, requested, inputs: maybeInputs.value }));
   };
 
   const confirmDisconnect = (account: ConnectorAccount) => {
@@ -643,22 +657,26 @@ function ConnectorConnectionForm({
   };
 
   const connectDisabled = selectsResources && (Option.isNone(maybeRequested) || !hasData(warning));
-  const connectionType = connectionTypeLabel(connector);
+  const maybeType = Option.match(maybeAccount, {
+    onSome: (account) => accountType(connector, account),
+    onNone: () => Option.map(maybeSignIn, ({ label }) => label),
+  });
   const maybeDeclaredInputs = Option.filter(maybeSignIn, ({ inputs }) => inputs.length > 0 && canConnect);
 
   return (
     <YStack>
       {drawSome(maybeAccount, (account) => (
-        <AccountSetupSteps organization={organization} connectorName={connector.name} account={account} canConnect={canConnect} incompleteOnly={false} />
+        <AccountSetupSteps organization={organization} connectorName={connector.name} account={account} canConnect={canConnect} />
       ))}
-      {Option.match(Option.all({ declaration: maybeSignIn, signingIn: maybeSigningIn }), {
-        onSome: ({ declaration, signingIn }) => (
+      {Option.match(maybeSigningIn, {
+        onSome: (signingIn) => (
           <YStack px="4" py="3" gap="3">
             <ConnectorSignIn
               organization={organization}
               mount={connector.mount}
               name={connector.name}
-              declaration={declaration}
+              declaration={signingIn.option}
+              maybeMethod={signingIn.option.maybeMethod}
               requested={signingIn.requested}
               maybeInitialInputs={Option.some(signingIn.inputs)}
               fields={<></>}
@@ -678,12 +696,27 @@ function ConnectorConnectionForm({
           <>
             <YStack px="4" py="3" borderBottomWidth={1} borderColor="line-color" gap="2">
               <XStack items="center" justify="space-between" flexWrap="wrap" gap="2">
-                <XStack items="center" gap="1-5" flexWrap="wrap">
-                  <Dim fontSize={13}>Connection type:</Dim>
-                  <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
-                    {connectionType}
-                  </Text>
-                </XStack>
+                {canChoose && Option.isSome(maybeSignIn) ? (
+                  <YStack flex={1} minW={0} gap="1">
+                    <ConnectionTypeChoice
+                      options={options}
+                      selected={maybeSignIn.value}
+                      onChoose={(id) => {
+                        if (id === maybeSignIn.value.id) return;
+                        setChoice(Option.some(id));
+                        setInputValues(new Map());
+                        setProblem(Option.none());
+                      }}
+                    />
+                  </YStack>
+                ) : (
+                  <XStack items="center" gap="1-5" flexWrap="wrap">
+                    <Dim fontSize={13}>Connection type:</Dim>
+                    <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
+                      {Option.getOrElse(maybeType, () => unspecifiedType(connector))}
+                    </Text>
+                  </XStack>
+                )}
                 {drawSome(maybeAccount, (account) => (
                   <AccountStatusPill status={account.status} />
                 ))}
