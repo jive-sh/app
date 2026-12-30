@@ -1,4 +1,5 @@
 import { Option, pipe, Predicate, Schema } from "effect";
+import { setupAccountName, type SetupAccount, type SetupStepText } from "./accountSetup";
 import type { CompleteSetupStepResult, completeSetupStepRef } from "./connectorPasskeySetup";
 import { userError } from "./problem";
 
@@ -66,46 +67,28 @@ export const decodeSshKeySetupStep = (raw: unknown): Option.Option<SshKeySetup> 
     verified: Option.exists(maybeCompletedAt, Predicate.isNumber),
   }));
 
-export type SshKeySetupView =
-  | {
-      readonly mode: "verified";
-      readonly badge: "✓ SSH key verified";
-      readonly detail: "Authentication and signing ready";
-    }
-  | {
-      readonly mode: "member-pending";
-      readonly status: "Not configured";
-      readonly detail: "Owners only";
-    }
-  | {
-      readonly mode: "setup";
-      readonly title: "Add organization SSH key";
-      readonly keyTitle: string;
-      readonly maybeSshPublicKey: Option.Option<string>;
-      readonly maybeMissingKeyWarning: Option.Option<string>;
-      readonly maybeSetupUrl: Option.Option<string>;
-      readonly openLabel: string;
-      readonly maybeInstructions: Option.Option<string>;
-      readonly confirmLabel: "Verify SSH keys";
-    };
+/** The key signs in over SSH and signs commits, so the step is done only once the account has it for both. */
+export const sshKeyStepText = (account: SetupAccount): SetupStepText => ({
+  name: "Add the SSH key",
+  purpose: `Lets ${account.organizationName} connect over SSH and sign commits as ${setupAccountName(account)}.`,
+  doneDetail: "SSH key verified. Authentication and signing ready",
+});
 
-/** Pure view-model for `ConnectorSshKeySetup`, driven strictly by `connectorName`, `sshKeySetup` and `canConnect`. */
-export function sshKeySetupView({
-  connectorName,
-  sshKeySetup,
-  canConnect,
-}: {
-  readonly connectorName: string;
-  readonly sshKeySetup: SshKeySetup;
-  readonly canConnect: boolean;
-}): SshKeySetupView {
-  if (sshKeySetup.verified) return { mode: "verified", badge: "✓ SSH key verified", detail: "Authentication and signing ready" };
-  if (!canConnect) return { mode: "member-pending", status: "Not configured", detail: "Owners only" };
+export interface SshKeySetupView {
+  readonly keyTitle: string;
+  readonly maybeSshPublicKey: Option.Option<string>;
+  readonly maybeMissingKeyWarning: Option.Option<string>;
+  readonly maybeSetupUrl: Option.Option<string>;
+  readonly openLabel: string;
+  readonly maybeInstructions: Option.Option<string>;
+  readonly confirmLabel: "Verify SSH keys";
+}
+
+/** What `ConnectorSshKeySetup` shows an owner while the step is to do, driven strictly by `connectorName` and `sshKeySetup`. */
+export function sshKeySetupView({ connectorName, sshKeySetup }: { readonly connectorName: string; readonly sshKeySetup: SshKeySetup }): SshKeySetupView {
   const trimmedName = connectorName.trim();
   const maybeSshPublicKey = getNonEmptyText(sshKeySetup.maybeSshPublicKey);
   return {
-    mode: "setup",
-    title: "Add organization SSH key",
     keyTitle: sshKeySetup.keyTitle,
     maybeSshPublicKey,
     maybeMissingKeyWarning: Option.isNone(maybeSshPublicKey)

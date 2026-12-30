@@ -1,5 +1,7 @@
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { bundle } from "../support/bundle";
+import { LONGEST_NOTE, PERMISSION_ROWS, SETUP_ACCOUNT, SETUP_ROWS, setupAccountGroups, VERIFY_SSH_KEYS } from "../support/connectorSetup";
+import { rowTextProblems, type Bounds } from "../support/rowText";
 import { createAdbClient } from "./adb";
 import {
   DEFAULT_CLEAR_CHECK_POLL_MS,
@@ -12,6 +14,7 @@ import {
 } from "./canvasTap";
 import { Frame, Marks, type DrawnDiagram, type Point } from "./drawnDiagram";
 import { startFixture } from "./fixture";
+import { shownRows } from "./shownRows";
 
 type Appearance = "light" | "dark";
 
@@ -41,13 +44,6 @@ async function tree() {
     xml = await shell("cat", file).catch(() => "");
   }
   return xml;
-}
-
-interface Bounds {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
 }
 
 /** Keeps what a check read beside the screenshots. */
@@ -888,6 +884,99 @@ async function checkKept(appearance: Appearance) {
   if (failed.length > 0) throw new Error("The open workflow was not kept: " + failed.join(", ") + ". " + JSON.stringify(results));
 }
 
+/** How far a row's text stays from its edges, in the screen's own pixels. Every row's padding is more. */
+const ROW_MARGIN = 8;
+
+/**
+ * Opens a connected account that has a setup step to do and a permission whose "Needed for" takes two lines, and checks
+ * that every row holds its own text. Then it verifies the step, which closes Setup to one line.
+ */
+async function checkConnectorAccount(appearance: Appearance) {
+  const shot = (name: string) => capture(appearance + "-account-" + name);
+  fixture.configure(appearance);
+  fixture.answer("connectors:groups", setupAccountGroups("jive-sh"));
+  fixture.answer("connectors:completeSetupStep", { status: "completed" });
+  fixture.answer("packageIndex:list", []);
+  await shell("am", "force-stop", app);
+  await launch();
+  await tap("Connectors");
+  await tap("Open GitHub " + SETUP_ACCOUNT);
+
+  /** Moves the page by a part of the screen's height, a positive one toward its end. */
+  const scrollBy = async (pixels: number) => {
+    await shell("input", "swipe", "448", String(1200 + pixels / 2), "448", String(1200 - pixels / 2), "600");
+    await Bun.sleep(600);
+  };
+  const awaitPage = async ({
+    ready,
+    step,
+    name,
+  }: {
+    readonly ready: (xml: string) => boolean;
+    readonly step: () => Promise<unknown>;
+    readonly name: string;
+  }) => {
+    const deadline = Date.now() + 40000;
+    while (Date.now() < deadline) {
+      const xml = await tree();
+      if (ready(xml)) return xml;
+      await step();
+    }
+    await shot("missing");
+    throw new Error("The account's page never showed " + name);
+  };
+  const wait = () => Bun.sleep(400);
+  const requireRows = async ({ xml, names }: { readonly xml: string; readonly names: ReadonlyArray<string> }) => {
+    const rows = shownRows(xml, names);
+    await keep(`${appearance}-account-${need(Arr.head(names), "a row's name").toLowerCase().replaceAll(" ", "-")}-rows.json`, rows);
+    const missing = names.filter((name) => !rows.some((row) => row.name === name)).map((name) => name + " isn't there");
+    const problems = [...missing, ...rowTextProblems({ rows, margin: ROW_MARGIN })];
+    if (problems.length > 0) throw new Error("Rows don't hold their text in " + appearance + ": " + problems.join("; "));
+    return rows;
+  };
+
+  await awaitPage({ ready: (xml) => shows(xml, "1 of 2 steps done") && shows(xml, "Connectors"), step: wait, name: "how far its setup is" });
+  await requireRows({ xml: await shot("setup-unfinished"), names: SETUP_ROWS });
+
+  // A row the page's edge cuts has its text cut too, so all of them must be on the screen.
+  const showsWhole = (xml: string) => {
+    const rows = shownRows(xml, PERMISSION_ROWS);
+    return (
+      rows.length === PERMISSION_ROWS.length &&
+      Option.exists(nodeBounds(xml, /<node [^>]*class="android\.widget\.ScrollView"[^>]*>/), (page) =>
+        rows.every(({ bounds }) => bounds.top > page.top && bounds.bottom < page.bottom),
+      )
+    );
+  };
+  await awaitPage({ ready: showsWhole, step: () => scrollBy(300), name: "the whole Permissions list" });
+  const permissions = await requireRows({ xml: await shot("permissions"), names: PERMISSION_ROWS });
+  const heightOf = (text: string) => {
+    const { top, bottom } = need(
+      Option.flatMap(
+        Arr.findFirst(
+          permissions.flatMap(({ texts }) => texts),
+          (drawn) => drawn.text === text,
+        ),
+        ({ maybeBounds }) => maybeBounds,
+      ),
+      text,
+    );
+    return bottom - top;
+  };
+  if (heightOf(LONGEST_NOTE) < heightOf("read, administer") * 1.5) throw new Error("The longest Needed for took one line, so no row had to grow");
+
+  await awaitPage({ ready: (xml) => shows(xml, VERIFY_SSH_KEYS), step: () => scrollBy(-300), name: VERIFY_SSH_KEYS });
+  await tap(VERIFY_SSH_KEYS);
+  await awaitPage({ ready: (xml) => shows(xml, "Setup complete"), step: () => scrollBy(-300), name: "Setup complete" });
+  await scrollBy(-900);
+  const complete = await shot("setup-complete");
+  if (shows(complete, "Add the SSH key") || shows(complete, "⚠ Setup incomplete")) throw new Error("Finishing the last step didn't close Setup to one line");
+  // The next launch reopens the page this one ends on, and the check starts from the list.
+  await tap("Back to Connectors");
+  await awaitPage({ ready: (xml) => shows(xml, "Open GitHub " + SETUP_ACCOUNT), step: wait, name: "the list of connectors again" });
+  await shell("am", "force-stop", app);
+}
+
 try {
   await shell("wm", "size", "824x1830");
   await shell("wm", "density", "320");
@@ -910,6 +999,7 @@ try {
     }
     await shell("am", "force-stop", app);
   }
+  for (const appearance of ["light", "dark"] as const) await checkConnectorAccount(appearance);
 } catch (error) {
   await capture("failure").catch(() => {});
   await device.writeDiagnostics("run-failure");

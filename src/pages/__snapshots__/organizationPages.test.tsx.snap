@@ -606,16 +606,18 @@ exports[`Connectors signs in to an installed one for what is ticked: the connect
           y
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pb":"1","pt":"3","px":"4"}
               "Permissions"
-            y {"pt":"1"}
+            y {"pt":"2"}
               text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
                 "git-host"
               y {"borderColor":"line-color","borderLeftWidth":2,"ml":"4"}
-                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":false,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
-                  x {"bg":"transparent","borderColor":"border-color","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
-                  text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text","text":"left"}
-                    "Repositories"
-                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
-                    "Enabled"
+                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":false,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"flex-start","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","py":"3","rounded":0,"size":false,"w":"100%"}
+                  x {"bg":"transparent","borderColor":"border-color","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","shrink":0,"w":22}
+                  y {"flex":1,"gap":"1","minW":0}
+                    x {"gap":"3","items":"center","justify":"space-between","minH":22}
+                      text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text","minW":0,"text":"left"}
+                        "Repositories"
+                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","shrink":0}
+                        "Enabled"
           y {"gap":"2","px":"4","py":"3"}
             button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
               text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
@@ -629,20 +631,20 @@ exports[`Connectors signs in to an installed one for what is ticked: the connect
 
 exports[`Connectors signs in to an installed one for what is ticked: a resource ticked 1`] = `
 "@ 33
--                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":false,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
--                  x {"bg":"transparent","borderColor":"border-color","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
-+                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
-+                  x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
+-                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":false,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"flex-start","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","py":"3","rounded":0,"size":false,"w":"100%"}
+-                  x {"bg":"transparent","borderColor":"border-color","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","shrink":0,"w":22}
++                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"flex-start","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","py":"3","rounded":0,"size":false,"w":"100%"}
++                  x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","shrink":0,"w":22}
 +                    text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                      "✓"
-@ 41
+@ 43
 +          y {"pt":"3","px":"4"}
 +            y {"borderColor":"border-color","borderStyle":"dashed","borderWidth":"border-width","gap":"1","p":"3","rounded":"radius-control"}
 +              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
 +                "New token replaces the current one"
 +              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
 +                "It can read and write repositories."
-@ 48
+@ 50
 -            button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 +            button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}"
 `;
@@ -668,18 +670,20 @@ exports[`Connectors signs in to an installed one for what is ticked: signed in 1
 -          y
 -            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pb":"1","pt":"3","px":"4"}
 -              "Permissions"
--            y {"pt":"1"}
+-            y {"pt":"2"}
 -              text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
 -                "git-host"
 -              y {"borderColor":"line-color","borderLeftWidth":2,"ml":"4"}
--                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"center","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","rounded":0,"w":"100%"}
--                  x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","w":22}
+-                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"flex-start","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","py":"3","rounded":0,"size":false,"w":"100%"}
+-                  x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","shrink":0,"w":22}
 -                    text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 -                      "✓"
--                  text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text","text":"left"}
--                    "Repositories"
--                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","shrink":0}
--                    "Enabled"
+-                  y {"flex":1,"gap":"1","minW":0}
+-                    x {"gap":"3","items":"center","justify":"space-between","minH":22}
+-                      text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text","minW":0,"text":"left"}
+-                        "Repositories"
+-                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","shrink":0}
+-                        "Enabled"
 -          y {"pt":"3","px":"4"}
 -            y {"borderColor":"border-color","borderStyle":"dashed","borderWidth":"border-width","gap":"1","p":"3","rounded":"radius-control"}
 -              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}

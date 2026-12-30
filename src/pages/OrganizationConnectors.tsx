@@ -33,16 +33,16 @@ import {
 import { addDependency, useCanInstall, useDependencyAdditions, type DependencyCommit } from "../organizationDependenciesData";
 import { formatFailure, userError } from "../problem";
 import type { Organization } from "../session";
-import { Actions, ErrorText, NotTrustedLabel, PageButton, SmallButton, Text, TextField, Value } from "../theme/components";
+import { Actions, ErrorText, PageButton, SmallButton, Text, TextField, Value } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
 import { CheckboxRow, DenseRow, Dim, Row, RowLabel } from "../theme/rows";
 import { MONO_FAMILY, OUTLINE, RADIUS_CONTROL, WEIGHT_STRONG } from "../theme/shape";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
+import { AccountSetup } from "./AccountSetup";
+import { AccountStatusPill } from "./AccountStatusPill";
 import { CommitLink } from "./AddConnector";
 import { ConnectionTypeChoice, ConnectorSignIn } from "./ConnectorConnection";
 import { ChoiceField } from "./ConnectorField";
-import { ConnectorPasskeySetup } from "./ConnectorPasskeySetup";
-import { ConnectorSshKeySetup } from "./ConnectorSshKeySetup";
 import { NpmTrustedPublishing } from "./NpmTrustedPublishing";
 import type { OrganizationTabProps } from "./organizationTabs";
 
@@ -289,51 +289,6 @@ function ConnectorBreadcrumb({
   );
 }
 
-/** Non-color-only status pill shown when an account needs attention (`Sign-in expired` or `Setup incomplete`). */
-function AccountStatusPill({ status }: { readonly status: ConnectorAccount["status"] }) {
-  if (status === "Connected") return <></>;
-  return <NotTrustedLabel fontSize={12}>{`⚠ ${accountStatusLabel[status]}`}</NotTrustedLabel>;
-}
-
-/** Reusable connector-provided setup steps (passkeys, SSH keys) for one account. */
-function AccountSetupSteps({
-  organization,
-  connectorName,
-  account,
-  canConnect,
-}: {
-  readonly organization: Organization;
-  readonly connectorName: string;
-  readonly account: ConnectorAccount;
-  readonly canConnect: boolean;
-}) {
-  return (
-    <>
-      {account.setup.map((step) =>
-        step._tag === "OrganizationPasskey" ? (
-          <ConnectorPasskeySetup
-            key={`${account.connectionId}/${step.rpId}`}
-            organization={organization}
-            connectorName={connectorName}
-            connectionId={account.connectionId}
-            passkeySetup={step}
-            canConnect={canConnect}
-          />
-        ) : (
-          <ConnectorSshKeySetup
-            key={`${account.connectionId}/${step.step}`}
-            organization={organization}
-            connectorName={connectorName}
-            connectionId={account.connectionId}
-            sshKeySetup={step}
-            canConnect={canConnect}
-          />
-        ),
-      )}
-    </>
-  );
-}
-
 /**
  * Compact 3-state connector flow:
  * 1. Connector detail (`‹ Connectors / <Name>`): empty state + primary `Connect`, or connected account list + secondary `+ Add connection`.
@@ -550,7 +505,7 @@ function ConnectorDetailView({
  * Dedicated screen for adding a new connection or modifying an existing account:
  * shows connection type (and any connector-declared inputs), provider-grouped permission checkboxes (on New connection,
  * permissions with `neededFor.length > 0` start pre-checked; on Modify, checkboxes start unchecked), the
- * `connectors:request` scope/replacement warning, reusable setup steps, and bottom actions.
+ * `connectors:request` scope/replacement warning, and bottom actions. An existing account's setup comes first (`AccountSetup`).
  */
 function ConnectorConnectionForm({
   organization,
@@ -666,7 +621,13 @@ function ConnectorConnectionForm({
   return (
     <YStack>
       {drawSome(maybeAccount, (account) => (
-        <AccountSetupSteps organization={organization} connectorName={connector.name} account={account} canConnect={canConnect} />
+        <AccountSetup
+          organization={organization}
+          connectorName={connector.name}
+          account={account}
+          canConnect={canConnect}
+          signInAgain={{ isOffered: Option.isSome(maybeSignIn), selectsPermissions: selectsResources, isUnderWay: isSigningIn }}
+        />
       ))}
       {Option.match(maybeSigningIn, {
         onSome: (signingIn) => (
@@ -717,9 +678,7 @@ function ConnectorConnectionForm({
                     </Text>
                   </XStack>
                 )}
-                {drawSome(maybeAccount, (account) => (
-                  <AccountStatusPill status={account.status} />
-                ))}
+                {Option.exists(maybeAccount, ({ status }) => status === "SignInExpired") && <AccountStatusPill status="SignInExpired" />}
               </XStack>
               {canConnect && Option.isNone(maybeSignIn) && <Dim>Sign-in unavailable</Dim>}
               {drawSome(maybeDeclaredInputs, ({ inputs }) => (
@@ -755,7 +714,7 @@ function ConnectorConnectionForm({
               <YStack>
                 <RowLabel pb="1">Permissions</RowLabel>
                 {providerResourceGroups(resourcePermissions).map((group) => (
-                  <YStack key={group.provider} pt="1">
+                  <YStack key={group.provider} pt="2">
                     <Text fontFamily={MONO_FAMILY} fontSize={12} color="muted-color" fontWeight={WEIGHT_STRONG} px="4" py="1">
                       {group.provider}
                     </Text>

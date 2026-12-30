@@ -218,7 +218,10 @@ test.each([360, 412])(
 
               passkeyRegistered = true;
               await button("I've added the key").click();
-              await page.getByText("✓ Passkey registered", { exact: true }).waitFor();
+              await page.getByText("✓ Setup complete", { exact: true }).waitFor();
+              await button("Setup complete").click();
+              await page.getByRole("button", { name: /^Add the passkey, Done/ }).click();
+              await page.getByText("Passkey registered. Automated 2FA ready", { exact: true }).waitFor();
               expect(await button("I've added the key").count()).toBe(0);
               await capture("verified");
             },

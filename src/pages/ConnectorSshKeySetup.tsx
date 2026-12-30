@@ -1,25 +1,26 @@
 import { Option } from "effect";
 import { useRef, useState } from "react";
 import { Linking, Platform } from "react-native";
+import type { SetupAccount, SetupStep } from "../accountSetup";
 import { useHoldRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
-import { interpretSshKeyVerifyReply, sshKeySetupView, type SshKeySetup } from "../connectorSshKeySetup";
+import { interpretSshKeyVerifyReply, sshKeySetupView, sshKeyStepText, type SshKeySetup } from "../connectorSshKeySetup";
 import { completeSshKeySetup } from "../organizationConnectorsData";
 import { formatFailure, userError } from "../problem";
 import type { Organization } from "../session";
-import { Actions, SmallButton, Text, TrustedLabel, Value } from "../theme/components";
-import type { Content } from "../theme/content";
+import { Actions, SmallButton, Text, Value } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
 import { Dim } from "../theme/rows";
-import { OUTLINE, RADIUS_CONTROL, WEIGHT_STRONG } from "../theme/shape";
-import { XStack, YStack } from "../theme/tamagui";
+import { WEIGHT_STRONG } from "../theme/shape";
+import { YStack } from "../theme/tamagui";
 
 interface ConnectorSshKeySetupProps {
   readonly organization: Pick<Organization, "name" | "convexServer">;
   readonly connectorName: string;
   readonly connectionId: string;
   readonly sshKeySetup: SshKeySetup;
-  readonly canConnect: boolean;
+  readonly isOpen: boolean;
+  readonly onDone: () => void;
 }
 
 /** An outside page, opened by the website in a tab of its own that can't reach back. */
@@ -29,37 +30,21 @@ const WebLink = ({ href, children }: { readonly href: string; readonly children:
   </Value>
 );
 
-/** The SSH key's state on one line, with nothing to do about it. */
-const SshKeyState = ({ state, detail }: { readonly state: Content; readonly detail: string }) => (
-  <YStack borderBottomWidth={1} borderColor="line-color" px="4" py="3" gap="1">
-    <XStack items="center" justify="space-between" flexWrap="wrap" gap="2">
-      <Text fontSize={15}>SSH key</Text>
-      {state}
-    </XStack>
-    <Dim>{detail}</Dim>
-  </YStack>
-);
-
 /**
- * Generic SSH key setup card for one `OrganizationSshKey` step of a connector account.
- * Shows a subtle verified indicator once verified, or a 3-step setup flow:
+ * What an owner does for one `OrganizationSshKey` step of a connector account, in three parts:
  * 1. Exact key title (`Jive - <org>`) and organization SSH public key with one-tap copy controls.
  * 2. Validated HTTPS link to the provider's SSH key page (e.g. `https://github.com/settings/ssh/new`) + instructions.
  * 3. "Verify SSH keys" button, which invokes `connectors:completeSetupStep` to check both Authentication and Signing keys.
  */
-export function ConnectorSshKeySetup({ organization, connectorName, connectionId, sshKeySetup, canConnect }: ConnectorSshKeySetupProps) {
+function ConnectorSshKeySetup({ organization, connectorName, connectionId, sshKeySetup, isOpen, onDone }: ConnectorSshKeySetupProps) {
   const [verifying, setVerifying] = useState(false);
-  const [verifiedLocally, setVerifiedLocally] = useState(false);
   const [maybeCopiedField, setCopiedField] = useState(Option.none<"title" | "key">());
   const [maybeProblem, setProblem] = useState(Option.none<string>());
   const inFlight = useRef(false);
   useHoldRestart(verifying);
 
-  const verified = verifiedLocally || sshKeySetup.verified;
-  const view = sshKeySetupView({ connectorName, sshKeySetup: { ...sshKeySetup, verified }, canConnect });
-
-  if (view.mode === "verified") return <SshKeyState state={<TrustedLabel>{view.badge}</TrustedLabel>} detail={view.detail} />;
-  if (view.mode === "member-pending") return <SshKeyState state={<Dim>{view.status}</Dim>} detail={view.detail} />;
+  if (!isOpen) return <></>;
+  const view = sshKeySetupView({ connectorName, sshKeySetup });
 
   const copyText = (field: "title" | "key", text: string, label: string) => {
     setProblem(Option.none());
@@ -79,7 +64,7 @@ export function ConnectorSshKeySetup({ organization, connectorName, connectionId
     setProblem(Option.none());
     try {
       const outcome = interpretSshKeyVerifyReply(await completeSshKeySetup({ organization, connectionId, step: sshKeySetup.step }));
-      if (outcome.verified) setVerifiedLocally(true);
+      if (outcome.verified) onDone();
       else setProblem(Option.some(outcome.error));
     } catch (cause) {
       setProblem(Option.some(formatFailure(cause, "Couldn’t verify the SSH keys.")));
@@ -117,72 +102,78 @@ export function ConnectorSshKeySetup({ organization, connectorName, connectionId
   };
 
   return (
-    <YStack borderBottomWidth={1} borderColor="line-color" px="4" py="3">
-      <YStack {...OUTLINE} borderColor="border-color" rounded={RADIUS_CONTROL} p="3" gap="3">
-        <Text fontSize={15} fontWeight={WEIGHT_STRONG}>
-          {view.title}
+    <YStack gap="3">
+      <YStack gap="1-5">
+        <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
+          1. Copy the title and public key
         </Text>
-
-        <YStack gap="1-5">
-          <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
-            1. Copy the title and public key
-          </Text>
+        <YStack gap="1">
+          <Dim>Title</Dim>
+          <Value>{view.keyTitle}</Value>
+        </YStack>
+        {drawSome(view.maybeSshPublicKey, (publicKey) => (
           <YStack gap="1">
-            <Dim>Title</Dim>
-            <Value>{view.keyTitle}</Value>
+            <Dim>Public key</Dim>
+            <Value>{publicKey}</Value>
           </YStack>
+        ))}
+        {drawSome(view.maybeMissingKeyWarning, (warning) => (
+          <Dim>{warning}</Dim>
+        ))}
+        <Actions>
+          <SmallButton emphasis="secondary" onPress={() => copyText("title", view.keyTitle, "key title")}>
+            {Option.contains(maybeCopiedField, "title") ? "Copied title" : "Copy title"}
+          </SmallButton>
           {drawSome(view.maybeSshPublicKey, (publicKey) => (
-            <YStack gap="1">
-              <Dim>Public key</Dim>
-              <Value>{publicKey}</Value>
-            </YStack>
-          ))}
-          {drawSome(view.maybeMissingKeyWarning, (warning) => (
-            <Dim>{warning}</Dim>
-          ))}
-          <Actions>
-            <SmallButton emphasis="secondary" onPress={() => copyText("title", view.keyTitle, "key title")}>
-              {Option.contains(maybeCopiedField, "title") ? "Copied title" : "Copy title"}
+            <SmallButton emphasis="secondary" onPress={() => copyText("key", publicKey, "public key")}>
+              {Option.contains(maybeCopiedField, "key") ? "Copied public key" : "Copy public key"}
             </SmallButton>
-            {drawSome(view.maybeSshPublicKey, (publicKey) => (
-              <SmallButton emphasis="secondary" onPress={() => copyText("key", publicKey, "public key")}>
-                {Option.contains(maybeCopiedField, "key") ? "Copied public key" : "Copy public key"}
-              </SmallButton>
-            ))}
-          </Actions>
-        </YStack>
-
-        <YStack gap="1-5">
-          <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
-            {`2. ${Option.isNone(view.maybeSetupUrl) ? "Add the SSH keys" : view.openLabel}`}
-          </Text>
-          {drawSome(view.maybeInstructions, (instructions) => (
-            <Value>{instructions}</Value>
           ))}
-          {drawSome(view.maybeSetupUrl, (href) => (
-            <Actions>{openPage(href)}</Actions>
-          ))}
-        </YStack>
-
-        <YStack gap="1-5">
-          <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
-            3. Return here and verify
-          </Text>
-          <Actions>
-            <SmallButton
-              emphasis="primary"
-              disabled={Option.isNone(view.maybeSshPublicKey) || verifying}
-              onPress={() => {
-                verify();
-              }}
-            >
-              {verifying ? "Checking…" : view.confirmLabel}
-            </SmallButton>
-          </Actions>
-        </YStack>
-
-        <RowProblem maybeProblem={maybeProblem} />
+        </Actions>
       </YStack>
+
+      <YStack gap="1-5">
+        <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
+          {`2. ${Option.isNone(view.maybeSetupUrl) ? "Add the SSH keys" : view.openLabel}`}
+        </Text>
+        {drawSome(view.maybeInstructions, (instructions) => (
+          <Value>{instructions}</Value>
+        ))}
+        {drawSome(view.maybeSetupUrl, (href) => (
+          <Actions>{openPage(href)}</Actions>
+        ))}
+      </YStack>
+
+      <YStack gap="1-5">
+        <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
+          3. Return here and verify
+        </Text>
+        <Actions>
+          <SmallButton
+            emphasis="primary"
+            disabled={Option.isNone(view.maybeSshPublicKey) || verifying}
+            onPress={() => {
+              verify();
+            }}
+          >
+            {verifying ? "Checking…" : view.confirmLabel}
+          </SmallButton>
+        </Actions>
+      </YStack>
+
+      <RowProblem maybeProblem={maybeProblem} />
     </YStack>
   );
 }
+
+/** An `OrganizationSshKey` step in the account's Setup section. */
+export const sshKeySetupStep = ({
+  account,
+  sshKeySetup,
+  ...props
+}: Pick<ConnectorSshKeySetupProps, "organization" | "connectionId" | "sshKeySetup"> & { readonly account: SetupAccount }): SetupStep => ({
+  ...sshKeyStepText(account),
+  id: sshKeySetup.step,
+  done: sshKeySetup.verified,
+  drawToDo: (row) => <ConnectorSshKeySetup {...props} {...row} connectorName={account.connectorName} sshKeySetup={sshKeySetup} />,
+});

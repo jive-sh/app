@@ -13,6 +13,7 @@ import {
   markPasskeyVerifiedRef,
   passkeyProviderStepView,
   passkeySetupView,
+  passkeyStepText,
   resolvePasskeyProviderGate,
   SetupCompletion,
   webProvidersOf,
@@ -214,8 +215,6 @@ describe("the setup card", () => {
     instructions: "Click Add passkey and choose Jive (acme)",
   };
   const CARD = {
-    mode: "setup",
-    title: "Register passkey for automated 2FA",
     maybeFirefoxStep: Option.none(),
     maybeSetupUrl: Option.some("https://github.com/settings/security"),
     openLabel: "Open GitHub 2FA settings",
@@ -225,26 +224,14 @@ describe("the setup card", () => {
     confirmLabel: "I've added the key",
   } as const;
 
-  test("only says that a registered passkey is", () => {
-    expect(
-      passkeySetupView({
-        connectorName: "Registry",
-        passkeySetup: { ...PENDING, verified: true },
-        canConnect: true,
-        providerGate: { kind: "web-blocked" },
-        firefoxGate: NO_FIREFOX,
-      }),
-    ).toEqual({ mode: "verified", badge: "✓ Passkey registered", detail: "Automated 2FA ready" });
-  });
-
-  test("offers nothing to who isn't an owner", () => {
-    expect(
-      passkeySetupView({ connectorName: "Registry", passkeySetup: PENDING, canConnect: false, providerGate: { kind: "enabled" }, firefoxGate: NO_FIREFOX }),
-    ).toEqual({
-      mode: "member-pending",
-      status: "Not registered",
-      detail: "Owners only",
+  test("says on its row what the passkey is for, and that it is registered once it is", () => {
+    const account = { organizationName: "studio", connectorName: "Registry", maybeAccountName: Option.some("bot") };
+    expect(passkeyStepText(account)).toEqual({
+      name: "Add the passkey",
+      purpose: "Lets studio pass Registry’s security key checks as bot.",
+      doneDetail: "Passkey registered. Automated 2FA ready",
     });
+    expect(passkeyStepText({ ...account, maybeAccountName: Option.none() }).purpose).toContain("as this account.");
   });
 
   test("keeps its actions locked until the provider is enabled", () => {
@@ -252,7 +239,6 @@ describe("the setup card", () => {
       passkeySetupView({
         connectorName: "GitHub",
         passkeySetup: GITHUB,
-        canConnect: true,
         providerGate: { kind: "disabled", platform: "android", canOpenSettings: true },
         firefoxGate: NO_FIREFOX,
       }),
@@ -266,9 +252,7 @@ describe("the setup card", () => {
         showRecheck: true,
       },
     });
-    expect(
-      passkeySetupView({ connectorName: "GitHub", passkeySetup: GITHUB, canConnect: true, providerGate: { kind: "enabled" }, firefoxGate: NO_FIREFOX }),
-    ).toEqual({
+    expect(passkeySetupView({ connectorName: "GitHub", passkeySetup: GITHUB, providerGate: { kind: "enabled" }, firefoxGate: NO_FIREFOX })).toEqual({
       ...CARD,
       actionsUnlocked: true,
       prerequisite: { ...ENABLED, maybeDetail: Option.none() },
@@ -277,7 +261,6 @@ describe("the setup card", () => {
       passkeySetupView({
         connectorName: "GitHub",
         passkeySetup: GITHUB,
-        canConnect: true,
         providerGate: { kind: "web-ready", maybeDeviceName: Option.some("Pocket phone") },
         firefoxGate: NO_FIREFOX,
       }),
@@ -294,12 +277,10 @@ describe("the setup card", () => {
       passkeySetupView({
         connectorName: "  ",
         passkeySetup: { ...PENDING, maybeSetupUrl: Option.some("https://evil.com/phish"), signerConfigured: false },
-        canConnect: true,
         providerGate: { kind: "enabled" },
         firefoxGate: NO_FIREFOX,
       }),
     ).toMatchObject({
-      mode: "setup",
       maybeSetupUrl: Option.none(),
       actionsUnlocked: true,
       openLabel: "Open 2FA settings",
@@ -309,7 +290,7 @@ describe("the setup card", () => {
   });
 
   test("on Android, keeps its actions locked until Firefox is ready too", () => {
-    const android = { connectorName: "GitHub", passkeySetup: GITHUB, canConnect: true, providerGate: { kind: "enabled" } } as const;
+    const android = { connectorName: "GitHub", passkeySetup: GITHUB, providerGate: { kind: "enabled" } } as const;
     for (const firefoxGate of [
       { kind: "checking" },
       { kind: "checked", browser: OutsidePageBrowser.FirefoxMissing() },

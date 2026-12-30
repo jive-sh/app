@@ -1,9 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
 import { decodeAccountSetup } from "./connectorPasskeySetup";
-import { decodeSshKeySetupStep, getSshKeySetupUrl, interpretSshKeyVerifyReply, sshKeySetupView, type SshKeySetup } from "./connectorSshKeySetup";
+import {
+  decodeSshKeySetupStep,
+  getSshKeySetupUrl,
+  interpretSshKeyVerifyReply,
+  sshKeySetupView,
+  sshKeyStepText,
+  type SshKeySetup,
+} from "./connectorSshKeySetup";
 
-const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILpL02tMiElRZxoVJGXM0cuw/iZybuLHh2fTo6k5a8Gf jive.sh";
+const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeUpKeyForTestsOnlyNobodyHoldsItsSecret00 jive.sh";
 const URL = "https://github.com/settings/ssh/new";
 const STEP: SshKeySetup = {
   _tag: "OrganizationSshKey",
@@ -95,20 +102,18 @@ describe("decodeSshKeySetupStep and decodeAccountSetup", () => {
 });
 
 describe("sshKeySetupView", () => {
-  test("returns verified, member-pending, and setup views cleanly", () => {
-    expect(sshKeySetupView({ connectorName: "GitHub", sshKeySetup: { ...STEP, verified: true }, canConnect: false })).toEqual({
-      mode: "verified",
-      badge: "✓ SSH key verified",
-      detail: "Authentication and signing ready",
+  test("says on its row what the key is for, and that it is verified once it is", () => {
+    const account = { organizationName: "studio", connectorName: "GitHub", maybeAccountName: Option.some("octocat") };
+    expect(sshKeyStepText(account)).toEqual({
+      name: "Add the SSH key",
+      purpose: "Lets studio connect over SSH and sign commits as octocat.",
+      doneDetail: "SSH key verified. Authentication and signing ready",
     });
-    expect(sshKeySetupView({ connectorName: "GitHub", sshKeySetup: STEP, canConnect: false })).toEqual({
-      mode: "member-pending",
-      status: "Not configured",
-      detail: "Owners only",
-    });
-    expect(sshKeySetupView({ connectorName: "GitHub", sshKeySetup: STEP, canConnect: true })).toEqual({
-      mode: "setup",
-      title: "Add organization SSH key",
+    expect(sshKeyStepText({ ...account, maybeAccountName: Option.none() }).purpose).toContain("as this account.");
+  });
+
+  test("shows the key and where it goes, or that there is no key yet", () => {
+    expect(sshKeySetupView({ connectorName: "GitHub", sshKeySetup: STEP })).toEqual({
       keyTitle: "Jive - studio",
       maybeSshPublicKey: Option.some(KEY),
       maybeMissingKeyWarning: Option.none(),
@@ -117,9 +122,8 @@ describe("sshKeySetupView", () => {
       maybeInstructions: Option.some(STEP.instructions),
       confirmLabel: "Verify SSH keys",
     });
-    const uninitialized = sshKeySetupView({ connectorName: "", sshKeySetup: { ...STEP, maybeSshPublicKey: Option.none() }, canConnect: true });
+    const uninitialized = sshKeySetupView({ connectorName: "", sshKeySetup: { ...STEP, maybeSshPublicKey: Option.none() } });
     expect(uninitialized).toMatchObject({
-      mode: "setup",
       openLabel: "Open SSH settings",
       maybeSshPublicKey: Option.none(),
       maybeMissingKeyWarning: Option.some(expect.stringContaining("isn’t initialized")),

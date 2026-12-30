@@ -746,9 +746,10 @@ describe("a connector's passkey", () => {
     const app = await openConnectors();
     await app.press("Open Registry");
     expect(app.texts()).toContain("⚠ Setup incomplete");
-    expect(app.texts()).not.toContain("Register passkey for automated 2FA");
+    expect(app.texts()).not.toContain("Add the passkey");
     await app.press("bot, Setup incomplete");
-    expect(app.texts()).toContain("Register passkey for automated 2FA");
+    expect(app.texts()).toContain("Add the passkey");
+    expect(offered(app)).not.toEqual([]);
     await app.close();
   });
 
@@ -1156,14 +1157,14 @@ describe("a connector's passkey", () => {
     expect(servers.callsOf("connectors:completeSetupStep")).toHaveLength(1);
     for (const finish of waiting) finish();
     await app.settle();
-    expect(app.texts()).toContain("✓ Passkey registered");
+    expect(app.pressable()).toContain("Setup complete");
     await app.close();
   });
 });
 
 describe("a connector's organization SSH key", () => {
   const SSH_URL = "https://github.com/settings/ssh/new";
-  const SSH_PUBLIC_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILpL02tMiElRZxoVJGXM0cuw/iZybuLHh2fTo6k5a8Gf jive.sh";
+  const SSH_PUBLIC_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeUpKeyForTestsOnlyNobodyHoldsItsSecret00 jive.sh";
   const SSH_STEP = {
     _tag: "OrganizationSshKey",
     step: "sshKey",
@@ -1184,7 +1185,7 @@ describe("a connector's organization SSH key", () => {
     }));
     const app = await openConnectors();
     await app.press("Open GitHub octocat, Setup incomplete");
-    expect(app.texts()).toContain("Add organization SSH key");
+    expect(app.texts()).toContain("Add the SSH key");
     expect(app.texts()).toContain("Jive - studio");
     expect(app.texts()).toContain(SSH_PUBLIC_KEY);
     expect(app.pressable()).toContain("Open GitHub SSH settings");
@@ -1203,7 +1204,7 @@ describe("a connector's organization SSH key", () => {
 
     servers.reply("connectors:completeSetupStep", async () => ({ status: "completed" }));
     await app.press("Verify SSH keys");
-    expect(app.texts()).toContain("✓ SSH key verified");
+    expect(app.texts()).toContain("✓ Setup complete");
     expect(servers.callsOf("connectors:completeSetupStep")).toEqual([
       { connectionId: "github:one", step: "sshKey" },
       { connectionId: "github:one", step: "sshKey" },
@@ -1215,8 +1216,8 @@ describe("a connector's organization SSH key", () => {
     withSshSetup({ status: { _tag: "SetupIncomplete", missing: ["sshKey"] }, setup: [SSH_STEP] }, { canConnect: false });
     const memberApp = await openConnectors();
     await memberApp.press("Open GitHub octocat, Setup incomplete");
-    expect(memberApp.texts()).toContain("Not configured");
-    expect(memberApp.texts()).toContain("Owners only");
+    expect(memberApp.texts()).toContain("To do ▴");
+    expect(memberApp.texts()).toContain("An owner of studio does this step.");
     expect(memberApp.pressable()).not.toContain("Verify SSH keys");
     await memberApp.press("Back to Connectors");
     await memberApp.close();
@@ -1234,12 +1235,12 @@ describe("a connector's organization SSH key", () => {
     const app = await openConnectors();
     await app.press("Open GitHub");
     expect(app.texts()).toContain("⚠ Setup incomplete");
-    expect(app.texts()).not.toContain("Add organization SSH key");
+    expect(app.texts()).not.toContain("Add the SSH key");
     expect(app.pressable()).not.toContain("Verify SSH keys");
     expect(app.pressable()).toContain("+ Add connection");
     expect(app.page()).not.toContain("app-checkbox");
     await app.press("octocat, Setup incomplete");
-    expect(app.texts()).toContain("Add organization SSH key");
+    expect(app.texts()).toContain("Add the SSH key");
     expect(app.pressable()).toContain("Verify SSH keys");
     await app.close();
   });

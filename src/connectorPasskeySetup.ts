@@ -1,5 +1,6 @@
 import type { api } from "@jive-sh/server-client";
 import { Array as Arr, Data, Match, Option, pipe, Predicate, Schema } from "effect";
+import { setupAccountName, type SetupAccount, type SetupStepText } from "./accountSetup";
 import { decodeSshKeySetupStep, type SshKeySetup } from "./connectorSshKeySetup";
 import { makeFunctionReference, type FunctionReturnType } from "./convex/functions";
 import { hasData, type LiveRead } from "./convex/liveRead";
@@ -387,54 +388,45 @@ export function firefoxStepView(gate: FirefoxGate): Option.Option<FirefoxStepVie
   }
 }
 
-export type PasskeySetupView =
-  | {
-      readonly mode: "verified";
-      readonly badge: "✓ Passkey registered";
-      readonly detail: "Automated 2FA ready";
-    }
-  | {
-      readonly mode: "member-pending";
-      readonly status: "Not registered";
-      readonly detail: "Owners only";
-    }
-  | {
-      readonly mode: "setup";
-      readonly title: "Register passkey for automated 2FA";
-      /** Android's step before the provider's: Firefox, the only browser the 2FA page opens in there. */
-      readonly maybeFirefoxStep: Option.Option<FirefoxStepView>;
-      readonly prerequisite: PasskeyProviderStepView;
-      readonly actionsUnlocked: boolean;
-      readonly maybeSetupUrl: Option.Option<string>;
-      readonly openLabel: string;
-      readonly maybeInstructions: Option.Option<string>;
-      readonly maybeCrossDeviceHint: Option.Option<string>;
-      readonly maybeSignerWarning: Option.Option<string>;
-      readonly confirmLabel: "I've added the key";
-    };
+/** The organization's server then answers the system's security key prompt itself, which otherwise waits for a person. */
+export const passkeyStepText = (account: SetupAccount): SetupStepText => ({
+  name: "Add the passkey",
+  purpose: `Lets ${account.organizationName} pass ${account.connectorName}’s security key checks as ${setupAccountName(account)}.`,
+  doneDetail: "Passkey registered. Automated 2FA ready",
+});
 
-/** Pure view-model for `ConnectorPasskeySetup`, driven strictly by `connectorName`, `passkeySetup`, `providerGate` and `firefoxGate`. */
+export interface PasskeySetupView {
+  /** Android's step before the provider's: Firefox, the only browser the 2FA page opens in there. */
+  readonly maybeFirefoxStep: Option.Option<FirefoxStepView>;
+  readonly prerequisite: PasskeyProviderStepView;
+  readonly actionsUnlocked: boolean;
+  readonly maybeSetupUrl: Option.Option<string>;
+  readonly openLabel: string;
+  readonly maybeInstructions: Option.Option<string>;
+  readonly maybeCrossDeviceHint: Option.Option<string>;
+  readonly maybeSignerWarning: Option.Option<string>;
+  readonly confirmLabel: "I've added the key";
+}
+
+/**
+ * What `ConnectorPasskeySetup` shows an owner while the step is to do, driven strictly by `connectorName`, `passkeySetup`,
+ * `providerGate` and `firefoxGate`.
+ */
 export function passkeySetupView({
   connectorName,
   passkeySetup,
-  canConnect,
   providerGate,
   firefoxGate,
 }: {
   readonly connectorName: string;
   readonly passkeySetup: PasskeySetup;
-  readonly canConnect: boolean;
   readonly providerGate: PasskeyProviderGate;
   readonly firefoxGate: FirefoxGate;
 }): PasskeySetupView {
-  if (passkeySetup.verified) return { mode: "verified", badge: "✓ Passkey registered", detail: "Automated 2FA ready" };
-  if (!canConnect) return { mode: "member-pending", status: "Not registered", detail: "Owners only" };
   const maybeFirefoxStep = firefoxStepView(firefoxGate);
   const prerequisite = passkeyProviderStepView(providerGate);
   const trimmedName = connectorName.trim();
   return {
-    mode: "setup",
-    title: "Register passkey for automated 2FA",
     maybeFirefoxStep,
     prerequisite,
     actionsUnlocked: prerequisite.ready && Option.match(maybeFirefoxStep, { onNone: () => true, onSome: (step) => step.ready }),
