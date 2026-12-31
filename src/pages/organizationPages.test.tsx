@@ -667,7 +667,6 @@ describe("Connectors", () => {
     const app = await openOrganizations();
     await walk(app, [
       ["the connected one", () => app.press("Open GitHub first, Connected")],
-      ["a resource ticked", () => app.tick("Repositories")],
       [
         "signed in",
         async () => {

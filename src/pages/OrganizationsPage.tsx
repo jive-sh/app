@@ -1,7 +1,15 @@
 import { Array as Arr, Option, pipe } from "effect";
 import { useEffect, useState } from "react";
 import { hasData, useDecodedRead, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
-import { FIRST_ORGANIZATION_TAB, ORGANIZATION_TABS, type OrganizationsPlace, type OrganizationTab, type Place, type WorkflowFocus } from "../place";
+import {
+  currentWorkflow,
+  FIRST_ORGANIZATION_TAB,
+  ORGANIZATION_TABS,
+  type OrganizationsPlace,
+  type OrganizationTab,
+  type Place,
+  type WorkflowFocus,
+} from "../place";
 import { decodeOrganizations, organizationsListQuery, type Organization } from "../session";
 import { formatFailure, userError } from "../problem";
 import { ErrorText } from "../theme/components";
@@ -270,6 +278,15 @@ export function OrganizationsPage({
                 go({ ...place, maybeConnector: selection.maybeSlug });
               }
             }}
+            onOpenWorkflow={(workflow) =>
+              go({
+                page: "organization",
+                name: place.name,
+                tab: "workflows",
+                maybeConnector: Option.none(),
+                maybeWorkflow: Option.some(currentWorkflow(workflow)),
+              })
+            }
             onWorkflowFocusChange={(maybeWorkflow) =>
               go({ page: "organization", name: place.name, tab: place.tab, maybeConnector: Option.none(), maybeWorkflow })
             }
@@ -304,6 +321,7 @@ function OrganizationDetails({
   onLeft,
   maybeConnectorSelection,
   onConnectorSelectionChange,
+  onOpenWorkflow,
   onWorkflowFocusChange,
 }: {
   readonly place: Extract<OrganizationsPlace, { page: "organization" }>;
@@ -311,6 +329,7 @@ function OrganizationDetails({
   readonly onLeft: () => Promise<void>;
   readonly maybeConnectorSelection: Option.Option<ConnectorSelection>;
   readonly onConnectorSelectionChange: (selection: ConnectorSelection) => void;
+  readonly onOpenWorkflow: (workflow: string) => void;
   readonly onWorkflowFocusChange: (maybeFocus: Option.Option<WorkflowFocus>) => void;
 }) {
   const { name, tab } = place;
@@ -340,6 +359,7 @@ function OrganizationDetails({
                 maybeConnectorSelection={maybeConnectorSelection}
                 onConnectorSelectionChange={onConnectorSelectionChange}
                 maybeWorkflowFocus={place.maybeWorkflow}
+                onOpenWorkflow={onOpenWorkflow}
                 onWorkflowFocusChange={onWorkflowFocusChange}
               />
             </YStack>
@@ -354,6 +374,7 @@ function OrganizationDetails({
               maybeConnectorSelection={maybeConnectorSelection}
               onConnectorSelectionChange={onConnectorSelectionChange}
               maybeWorkflowFocus={place.maybeWorkflow}
+              onOpenWorkflow={onOpenWorkflow}
               onWorkflowFocusChange={onWorkflowFocusChange}
             />
           </YStack>

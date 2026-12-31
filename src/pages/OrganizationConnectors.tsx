@@ -1,4 +1,5 @@
 import { Array as Arr, Option } from "effect";
+import { Linking } from "react-native";
 import { useRef, useState } from "react";
 import { useHoldRestart, withoutRestart } from "../appUpdate";
 import { accountStatusLabel } from "../connectorAccountStatus";
@@ -29,6 +30,7 @@ import {
   type ConnectorAccount,
   type ConnectorGroups,
   type RepositoryAccount,
+  type UsedByItem,
 } from "../organizationConnectorsData";
 import { addDependency, useCanInstall, useDependencyAdditions, type DependencyCommit } from "../organizationDependenciesData";
 import { formatFailure, userError } from "../problem";
@@ -95,7 +97,7 @@ function getOpenEntry(entries: ReadonlyArray<ConnectorEntry>, selectedId: string
   ]);
 }
 
-export function OrganizationConnectors({ organization, maybeConnectorSelection, onConnectorSelectionChange }: OrganizationTabProps) {
+export function OrganizationConnectors({ organization, maybeConnectorSelection, onConnectorSelectionChange, onOpenWorkflow }: OrganizationTabProps) {
   const read = useOrganizationConnectorGroups({ organization, enabled: true });
   const abstracts = useConnectorKinds();
   const packages = useConnectorPackageNames();
@@ -122,6 +124,7 @@ export function OrganizationConnectors({ organization, maybeConnectorSelection, 
       onNone: () => <ConnectorList entries={entries} onOpen={onConnectorSelectionChange} />,
       onSome: (open) => (
         <ConnectorPage
+          onOpenWorkflow={onOpenWorkflow}
           key={open.id}
           organization={organization}
           catalog={read.data}
@@ -292,10 +295,11 @@ function ConnectorBreadcrumb({
 /**
  * Compact 3-state connector flow:
  * 1. Connector detail (`‹ Connectors / <Name>`): empty state + primary `Connect`, or connected account list + secondary `+ Add connection`.
- * 2. New connection (`‹ Connectors / <Name> / New connection`): connection type, declared inputs, unchecked provider-grouped permissions, `Connect` + `Cancel`.
+ * 2. New connection (`‹ Connectors / <Name> / New connection`): connection type, declared inputs, provider-grouped permissions, `Connect` + `Cancel`.
  * 3. Modify connection (`‹ Connectors / <Name> / <Account>`): setup steps, connection type, permissions, connected resources / repository bindings, `Save & reconnect` + `Disconnect`.
  */
 function ConnectorPage({
+  onOpenWorkflow,
   organization,
   catalog,
   entry,
@@ -303,6 +307,7 @@ function ConnectorPage({
   onSubView,
   onBack,
 }: {
+  readonly onOpenWorkflow: OrganizationTabProps["onOpenWorkflow"];
   readonly organization: Organization;
   readonly catalog: ConnectorGroups;
   readonly entry: ConnectorEntry;
@@ -325,6 +330,7 @@ function ConnectorPage({
       <>
         <ConnectorBreadcrumb connectorName={entry.name} maybeLeaf={Option.some("New connection")} onConnectors={onBack} onConnector={toDetail} />
         <ConnectorConnectionForm
+          onOpenWorkflow={onOpenWorkflow}
           key="new"
           organization={organization}
           catalog={catalog}
@@ -344,6 +350,7 @@ function ConnectorPage({
         <>
           <ConnectorBreadcrumb connectorName={entry.name} maybeLeaf={Option.some(accountLabel(account))} onConnectors={onBack} onConnector={toDetail} />
           <ConnectorConnectionForm
+            onOpenWorkflow={onOpenWorkflow}
             key={account.connectionId}
             organization={organization}
             catalog={catalog}
@@ -360,6 +367,7 @@ function ConnectorPage({
     <>
       <ConnectorBreadcrumb connectorName={entry.name} maybeLeaf={Option.none()} onConnectors={onBack} onConnector={toDetail} />
       <ConnectorDetailView
+        onOpenWorkflow={onOpenWorkflow}
         catalog={catalog}
         connector={connector}
         onAddConnection={() => onSubView({ _tag: "NewConnection" })}
@@ -404,13 +412,77 @@ function accountUsedBy(connector: Connector, account: ConnectorAccount): Readonl
   });
 }
 
+type Usage = UsedByItem | { readonly kind: "text"; readonly label: string };
+
+function usageItems(connector: Connector, account: ConnectorAccount): ReadonlyArray<Usage> {
+  return Option.getOrElse(account.maybeUsedByItems, () =>
+    accountUsedBy(connector, account).map((label): Usage =>
+      /^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/.test(label)
+        ? { kind: "repository", label, repository: label, url: `https://github.com/${label}` }
+        : { kind: "text", label },
+    ),
+  );
+}
+
+function repositoryUrl(item: Usage): Option.Option<string> {
+  if (item.kind !== "repository") return Option.none();
+  return Option.filter(
+    Option.fromNullishOr(item.url),
+    (url) =>
+      /^https:\/\/[^/\s]/i.test(url) &&
+      Option.exists(
+        Option.liftThrowable((address: string) => new URL(address))(url),
+        (parsed) => parsed.protocol === "https:" && parsed.username === "" && parsed.password === "",
+      ),
+  );
+}
+
+function UsedByList({ items, onOpenWorkflow }: { readonly items: ReadonlyArray<Usage>; readonly onOpenWorkflow: OrganizationTabProps["onOpenWorkflow"] }) {
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
+  const openRepository = (url: string) => {
+    Linking.openURL(url).then(
+      () => setProblem(Option.none()),
+      () =>
+        setProblem(
+          Option.some(userError("Couldn’t open this repository.", "Your device couldn’t open the link in a browser.", `Open ${url} in your browser.`)),
+        ),
+    );
+  };
+  return (
+    <YStack>
+      <XStack flexWrap="wrap">
+        {items.map((item, index) => {
+          const maybePress =
+            item.kind === "workflow" ? Option.some(() => onOpenWorkflow(item.workflow)) : Option.map(repositoryUrl(item), (url) => () => openRepository(url));
+          return (
+            <XStack key={index} maxW="100%">
+              {Option.match(maybePress, {
+                onNone: () => <Value>{item.label}</Value>,
+                onSome: (onPress) => (
+                  <Value role="link" tabIndex={0} cursor="pointer" textDecorationLine="underline" onPress={onPress}>
+                    {item.label}
+                  </Value>
+                ),
+              })}
+              {index < items.length - 1 && <Value>{", "}</Value>}
+            </XStack>
+          );
+        })}
+      </XStack>
+      <RowProblem maybeProblem={maybeProblem} />
+    </YStack>
+  );
+}
+
 /** Connector detail screen: compact empty state or full list of connected accounts separated by dividers. */
 function ConnectorDetailView({
+  onOpenWorkflow,
   catalog,
   connector,
   onAddConnection,
   onModifyAccount,
 }: {
+  readonly onOpenWorkflow: OrganizationTabProps["onOpenWorkflow"];
   readonly catalog: ConnectorGroups;
   readonly connector: Connector;
   readonly onAddConnection: () => void;
@@ -433,7 +505,7 @@ function ConnectorDetailView({
   return (
     <YStack>
       {connector.connections.map((account) => {
-        const usedBy = accountUsedBy(connector, account).join(", ");
+        const usedBy = usageItems(connector, account);
         return (
           <YStack key={account.connectionId} borderBottomWidth={1} borderColor="line-color">
             <XStack
@@ -481,10 +553,10 @@ function ConnectorDetailView({
                 </YStack>
               ),
             )}
-            {usedBy !== "" && (
+            {usedBy.length > 0 && (
               <YStack px="4" pb="2-5" gap="0-5">
                 <Dim fontSize={12}>Used by</Dim>
-                <Text fontSize={13}>{usedBy}</Text>
+                <UsedByList items={usedBy} onOpenWorkflow={onOpenWorkflow} />
               </YStack>
             )}
           </YStack>
@@ -504,10 +576,11 @@ function ConnectorDetailView({
 /**
  * Dedicated screen for adding a new connection or modifying an existing account:
  * shows connection type (and any connector-declared inputs), provider-grouped permission checkboxes (on New connection,
- * permissions with `neededFor.length > 0` start pre-checked; on Modify, checkboxes start unchecked), the
+ * permissions with `neededFor.length > 0` start pre-checked; on Modify, enabled permissions start checked), the
  * `connectors:request` scope/replacement warning, and bottom actions. An existing account's setup comes first (`AccountSetup`).
  */
 function ConnectorConnectionForm({
+  onOpenWorkflow,
   organization,
   catalog,
   connector,
@@ -515,6 +588,7 @@ function ConnectorConnectionForm({
   onDone,
   onCancel,
 }: {
+  readonly onOpenWorkflow: OrganizationTabProps["onOpenWorkflow"];
   readonly organization: Organization;
   readonly catalog: ConnectorGroups;
   readonly connector: Connector;
@@ -522,8 +596,16 @@ function ConnectorConnectionForm({
   readonly onDone: () => void;
   readonly onCancel: () => void;
 }) {
+  const resourcePermissions = connector.resourcePermissions;
+  const selectsResources = resourcePermissions.length > 0;
+  const enabled = enabledResources({
+    resourcePermissions,
+    enabled: Option.match(maybeAccount, { onNone: () => [], onSome: (account) => account.enabled }),
+  });
+  const declaredKeys = new Set(resourcePermissions.map(resourceKey));
+  const enabledKeys = new Set(enabled.map(resourceKey).filter((key) => declaredKeys.has(key)));
   const [checked, setChecked] = useState<ReadonlySet<string>>(() =>
-    Option.isNone(maybeAccount) ? defaultCheckedResourceKeys(connector.resourcePermissions) : new Set(),
+    Option.isNone(maybeAccount) ? defaultCheckedResourceKeys(resourcePermissions) : new Set(enabledKeys),
   );
   const [maybeChoice, setChoice] = useState(Option.none<string>());
   const [inputValues, setInputValues] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -535,10 +617,13 @@ function ConnectorConnectionForm({
   const [maybeProblem, setProblem] = useState(Option.none<string>());
 
   const isSigningIn = Option.isSome(maybeSigningIn);
-  useHoldRestart(isSigningIn || checked.size > 0 || [...inputValues.values()].some((value) => value !== ""));
+  const replacing = Option.isSome(maybeAccount);
+  const permissionsChanged = replacing && (checked.size !== enabledKeys.size || [...checked].some((key) => !enabledKeys.has(key)));
+  const inputsChanged = [...inputValues.values()].some((value) => value !== "");
+  useHoldRestart(isSigningIn || (replacing ? permissionsChanged : checked.size > 0) || inputsChanged);
+  const showWarning = !replacing || permissionsChanged || inputsChanged || maybeAccount.value.status === "SignInExpired";
 
   const { canConnect } = catalog;
-  const replacing = Option.isSome(maybeAccount);
   const options = connector.connectOptions;
   const maybeKnown = Option.flatMap(maybeAccount, (account) => accountSignIn(options, account.maybeMethod));
   const canChoose = canConnect && options.length > 1 && Option.isNone(maybeKnown);
@@ -548,13 +633,6 @@ function ConnectorConnectionForm({
     Arr.findFirst(options, ({ id }) => Option.contains(maybeChoice, id)),
     Arr.head(options),
   ]);
-  const resourcePermissions = connector.resourcePermissions;
-  const selectsResources = resourcePermissions.length > 0;
-  const enabled = enabledResources({
-    resourcePermissions,
-    enabled: Option.match(maybeAccount, { onNone: () => [], onSome: (account) => account.enabled }),
-  });
-  const enabledKeys = new Set(enabled.map(resourceKey));
   const maybeRequested = Option.orElse(
     Option.map(maybeSigningIn, ({ requested }) => requested),
     () => getRequestedResources({ resourcePermissions, checked }),
@@ -741,7 +819,7 @@ function ConnectorConnectionForm({
             )}
 
             {drawSome(
-              Option.filter(maybeRequested, () => selectsResources && canConnect),
+              Option.filter(maybeRequested, () => selectsResources && canConnect && showWarning),
               (requested) => (
                 <YStack px="4" pt="3">
                   <YStack {...OUTLINE} borderStyle="dashed" borderColor="border-color" rounded={RADIUS_CONTROL} p="3" gap="1">
@@ -763,7 +841,7 @@ function ConnectorConnectionForm({
             )}
 
             {drawSome(maybeAccount, (account) => (
-              <AccountBindings organization={organization} catalog={catalog} connector={connector} account={account} />
+              <AccountBindings onOpenWorkflow={onOpenWorkflow} organization={organization} catalog={catalog} connector={connector} account={account} />
             ))}
 
             <YStack px="4" py="3" gap="2">
@@ -823,11 +901,13 @@ function ConnectorConnectionForm({
 
 /** Connected resources, repository usage / reassignment, and npm trusted publishing for one account. */
 function AccountBindings({
+  onOpenWorkflow,
   organization,
   catalog,
   connector,
   account,
 }: {
+  readonly onOpenWorkflow: OrganizationTabProps["onOpenWorkflow"];
   readonly organization: Organization;
   readonly catalog: ConnectorGroups;
   readonly connector: Connector;
@@ -838,7 +918,7 @@ function AccountBindings({
   const maybeReassign: Option.Option<Reassign> = catalog.canConnect
     ? Option.some((repositoryId: string) => reassignRepositoryAccount({ organization, mount: connector.mount, connectionId, repositoryId }))
     : Option.none();
-  const usedBy = accountUsedBy(connector, account);
+  const usedBy = usageItems(connector, account);
   const bindings = (
     <>
       {drawSome(
@@ -857,7 +937,7 @@ function AccountBindings({
       {(usedBy.length > 0 || Option.isSome(connector.maybeRepositories)) && (
         <YStack px="4" py="3" gap="1" borderBottomWidth={1} borderColor="line-color">
           <Dim>Used by</Dim>
-          <Value>{usedBy.length === 0 ? "None" : usedBy.join(", ")}</Value>
+          {usedBy.length === 0 ? <Value>None</Value> : <UsedByList items={usedBy} onOpenWorkflow={onOpenWorkflow} />}
           {drawSome(connector.maybeRepositories, (repositories) => (
             <RepositoryUsage key={connectionId} repositories={repositories} connectionId={connectionId} maybeReassign={maybeReassign} />
           ))}

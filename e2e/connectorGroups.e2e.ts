@@ -179,7 +179,7 @@ test.each(matrix)(
           });
 
           yield* inBrowser("require declared inputs and open a complete device link without a copy code", async () => {
-            await box("Packages").click();
+            expect(await box("Packages").isChecked()).toBe(true);
             await button("Save & reconnect").click();
             await page
               .getByText("Couldn’t start npm sign-in. One or more required fields are missing. Fill in every required field and try again.", { exact: true })

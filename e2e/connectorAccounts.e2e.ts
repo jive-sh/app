@@ -280,7 +280,7 @@ test.each([
             await button("Open Cloudflare Fixture Domains, Sign-in expired").click();
             await page.getByText("⚠ Sign-in expired", { exact: true }).waitFor();
             await capture("expired-account");
-            await page.getByRole("checkbox", { name: "Zones", exact: true }).click();
+            expect(await page.getByRole("checkbox", { name: "Zones", exact: true }).isChecked()).toBe(true);
             await button("Save & reconnect").click();
             await page.getByRole("button", { name: "Fixture Domains, Connected", exact: true }).waitFor();
             expect(await page.getByText("⚠ Sign-in expired", { exact: true }).count()).toBe(0);

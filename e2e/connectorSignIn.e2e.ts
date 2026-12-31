@@ -381,11 +381,12 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await capture("3-cloudflare-detail");
 
         await page.getByRole("button", { name: "fixture-cloudflare, Connected", exact: true }).click();
-        const resourceLabels = ["Zones", "DNS records", "Servers", "Deployments", "Buckets"];
-        await expectUnchecked(resourceLabels);
+        for (const name of ["Zones", "DNS records"]) expect(await box(name).isChecked()).toBe(true);
+        await expectUnchecked(["Servers", "Deployments", "Buckets"]);
         expect(await page.getByText("New token replaces the current one", { exact: true }).count()).toBe(0);
-        expect(await button("Save & reconnect").isDisabled()).toBe(true);
-        await capture("3-cloudflare-unchecked");
+        await capture("3-cloudflare-enabled");
+        await box("Zones").click();
+        await box("DNS records").click();
 
         await box("Servers").click();
         await page

@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Option } from "effect";
+import { holds } from "../appUpdate/holds";
 import { ConvexError } from "../convex/functions";
+import { keystore } from "../testDoubles/phone";
 import { ABSENT } from "../testDoubles/absent";
 import { arrival, firefox, links, openApp, opened, platform, resetApp, returnToApp, servers, sites, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
 import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
@@ -264,7 +266,7 @@ describe("a connector's resources", () => {
     await walk(app, [
       ["the detail view", () => app.press("Open GitHub")],
       ["the account", () => app.press("first, Connected")],
-      ["one of its two ticked", () => app.tick("Sites")],
+      ["one of its two ticked", () => app.tick("Repositories")],
       [
         "signed in to another account",
         async () => {
@@ -359,7 +361,6 @@ describe("connection types", () => {
     expect(app.texts()).toContain(installation.label);
     expect(app.pressable()).not.toContain("Connection type");
     await app.type("Organization", "studio");
-    await app.tick("Repositories");
     await app.press("Save & reconnect");
     const request = { mount: "github", method: installation.id, requested };
     expect(servers.asked.filter(({ name }) => name === "connectors:request").map(({ args }) => args)).toContainEqual(request);
@@ -378,7 +379,7 @@ describe("connection types", () => {
     if (existing) expect(app.texts()).toContain("Not specified");
     await app.press(existing ? "owner, Connected" : "Connect");
     expect(app.texts()).toContain(personal.description);
-    await app.tick("Repositories");
+    if (!existing) await app.tick("Repositories");
     await app.press("Connection type");
     await app.press(installation.label);
     expect(app.texts()).toContain(installation.description);
@@ -1278,6 +1279,88 @@ describe("Needed for and Used by", () => {
     await app.close();
   });
 
+  test("adding Sites preserves Deployments unless explicitly unchecked", async () => {
+    const deployments = { provider: "backend-host", resourceType: "deployment", label: "Deployments", description: "Deploy workers", permissions: ["write"] };
+    listed([
+      { ...MODERN_GITHUB, resourcePermissions: [deployments, OPTIONAL_SITES], connections: [account("github:one", "primary", { enabled: [deployments] })] },
+    ]);
+    servers.reply("connectors:startSignIn", async () => WAITING);
+    const app = await openConnectors();
+    await app.press("Open GitHub primary, Connected");
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Deployments"[^}]*"checked":true/);
+    expect(app.texts()).toContain("Enabled");
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Sites"[^}]*"checked":false/);
+    expect(app.texts()).not.toContain("New token replaces the current one");
+    expect(holds.held()).toBe(false);
+    await app.tick("Sites");
+    expect(holds.held()).toBe(true);
+    await app.tick("Sites");
+    expect(holds.held()).toBe(false);
+    await app.tick("Sites");
+    expect(app.texts()).toContain("New token replaces the current one");
+    await app.tick("Deployments");
+    expect(app.page()).toContain("Deployments stop working, because they aren’t checked.");
+    await app.tick("Deployments");
+    await app.press("Save & reconnect");
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([
+      {
+        mount: "github",
+        inputs: {},
+        requested: [
+          { provider: "backend-host", resourceType: "deployment" },
+          { provider: "static-site-host", resourceType: "site" },
+        ],
+      },
+    ]);
+    await app.close();
+  });
+
+  test("opens repository URLs and the named workflow from account usage", async () => {
+    const organization = "https://github.com/jive-sh/organization";
+    const docs = "https://github.com/jive-sh/docs";
+    listed([
+      {
+        ...MODERN_GITHUB,
+        connections: [
+          account("github:one", "primary", {
+            usedBy: ["old label"],
+            usedByItems: [
+              { kind: "repository", label: "Organization repository", repository: "jive-sh/organization", url: organization },
+              { kind: "repository", label: "jive-sh/docs", repository: "jive-sh/docs", url: docs },
+              { kind: "repository", label: "Unknown", repository: "unknown" },
+              { kind: "repository", label: "Invalid", repository: "invalid", url: "http://example.org" },
+              { kind: "workflow", label: "Release workflow", workflow: "release" },
+            ],
+          }),
+        ],
+      },
+    ]);
+    const app = await openConnectors();
+    await app.press("Open GitHub");
+    expect(app.texts()).not.toContain("old label");
+    expect(app.page()).toMatch(/"role":"link","tabIndex":0,"textDecorationLine":"underline"[^\n]*\n\s*"Organization repository"/);
+    expect(app.page()).toMatch(/"role":"link","tabIndex":0,"textDecorationLine":"underline"[^\n]*\n\s*"jive-sh\/docs"/);
+    expect(app.page()).toMatch(/"role":"link","tabIndex":0,"textDecorationLine":"underline"[^\n]*\n\s*"Release workflow"/);
+    for (const label of ["Invalid", "Unknown"]) {
+      expect(app.texts()).toContain(label);
+      expect(app.pressable()).not.toContain(label);
+    }
+    await app.press("Organization repository");
+    await app.press("primary, Connected");
+    links.canOpen = false;
+    await app.press("jive-sh/docs");
+    expect(app.page()).toContain("Couldn’t open this repository.");
+    links.canOpen = true;
+    await app.press("jive-sh/docs");
+    expect(app.page()).not.toContain("Couldn’t open this repository.");
+    expect(opened).toEqual([organization, docs]);
+    await app.press("Release workflow");
+    expect(Option.getOrThrow(Option.fromUndefinedOr(keystore.get("jive.session.place")))).toContain(
+      "/organizations?name=studio&tab=workflows&workflow=release",
+    );
+    await app.close();
+  });
+
   test("shows Needed for alongside Enabled on Modify and displays Used by on Detail and Modify screens", async () => {
     listed([
       {
@@ -1293,15 +1376,19 @@ describe("Needed for and Used by", () => {
     const app = await openConnectors();
     await app.press("Open GitHub");
     expect(app.texts()).toContain("Used by");
-    expect(app.texts()).toContain("studio/organization, Deploy workflow");
+    expect(app.texts()).toContain("Deploy workflow");
+    expect(app.pressable()).not.toContain("Deploy workflow");
+    await app.press("studio/organization");
 
     await app.press("primary-org, Connected");
     expect(app.texts()).toContain("Needed for: Organization repo, CI workflows");
     expect(app.texts()).toContain("Enabled");
     expect(app.texts()).toContain("Used by");
-    expect(app.texts()).toContain("studio/organization, Deploy workflow");
-    // Modify checkboxes start unchecked so replacement safety warning stays intact
-    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Repositories"[^}]*"checked":false/);
+    expect(app.texts()).toContain("Deploy workflow");
+    expect(app.pressable()).not.toContain("Deploy workflow");
+    await app.press("studio/organization");
+    expect(opened).toEqual(["https://github.com/studio/organization", "https://github.com/studio/organization"]);
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Repositories"[^}]*"checked":true/);
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Sites"[^}]*"checked":false/);
     await app.close();
   });

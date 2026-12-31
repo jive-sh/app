@@ -267,14 +267,16 @@ test.each(MOBILE_WIDTHS)(
 
           yield* inBrowser("verify connector deep link, address bar updates, Needed for auto-precheck, and Used by", async () => {
             await page.goto(`${origin}/organizations?name=${orgName}&connector=github`);
-            await page.getByText("acme/studio-org, Release workflow", { exact: true }).waitFor();
+            await page.getByRole("link", { name: "acme/studio-org", exact: true }).waitFor();
+            await page.getByText("Release workflow", { exact: true }).waitFor();
             await expectNoOverflow("Connector Detail Used by");
 
             await page.getByRole("link", { name: "Back to Connectors", exact: true }).click();
             await page.waitForURL(`${origin}/organizations?name=${orgName}`);
             await page.getByRole("button", { name: "Open GitHub", exact: true }).click();
             await page.waitForURL(`${origin}/organizations?name=${orgName}&connector=github`);
-            await page.getByText("acme/studio-org, Release workflow", { exact: true }).waitFor();
+            await page.getByRole("link", { name: "acme/studio-org", exact: true }).waitFor();
+            await page.getByText("Release workflow", { exact: true }).waitFor();
 
             await page.getByRole("button", { name: "+ Add connection", exact: true }).click();
             await page.getByText("Needed for: Organization repo, Deploy workflow", { exact: true }).waitFor();
@@ -286,8 +288,9 @@ test.each(MOBILE_WIDTHS)(
             await page.getByRole("button", { name: "acme-bot, Connected", exact: true }).click();
             await page.getByText("Needed for: Organization repo, Deploy workflow", { exact: true }).waitFor();
             await page.getByText("Enabled", { exact: true }).waitFor();
-            await page.getByText("acme/studio-org, Release workflow", { exact: true }).waitFor();
-            expect(await getAttribute(page.getByRole("checkbox", { name: "Repositories", exact: true }), "aria-checked")).toEqual(Option.some("false"));
+            await page.getByRole("link", { name: "acme/studio-org", exact: true }).waitFor();
+            await page.getByText("Release workflow", { exact: true }).waitFor();
+            expect(await getAttribute(page.getByRole("checkbox", { name: "Repositories", exact: true }), "aria-checked")).toEqual(Option.some("true"));
             await expectNoOverflow("Connector Modify Needed for & Used by");
           });
 

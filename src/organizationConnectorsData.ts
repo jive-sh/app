@@ -34,6 +34,11 @@ const RepositoryAccount = pipe(
   Schema.Struct({ id: Schema.String, name: Schema.String, maybeConnectionId: Schema.OptionFromNullOr(Schema.String) }),
   Schema.encodeKeys({ maybeConnectionId: "connectionId" }),
 );
+const UsedByItem = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("workflow"), label: Schema.String, workflow: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("repository"), label: Schema.String, repository: Schema.String, url: Schema.optionalKey(Schema.String) }),
+]);
+export type UsedByItem = typeof UsedByItem.Type;
 const ResourcePermissionEntry = pipe(
   Schema.Struct({
     ...Requested.fields,
@@ -54,6 +59,7 @@ const ListedAccount = pipe(
     /** What it reaches. A server older than `enabled` lists the types it was signed in for among them. */
     maybeResources: Schema.OptionFromNullOr(Schema.Array(Schema.Union([Resource, Requested]))),
     maybeEnabled: Schema.OptionFromOptionalKey(Schema.Array(Requested)),
+    maybeUsedByItems: Schema.OptionFromOptionalKey(Schema.Array(UsedByItem)),
     maybeUsedBy: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
     maybeStatus: Schema.OptionFromOptionalKey(Schema.Unknown),
     maybeSetup: Schema.OptionFromOptionalKey(Schema.Unknown),
@@ -65,6 +71,7 @@ const ListedAccount = pipe(
     maybeResources: "resources",
     maybeEnabled: "enabled",
     maybeUsedBy: "usedBy",
+    maybeUsedByItems: "usedByItems",
     maybeStatus: "status",
     maybeSetup: "setup",
     maybePasskeySetup: "passkeySetup",
@@ -128,6 +135,7 @@ export interface ConnectorAccount {
   readonly enabled: ReadonlyArray<RequestedResource>;
   /** Human-readable labels of workflows, repositories, or features currently using this connection. */
   readonly usedBy: ReadonlyArray<string>;
+  readonly maybeUsedByItems: Option.Option<ReadonlyArray<UsedByItem>>;
   readonly status: AccountStatus;
   /** The setup steps a person does at the connector's own system (passkeys, SSH keys), done or not. */
   readonly setup: ReadonlyArray<AccountSetupStep>;
@@ -155,6 +163,7 @@ function toAccount({
   maybeAccountName,
   maybeResources,
   maybeEnabled,
+  maybeUsedByItems,
   maybeUsedBy,
   maybeStatus,
   maybeSetup,
@@ -168,6 +177,7 @@ function toAccount({
     setup,
     maybeResources: Option.map(maybeResources, (listed) => listed.filter(isResource)),
     enabled: Option.getOrElse(maybeEnabled, () => Option.match(maybeResources, { onNone: () => [], onSome: (listed) => listed.filter(isRequested) })),
+    maybeUsedByItems,
     usedBy: Option.getOrElse(maybeUsedBy, () => []),
     status: decodeAccountStatus({ maybeStatus, setup }),
   };

@@ -16,6 +16,7 @@ export interface OrganizationTabProps {
   readonly onConnectorSelectionChange: (selection: ConnectorSelection) => void;
   /** The workflow open on the Workflows tab, from the page's address, and how a page opens another, or none. */
   readonly maybeWorkflowFocus: Option.Option<WorkflowFocus>;
+  readonly onOpenWorkflow: (workflow: string) => void;
   readonly onWorkflowFocusChange: (maybeFocus: Option.Option<WorkflowFocus>) => void;
 }
 
