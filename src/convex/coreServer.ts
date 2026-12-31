@@ -2,8 +2,10 @@ import { convexUrl } from "@jive-sh/server-client";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexReactClient } from "convex/react";
 import { Effect, Option, pipe } from "effect";
-import { classifyConvexError, type ConvexCallError } from "./errors";
-import type { FunctionArgs, FunctionReference, FunctionReturnType } from "./functions";
+import { fetchWithin, NoAnswerInTime } from "../fetchWithin";
+import { ANSWER_LIMITS, getFirstStep, type AnswerLimits } from "./answerLimits";
+import { CallUnanswered, classifyConvexError, type ConvexCallError } from "./errors";
+import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "./functions";
 import { clientAnswers, type LiveServer } from "./liveServer";
 
 /**
@@ -11,7 +13,6 @@ import { clientAnswers, type LiveServer } from "./liveServer";
  * no token of its own and stays open with the app. Every call goes through Effect so failures are typed `ConvexCallError`s.
  */
 
-const http = new ConvexHttpClient(convexUrl);
 const live = new ConvexReactClient(convexUrl);
 
 export const JIVE = "jive";
@@ -22,26 +23,40 @@ export interface MutationOptions {
   readonly skipQueue: boolean;
 }
 
-const runCoreCall = <A>(run: () => Promise<A>): Effect.Effect<A, ConvexCallError> =>
+const runCoreCall = <A>(run: () => Promise<A>, maybeFirstStep: Option.Option<string> = Option.none()): Effect.Effect<A, ConvexCallError> =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) => classifyConvexError(JIVE, cause),
+    catch: (cause) => (cause instanceof NoAnswerInTime ? new CallUnanswered({ server: JIVE, maybeFirstStep }) : classifyConvexError(JIVE, cause)),
   });
 
-/** Effect-native calls to Jive's own server, failing with typed `ConvexCallError`s. */
-export const coreEffects = {
-  query: <Query extends FunctionReference<"query">>(query: Query, args: FunctionArgs<Query>): Effect.Effect<FunctionReturnType<Query>, ConvexCallError> =>
-    runCoreCall(() => http.query<FunctionReference<"query">>(query, args)),
-  mutation: <Mutation extends FunctionReference<"mutation">>(
-    mutation: Mutation,
-    args: FunctionArgs<Mutation>,
-    options: MutationOptions,
-  ): Effect.Effect<FunctionReturnType<Mutation>, ConvexCallError> => runCoreCall(() => http.mutation<FunctionReference<"mutation">>(mutation, args, options)),
-  action: <Action extends FunctionReference<"action">>(
-    action: Action,
-    args: FunctionArgs<Action>,
-  ): Effect.Effect<FunctionReturnType<Action>, ConvexCallError> => runCoreCall(() => http.action<FunctionReference<"action">>(action, args)),
+/** What Convex's client fetches with. Its addresses name the kind of function they call. */
+const fetchForConvex = ({ runMs, actionMs }: AnswerLimits) =>
+  Object.assign(
+    (...request: Parameters<typeof fetch>) => fetchWithin({ limitMs: String(request[0]).endsWith("/api/action") ? actionMs : runMs, request }),
+    // Bun's types ask for it, and Convex never calls it.
+    { preconnect: () => {} },
+  );
+
+/** Effect-native calls to Jive's own server, failing with typed `ConvexCallError`s, and with `CallUnanswered` past `limits`. */
+export const createCoreEffects = (limits: AnswerLimits) => {
+  const http = new ConvexHttpClient(convexUrl, { fetch: fetchForConvex(limits) });
+  return {
+    query: <Query extends FunctionReference<"query">>(query: Query, args: FunctionArgs<Query>): Effect.Effect<FunctionReturnType<Query>, ConvexCallError> =>
+      runCoreCall(() => http.query<FunctionReference<"query">>(query, args)),
+    mutation: <Mutation extends FunctionReference<"mutation">>(
+      mutation: Mutation,
+      args: FunctionArgs<Mutation>,
+      options: MutationOptions,
+    ): Effect.Effect<FunctionReturnType<Mutation>, ConvexCallError> =>
+      runCoreCall(() => http.mutation<FunctionReference<"mutation">>(mutation, args, options), getFirstStep(getFunctionName(mutation))),
+    action: <Action extends FunctionReference<"action">>(
+      action: Action,
+      args: FunctionArgs<Action>,
+    ): Effect.Effect<FunctionReturnType<Action>, ConvexCallError> =>
+      runCoreCall(() => http.action<FunctionReference<"action">>(action, args), getFirstStep(getFunctionName(action))),
+  };
 };
+export const coreEffects = createCoreEffects(ANSWER_LIMITS);
 
 /** One request each. The app calls these through `server.ts`, which watches for an ended session. */
 export const coreCalls = {

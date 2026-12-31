@@ -1,5 +1,6 @@
 import { Array as Arr, Data, Match, Option, pipe } from "effect";
 import {
+  CallUnanswered,
   isConvexCallError,
   isConvexServerErrorMessage,
   isFunctionNotFoundMessage,
@@ -365,6 +366,14 @@ const explainConvexCallError = (error: ConvexCallError): Option.Option<ErrorDeta
         recoveryAction: "Check your internet connection and try again.",
       }),
     ),
+    Match.tag("CallUnanswered", ({ server, maybeFirstStep }) =>
+      Option.some<ErrorDetail>(
+        Option.match(maybeFirstStep, {
+          onNone: () => ({ why: `${serverLabel(server)} didn’t answer in time.`, recoveryAction: "Check your internet connection and try again." }),
+          onSome: (firstStep) => ({ why: "It may still have gone through.", recoveryAction: firstStep }),
+        }),
+      ),
+    ),
     Match.tag("ConvexRefusal", ({ server, data }) =>
       isSessionEndedReason(data) ? Option.none<ErrorDetail>() : Option.some(explainRefusal(data, Option.some(server))),
     ),
@@ -443,9 +452,13 @@ export const formatUserError = ({ whatFailed, why, recoveryAction }: UserError):
 /** Formats an explicit static error with what failed, why, and the concrete recovery action. */
 export const userError = (whatFailed: string, why: string, recoveryAction: string): string => formatUserError({ whatFailed, why, recoveryAction });
 
+/** What failed, in the caller's words, which say that it wasn't done. A call that may have been done doesn't say so. */
+const getWhatFailed = (cause: unknown, whatFailed: string): string =>
+  cause instanceof CallUnanswered && Option.isSome(cause.maybeFirstStep) ? `${serverLabel(cause.server)} didn’t confirm this in time.` : sentence(whatFailed);
+
 /** Structured error for an interactive action, or `None` when the session ended or the person cancelled a passkey prompt. */
 export const describeProblem = (cause: unknown, whatFailed: string): Option.Option<UserError> =>
-  Option.map(explainCause(cause), (detail) => ({ whatFailed: sentence(whatFailed), ...detail }));
+  Option.map(explainCause(cause), (detail) => ({ whatFailed: getWhatFailed(cause, whatFailed), ...detail }));
 
 /** Structured error for a read or non-cancellable action (always returns a complete `UserError`). */
 export const describeFailure = (cause: unknown, whatFailed: string): UserError =>

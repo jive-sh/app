@@ -1,6 +1,7 @@
 import { afterAll } from "bun:test";
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { Data, Option, pipe, Schema } from "effect";
+import { NoAnswerInTime } from "../fetchWithin";
 
 /** Jive's own server, played at `fetch`: what each function answers next, and every call it heard. */
 
@@ -11,6 +12,8 @@ export type Reply = Data.TaggedEnum<{
   /** An error of the server's own, which says nothing about the caller. */
   Breaks: {};
   Unreachable: {};
+  /** No answer before the app's own limit, which is too long to wait for here. */
+  Unanswered: {};
 }>;
 export const Reply = Data.taggedEnum<Reply>();
 
@@ -41,6 +44,9 @@ const answerOf = Reply.$match({
   Breaks: () => Response.json({ status: "error", errorMessage: "Server Error", logLines: [] }),
   Unreachable: () => {
     throw new TypeError("Network request failed");
+  },
+  Unanswered: () => {
+    throw new NoAnswerInTime();
   },
 });
 

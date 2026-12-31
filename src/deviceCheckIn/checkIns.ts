@@ -3,6 +3,8 @@ import { Option, Schema } from "effect";
 import { useEffect } from "react";
 import { flushCrashReports } from "../crashReports";
 import { finishedChecks } from "../appUpdate";
+import { ANSWER_LIMITS } from "../convex/answerLimits";
+import { fetchWithin } from "../fetchWithin";
 import { isVisible, onForeground } from "../foreground";
 import { isSessionEndedReason } from "../problem";
 import { runningVersion } from "../runningVersion";
@@ -29,10 +31,10 @@ export const checkIns = createCheckIns({
   getSessionToken,
   running: runningReport,
   async post(body) {
-    const response = await fetch(`${convexSiteUrl}/device-check-in`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: writeCheckIn(body),
+    // Every later check-in waits for this one. The address runs an action, so it has an action's limit.
+    const response = await fetchWithin({
+      limitMs: ANSWER_LIMITS.actionMs,
+      request: [`${convexSiteUrl}/device-check-in`, { method: "POST", headers: { "content-type": "application/json" }, body: writeCheckIn(body) }],
     });
     if (response.ok) flushCrashReports(body.sessionToken, body.deviceSecret);
     if (response.status !== 403) return;

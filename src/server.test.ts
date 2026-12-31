@@ -42,6 +42,7 @@ describe("a call the server answers", () => {
     { reply: Reply.Refuses({ reason: "That device is not one of this account's devices." }) },
     { reply: Reply.Breaks() },
     { reply: Reply.Unreachable() },
+    { reply: Reply.Unanswered() },
   ])("$reply._tag for another reason keeps the session", async ({ reply }) => {
     jive.reply("linkedDevices:rename", () => reply);
     await expect(rename(current)).rejects.toThrow();

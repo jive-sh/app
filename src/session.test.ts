@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Option } from "effect";
-import { ConvexNetworkError } from "./convex/errors";
+import { CallUnanswered, ConvexNetworkError } from "./convex/errors";
 import { files, keystore, notifications, passkeyPrompts, resetPhone } from "./testDoubles/phone";
 import { ABSENT } from "./testDoubles/absent";
 import { CREATION_OPTIONS, playJiveServer, Reply } from "./testDoubles/jiveServer";
@@ -77,6 +77,17 @@ describe("signing out", () => {
     jive.reply("sessions:signOut", () => Reply.Unreachable());
     await expect(session.signOut()).rejects.toBeInstanceOf(ConvexNetworkError);
     expect(stored()).toEqual(kept("first"));
+  });
+
+  test("the server did without its answer arriving keeps the session, and trying again signs out", async () => {
+    await rememberSession("first", 5);
+    jive.reply("sessions:signOut", () => Reply.Unanswered());
+    await expect(session.signOut()).rejects.toBeInstanceOf(CallUnanswered);
+    expect(stored()).toEqual(kept("first"));
+    // The server answers a second sign-out as it does the first.
+    jive.answer("sessions:signOut", ABSENT);
+    await session.signOut();
+    expect(stored()).toEqual(SIGNED_OUT);
   });
 
   test("signed out already, asks nothing", async () => {
@@ -322,9 +333,18 @@ describe("loading the session", () => {
     expect(stored()).toEqual(SIGNED_OUT);
   });
 
-  test.each([{ reply: Reply.Unreachable() }, { reply: Reply.Breaks() }])("keeps the session when the server $reply._tag, and says so", async ({ reply }) => {
-    jive.reply("accounts:me", () => reply);
-    await expect(loaded()).rejects.toThrow();
+  test.each([{ reply: Reply.Unreachable() }, { reply: Reply.Breaks() }, { reply: Reply.Unanswered() }])(
+    "keeps the session when the server $reply._tag, and says so",
+    async ({ reply }) => {
+      jive.reply("accounts:me", () => reply);
+      await expect(loaded()).rejects.toThrow();
+      expect(stored()).toEqual(kept("first"));
+    },
+  );
+
+  test("keeps the session when its renewal gets no answer, and says so", async () => {
+    jive.reply("sessions:renew", () => Reply.Unanswered());
+    await expect(loaded(true)).rejects.toBeInstanceOf(CallUnanswered);
     expect(stored()).toEqual(kept("first"));
   });
 

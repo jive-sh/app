@@ -16,6 +16,15 @@ export class AccessTokenUnreachable extends Data.TaggedError("AccessTokenUnreach
 /** The connection ended before the server's answer arrived, so what it did with the request isn't known. */
 export class ConnectionLost extends Data.TaggedError("ConnectionLost") {}
 
+/**
+ * A one-time call was given up because its answer didn't arrive in time (`answerLimits.ts`). `maybeFirstStep` is what to do
+ * before trying again when the call may have happened, and none for a call that only asks.
+ */
+export class CallUnanswered extends Data.TaggedError("CallUnanswered")<{
+  readonly server: string;
+  readonly maybeFirstStep: Option.Option<string>;
+}> {}
+
 /** The Convex server explicitly refused the call with an application ConvexError payload. */
 export class ConvexRefusal extends Data.TaggedError("ConvexRefusal")<{
   readonly server: string;
@@ -36,14 +45,18 @@ export class ConvexServerFault extends Data.TaggedError("ConvexServerFault")<{
   readonly cause: unknown;
 }> {}
 
+/** No access token for a server. */
+type AccessTokenFailure = AccessTokenRefused | AccessTokenUnreachable;
+
 /** Closed union of typed failures produced by Jive's Effect wrapper over Convex. */
-export type ConvexCallError = NoSession | AccessTokenRefused | AccessTokenUnreachable | ConnectionLost | ConvexRefusal | ConvexNetworkError | ConvexServerFault;
+export type ConvexCallError = NoSession | AccessTokenFailure | ConnectionLost | CallUnanswered | ConvexRefusal | ConvexNetworkError | ConvexServerFault;
 
 export const isConvexCallError = (cause: unknown): cause is ConvexCallError =>
   cause instanceof NoSession ||
   cause instanceof AccessTokenRefused ||
   cause instanceof AccessTokenUnreachable ||
   cause instanceof ConnectionLost ||
+  cause instanceof CallUnanswered ||
   cause instanceof ConvexRefusal ||
   cause instanceof ConvexNetworkError ||
   cause instanceof ConvexServerFault;
@@ -86,7 +99,8 @@ export const classifyConvexError = (server: string, cause: unknown): ConvexCallE
  * `Server Error`) that must preserve cached copies rather than evicting them from disk.
  */
 export const isTransientConvexFailure = (cause: unknown): boolean => {
-  if (cause instanceof ConvexNetworkError || cause instanceof AccessTokenUnreachable || cause instanceof ConnectionLost) return true;
+  if (cause instanceof ConvexNetworkError || cause instanceof AccessTokenUnreachable || cause instanceof ConnectionLost || cause instanceof CallUnanswered)
+    return true;
   if (cause instanceof ConvexServerFault) return cause.kind === "serverError";
   if (cause instanceof ConvexRefusal || cause instanceof ConvexError || cause instanceof AccessTokenRefused || cause instanceof NoSession) return false;
   if (cause instanceof Error) return isNetworkErrorMessage(cause.message) || isConvexServerErrorMessage(cause.message);

@@ -309,8 +309,8 @@ The subscription ends five minutes after the last one leaves (`SubscriptionLinge
 the account, the server, the query and its arguments, without the session token. They are deleted when the session ends or
 another account signs in. An organization's are deleted when its server refuses the account access, or when a
 live `organizations:list` no longer names it. A server refusal (`ConvexRefusal`) deletes that query's copy, whereas a
-transient outage (`ConvexNetworkError`, `AccessTokenUnreachable`, `ConnectionLost`, or backend `ConvexServerFault`
-`Server Error`) keeps the saved copy on screen and on disk so the app can recover cleanly across reloads.
+transient outage (`ConvexNetworkError`, `AccessTokenUnreachable`, `ConnectionLost`, `CallUnanswered`, or backend
+`ConvexServerFault` `Server Error`) keeps the saved copy on screen and on disk so the app can recover cleanly across reloads.
 
 `{ cache: false }` keeps an answer only while a component shows it and never saves it. Sign-in requests, a device's
 login history, billing status and cards, and a new credential's warning use it.
@@ -322,6 +322,12 @@ The app derives a session token locally each time it connects to an organization
 uses a short-lived credential from `billing:accessToken` and renews it while open. A mutation or action whose
 connection ended before the answer fails with `ConnectionLost`, telling the user the connection dropped before the
 server responded and to check their connection and try again, since it may or may not have happened.
+
+One-time calls to Jive's own server go over HTTP, where Android sets no limit, so `src/fetchWithin.ts` cancels one whose
+whole answer hasn't arrived in time: 30 seconds for a query or a mutation and 5 minutes for an action or a device check-in,
+from what Convex allows itself (`src/convex/answerLimits.ts`). The call fails with `CallUnanswered`, which never ends the
+session. A mutation or an action may still have happened, so its message says that and what to do before trying again.
+After you add a call that changes nothing a person would look for, add it to `ONLY_ASKS` there.
 
 A server checks membership on each read, so a copy never stands in for a check.
 
