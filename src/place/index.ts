@@ -28,7 +28,7 @@ export function usePlace({ username, createdAt }: Account): Option.Option<Curren
       const token = maybeToken.value;
       setOpen(Option.some({ token, place, restored: false }));
       // Android can kill the process without a background event. Save on navigation and let an OTA restart wait.
-      withoutRestart(() =>
+      withoutRestart("place", () =>
         runForSession({
           token,
           run: () => saveLastPlace(encodeLastPlace({ account: { username, createdAt }, place })),

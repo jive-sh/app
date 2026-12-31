@@ -145,7 +145,7 @@ export function OrganizationWorkflows({
     if (inFlight.current) return;
     inFlight.current = true;
     try {
-      setReceipt(Option.some(await withoutRestart(() => addDependency({ organization, name: packageName }))));
+      setReceipt(Option.some(await withoutRestart("save", () => addDependency({ organization, name: packageName }))));
     } finally {
       inFlight.current = false;
     }

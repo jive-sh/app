@@ -617,7 +617,7 @@ function ConnectorConnectionForm({
   const replacing = Option.isSome(maybeAccount);
   const permissionsChanged = replacing && (checked.size !== enabledKeys.size || [...checked].some((key) => !enabledKeys.has(key)));
   const inputsChanged = [...inputValues.values()].some((value) => value !== "");
-  useHoldRestart(isSigningIn || (replacing ? permissionsChanged : checked.size > 0) || inputsChanged);
+  useHoldRestart("form", isSigningIn || (replacing ? permissionsChanged : checked.size > 0) || inputsChanged);
   const showWarning = !replacing || permissionsChanged || inputsChanged || maybeAccount.value.status === "SignInExpired";
 
   const { canConnect } = catalog;
@@ -979,7 +979,7 @@ function InstallConnector({
     setBusy(true);
     setProblem(Option.none());
     try {
-      setReceipt(Option.some(await withoutRestart(() => addDependency({ organization, name }))));
+      setReceipt(Option.some(await withoutRestart("save", () => addDependency({ organization, name }))));
     } catch (error) {
       setProblem(Option.some(formatFailure(error, "Couldn’t install this connector.")));
     } finally {

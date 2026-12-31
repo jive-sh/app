@@ -64,7 +64,7 @@ export function OrganizationSettings({ organization, onLeft }: OrganizationTabPr
   const [confirming, setConfirming] = useState<"none" | "leave" | "remove">("none");
   const [working, setWorking] = useState(false);
   const [maybeActionProblem, setActionProblem] = useState(Option.none<string>());
-  useHoldRestart(working || confirming !== "none");
+  useHoldRestart("form", working || confirming !== "none");
 
   const maybeRepo = organizationRepositoryOf(organization);
   const maybeRepoSlug = Option.map(maybeRepo, formatRepositorySlug);

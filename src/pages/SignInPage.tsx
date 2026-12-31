@@ -17,7 +17,7 @@ type State = { readonly status: "ready"; readonly maybeProblem: Option.Option<st
  */
 export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<void> }) {
   const [state, setState] = useState<State>({ status: "ready", maybeProblem: Option.none() });
-  useHoldRestart(state.status === "working");
+  useHoldRestart("signIn", state.status === "working");
 
   const run = useCallback(
     async (label: string, whatFailed: string, action: () => Promise<unknown>) => {

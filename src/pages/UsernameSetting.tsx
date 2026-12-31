@@ -16,7 +16,7 @@ type State =
 /** "Username": what the account is shown as. */
 export function UsernameSetting({ account }: { readonly account: Account }) {
   const [state, setState] = useState<State>({ status: "shown" });
-  useHoldRestart(state.status !== "shown");
+  useHoldRestart("form", state.status !== "shown");
   const edit = (typed: string) => setState({ status: "editing", typed, maybeProblem: Option.none() });
 
   const save = async (typed: string) => {

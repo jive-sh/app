@@ -48,9 +48,9 @@ const signInRequired = () =>
 export const signedInToken = async (): Promise<string> => Option.getOrThrowWith(await getSessionToken(), signInRequired);
 
 /** Asks for one of the account's passkeys. No update restarts the app while the prompt is open. */
-const askForPasskey = (options: RequestOptions) => withoutRestart(() => deviceCredentials.usePasskey(options));
+const askForPasskey = (options: RequestOptions) => withoutRestart("passkey", () => deviceCredentials.usePasskey(options));
 /** Asks for a new passkey on this device, with the same hold. */
-const createPasskey = (options: CreationOptions) => withoutRestart(() => deviceCredentials.createPasskey(options));
+const createPasskey = (options: CreationOptions) => withoutRestart("passkey", () => deviceCredentials.createPasskey(options));
 
 /**
  * Signs this device out on the server, which ends every session it holds and its remote approval, then forgets the session

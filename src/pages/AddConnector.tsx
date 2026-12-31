@@ -84,7 +84,7 @@ export function AddConnector({
     setAdding(true);
     setProblem(Option.none());
     try {
-      const commit = await withoutRestart(() => addDependency({ organization, name }));
+      const commit = await withoutRestart("save", () => addDependency({ organization, name }));
       setReceipt(Option.some({ label, commit }));
     } catch (cause) {
       setProblem(Option.some(formatFailure(cause, "Couldn’t install this connector.")));

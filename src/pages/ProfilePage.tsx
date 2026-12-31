@@ -55,7 +55,7 @@ function GitIdentitySettings() {
     whenSignedIn(useSessionToken(), (sessionToken) => ({ sessionToken })),
   );
   const [state, setState] = useState<State>({ status: "shown" });
-  useHoldRestart(state.status === "editing" || state.status === "saving");
+  useHoldRestart("form", state.status === "editing" || state.status === "saving");
 
   if (query._tag === "Loading")
     return (

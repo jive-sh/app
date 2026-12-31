@@ -31,7 +31,7 @@ export function KeychainPage() {
   );
   const [state, setState] = useState(UNTOUCHED);
   const [working, setWorking] = useState(false);
-  useHoldRestart(working || Option.isSome(state.maybeEditing) || Option.isSome(state.maybeRemoving));
+  useHoldRestart("form", working || Option.isSome(state.maybeEditing) || Option.isSome(state.maybeRemoving));
 
   if (query._tag === "Loading")
     return (

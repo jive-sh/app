@@ -131,7 +131,7 @@ export function ConnectorSignInWithDriver({
   );
   const [copied, setCopied] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
-  useHoldRestart(state.status !== "form" || [...values.values()].some((value) => value !== ""));
+  useHoldRestart("form", state.status !== "form" || [...values.values()].some((value) => value !== ""));
 
   const fail = (message: string) => {
     setProblem(Option.some(message));

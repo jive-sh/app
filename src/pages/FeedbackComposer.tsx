@@ -64,7 +64,7 @@ export function FeedbackComposer({
   const [picking, setPicking] = useState(false);
   const [working, setWorking] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
-  useHoldRestart(working || text !== original.text || title !== original.title || !isSameText(maybePackageName, original.maybePackageName));
+  useHoldRestart("form", working || text !== original.text || title !== original.title || !isSameText(maybePackageName, original.maybePackageName));
   const label = kind === "post" ? "Post" : "Comment";
   const ready = text.trim() !== "" && (kind === "comment" || title.trim() !== "");
 

@@ -41,7 +41,7 @@ function ConnectorSshKeySetup({ organization, connectorName, connectionId, sshKe
   const [maybeCopiedField, setCopiedField] = useState(Option.none<"title" | "key">());
   const [maybeProblem, setProblem] = useState(Option.none<string>());
   const inFlight = useRef(false);
-  useHoldRestart(verifying);
+  useHoldRestart("save", verifying);
 
   if (!isOpen) return <></>;
   const view = sshKeySetupView({ connectorName, sshKeySetup });

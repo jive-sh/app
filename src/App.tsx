@@ -38,7 +38,7 @@ export default function App() {
   const generation = useRef(0);
   const checking = useRef(false);
   const deliberateSignOut = useRef(false);
-  useHoldRestart(state.status === "signingOut");
+  useHoldRestart("signOut", state.status === "signingOut");
 
   const refresh = useCallback(async (reason: "foreground" | "signedIn" = "foreground") => {
     const foreground = reason === "foreground";

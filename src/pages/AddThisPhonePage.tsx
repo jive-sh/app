@@ -29,7 +29,7 @@ const WHAT_FAILED: Readonly<Record<Step, string>> = {
 /** A phone link opens a session and then adds a passkey. Session admin is chosen separately in Sessions. */
 export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; readonly onDone: () => void }) {
   const [state, setState] = useState<State>({ status: "working", step: "claim" });
-  useHoldRestart(state.status !== "done");
+  useHoldRestart("addPhone", state.status !== "done");
 
   const runFrom = useCallback(
     async (first: Step) => {

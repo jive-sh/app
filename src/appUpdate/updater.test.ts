@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Array as Arr, Option } from "effect";
-import { createHolds, holds as appHolds, withoutRestart } from "./holds";
+import { createHolds, HOLD_KINDS, holds as appHolds, withoutRestart } from "./holds";
 import { createUpdater, getFinishedCheck, getUpdateText, saysNoConnection, type NotOffered, type UpdateStatus, type UpdateSource } from "./updater";
 
 /** A phone whose server offers an update, and what a restart does to it. Restarting makes a new updater, as a real one does. */
@@ -121,8 +121,8 @@ describe("the app updates itself", () => {
 describe("it never restarts while something holds it", () => {
   test("it waits, says so, and restarts when the last hold is released", async () => {
     const { world, boot, kinds } = phone(offering("new"));
-    const request = world.holds.take(),
-      form = world.holds.take();
+    const request = world.holds.take("approval"),
+      form = world.holds.take("form");
     await boot().run();
     expect(kinds()).toEqual(["checking", "downloading", "waiting"]);
     request.release();
@@ -137,10 +137,10 @@ describe("it never restarts while something holds it", () => {
     const { world, boot, last } = phone(offering("new"));
     const late: Array<{ release(): void }> = [];
     world.duringSave = () => {
-      late.push(world.holds.take());
+      late.push(world.holds.take("form"));
     };
     await boot().run();
-    expect({ reloads: world.reloads, last: last() }).toEqual({ reloads: [], last: Option.some({ kind: "waiting" }) });
+    expect({ reloads: world.reloads, last: last() }).toEqual({ reloads: [], last: Option.some({ kind: "waiting", holding: ["form"] }) });
     expect(late.length).toBe(1);
     for (const hold of late) hold.release();
     await settle();
@@ -149,7 +149,7 @@ describe("it never restarts while something holds it", () => {
 
   test("checks made while it waits download nothing again and restart nothing", async () => {
     const { world, boot } = phone(offering("new"));
-    const hold = world.holds.take();
+    const hold = world.holds.take("form");
     const updater = boot();
     for (let i = 0; i < 5; i++) await updater.run();
     expect({ downloads: world.downloads, reloads: world.reloads }).toEqual({ downloads: 1, reloads: [] });
@@ -160,8 +160,8 @@ describe("it never restarts while something holds it", () => {
 
   test("releasing a hold twice, or one nobody waits for, restarts nothing", async () => {
     const { world, boot } = phone(NOTHING_NEWER);
-    const first = world.holds.take(),
-      second = world.holds.take();
+    const first = world.holds.take("form"),
+      second = world.holds.take("form");
     await boot().run();
     first.release();
     first.release();
@@ -173,12 +173,12 @@ describe("it never restarts while something holds it", () => {
 
   test("a passkey prompt holds until it ends, however it ends", async () => {
     let during = false;
-    await withoutRestart(async () => {
+    await withoutRestart("passkey", async () => {
       during = appHolds.held();
     });
     expect({ during, after: appHolds.held() }).toEqual({ during: true, after: false });
     await expect(
-      withoutRestart(async () => {
+      withoutRestart("passkey", async () => {
         throw new Error("closed");
       }),
     ).rejects.toThrow("closed");
@@ -217,7 +217,7 @@ describe("it never loops", () => {
     const updater = boot();
     await updater.run();
     await updater.run();
-    world.holds.take().release();
+    world.holds.take("form").release();
     await settle();
     await boot().run();
     expect(world.reloads).toEqual(["new"]);
@@ -306,7 +306,8 @@ test.each<Said>([
   going({ kind: "checking" }, "Checking"),
   going({ kind: "downloading" }, "Downloading"),
   going({ kind: "restarting" }, "Restarting"),
-  ended({ kind: "waiting" }, "Update ready", "waiting"),
+  ended({ kind: "waiting", holding: ["form"] }, "Update ready", "waiting:form"),
+  ended({ kind: "waiting", holding: ["background", "passkey"] }, "Update ready", "waiting:background,passkey"),
   ended({ kind: "upToDate" }, "Up to date", "upToDate"),
   ended({ kind: "triedBefore" }, "Update failed", "triedBefore"),
   ended({ kind: "notTaken", why: "failedHereBefore" }, "Update failed", "failedHereBefore"),
@@ -318,4 +319,25 @@ test.each<Said>([
 ])("the line says $status in words, and a finished check is named for the check-in", ({ status, maybeLine, maybeOutcome }) => {
   expect(getUpdateText(status)).toEqual(maybeLine);
   expect(getFinishedCheck(status)).toEqual(maybeOutcome);
+});
+
+describe("what an update waits for", () => {
+  test("is each kind once, and only while one of it holds", () => {
+    const holds = createHolds();
+    const form = holds.take("form"),
+      another = holds.take("form"),
+      passkey = holds.take("passkey");
+    expect(holds.getHolding()).toEqual(["passkey", "form"]);
+    passkey.release();
+    form.release();
+    expect(holds.getHolding()).toEqual(["form"]);
+    another.release();
+    expect(holds.getHolding()).toEqual([]);
+  });
+
+  test("fits in the 80 characters the server keeps, with every kind holding", () => {
+    const outcome = Option.getOrThrow(getFinishedCheck({ kind: "waiting", holding: HOLD_KINDS }));
+    expect(outcome).toBe("waiting:background,passkey,approval,signIn,signOut,addPhone,form,save,place");
+    expect(outcome.length).toBeLessThanOrEqual(80);
+  });
 });

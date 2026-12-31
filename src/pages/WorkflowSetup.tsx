@@ -49,7 +49,7 @@ export function WorkflowSetup({
   const [maybePackageName, setPackage] = useState(Option.none<string>());
   const [busy, setBusy] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
-  useHoldRestart(busy);
+  useHoldRestart("save", busy);
   const packages = Option.getOrElse(maybePackages, () => []);
   const maybeChosen = Arr.findFirst(packages, ({ name }) => Option.contains(maybePackageName, name));
   const maybeReady = Option.filter(maybeChosen, ({ status }) => status === "ready");

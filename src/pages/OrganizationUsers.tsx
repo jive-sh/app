@@ -38,7 +38,7 @@ export function OrganizationUsers({ organization, onLeft }: OrganizationTabProps
   const [maybeWorking, setWorking] = useState(Option.none<string>());
   const [maybeRemoving, setRemoving] = useState(Option.none<string>());
   const [maybeEditing, setEditing] = useState(Option.none<{ readonly username: string; readonly teams: ReadonlyArray<string> }>());
-  useHoldRestart(Option.isSome(maybeWorking) || Option.isSome(maybeRemoving) || Option.isSome(maybeEditing));
+  useHoldRestart("form", Option.isSome(maybeWorking) || Option.isSome(maybeRemoving) || Option.isSome(maybeEditing));
 
   if (query._tag === "Loading")
     return (
@@ -259,7 +259,7 @@ function AddUser({
   const [maybeSelectedTeams, setSelectedTeams] = useState(Option.none<ReadonlyArray<string>>());
   const [adding, setAdding] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
-  useHoldRestart(adding || username !== "");
+  useHoldRestart("form", adding || username !== "");
 
   const chosenTeams: ReadonlyArray<string> = Option.match(maybeTeams, {
     onNone: (): ReadonlyArray<string> => [],

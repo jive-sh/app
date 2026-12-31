@@ -40,7 +40,7 @@ export function FeedbackEntry({
   const [mode, setMode] = useState<"read" | "edit" | "delete">("read");
   const [pending, setPending] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
-  useHoldRestart(pending || mode !== "read");
+  useHoldRestart("form", pending || mode !== "read");
 
   const run = async (whatFailed: string, action: () => Promise<void>) => {
     if (pending) return;

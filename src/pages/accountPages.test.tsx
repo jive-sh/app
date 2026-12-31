@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Option } from "effect";
 
+import { holds } from "../appUpdate/holds";
 import { ABSENT } from "../testDoubles/absent";
 import { arrival, openApp, resetApp, servers, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
 import { files, keystore, passkeyPrompts, slowKeys } from "../testDoubles/phone";
@@ -143,6 +144,19 @@ describe("Sessions", () => {
     ]);
     expect(keystore.size).toBe(0);
   });
+
+  test("logging out holds off an update until the server has answered", async () => {
+    const answer = Promise.withResolvers<unknown>();
+    servers.reply("sessions:signOut", () => answer.promise);
+    const app = await openApp();
+    expect(holds.getHolding()).toEqual([]);
+    await app.press("Log out");
+    expect(holds.getHolding()).toEqual(["signOut"]);
+    answer.resolve(ABSENT);
+    await app.settle();
+    expect(holds.getHolding()).toEqual([]);
+    await app.close();
+  });
 });
 
 describe("the page the app was left on", () => {
@@ -257,6 +271,20 @@ describe("Keychain", () => {
       ],
     ]);
     expect(servers.callsOf("keychain:renamePasskey")).toEqual([{ sessionToken: TOKEN, passkeyId: "p2", name: "Phone" }]);
+  });
+
+  test("a name being typed holds off an update until it is saved", async () => {
+    servers.answer("keychain:list", { passkeys });
+    servers.reply("keychain:renamePasskey", async () => ABSENT);
+    const app = await openApp();
+    await app.press("Keychain");
+    expect(holds.getHolding()).toEqual([]);
+    await app.press("Rename Passkey");
+    await app.type("Name for Passkey", "Phone");
+    expect(holds.getHolding()).toEqual(["form"]);
+    await app.press("Save");
+    expect(holds.getHolding()).toEqual([]);
+    await app.close();
   });
 
   test("offers no Remove for the only passkey, and says when it can't be read", async () => {
@@ -436,6 +464,22 @@ describe("a program's request to sign in", () => {
     await app.press("Approve");
     expect(servers.callsOf("signInRequests:approve")).toEqual([{ sessionToken: TOKEN, requestId: "k57abc", challenge: "c1", response: { id: "used" } }]);
     expect(app.texts()).toContain("Sessions");
+    await app.close();
+  });
+
+  test("holds off an update while it is read and while its passkey prompt is open, until it is approved", async () => {
+    servers.answer("signInRequests:describe", REQUEST);
+    answerApproval();
+    const prompt = Promise.withResolvers<Option.Option<object>>();
+    passkeyPrompts.use = () => prompt.promise;
+    openLink(LINK);
+    const app = await openApp();
+    expect(holds.getHolding()).toEqual(["approval"]);
+    await app.press("Approve");
+    expect(holds.getHolding()).toEqual(["passkey", "approval"]);
+    prompt.resolve(Option.some({ id: "used" }));
+    await app.settle();
+    expect(holds.getHolding()).toEqual([]);
     await app.close();
   });
 

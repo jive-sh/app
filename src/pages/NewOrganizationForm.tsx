@@ -138,7 +138,7 @@ function RepoBackedNewOrganizationForm({
   const [creating, setCreating] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
 
-  useHoldRestart(creating || step.status !== "gitHost" || step.signingIn || [name, url, adminKey].some((text) => text !== ""));
+  useHoldRestart("form", creating || step.status !== "gitHost" || step.signingIn || [name, url, adminKey].some((text) => text !== ""));
 
   const maybeBilling = Option.filter(getShownBilling(useMyBilling()), () => hosting === "managed");
   const waitsForCard = Option.exists(maybeBilling, ({ managed }) => managed.status !== "allowed");
@@ -550,7 +550,7 @@ function LegacyNewOrganizationForm({ onCreated }: { readonly onCreated: (name: s
   const [adminKey, setAdminKey] = useState("");
   const [creating, setCreating] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
-  useHoldRestart(creating || [name, url, adminKey].some((text) => text !== ""));
+  useHoldRestart("form", creating || [name, url, adminKey].some((text) => text !== ""));
   const maybeBilling = Option.filter(getShownBilling(useMyBilling()), () => hosting === "managed");
   const waitsForCard = Option.exists(maybeBilling, ({ managed }) => managed.status !== "allowed");
 

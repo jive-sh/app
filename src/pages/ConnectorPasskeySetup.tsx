@@ -99,7 +99,7 @@ function ConnectorPasskeySetup({ organization, connectorName, connectionId, pass
   const dropChecks = useCallback(() => {
     checkSeq.current++;
   }, []);
-  useHoldRestart(verifying);
+  useHoldRestart("save", verifying);
 
   const asksForDevices = platform === "web" && isOpen;
   const webProviders = useLiveQuery(

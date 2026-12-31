@@ -52,7 +52,7 @@ export function ApproveSignInRequestPage({
   const isGone = Option.exists(dataOf(requestRead), (answer) => Option.isNone(Option.fromNullOr(answer)));
   /** The server no longer has the request, and not because this page is answering it or refused it. */
   const isEnded = isGone && state.status !== "working" && state.status !== "refused";
-  useHoldRestart(state.status !== "failed" && state.status !== "refused" && !isEnded);
+  useHoldRestart("approval", state.status !== "failed" && state.status !== "refused" && !isEnded);
 
   useEffect(() => {
     setState((current) => {

@@ -1,13 +1,13 @@
 import { Option } from "effect";
-import type { Holds } from "./holds";
+import type { HoldKind, Holds } from "./holds";
 
 /** What the app is doing about its own version, for the line at the bottom of every page. */
 export type UpdateStatus =
   | { readonly kind: "notChecked" }
   | { readonly kind: "checking" }
   | { readonly kind: "downloading" }
-  /** Downloaded; something must not be interrupted, so the restart waits for it. */
-  | { readonly kind: "waiting" }
+  /** Downloaded; what holds must not be interrupted, so the restart waits for it. */
+  | { readonly kind: "waiting"; readonly holding: ReadonlyArray<HoldKind> }
   | { readonly kind: "restarting" }
   /** The update server has nothing newer for this build than what it runs. */
   | { readonly kind: "upToDate" }
@@ -65,7 +65,8 @@ export function getUpdateText(status: UpdateStatus): Option.Option<string> {
 
 /**
  * What a check ended in, for the device's check-in, so the server records what the line said; none while it is
- * still going (checking, downloading, restarting) or has not started.
+ * still going (checking, downloading, restarting) or has not started. An update that waits is named with what it waits
+ * for, `waiting:form,passkey`. The server keeps the first 80 characters, which every kind together fits in.
  */
 export function getFinishedCheck(status: UpdateStatus): Option.Option<string> {
   switch (status.kind) {
@@ -79,6 +80,7 @@ export function getFinishedCheck(status: UpdateStatus): Option.Option<string> {
     case "failed":
       return Option.some(status.noConnection ? "offline" : `${status.step}Failed`);
     case "waiting":
+      return Option.some(`waiting:${status.holding.join(",")}`);
     case "upToDate":
     case "triedBefore":
       return Option.some(status.kind);
@@ -140,7 +142,7 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
           return;
         }
         if (holds.held()) {
-          onStatus({ kind: "waiting" });
+          onStatus({ kind: "waiting", holding: holds.getHolding() });
           return;
         }
         await source.saveRestarted([updateId, ...restarted].slice(0, KEPT));
@@ -148,7 +150,7 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
       }
       // Asked again after the writes above, with nothing awaited between this and the restart.
       if (holds.held()) {
-        onStatus({ kind: "waiting" });
+        onStatus({ kind: "waiting", holding: holds.getHolding() });
         return;
       }
       restarting = true;

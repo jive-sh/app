@@ -38,7 +38,7 @@ export function SessionsPage({ onLogOut }: { readonly onLogOut: () => void }) {
   const [maybeWorking, setWorking] = useState(Option.none<string>());
   const [maybeForgetting, setForgetting] = useState(Option.none<string>());
   const [maybeProblem, setProblem] = useState(Option.none<string>());
-  useHoldRestart(Option.isSome(maybeWorking) || Option.isSome(maybeForgetting) || Option.isSome(maybeEditing));
+  useHoldRestart("form", Option.isSome(maybeWorking) || Option.isSome(maybeForgetting) || Option.isSome(maybeEditing));
 
   const change = async (deviceId: string, whatFailed: string, action: () => Promise<void>) => {
     if (busy.current) return;
