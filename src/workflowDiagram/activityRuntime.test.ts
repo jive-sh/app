@@ -260,7 +260,6 @@ test("after a failed read the page shows nothing old again until the server answ
   expect(page.shown.length).toBe(shownBefore + 1);
 });
 
-const ABSENT = Option.getOrNull(Option.none<never>());
 const installed = { name: "claude", icon: "anthropic", connector: "Installed", subscription: { id: 2, plan: "Pro" }, windows: [] };
 const worker = (reportExpiresAt: number, id = 0) => ({
   name: "claude",
@@ -270,8 +269,8 @@ const worker = (reportExpiresAt: number, id = 0) => ({
   windows: [{ window: "5-hour", remainingPercent: 73, resetsAt: OPENED + HOUR }],
   reportExpiresAt,
 });
-const unavailable = { name: "claude", icon: "", windows: ABSENT };
-const latestGroups = (page: ReturnType<typeof openPage>) => Option.getOrThrow(Arr.last(page.shown)).modelGroups;
+const unavailable = { name: "claude", icon: "" };
+const latestGroups = (page: ReturnType<typeof openPage>) => Option.getOrThrow(Option.fromUndefinedOr(Option.getOrThrow(Arr.last(page.shown)).modelGroups));
 
 test("each worker expires at its own deadline without a history read or choosing a fallback", () => {
   const page = openPage({ isVisible: true });
@@ -285,10 +284,18 @@ test("each worker expires at its own deadline without a history read or choosing
     page.clock.advance(1);
     expect(latestGroups(page)).toEqual({ writers: { active: 1, choices: [unavailable, second, installed] } });
     page.clock.advance(MINUTE - 1234);
-    expect(latestGroups(page)).toEqual({ writers: { active: ABSENT, choices: [unavailable, unavailable, installed] } });
+    expect(latestGroups(page)).toEqual({ writers: { active: -1, choices: [unavailable, unavailable, installed] } });
   });
   expect(reads).toBe(0);
   expect(report.writers.choices).toEqual([first, second, installed]);
+});
+
+test("an expired reading cannot change a server decision that no model is eligible", () => {
+  const page = openPage({ isVisible: true });
+  const none: Pick<NonNullable<ActivityRuntime["modelGroups"]>[string], "active"> = JSON.parse('{"active":null}');
+  page.server.delivery({ writers: { ...none, choices: [worker(OPENED + 1)] } })();
+  page.clock.advance(1);
+  expect(latestGroups(page)).toEqual({ writers: { ...none, choices: [unavailable] } });
 });
 
 test("a newer report moves the deadline and a late wake removes expired readings immediately", () => {
@@ -300,7 +307,7 @@ test("a newer report moves the deadline and a late wake removes expired readings
   page.clock.advance(1000);
   expect(latestGroups(page)).toEqual(refreshed);
   page.clock.wakeLate(MINUTE);
-  const expired = { writers: { active: ABSENT, choices: [unavailable] } };
+  const expired = { writers: { active: -1, choices: [unavailable] } };
   expect(latestGroups(page)).toEqual(expired);
   page.server.delivery(refreshed)();
   expect(latestGroups(page)).toEqual(expired);
@@ -317,7 +324,7 @@ test.each([true, false])("a pending answer cannot prolong a report after rollove
   page.clock.advance(end + 1 - OPENED);
   if (hidden) page.visibility.set(true);
   late();
-  expect(latestGroups(page)).toEqual({ writers: { active: ABSENT, choices: [unavailable] } });
+  expect(latestGroups(page)).toEqual({ writers: { active: -1, choices: [unavailable] } });
 });
 
 const APP_STATES: Array<{ readonly name: string; readonly maybeState: Option.Option<string>; readonly follows: boolean }> = [

@@ -38,7 +38,11 @@ export const ACTIVITY_TICK_MS = 30_000;
 
 type Choice = NonNullable<ActivityRuntime["modelGroups"]>[string]["choices"][number];
 /** Older servers and installed connectors have no worker deadline. */
-const deadlineOf = (choice: Choice & { readonly reportExpiresAt?: number }) => Option.fromUndefinedOr(choice.reportExpiresAt);
+const deadlineOf = (choice: Choice) =>
+  "reportExpiresAt" in choice && typeof choice.reportExpiresAt === "number" ? Option.some(choice.reportExpiresAt) : Option.none<number>();
+
+/** The dashboard treats an out-of-range index as unknown. Only the server can say no model is eligible. */
+const UNKNOWN_ACTIVE = -1;
 
 /** Time can remove a reading. Only the server can choose a replacement. */
 function readingsAt(snapshot: ActivityRuntime, at: number) {
@@ -47,7 +51,8 @@ function readingsAt(snapshot: ActivityRuntime, at: number) {
   if (Option.isNone(maybeGroups)) return { current: snapshot, next };
   let changed = false;
   const modelGroups = Record.map(maybeGroups.value, (group) => {
-    let maybeActive = Option.fromNullOr(group.active);
+    const maybeActive = Option.fromNullOr(group.active);
+    let expiredActive = false;
     const choices = group.choices.map((choice, index) => {
       const maybeDeadline = deadlineOf(choice);
       if (Option.isNone(maybeDeadline)) return choice;
@@ -57,10 +62,10 @@ function readingsAt(snapshot: ActivityRuntime, at: number) {
         return choice;
       }
       changed = true;
-      maybeActive = Option.filter(maybeActive, (active) => active !== index);
-      return { name: choice.name, icon: "", windows: Option.getOrNull(Option.none<never>()) };
+      if (Option.contains(maybeActive, index)) expiredActive = true;
+      return { name: choice.name, icon: "" };
     });
-    return { ...group, choices, active: Option.getOrNull(maybeActive) };
+    return expiredActive ? { ...group, choices, active: UNKNOWN_ACTIVE } : { ...group, choices };
   });
   return { current: changed ? { ...snapshot, modelGroups } : snapshot, next };
 }
