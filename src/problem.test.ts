@@ -61,6 +61,10 @@ const refusals = [
   { says: "Your last payment failed. Update your billing details to create a managed organization.", expectsWhy: /last payment failed/i },
   { says: "Billing details aren't available yet.", expectsWhy: /billing details/i },
   { says: "This passkey prompt expired. Try again.", expectsWhy: /passkey prompt expired/i },
+  {
+    says: "This sign-up was already sent. Sign in with the passkey you just made. If that opens no account, create one again.",
+    expectsWhy: /account may already exist/i,
+  },
   { says: "That passkey is not registered with Jive.", expectsWhy: /isn’t registered/i },
   { says: "That passkey is not one of this account's passkeys.", expectsWhy: /isn’t registered/i },
   { says: "That passkey is already registered.", expectsWhy: /already registered/i },

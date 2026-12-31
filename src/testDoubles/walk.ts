@@ -1,4 +1,6 @@
 import { expect } from "bun:test";
+import { getFirstStep } from "../convex/answerLimits";
+import { CallUnanswered } from "../convex/errors";
 import { ConvexError } from "../convex/functions";
 import { changesBetween } from "./changes";
 import type { DrawnApp } from "./drawnApp";
@@ -29,4 +31,8 @@ export const refusing = (reason: string) => async () => {
 };
 export const unreachable = async () => {
   throw new TypeError("Network request failed");
+};
+/** The app gave up waiting for what `name` answers. */
+export const unanswered = (name: string) => async () => {
+  throw new CallUnanswered({ server: "jive", maybeFirstStep: getFirstStep(name) });
 };

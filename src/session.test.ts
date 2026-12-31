@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Option } from "effect";
 import { CallUnanswered, ConvexNetworkError } from "./convex/errors";
+import { formatFailure } from "./problem";
 import { files, keystore, notifications, passkeyPrompts, resetPhone } from "./testDoubles/phone";
 import { ABSENT } from "./testDoubles/absent";
 import { CREATION_OPTIONS, playJiveServer, Reply } from "./testDoubles/jiveServer";
@@ -153,6 +154,143 @@ describe("creating an account", () => {
     await expect(session.createAccount()).rejects.toMatchObject({ name: "NotAllowedError" });
     expect(jive.callsOf("auth:register")).toEqual([]);
     expect(stored()).toEqual(SIGNED_OUT);
+  });
+});
+
+describe("creating an account whose answer was lost", () => {
+  const ALREADY_SENT = "This sign-up was already sent. Sign in with the passkey you just made. If that opens no account, create one again.";
+  const first = { challenge: "c1", response: { id: "created1" } };
+  const second = { challenge: "c2", response: { id: "created2" } };
+  let passkeys = 0;
+  /** The challenges the server made an account with. */
+  const accounts: Array<unknown> = [];
+  const opened = Reply.Answers({ value: { sessionToken: "opened", expiresAt: 5, username: ACCOUNT.username } });
+  /** The server makes the account, or refuses a sign-up it already had, and then `reply` arrives in place of its answer. */
+  const registerLosing = (reply: Reply) => {
+    jive.reply("auth:register", ({ challenge }) => {
+      if (accounts.includes(challenge)) return Reply.Refuses({ reason: ALREADY_SENT });
+      accounts.push(challenge);
+      return reply;
+    });
+  };
+  const failureOf = (call: Promise<void>) =>
+    call.then(
+      () => Option.none<unknown>(),
+      (cause: unknown) => Option.some(cause),
+    );
+
+  beforeEach(() => {
+    passkeys = 0;
+    accounts.length = 0;
+    passkeyPrompts.create = async () => Option.some({ id: `created${++passkeys}` });
+    jive.reply("auth:registrationOptions", () => Reply.Answers({ value: { options: { ...CREATION_OPTIONS, challenge: `c${passkeys + 1}` } } }));
+    jive.answer("auth:signInOptions", { options: { challenge: "s1" } });
+    jive.answer("auth:signIn", { sessionToken: "other", expiresAt: 5, username: ACCOUNT.username });
+    jive.answer("sessions:signOut", ABSENT);
+  });
+  // Signing out drops what a test left kept.
+  afterEach(async () => {
+    await rememberSession("last", 5);
+    await session.signOut();
+  });
+
+  test.each([{ reply: Reply.Unanswered() }, { reply: Reply.Unreachable() }, { reply: Reply.Breaks() }])(
+    "sends the same sign-up again when the server $reply._tag, with no second passkey",
+    async ({ reply }) => {
+      jive.reply("auth:register", () => reply);
+      await expect(session.createAccount()).rejects.toThrow();
+      expect(stored()).toEqual(SIGNED_OUT);
+      jive.reply("auth:register", () => opened);
+      await session.createAccount();
+      expect(jive.callsOf("auth:register")).toEqual([first, first]);
+      expect(passkeys).toBe(1);
+      expect(stored()).toEqual(kept("opened"));
+    },
+  );
+
+  test("leaves one account when the first was made, and says to sign in", async () => {
+    registerLosing(Reply.Unanswered());
+    await expect(session.createAccount()).rejects.toBeInstanceOf(CallUnanswered);
+    const maybeRefusal = await failureOf(session.createAccount());
+    expect(formatFailure(Option.getOrThrow(maybeRefusal), "Couldn’t create your account.")).toBe(
+      "This sign-up was already sent. Your account may already exist. Choose Sign in and use the passkey you just made. If that doesn’t work, create an account again.",
+    );
+    expect(accounts).toEqual(["c1"]);
+    await session.signIn();
+    expect(stored()).toEqual(kept("other"));
+  });
+
+  test("makes a new passkey once the server refused the sign-up", async () => {
+    registerLosing(Reply.Unanswered());
+    for (let press = 0; press < 3; press++) await expect(session.createAccount()).rejects.toThrow();
+    expect(jive.callsOf("auth:register")).toEqual([first, first, second]);
+  });
+
+  const droppedBy = [
+    { name: "signing in", run: () => session.signIn() },
+    {
+      name: "signing out",
+      run: async () => {
+        await rememberSession("elsewhere", 5);
+        await session.signOut();
+      },
+    },
+    {
+      name: "starting with another account's phone link",
+      run: async () => {
+        jive.answer("signInRequests:claim", { status: "approved", sessionToken: "claimed", expiresAt: 5 });
+        await session.claimPhoneLink({ requestId, claimSecret: "fixture-claim" });
+      },
+    },
+  ];
+  test.each(droppedBy)("is dropped by $name", async ({ run }) => {
+    jive.reply("auth:register", () => Reply.Unanswered());
+    await expect(session.createAccount()).rejects.toBeInstanceOf(CallUnanswered);
+    await run();
+    await expect(session.createAccount()).rejects.toBeInstanceOf(CallUnanswered);
+    expect(jive.callsOf("auth:register")).toEqual([first, second]);
+  });
+
+  test("a second tap while it is being sent sends nothing", async () => {
+    jive.reply("auth:register", () => opened);
+    await Promise.all([session.createAccount(), session.createAccount()]);
+    expect(jive.callsOf("auth:registrationOptions")).toHaveLength(1);
+    expect(jive.callsOf("auth:register")).toEqual([first]);
+  });
+
+  test("ends no session", async () => {
+    await rememberSession("first", 5);
+    jive.reply("auth:register", () => Reply.Unanswered());
+    await expect(session.createAccount()).rejects.toBeInstanceOf(CallUnanswered);
+    registerLosing(Reply.Unanswered());
+    accounts.push("c1");
+    await expect(session.createAccount()).rejects.toThrow();
+    expect(stored()).toEqual(kept("first"));
+  });
+
+  test("puts the challenge, the passkey's response and the session token in no storage, log or error", async () => {
+    const SECRETS = ["secret_challenge", "secret_response", "secret_token"];
+    const logs = (["log", "info", "warn", "error"] as const).map((level) => spyOn(console, level).mockImplementation(() => {}));
+    try {
+      jive.answer("auth:registrationOptions", { options: { ...CREATION_OPTIONS, challenge: "secret_challenge" } });
+      passkeyPrompts.create = async () => Option.some({ id: "secret_response" });
+      const failures: Array<unknown> = [];
+      for (const reply of [Reply.Unanswered(), Reply.Unreachable(), Reply.Breaks()]) {
+        jive.reply("auth:register", () => reply);
+        failures.push(Option.getOrThrow(await failureOf(session.createAccount())));
+      }
+      const left = JSON.stringify([[...keystore], [...files]]);
+      for (const secret of SECRETS) expect(left).not.toContain(secret);
+
+      jive.answer("auth:register", { sessionToken: "secret_token", expiresAt: 5, username: ACCOUNT.username });
+      await session.createAccount();
+      // The keystore is where a session's token is kept.
+      expect([...keystore].filter(([key, value]) => SECRETS.some((secret) => (key + value).includes(secret)))).toEqual([[TOKEN_KEY, "secret_token"]]);
+      const said = Bun.inspect(failures, { depth: 10 }) + JSON.stringify([failures, [...files], logs.map((log) => log.mock.calls)]);
+      for (const secret of SECRETS) expect(said).not.toContain(secret);
+    } finally {
+      for (const log of logs) log.mockRestore();
+    }
   });
 });
 

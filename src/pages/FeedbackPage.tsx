@@ -46,10 +46,11 @@ export function FeedbackPage({ section }: { readonly section: FeedbackCategory }
         ? PackageField.Chosen({ names: workflows.data.map(({ name }) => name) })
         : PackageField.Typed();
 
-  const post = async ({ title, text, packageChange }: FeedbackDraft) => {
+  const post = async ({ title, text, packageChange, attemptId }: FeedbackDraft) => {
     await perform((sessionToken) =>
       server.action(api.feedback.createPost, {
         sessionToken,
+        attemptId,
         section,
         title,
         body: text,
@@ -173,8 +174,8 @@ function Comments({ postId }: { readonly postId: FeedbackPost["postId"] }) {
           packageField={PackageField.Absent()}
           submitLabel="Comment"
           onCancel={() => setWriting(false)}
-          onSubmit={async ({ text }) => {
-            await perform((sessionToken) => server.mutation(api.feedback.createComment, { sessionToken, postId, body: text }));
+          onSubmit={async ({ text, attemptId }) => {
+            await perform((sessionToken) => server.mutation(api.feedback.createComment, { sessionToken, attemptId, postId, body: text }));
             setWriting(false);
           }}
         />

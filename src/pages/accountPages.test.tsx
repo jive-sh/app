@@ -3,9 +3,10 @@ import { Option } from "effect";
 
 import { holds } from "../appUpdate/holds";
 import { ABSENT } from "../testDoubles/absent";
-import { arrival, openApp, resetApp, servers, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
+import { arrival, openApp, resetApp, returnToApp, servers, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
+import { CREATION_OPTIONS } from "../testDoubles/jiveServer";
 import { files, keystore, passkeyPrompts, slowKeys, slowWrites } from "../testDoubles/phone";
-import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
+import { nothing, refusing, unanswered, unreachable, walk } from "../testDoubles/walk";
 
 /** The pages under Account and signing in, drawn whole in each of their states. */
 
@@ -243,6 +244,37 @@ describe("signing in", () => {
         },
       ],
     ]);
+  });
+
+  test("sends a sign-up without an answer again as it was, also after leaving the app, and offers Sign in when it had arrived", async () => {
+    let passkeys = 0;
+    passkeyPrompts.create = async () => Option.some({ id: `created${++passkeys}` });
+    servers.reply("auth:registrationOptions", async () => ({ options: CREATION_OPTIONS }));
+    servers.reply("auth:register", unanswered("auth:register"));
+    const app = await openApp({ signedIn: false });
+    await app.pressTwice("Create an account");
+    expect(app.texts()).toContain(
+      "Jive’s server didn’t confirm this in time. It may still have gone through. Try again now: it won’t make a second account. After five minutes, sign in with the passkey you just made instead.",
+    );
+    const sent = { challenge: "c1", response: { id: "created1" } };
+    expect(servers.callsOf("auth:register")).toEqual([sent]);
+
+    await returnToApp();
+    await app.settle();
+    const alreadySent = "This sign-up was already sent. Sign in with the passkey you just made. If that opens no account, create one again.";
+    servers.reply("auth:register", refusing(alreadySent));
+    await app.press("Create an account");
+    expect(app.texts()).toContain(
+      "This sign-up was already sent. Your account may already exist. Choose Sign in and use the passkey you just made. If that doesn’t work, create an account again.",
+    );
+    expect(servers.callsOf("auth:register")).toEqual([sent, sent]);
+    expect(passkeys).toBe(1);
+
+    servers.reply("auth:signInOptions", async () => ({ options: { challenge: "c2" } }));
+    servers.reply("auth:signIn", async () => ({ sessionToken: "opened", expiresAt: NOW + DAY, username: "amber-river-stone" }));
+    await app.press("Sign in");
+    expect(app.pressable()).toContain("Log out");
+    await app.close();
   });
 });
 

@@ -1,8 +1,10 @@
 import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { Option } from "effect";
 import { ConvexError } from "../convex/functions";
 import { ABSENT } from "../testDoubles/absent";
-import { openApp, opened, resetApp, servers, TOKEN } from "../testDoubles/drawnApp";
-import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
+import { openApp, opened, resetApp, servers, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
+import { keystore } from "../testDoubles/phone";
+import { nothing, refusing, unanswered, unreachable, walk } from "../testDoubles/walk";
 
 /** The pages under Community, drawn whole in each of their states. */
 
@@ -156,7 +158,7 @@ describe("feedback", () => {
       { name: "feedback:votePost", args: { sessionToken: TOKEN, postId: "post1", vote: -1 } },
       { name: "feedback:editComment", args: { sessionToken: TOKEN, commentId: "c1", body: "Agreed." } },
       { name: "feedback:deleteComment", args: { sessionToken: TOKEN, commentId: "c1" } },
-      { name: "feedback:createComment", args: { sessionToken: TOKEN, postId: "post1", body: "Me too" } },
+      { name: "feedback:createComment", args: { sessionToken: TOKEN, attemptId: expect.any(String), postId: "post1", body: "Me too" } },
     ]);
   });
 
@@ -178,7 +180,7 @@ describe("feedback", () => {
         },
       ],
     ]);
-    const sent = { sessionToken: TOKEN, section: "platform", title: "Dark mode", body: "Please" };
+    const sent = { sessionToken: TOKEN, attemptId: expect.any(String), section: "platform", title: "Dark mode", body: "Please" };
     expect(servers.callsOf("feedback:createPost")).toEqual([sent, sent]);
   });
 
@@ -204,8 +206,127 @@ describe("feedback", () => {
       ],
     ]);
     expect(servers.callsOf("feedback:createPost")).toEqual([
-      { sessionToken: TOKEN, section: "workflows", title: "Odd", body: "It is", packageName: "jive-workflow-odd" },
+      { sessionToken: TOKEN, attemptId: expect.any(String), section: "workflows", title: "Odd", body: "It is", packageName: "jive-workflow-odd" },
     ]);
+  });
+
+  describe("whose answer was lost", () => {
+    const POST_AGAIN = "Jive’s server didn’t confirm this in time. It may still have gone through. Try again without changing it: it won’t be posted twice.";
+    const idsOf = (name: string) => servers.callsOf(name).map(({ attemptId }) => attemptId);
+    /** The server posts each attempt once, and none of its answers arrives until `answer`. */
+    const postLosing = (name: string) => {
+      const posted = new Set<unknown>();
+      const post = () => {
+        for (const id of idsOf(name).slice(-1)) posted.add(id);
+      };
+      servers.reply(name, () => {
+        post();
+        return unanswered(name)();
+      });
+      return {
+        posted,
+        answer: () => {
+          servers.reply(name, async () => {
+            post();
+            return "made";
+          });
+        },
+      };
+    };
+    const writePost = async (app: DrawnApp, title: string) => {
+      await app.press("New post");
+      await app.type("Title", title);
+      await app.type("Post", "Please");
+    };
+
+    test("a post is made once when it is sent again, and the next one is another", async () => {
+      servers.answer("feedback:listPosts", page([]));
+      const server = postLosing("feedback:createPost");
+      const app = await openFeedback();
+      await writePost(app, "Dark mode");
+      await app.press("Post");
+      expect(app.texts()).toContain(POST_AGAIN);
+      server.answer();
+      await app.press("Post");
+      expect(app.pressable()).toContain("New post");
+      expect(server.posted.size).toBe(1);
+      await writePost(app, "Dark mode");
+      await app.press("Post");
+      expect(idsOf("feedback:createPost")).toHaveLength(3);
+      expect(server.posted.size).toBe(2);
+      expect(Option.fromUndefinedOr(keystore.get("jive.session.token"))).toEqual(Option.some(TOKEN));
+      await app.close();
+    });
+
+    test("a comment is made once when it is sent again, and the same words on another post are another", async () => {
+      servers.answer("feedback:listPosts", page([POST, THEIRS]));
+      servers.answer("feedback:listComments", page([]));
+      const server = postLosing("feedback:createComment");
+      const app = await openFeedback();
+      const writeComment = async () => {
+        await app.press("Add comment");
+        await app.type("Comment", "Me too");
+        await app.press("Comment");
+      };
+      await app.press("Comments");
+      await writeComment();
+      expect(app.texts()).toContain(POST_AGAIN);
+      server.answer();
+      await app.press("Comment");
+      expect(server.posted.size).toBe(1);
+      await app.pressLast("Comments");
+      await writeComment();
+      expect(servers.callsOf("feedback:createComment").map(({ postId }) => postId)).toEqual(["post1", "post1", "post2"]);
+      expect(server.posted.size).toBe(2);
+      await app.close();
+    });
+
+    test("changed text or another package has an id of its own, and the first text keeps its first", async () => {
+      servers.answer("feedback:listPosts", page([]));
+      postLosing("feedback:createPost");
+      const app = await openFeedback();
+      await app.press("Connectors");
+      await writePost(app, "Dark mode");
+      await app.press("Post");
+      await app.type("Post", "Please do");
+      await app.press("Post");
+      await app.type("Package", "jive-connector-npm");
+      await app.press("Post");
+      await app.type("Package", "");
+      await app.type("Post", "Please");
+      await app.press("Post");
+      const ids = idsOf("feedback:createPost");
+      expect(new Set(ids).size).toBe(3);
+      expect(ids.slice(3)).toEqual(ids.slice(0, 1));
+      await app.close();
+    });
+
+    test("the same text in another section, or written again after it was given up, has an id of its own", async () => {
+      servers.answer("feedback:listPosts", page([]));
+      postLosing("feedback:createPost");
+      const app = await openFeedback();
+      await writePost(app, "Dark mode");
+      await app.press("Post");
+      await app.press("Cancel");
+      await writePost(app, "Dark mode");
+      await app.press("Post");
+      await app.press("Connectors");
+      await writePost(app, "Dark mode");
+      await app.press("Post");
+      expect(servers.callsOf("feedback:createPost").map(({ section }) => section)).toEqual(["platform", "platform", "connectors"]);
+      expect(new Set(idsOf("feedback:createPost")).size).toBe(3);
+      await app.close();
+    });
+
+    test("a second tap while it is being sent sends nothing", async () => {
+      servers.answer("feedback:listPosts", page([]));
+      postLosing("feedback:createPost");
+      const app = await openFeedback();
+      await writePost(app, "Dark mode");
+      await app.pressTwice("Post");
+      expect(idsOf("feedback:createPost")).toHaveLength(1);
+      await app.close();
+    });
   });
 
   test("a post about a connector names its package in words, and editing sends null once it is cleared", async () => {

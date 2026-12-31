@@ -4,6 +4,7 @@ import { Effect, Option } from "effect";
 import { formatFailure } from "../problem";
 import { ABSENT } from "../testDoubles/absent";
 import { playJiveServer, Reply } from "../testDoubles/jiveServer";
+import { getFirstStep } from "./answerLimits";
 import { CallUnanswered } from "./errors";
 
 /** One-time calls to Jive's server that get no answer. */
@@ -48,10 +49,18 @@ test("an action has a limit of its own, and so have a query and a mutation", asy
   await expect(Effect.runPromise(core.query(api.accounts.me, { sessionToken }))).rejects.toBeInstanceOf(CallUnanswered);
 });
 
+test("a sign-up is given up as soon as a mutation is, while its challenge still lasts", async () => {
+  jive.reply("auth:register", never);
+  const core = createCoreEffects({ runMs: 10, actionMs: 60_000 });
+  await expect(Effect.runPromise(core.action(api.auth.register, { challenge: "c1", response: {} }))).rejects.toBeInstanceOf(CallUnanswered);
+});
+
 test("what may have happened is never said to have failed, and says what to do first", async () => {
-  for (const name of ["accounts:me", "auth:signInOptions", "auth:signIn", "auth:register", "sessions:signOut", "sessions:renew"]) jive.reply(name, never);
+  for (const name of ["accounts:me", "auth:signInOptions", "auth:signIn", "auth:register", "feedback:createPost", "sessions:signOut", "sessions:renew"])
+    jive.reply(name, never);
   const core = createCoreEffects({ runMs: 10, actionMs: 10 });
   const answer = { challenge: "c1", response: {} };
+  const post = { sessionToken, attemptId: "a1", section: "platform", title: "Dark mode", body: "Please" } as const;
   const asked = "Couldn’t do this. Jive’s server didn’t answer in time. Check your internet connection and try again.";
   const maybeDone = "Jive’s server didn’t confirm this in time. It may still have gone through. ";
   expect(await problemOf(Effect.runPromise(core.query(api.accounts.me, { sessionToken })))).toBe(asked);
@@ -61,8 +70,12 @@ test("what may have happened is never said to have failed, and says what to do f
     maybeDone + "Check whether it did before you try again.",
   );
   expect(await problemOf(Effect.runPromise(core.action(api.auth.register, answer)))).toBe(
-    maybeDone + "Sign in before you create another account. If this one was created, its passkey opens it.",
+    maybeDone + "Try again now: it won’t make a second account. After five minutes, sign in with the passkey you just made instead.",
   );
+  expect(await problemOf(Effect.runPromise(core.action(api.feedback.createPost, post)))).toBe(
+    maybeDone + "Try again without changing it: it won’t be posted twice.",
+  );
+  expect(getFirstStep("feedback:createComment")).toEqual(getFirstStep("feedback:createPost"));
   expect(await problemOf(Effect.runPromise(core.action(api.auth.signIn, answer)))).toBe(
     maybeDone + "Sign in again. If a program was waiting for this sign-in, look there first.",
   );
@@ -70,11 +83,21 @@ test("what may have happened is never said to have failed, and says what to do f
 
 test("the error names no session", async () => {
   jive.reply("sessions:signOut", never);
+  jive.reply("feedback:createPost", never);
   const core = createCoreEffects({ runMs: 10, actionMs: 10 });
-  const maybeFailed = await Effect.runPromise(core.mutation(api.sessions.signOut, { sessionToken: "jive_secret_token" }, QUEUED)).then(
-    () => Option.none<unknown>(),
-    (cause: unknown) => Option.some(cause),
+  const secret = { sessionToken: "jive_secret_token" };
+  const calls: ReadonlyArray<Promise<unknown>> = [
+    Effect.runPromise(core.mutation(api.sessions.signOut, secret, QUEUED)),
+    Effect.runPromise(core.action(api.feedback.createPost, { ...secret, attemptId: "a1", section: "platform", title: "Dark mode", body: "Please" })),
+  ];
+  const failed = await Promise.all(
+    calls.map((call) =>
+      call.then(
+        () => Option.none<unknown>(),
+        (cause: unknown) => Option.some(cause),
+      ),
+    ),
   );
-  expect(Option.isSome(maybeFailed)).toBe(true);
-  expect(JSON.stringify(maybeFailed)).not.toContain("jive_secret_token");
+  expect(failed.every(Option.isSome)).toBe(true);
+  expect(JSON.stringify(failed)).not.toContain("jive_secret_token");
 });

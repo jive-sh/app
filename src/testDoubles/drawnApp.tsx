@@ -358,6 +358,8 @@ export interface DrawnApp {
   /** The names of what can be pressed now. */
   pressable(): ReadonlyArray<string>;
   press(name: string): Promise<void>;
+  /** Presses it twice before the page is drawn again. */
+  pressTwice(name: string): Promise<void>;
   /** Presses the last thing with this name, where the page has more than one. */
   pressLast(name: string): Promise<void>;
   type(field: string, text: string): Promise<void>;
@@ -424,6 +426,10 @@ export async function openApp({ signedIn }: { readonly signedIn: boolean } = { s
       elementsIn(container).flatMap((element) => element.childNodes.filter((child) => !(child instanceof FakeElement)).map(({ nodeValue }) => nodeValue)),
     pressable,
     press: (name) => actOn(handlersOf(name, "onPress").slice(0, 1)),
+    pressTwice: (name) => {
+      const first = handlersOf(name, "onPress").slice(0, 1);
+      return actOn([...first, ...first]);
+    },
     pressLast: (name) => actOn(handlersOf(name, "onPress").slice(-1)),
     type: (field, text) => actOn(handlersOf(field, "onChangeText").slice(0, 1), text),
     tell: (kind, handler, ...args) =>

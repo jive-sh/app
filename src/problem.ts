@@ -51,8 +51,17 @@ export const isSessionEnded = (cause: unknown): boolean => Option.exists(unwrapC
 export const isOrganizationRefused = (cause: unknown): boolean =>
   isSessionEnded(cause) || Option.exists(unwrapConvexErrorData(cause), (data) => /^This organization is unavailable to this account/.test(String(data)));
 
+const SIGN_UP_ALREADY_SENT = /^This sign-up was already sent/;
+
 /** What `@jive-sh/server` refuses with, translated into plain-language cause and recovery action. Its own words reach nobody. */
 const REFUSALS: ReadonlyArray<{ readonly says: RegExp; readonly detail: ErrorDetail }> = [
+  {
+    says: SIGN_UP_ALREADY_SENT,
+    detail: {
+      why: "Your account may already exist.",
+      recoveryAction: "Choose Sign in and use the passkey you just made. If that doesn’t work, create an account again.",
+    },
+  },
   {
     says: /^This passkey prompt expired/,
     detail: { why: "The passkey prompt expired.", recoveryAction: "Start the action again to get a fresh prompt." },
@@ -453,8 +462,11 @@ export const formatUserError = ({ whatFailed, why, recoveryAction }: UserError):
 export const userError = (whatFailed: string, why: string, recoveryAction: string): string => formatUserError({ whatFailed, why, recoveryAction });
 
 /** What failed, in the caller's words, which say that it wasn't done. A call that may have been done doesn't say so. */
-const getWhatFailed = (cause: unknown, whatFailed: string): string =>
-  cause instanceof CallUnanswered && Option.isSome(cause.maybeFirstStep) ? `${serverLabel(cause.server)} didn’t confirm this in time.` : sentence(whatFailed);
+const getWhatFailed = (cause: unknown, whatFailed: string): string => {
+  if (cause instanceof CallUnanswered && Option.isSome(cause.maybeFirstStep)) return `${serverLabel(cause.server)} didn’t confirm this in time.`;
+  if (Option.exists(unwrapConvexErrorData(cause), (data) => SIGN_UP_ALREADY_SENT.test(String(data)))) return "This sign-up was already sent.";
+  return sentence(whatFailed);
+};
 
 /** Structured error for an interactive action, or `None` when the session ended or the person cancelled a passkey prompt. */
 export const describeProblem = (cause: unknown, whatFailed: string): Option.Option<UserError> =>

@@ -12,7 +12,8 @@ import { passkeyProviderReporter } from "./passkeyProvider/reporter";
 import { phoneApproval } from "./phoneApproval";
 import { formatFailure, isAlreadyHere, Problem } from "./problem";
 import { getSessionAccount, server, serverWithoutRenewal, sessionRenewal } from "./server";
-import { endSession, forgetCachesIfSignedOut, getSessionToken, rememberSession, runForSession, sessionIsCurrent } from "./sessionState";
+import { endSession, forgetCachesIfSignedOut, getSessionToken, onSessionEnded, rememberSession, runForSession, sessionIsCurrent } from "./sessionState";
+import { createSignUp } from "./signUp";
 
 /**
  * The page's side of signing in, against @jive-sh/server (`server.ts`). Where the session token is kept and how a passkey is asked for differ by
@@ -108,9 +109,10 @@ interface OpenedSession {
   readonly expiresAt: number;
 }
 
-/** Keeps a session just opened here, and tells the server which device it is on. */
+/** Keeps a session just opened here, whichever way, and tells the server which device it is on. No sign-up is sent again after it. */
 async function keepSession({ sessionToken, expiresAt }: OpenedSession): Promise<void> {
   await rememberSession(sessionToken, expiresAt);
+  signUp.forget();
   sessionRenewal.opened(sessionToken);
   checkIns.signedIn();
   passkeyProviderReporter.checkAndReport(sessionToken);
@@ -170,13 +172,19 @@ export async function loadLiveSession(renewOnForeground = false): Promise<Option
 
 export const loadSignedInAccount = async (): Promise<Option.Option<Account>> => Option.map(await loadLiveSession(), ({ account }) => account);
 
-/** Creates an account: a passkey and nothing else. Its handle is derived on the server. */
-export async function createAccount(): Promise<void> {
-  const options = readCreationOptions((await server.action(api.auth.registrationOptions, {})).options);
-  const response = await createPasskey(options);
-  const opened = await server.action(api.auth.register, { challenge: options.challenge, response });
-  await keepSession(opened);
-}
+const signUp = createSignUp({
+  // `CHALLENGE_MS` in @jive-sh/server's convex/auth.ts.
+  challengeMs: 5 * 60 * 1000,
+  async makePasskey() {
+    const options = readCreationOptions((await server.action(api.auth.registrationOptions, {})).options);
+    return { challenge: options.challenge, response: await createPasskey(options) };
+  },
+  send: async (answer) => keepSession(await server.action(api.auth.register, answer)),
+});
+onSessionEnded(signUp.forget);
+
+/** Creates an account: a passkey and nothing else. Its handle is derived on the server. Trying again after no answer sends the same sign-up. */
+export const createAccount = (): Promise<void> => signUp.run();
 
 /** Asks for whatever passkey the authenticator offers for jive.sh, and keeps the session that `signInWith` opens with it. */
 async function openSession(signInWith: (answer: { readonly challenge: string; readonly response: unknown }) => Promise<OpenedSession>): Promise<void> {

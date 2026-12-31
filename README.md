@@ -61,6 +61,7 @@ and `index.ts` for the app, which Metro picks by platform:
 | `src/phoneApproval` | Not supported | Notification permission, the `sign-in-requests` channel, the Expo push token registered with `approvalDevices:enable` |
 | `src/signInRequestLink` | The page's URL | App Links and the last notification tap |
 | `src/thisDevice` | "This browser" | The phone's model (`expo-device`) |
+| `src/randomUuid` | The browser's `crypto.randomUUID` | Expo's native random UUIDs |
 | `src/clipboard` | The browser's clipboard | React Native's own clipboard, whose native half the installed APK carries |
 | `src/preferenceStorage` | Preferences an old version kept in `localStorage`, moved to the account once | The same, from the platform keystore |
 | `src/convex/liveData/deviceStore` | Saved answers in `sessionStorage`, beside the session token: one tab's, gone with it, and readable by any script on jive.sh in that tab | Saved answers as files in the app's private cache folder, which no other app reads, Android's backup leaves out and Android may empty |
@@ -326,8 +327,19 @@ server responded and to check their connection and try again, since it may or ma
 One-time calls to Jive's own server go over HTTP, where Android sets no limit, so `src/fetchWithin.ts` cancels one whose
 whole answer hasn't arrived in time: 30 seconds for a query or a mutation and 5 minutes for an action or a device check-in,
 from what Convex allows itself (`src/convex/answerLimits.ts`). The call fails with `CallUnanswered`, which never ends the
-session. A mutation or an action may still have happened, so its message says that and what to do before trying again.
+session. A mutation or an action may still have happened, so its message says that and what to do next.
 After you add a call that changes nothing a person would look for, add it to `ONLY_ASKS` there.
+
+Three calls can be sent again without looking first, also after a connection that failed:
+
+- **Creating an account** (`src/signUp.ts`). The challenge and the new passkey's response are kept in memory, never stored
+  or logged, and **Create an account** sends them again instead of making a second passkey. They are dropped when the server
+  accepts or refuses them, when a session opens or ends here, and 5 minutes after the passkey was asked for, when the server
+  stops taking them. So that there is time left to try again, this action is given up after 30 seconds. No update restarts
+  the app while they are kept. When the server had the sign-up already, the page says to sign in with that passkey.
+- **A feedback post or comment** (`src/pages/FeedbackComposer.tsx`). Each draft has an id, sent as `attemptId`, by which the
+  server posts it once. The server remembers an id for an hour. A changed text or package gets another id, and so does the
+  next draft.
 
 A server checks membership on each read, so a copy never stands in for a check.
 

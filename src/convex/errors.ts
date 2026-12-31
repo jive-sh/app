@@ -18,7 +18,7 @@ export class ConnectionLost extends Data.TaggedError("ConnectionLost") {}
 
 /**
  * A one-time call was given up because its answer didn't arrive in time (`answerLimits.ts`). `maybeFirstStep` is what to do
- * before trying again when the call may have happened, and none for a call that only asks.
+ * when the call may have happened, and none for a call that only asks.
  */
 export class CallUnanswered extends Data.TaggedError("CallUnanswered")<{
   readonly server: string;

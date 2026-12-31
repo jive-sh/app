@@ -1,22 +1,12 @@
-import { Option, pipe, Predicate } from "effect";
+import { Option } from "effect";
 import * as Device from "expo-device";
 import * as SecureStore from "expo-secure-store";
 import { phoneApproval } from "../phoneApproval";
+import { randomUuid } from "../randomUuid";
 import type { ThisDevice } from "./interface";
 import { bytesOfUuids, getDeviceSecret, secretOfBytes } from "./secret";
 
 const SECRET_KEY = "jive.device.secret";
-
-const isRandomSource = (source: unknown): source is () => string => Predicate.isFunction(source);
-
-/** Expo's native UUIDs: Java's `UUID.randomUUID()` and iOS's `UUID()`, both from the system's secure random source. */
-const randomUuid = (): string =>
-  pipe(
-    Option.liftPredicate(Predicate.isObject)(Reflect.get(globalThis, "expo")),
-    Option.map((expo): unknown => Reflect.get(expo, "uuidv4")),
-    Option.filter(isRandomSource),
-    Option.getOrThrowWith(() => new Error("this app carries no secure random source")),
-  )();
 
 /** The app: one secret per install, in the platform keystore. */
 export const thisDevice: ThisDevice = {

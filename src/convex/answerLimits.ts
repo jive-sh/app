@@ -4,7 +4,7 @@ import { getFunctionName } from "./functions";
 
 /** How long a one-time call may wait for its whole answer. */
 export interface AnswerLimits {
-  /** For a query or a mutation. */
+  /** For a query or a mutation, and for `SIGN_UP`. */
   readonly runMs: number;
   readonly actionMs: number;
 }
@@ -39,10 +39,21 @@ const ONLY_ASKS = new Set([
   getFunctionName(api.signInRequests.approveOptions),
 ]);
 
-/** Where trying again without looking first could do it twice, or be refused because it was done. */
+/**
+ * Creating an account. The same sign-up can be sent again only while its challenge lasts, 5 minutes, so one that isn't
+ * answered is given up as soon as a mutation is.
+ */
+export const SIGN_UP = getFunctionName(api.auth.register);
+
+/** Sent again with the same `attemptId`, it is posted once. */
+const POST_AGAIN = "Try again without changing it: it won’t be posted twice.";
+
+/** What to do where looking first isn't needed, or isn't enough. */
 const FIRST_STEPS = new Map([
-  [getFunctionName(api.auth.register), "Sign in before you create another account. If this one was created, its passkey opens it."],
+  [SIGN_UP, "Try again now: it won’t make a second account. After five minutes, sign in with the passkey you just made instead."],
   [getFunctionName(api.auth.signIn), "Sign in again. If a program was waiting for this sign-in, look there first."],
+  [getFunctionName(api.feedback.createComment), POST_AGAIN],
+  [getFunctionName(api.feedback.createPost), POST_AGAIN],
 ]);
 
 /** What to do about a mutation or an action that wasn't answered in time and may have happened. None when it only asks. */

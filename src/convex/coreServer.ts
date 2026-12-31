@@ -3,7 +3,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { ConvexReactClient } from "convex/react";
 import { Effect, Option, pipe } from "effect";
 import { fetchWithin, NoAnswerInTime } from "../fetchWithin";
-import { ANSWER_LIMITS, getFirstStep, type AnswerLimits } from "./answerLimits";
+import { ANSWER_LIMITS, getFirstStep, SIGN_UP, type AnswerLimits } from "./answerLimits";
 import { CallUnanswered, classifyConvexError, type ConvexCallError } from "./errors";
 import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "./functions";
 import { clientAnswers, type LiveServer } from "./liveServer";
@@ -40,6 +40,7 @@ const fetchForConvex = ({ runMs, actionMs }: AnswerLimits) =>
 /** Effect-native calls to Jive's own server, failing with typed `ConvexCallError`s, and with `CallUnanswered` past `limits`. */
 export const createCoreEffects = (limits: AnswerLimits) => {
   const http = new ConvexHttpClient(convexUrl, { fetch: fetchForConvex(limits) });
+  const signUpHttp = new ConvexHttpClient(convexUrl, { fetch: fetchForConvex({ ...limits, actionMs: limits.runMs }) });
   return {
     query: <Query extends FunctionReference<"query">>(query: Query, args: FunctionArgs<Query>): Effect.Effect<FunctionReturnType<Query>, ConvexCallError> =>
       runCoreCall(() => http.query<FunctionReference<"query">>(query, args)),
@@ -52,8 +53,10 @@ export const createCoreEffects = (limits: AnswerLimits) => {
     action: <Action extends FunctionReference<"action">>(
       action: Action,
       args: FunctionArgs<Action>,
-    ): Effect.Effect<FunctionReturnType<Action>, ConvexCallError> =>
-      runCoreCall(() => http.action<FunctionReference<"action">>(action, args), getFirstStep(getFunctionName(action))),
+    ): Effect.Effect<FunctionReturnType<Action>, ConvexCallError> => {
+      const name = getFunctionName(action);
+      return runCoreCall(() => (name === SIGN_UP ? signUpHttp : http).action<FunctionReference<"action">>(action, args), getFirstStep(name));
+    },
   };
 };
 export const coreEffects = createCoreEffects(ANSWER_LIMITS);

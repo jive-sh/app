@@ -1,7 +1,8 @@
 import { Data, Option, pipe } from "effect";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { formatFailure } from "../problem";
+import { randomUuid } from "../randomUuid";
 import { TextField } from "../theme/components";
 import { RowProblem } from "../theme/drawSome";
 import { Dropdown, type DropdownOption } from "../theme/Dropdown";
@@ -21,10 +22,14 @@ export const BLANK: FeedbackOriginal = { text: "", title: "", maybePackageName: 
 export type PackageChange = Data.TaggedEnum<{ Kept: {}; Cleared: {}; Named: { readonly name: string } }>;
 export const PackageChange = Data.taggedEnum<PackageChange>();
 
-export interface FeedbackDraft {
+interface DraftContent {
   readonly text: string;
   readonly title: string;
   readonly packageChange: PackageChange;
+}
+export interface FeedbackDraft extends DraftContent {
+  /** Names this new post or comment to the server, which makes it once however often it is sent. Changed content has another. */
+  readonly attemptId: string;
 }
 
 /** How a post names its package: not at all, in words while the public ones aren't known, or as one of them. */
@@ -64,6 +69,9 @@ export function FeedbackComposer({
   const [picking, setPicking] = useState(false);
   const [working, setWorking] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
+  const sending = useRef(false);
+  /** The id each content was sent with. The next draft has none of them: a composer closes once its draft is posted, and is one section's or one post's. */
+  const attemptIds = useRef(new Map<string, string>());
   useHoldRestart("form", working || text !== original.text || title !== original.title || !isSameText(maybePackageName, original.maybePackageName));
   const label = kind === "post" ? "Post" : "Comment";
   const ready = text.trim() !== "" && (kind === "comment" || title.trim() !== "");
@@ -79,15 +87,24 @@ export function FeedbackComposer({
       setPicking(false);
     },
   });
+  const getAttemptId = (content: DraftContent): string => {
+    const key = JSON.stringify(content);
+    const attemptId = Option.getOrElse(Option.fromUndefinedOr(attemptIds.current.get(key)), randomUuid);
+    attemptIds.current.set(key, attemptId);
+    return attemptId;
+  };
   const submit = async () => {
-    if (!ready || working) return;
+    if (!ready || working || sending.current) return;
+    sending.current = true;
     setProblem(Option.none());
     setWorking(true);
     try {
-      await onSubmit({ text, title, packageChange: changeOf(original.maybePackageName, maybePackageName) });
+      const content = { text, title, packageChange: changeOf(original.maybePackageName, maybePackageName) };
+      await onSubmit({ ...content, attemptId: getAttemptId(content) });
     } catch (cause) {
       setProblem(Option.some(formatFailure(cause, kind === "post" ? "Couldn’t save your post." : "Couldn’t save your comment.")));
     } finally {
+      sending.current = false;
       setWorking(false);
     }
   };
