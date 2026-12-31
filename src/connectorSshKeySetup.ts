@@ -1,12 +1,12 @@
 import { Option, pipe, Predicate, Schema } from "effect";
 import { setupAccountName, type SetupAccount, type SetupStepText } from "./accountSetup";
 import type { CompleteSetupStepResult, completeSetupStepRef } from "./connectorPasskeySetup";
-import { userError } from "./problem";
+import { makeFunctionReference } from "./convex/functions";
+import { Problem, userError } from "./problem";
 
 /**
- * Generic SSH key setup for a connector connection (`connectors:groups` -> `setup` with `_tag: "OrganizationSshKey"`,
- * completed via `connectors:completeSetupStep`). Driven by server-provided metadata (`keyTitle`, `sshPublicKey`,
- * `instructions`, and validated `https:` `url`).
+ * The organization server lists SSH key setup on the account. Only connectors that offer temporary approval
+ * can add the key automatically. Every connector can verify the key after the owner adds it manually.
  */
 
 export interface SshKeySetup {
@@ -18,6 +18,7 @@ export interface SshKeySetup {
   readonly instructions: string;
   /** The organization's OpenSSH public key line, populated by the organization server once keys are initialized. */
   readonly maybeSshPublicKey: Option.Option<string>;
+  readonly canAutomate: boolean;
   readonly verified: boolean;
 }
 
@@ -43,9 +44,10 @@ const SshKeySetupStepSchema = pipe(
     instructions: Schema.String,
     maybeUrl: Schema.OptionFromOptionalKey(Schema.Unknown),
     maybeSshPublicKey: Schema.OptionFromOptionalKey(Schema.Unknown),
+    maybeCanAutomate: Schema.OptionFromOptionalKey(Schema.Unknown),
     maybeCompletedAt: Schema.OptionFromOptionalKey(Schema.Unknown),
   }),
-  Schema.encodeKeys({ maybeUrl: "url", maybeSshPublicKey: "sshPublicKey", maybeCompletedAt: "completedAt" }),
+  Schema.encodeKeys({ maybeUrl: "url", maybeSshPublicKey: "sshPublicKey", maybeCanAutomate: "canAutomate", maybeCompletedAt: "completedAt" }),
 );
 const readSshKeyStep = Schema.decodeUnknownOption(SshKeySetupStepSchema);
 
@@ -57,15 +59,66 @@ const getNonEmptyText = (maybeText: Option.Option<string>): Option.Option<string
   );
 
 export const decodeSshKeySetupStep = (raw: unknown): Option.Option<SshKeySetup> =>
-  Option.map(readSshKeyStep(raw), ({ step, keyTitle, instructions, maybeUrl, maybeSshPublicKey, maybeCompletedAt }) => ({
+  Option.map(readSshKeyStep(raw), ({ step, keyTitle, instructions, maybeUrl, maybeSshPublicKey, maybeCanAutomate, maybeCompletedAt }) => ({
     _tag: "OrganizationSshKey",
     step,
     keyTitle,
     instructions,
     maybeSetupUrl: Option.filter(maybeUrl, Predicate.isString),
     maybeSshPublicKey: getNonEmptyText(Option.filter(maybeSshPublicKey, Predicate.isString)),
+    canAutomate: Option.contains(maybeCanAutomate, true),
     verified: Option.exists(maybeCompletedAt, Predicate.isNumber),
   }));
+
+type SetupStepArgs = { readonly connectionId: string; readonly step: string };
+export const startSetupStepRef = makeFunctionReference<"action", SetupStepArgs, unknown>("connectors:startSetupStep");
+export const pollSetupStepRef = makeFunctionReference<"action", SetupStepArgs & { readonly requestId: string }, unknown>("connectors:pollSetupStep");
+
+const SshKeyAutomationWaitingStep = Schema.Struct({
+  kind: Schema.Literal("device-code"),
+  userCode: Schema.NonEmptyString.check(Schema.isTrimmed()),
+  verificationUrl: Schema.String,
+  expiresAt: Schema.Finite,
+  pollAfterMs: Schema.Finite.check(Schema.isGreaterThan(0)),
+});
+export type SshKeyAutomationWaitingStep = typeof SshKeyAutomationWaitingStep.Type;
+const SshKeyAutomationReply = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("waiting"), requestId: Schema.NonEmptyString, step: SshKeyAutomationWaitingStep }),
+  Schema.Struct({ status: Schema.Literal("completed") }),
+  Schema.Struct({ status: Schema.Literal("refused"), reason: Schema.String }),
+]);
+export type SshKeyAutomationReply = typeof SshKeyAutomationReply.Type;
+const decodeAutomationReply = Schema.decodeUnknownOption(SshKeyAutomationReply);
+
+export function readSshKeyAutomationReply(raw: unknown): SshKeyAutomationReply {
+  const maybeReply = decodeAutomationReply(raw);
+  if (Option.isNone(maybeReply)) {
+    throw new Problem({
+      why: "The connector returned an unrecognized SSH setup response.",
+      recoveryAction: "Update Jive or add the SSH keys manually.",
+    });
+  }
+  const reply = maybeReply.value;
+  if (reply.status !== "waiting") return reply;
+  const maybeUrl = getSshKeySetupUrl(Option.some(reply.step.verificationUrl));
+  if (Option.isNone(maybeUrl)) {
+    throw new Problem({
+      why: "The connector’s approval link isn’t a valid HTTPS address.",
+      recoveryAction: "Check the connector settings or add the SSH keys manually.",
+    });
+  }
+  return { ...reply, step: { ...reply.step, verificationUrl: maybeUrl.value } };
+}
+
+export function interpretSshKeyAutomationRefusal(reason: string, connectorName: string): string {
+  const whatFailed = "Couldn’t set up the SSH keys automatically.";
+  const why = reason.trim();
+  if (why === "expired") return userError(whatFailed, `The ${connectorName} approval code expired.`, "Start again to get a new code.");
+  if (why === "denied") {
+    return userError(whatFailed, `Permission wasn’t granted in ${connectorName}.`, "Try again and approve the request, or add the keys manually.");
+  }
+  return userError(whatFailed, why === "" ? `${connectorName} didn’t approve the request.` : why, "Try again or add the keys manually.");
+}
 
 /** The key signs in over SSH and signs commits, so the step is done only once the account has it for both. */
 export const sshKeyStepText = (account: SetupAccount): SetupStepText => ({

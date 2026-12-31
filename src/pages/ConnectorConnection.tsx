@@ -107,7 +107,7 @@ export function ConnectionTypeChoice({
   );
 }
 
-function SetupStep({ number, children }: { readonly number: number; readonly children: Content }) {
+export function SetupStep({ number, children }: { readonly number: number; readonly children: Content }) {
   return (
     <XStack gap="3" items="flex-start">
       <XStack w={24} h={24} rounded={12} bg="primary-background" items="center" justify="center" shrink={0}>

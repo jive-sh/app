@@ -16,6 +16,7 @@ import {
 } from "./connectorPasskeySetup";
 import type { ConnectorResourcePermission, RequestedResource } from "./connectorResources";
 import { ConnectOptionSchema, signInOptions, type SignInOption, type ConnectorConnectDeclaration, type WaitingForConnector } from "./connectorSignIn";
+import { pollSetupStepRef, readSshKeyAutomationReply, startSetupStepRef, type SshKeyAutomationReply } from "./connectorSshKeySetup";
 import { type LiveRead, useDecodedRead, useLiveQuery, useOrganizationQuery } from "./liveQueries";
 import { Problem, serverUnavailableProblem } from "./problem";
 import type { Organization } from "./session";
@@ -341,12 +342,22 @@ export async function completePasskeySetup(input: {
   return await completePasskeySetupOnClient(organizationCalls(organization, CONNECTORS_UNAVAILABLE), completed);
 }
 
-/** Has the organization's server verify that the organization's SSH public key was added to this account. */
-export async function completeSshKeySetup(input: {
+interface SshKeySetupRequest {
   readonly organization: OrganizationServer;
   readonly connectionId: string;
   readonly step: string;
-}): Promise<CompleteSetupStepResult> {
+}
+
+export async function startSshKeySetup({ organization, ...args }: SshKeySetupRequest): Promise<SshKeyAutomationReply> {
+  return readSshKeyAutomationReply(await organizationCalls(organization, CONNECTORS_UNAVAILABLE).action(startSetupStepRef, args));
+}
+
+export async function pollSshKeySetup({ organization, ...args }: SshKeySetupRequest & { readonly requestId: string }): Promise<SshKeyAutomationReply> {
+  return readSshKeyAutomationReply(await organizationCalls(organization, CONNECTORS_UNAVAILABLE).action(pollSetupStepRef, args));
+}
+
+/** Has the organization's server verify that the organization's SSH public key was added to this account. */
+export async function completeSshKeySetup(input: SshKeySetupRequest): Promise<CompleteSetupStepResult> {
   const { organization, connectionId, step } = input;
   return await organizationCalls(organization, CONNECTORS_UNAVAILABLE).action(completeSetupStepRef, { connectionId, step });
 }

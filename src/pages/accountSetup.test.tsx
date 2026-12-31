@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { holds } from "../appUpdate/holds";
 import { ABSENT } from "../testDoubles/absent";
-import { openApp, platform, resetApp, servers, type DrawnApp } from "../testDoubles/drawnApp";
+import { firefox, openApp, opened, platform, resetApp, returnToApp, servers, type DrawnApp } from "../testDoubles/drawnApp";
 
 /** The Setup section of an account's page: the same rows for every connector and every kind of step. */
 
@@ -92,6 +92,7 @@ describe("an account with a step to do", () => {
     expect(texts).toContain("Done ▾");
     expect(texts).toContain("To do ▴");
     expect(app.pressable()).toContain(VERIFY);
+    expect(texts).not.toContain("Set up SSH keys automatically");
     // Once, and in the section rather than on the row of the connection type.
     expect(times(app, PILL)).toBe(1);
     const order = ["Setup", PILL, "1 of 2 steps done", "Sign in to Forge", "Add the SSH key", "Connection type:"].map((text) => texts.indexOf(text));
@@ -154,14 +155,212 @@ describe("an account with a step to do", () => {
   });
 });
 
+describe("automatic SSH key setup", () => {
+  const automatic = { ...SSH_KEY, canAutomate: true };
+  const start = "Set up SSH keys automatically";
+  const manual = "Add manually instead ▾";
+  const approvalUrl = "https://forge.example.org/device";
+  const waiting = (changes: object = {}) => ({
+    status: "waiting",
+    requestId: "approval-1",
+    step: { kind: "device-code", verificationUrl: approvalUrl, userCode: "ABCD-1234", expiresAt: Date.now() + 60_000, pollAfterMs: 60_000, ...changes },
+  });
+  const openSetup = async (changes: object = {}) => {
+    listed({ status: INCOMPLETE, setup: [{ ...automatic, ...changes }] });
+    return await openAccount("Setup incomplete");
+  };
+
+  test("offers automatic setup first and keeps the manual steps available on demand", async () => {
+    const app = await openSetup();
+    expect(app.pressable()).toContain(start);
+    expect(app.texts().some((text) => text.includes("Temporary permission lets Forge") && text.includes("revoked"))).toBe(true);
+    expect(app.texts()).not.toContain(SSH_KEY.sshPublicKey);
+    expect(app.pressable()).not.toContain(VERIFY);
+    await app.press(manual);
+    expect(app.texts()).toContain(SSH_KEY.keyTitle);
+    expect(app.texts()).toContain(SSH_KEY.sshPublicKey);
+    expect(app.pressable()).toContain(VERIFY);
+    await app.press("Hide manual steps ▴");
+    expect(app.pressable()).not.toContain(VERIFY);
+    await app.press(manual);
+    servers.reply("connectors:completeSetupStep", async () => ({ status: "completed" }));
+    await app.press(VERIFY);
+    expect(app.pressable()).toContain("Setup complete");
+    expect(servers.callsOf("connectors:startSetupStep")).toHaveLength(0);
+    await app.close();
+  });
+
+  test("copies the code, opens the connector and checks approval when the owner returns", async () => {
+    servers.reply("connectors:startSetupStep", async () => waiting());
+    servers.reply("connectors:pollSetupStep", async () => ({ status: "completed" }));
+    const app = await openSetup();
+    await app.press(start);
+    expect(servers.callsOf("connectors:startSetupStep")).toEqual([{ connectionId: "forge:one", step: "sshKey" }]);
+    expect(holds.getHolding()).toContain("save");
+    expect(app.pressable()).not.toContain(manual);
+    const texts = app.texts();
+    expect(texts.slice(texts.indexOf("Copy your approval code") - 1, texts.indexOf("Cancel") + 1)).toEqual([
+      "1",
+      "Copy your approval code",
+      "ABCD-1234",
+      "Copy code",
+      "2",
+      "Approve in Forge",
+      "Enter the code and approve temporary access to add both SSH keys.",
+      "Open Forge",
+      "3",
+      "Return here",
+      "Adding your SSH keys once approved…",
+      "Cancel",
+    ]);
+    await app.press("Copy code");
+    expect(opened).toContain("copied ABCD-1234");
+    expect(app.texts()).toContain("Copied");
+    await app.press("Open Forge");
+    expect(opened).toContain(`org.mozilla.firefox: ${approvalUrl}`);
+    await returnToApp();
+    await app.settle();
+    expect(servers.callsOf("connectors:pollSetupStep")).toEqual([{ connectionId: "forge:one", step: "sshKey", requestId: "approval-1" }]);
+    expect(servers.callsOf("connectors:completeSetupStep")).toHaveLength(0);
+    expect(holds.getHolding()).not.toContain("save");
+    await app.press("Setup complete");
+    expect(rows(app)).toEqual([SIGN_IN, KEY_DONE]);
+    await app.close();
+  });
+
+  test("keeps the start button disabled and holds restarts until the first reply, even for immediate completion", async () => {
+    const answer = Promise.withResolvers<unknown>();
+    servers.reply("connectors:startSetupStep", () => answer.promise);
+    const app = await openSetup();
+    await app.press(start);
+    expect(app.pressable()).not.toContain(start);
+    expect(app.page()).toContain("spinner");
+    expect(holds.getHolding()).toContain("save");
+    answer.resolve({ status: "completed" });
+    await app.settle();
+    expect(app.pressable()).toContain("Setup complete");
+    expect(holds.getHolding()).not.toContain("save");
+    expect(servers.callsOf("connectors:pollSetupStep")).toHaveLength(0);
+    await app.close();
+  });
+
+  test("uses the latest waiting reply to schedule another poll without a foreground event", async () => {
+    servers.reply("connectors:startSetupStep", async () => waiting());
+    servers.reply("connectors:pollSetupStep", async () => {
+      servers.reply("connectors:pollSetupStep", async () => ({ status: "completed" }));
+      return { ...waiting({ pollAfterMs: 5 }), requestId: "approval-2" };
+    });
+    const app = await openSetup();
+    await app.press(start);
+    await returnToApp();
+    await app.settle();
+    expect(servers.callsOf("connectors:pollSetupStep")).toEqual([
+      { connectionId: "forge:one", step: "sshKey", requestId: "approval-1" },
+      { connectionId: "forge:one", step: "sshKey", requestId: "approval-2" },
+    ]);
+    expect(app.pressable()).toContain("Setup complete");
+    await app.close();
+  });
+
+  test("stops on an unsafe approval link returned by a poll", async () => {
+    servers.reply("connectors:startSetupStep", async () => waiting());
+    servers.reply("connectors:pollSetupStep", async () => waiting({ verificationUrl: "http://forge.example.org/device" }));
+    const app = await openSetup();
+    await app.press(start);
+    await returnToApp();
+    await app.settle();
+    expect(app.texts().some((text) => text.includes("valid HTTPS address"))).toBe(true);
+    expect(app.pressable()).not.toContain("Open Forge");
+    expect(app.pressable()).toContain(start);
+    expect(holds.getHolding()).not.toContain("save");
+    await app.close();
+  });
+
+  test.each([
+    { reason: "expired", message: "The Forge approval code expired." },
+    { reason: "denied", message: "Permission wasn’t granted in Forge." },
+    { reason: "The account doesn’t match.", message: "The account doesn’t match." },
+  ])("reports a refused approval and lets the owner retry or add manually ($reason)", async ({ reason, message }) => {
+    servers.reply("connectors:startSetupStep", async () => waiting());
+    servers.reply("connectors:pollSetupStep", async () => ({ status: "refused", reason }));
+    const app = await openSetup();
+    await app.press(start);
+    await returnToApp();
+    await app.settle();
+    expect(app.texts().some((text) => text.includes(message))).toBe(true);
+    expect(app.pressable()).toContain(manual);
+    expect(holds.getHolding()).not.toContain("save");
+    await app.press(start);
+    expect(app.texts().some((text) => text.includes(message))).toBe(false);
+    expect(app.pressable()).toContain("Copy code");
+    await app.close();
+  });
+
+  test("expires without polling when the code is already out of time", async () => {
+    servers.reply("connectors:startSetupStep", async () => waiting({ expiresAt: Date.now() - 1 }));
+    const app = await openSetup();
+    await app.press(start);
+    await app.settle();
+    expect(app.texts().some((text) => text.includes("The Forge approval code expired."))).toBe(true);
+    expect(app.pressable()).toContain(start);
+    expect(servers.callsOf("connectors:pollSetupStep")).toHaveLength(0);
+    expect(holds.getHolding()).not.toContain("save");
+    await app.close();
+  });
+
+  test("uses the phone browser without Firefox and ignores an outstanding poll after cancellation", async () => {
+    firefox.opensTabs = false;
+    servers.reply("connectors:startSetupStep", async () => waiting());
+    const answer = Promise.withResolvers<unknown>();
+    servers.reply("connectors:pollSetupStep", () => answer.promise);
+    const app = await openSetup();
+    await app.press(start);
+    await app.press("Open Forge");
+    expect(opened).toContain(approvalUrl);
+    await returnToApp();
+    await app.settle();
+    await app.press("Cancel");
+    expect(holds.getHolding()).not.toContain("save");
+    answer.resolve({ status: "completed" });
+    await returnToApp();
+    await app.settle();
+    expect(servers.callsOf("connectors:pollSetupStep")).toHaveLength(1);
+    expect(app.pressable()).toContain(start);
+    expect(app.pressable()).toContain(manual);
+    expect(app.texts()).not.toContain("ABCD-1234");
+    expect(rows(app)).toEqual([SIGN_IN, KEY_TO_DO]);
+    await app.close();
+  });
+
+  test("disables both paths until the organization has a public key", async () => {
+    const app = await openSetup({ sshPublicKey: ABSENT });
+    expect(app.texts().some((text) => text.includes("isn’t initialized"))).toBe(true);
+    expect(app.texts()).toContain(start);
+    expect(app.pressable()).not.toContain(start);
+    await app.press(manual);
+    expect(app.texts()).toContain(VERIFY);
+    expect(app.pressable()).not.toContain(VERIFY);
+    await app.close();
+  });
+
+  test("keeps approval and manual setup owner-only", async () => {
+    listed({ status: INCOMPLETE, setup: [automatic] }, {}, { canConnect: false });
+    const app = await openAccount("Setup incomplete");
+    expect(app.texts()).toContain("An owner of studio does this step.");
+    expect(app.texts()).not.toContain(start);
+    expect(app.texts()).not.toContain(manual);
+    await app.close();
+  });
+});
+
 describe("a step being verified", () => {
   test("says why it failed, also after its row was closed and opened, and can be tried again", async () => {
     servers.reply("connectors:completeSetupStep", async () => ({ status: "refused", reason: "The Signing Key is missing." }));
     listed({ status: INCOMPLETE, setup: [SSH_KEY] });
     const app = await openAccount("Setup incomplete");
     await app.press(VERIFY);
-    const problem =
-      "Couldn’t verify the SSH keys. The Signing Key is missing. Add the key as both an Authentication Key and a Signing Key, then tap “Verify SSH keys” again.";
+    const reason = "Couldn’t verify the SSH keys. The Signing Key is missing.";
+    const problem = `${reason} Add the key as both an Authentication Key and a Signing Key, then tap “Verify SSH keys” again.`;
     expect(app.texts()).toContain(problem);
     expect(app.texts()).toContain("1 of 2 steps done");
     await app.press(KEY_TO_DO);
