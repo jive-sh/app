@@ -183,6 +183,7 @@ test.each(matrix)(
             await button("Edit").click();
             expect(await page.getByText(packageName, { exact: true }).count()).toBe(0);
             expect(await box("Packages").isChecked()).toBe(true);
+            await button("Continue").click();
             await button("Save & reconnect").click();
             await page
               .getByText("Couldn’t start npm sign-in. One or more required fields are missing. Fill in every required field and try again.", { exact: true })

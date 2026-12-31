@@ -9,11 +9,24 @@ import { connectorLabel } from "./connectorSignIn";
 /** One resource type of one provider, as `connectors:startSignIn` takes it and a connection records it. */
 export type RequestedResource = { readonly provider: string; readonly resourceType: string };
 
+export interface ResourceNeededBy {
+  readonly workflows: ReadonlyArray<string>;
+  readonly repositories: ReadonlyArray<string>;
+}
+
+export interface ResolvedNeededBy {
+  readonly workflows: ReadonlyArray<string>;
+  readonly repositories: ReadonlyArray<string>;
+  readonly legacy: ReadonlyArray<string>;
+}
+
 export type ConnectorResourcePermission = RequestedResource & {
   readonly label: string;
   readonly description: string;
   readonly permissions: ReadonlyArray<string>;
+  readonly permissionCapabilities: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly neededFor: ReadonlyArray<string>;
+  readonly maybeNeededBy: Option.Option<ResourceNeededBy>;
 };
 
 export type ProviderResourceGroup = {
@@ -109,13 +122,37 @@ export function getDroppedResourcesText({ enabled, requested }: ReplacedResource
   });
 }
 
-/** Resource keys that should start pre-checked on a new connection (those with at least one `Needed for` label). */
+const trimNonEmpty = (items: ReadonlyArray<string>): ReadonlyArray<string> => items.map((label) => label.trim()).filter((label) => label !== "");
+
+/** Plain-English capability bullet strings for one declared permission name, or empty when absent. */
+export function capabilitiesForPermission(resource: Pick<ConnectorResourcePermission, "permissionCapabilities">, permission: string): ReadonlyArray<string> {
+  return Option.match(Option.fromUndefinedOr(resource.permissionCapabilities[permission]), {
+    onNone: () => [],
+    onSome: trimNonEmpty,
+  });
+}
+
+/** Structured `Needed by` entries for a resource permission, falling back to legacy `neededFor` when `neededBy` is absent. */
+export function resourceNeededBy(resource: Pick<ConnectorResourcePermission, "neededFor" | "maybeNeededBy">): ResolvedNeededBy {
+  return Option.match(resource.maybeNeededBy, {
+    onNone: () => ({ workflows: [], repositories: [], legacy: trimNonEmpty(resource.neededFor) }),
+    onSome: ({ workflows, repositories }) => ({
+      workflows: trimNonEmpty(workflows),
+      repositories: trimNonEmpty(repositories),
+      legacy: [],
+    }),
+  });
+}
+
+export const hasNeededBy = (needed: ResolvedNeededBy): boolean => needed.workflows.length > 0 || needed.repositories.length > 0 || needed.legacy.length > 0;
+
+/** Resource keys that should start pre-checked on a new connection (those with at least one `Needed by` or `Needed for` entry). */
 export function defaultCheckedResourceKeys(resourcePermissions: ReadonlyArray<ConnectorResourcePermission>): ReadonlySet<string> {
-  return new Set(resourcePermissions.filter((resource) => resource.neededFor.length > 0).map(resourceKey));
+  return new Set(resourcePermissions.filter((resource) => hasNeededBy(resourceNeededBy(resource))).map(resourceKey));
 }
 
 /** Human-readable `Needed for: <labels>` sub-line for a resource permission, or none when nothing requires it. */
 export function formatNeededFor(neededFor: ReadonlyArray<string>): Option.Option<string> {
-  const labels = neededFor.map((label) => label.trim()).filter((label) => label !== "");
+  const labels = trimNonEmpty(neededFor);
   return labels.length === 0 ? Option.none() : Option.some(`Needed for: ${labels.join(", ")}`);
 }

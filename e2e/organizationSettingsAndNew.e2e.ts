@@ -279,10 +279,12 @@ test.each(MOBILE_WIDTHS)(
             await page.getByText("Release workflow", { exact: true }).waitFor();
 
             await page.getByRole("button", { name: "+ Add connection", exact: true }).click();
-            await page.getByText("Needed for: Organization repo, Deploy workflow", { exact: true }).waitFor();
+            await page.getByText("Needed by", { exact: true }).waitFor();
+            await page.getByText("Organization repo", { exact: true }).waitFor();
+            await page.getByText("Deploy workflow", { exact: true }).waitFor();
             expect(await getAttribute(page.getByRole("checkbox", { name: "Repositories", exact: true }), "aria-checked")).toEqual(Option.some("true"));
             expect(await getAttribute(page.getByRole("checkbox", { name: "Pages sites", exact: true }), "aria-checked")).toEqual(Option.some("false"));
-            await expectNoOverflow("Connector New connection Needed for");
+            await expectNoOverflow("Connector New Needed by");
 
             await page.getByRole("button", { name: "Cancel", exact: true }).click();
             await page.getByRole("button", { name: "acme-bot, Connected", exact: true }).click();
@@ -291,11 +293,12 @@ test.each(MOBILE_WIDTHS)(
             expect(await page.getByRole("checkbox").count()).toBe(0);
             await expectNoOverflow("Connector account Used by");
             await page.getByRole("button", { name: "Edit", exact: true }).click();
-            await page.getByText("Needed for: Organization repo, Deploy workflow", { exact: true }).waitFor();
+            await page.getByText("Needed by", { exact: true }).waitFor();
+            await page.getByText("Organization repo", { exact: true }).waitFor();
             await page.getByText("Enabled", { exact: true }).waitFor();
             expect(await page.getByText("Used by", { exact: true }).count()).toBe(0);
             expect(await getAttribute(page.getByRole("checkbox", { name: "Repositories", exact: true }), "aria-checked")).toEqual(Option.some("true"));
-            await expectNoOverflow("Connector Edit Needed for");
+            await expectNoOverflow("Connector Edit Needed by");
           });
 
           yield* inBrowser("verify repo-backed + New organization creation with Convex Hosting", async () => {

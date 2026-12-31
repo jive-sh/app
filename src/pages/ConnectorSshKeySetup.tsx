@@ -1,14 +1,12 @@
 import { Option } from "effect";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Linking, Platform } from "react-native";
-import type { SetupAccount, SetupStep as AccountSetupStep } from "../accountSetup";
 import { useHoldRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
 import {
   interpretSshKeyAutomationRefusal,
   interpretSshKeyVerifyReply,
   sshKeySetupView,
-  sshKeyStepText,
   type SshKeyAutomationReply,
   type SshKeyAutomationWaitingStep,
   type SshKeySetup,
@@ -18,21 +16,21 @@ import { inAppBrowser } from "../inAppBrowser";
 import { completeSshKeySetup, pollSshKeySetup, startSshKeySetup } from "../organizationConnectorsData";
 import { formatFailure, Problem, userError } from "../problem";
 import type { Organization } from "../session";
-import { Actions, SmallButton, Text, Value } from "../theme/components";
+import { Actions, SmallButton, Value } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
-import { Dim, RowName } from "../theme/rows";
-import { OUTLINE, RADIUS_CONTROL, WEIGHT_STRONG } from "../theme/shape";
+import { Dim } from "../theme/rows";
+import { MONO_FAMILY, OUTLINE, RADIUS_CONTROL } from "../theme/shape";
 import { Spinner, YStack } from "../theme/tamagui";
 import { createTimer } from "../timer";
-import { SetupStep } from "./ConnectorConnection";
 
-interface ConnectorSshKeySetupProps {
+interface FlatSshKeyStepProps {
   readonly organization: Pick<Organization, "name" | "convexServer">;
   readonly connectorName: string;
   readonly connectionId: string;
   readonly sshKeySetup: SshKeySetup;
-  readonly isOpen: boolean;
+  readonly cancelLabel: string;
   readonly onDone: () => void;
+  readonly onCancel: () => void;
 }
 
 /** An outside page, opened by the website in a tab of its own that can't reach back. */
@@ -42,7 +40,7 @@ const WebLink = ({ href, children }: { readonly href: string; readonly children:
   </Value>
 );
 
-function SshKeyApproval({
+function SshKeyApprovalInline({
   connectorName,
   step: { userCode, verificationUrl },
   onCancel,
@@ -72,36 +70,23 @@ function SshKeyApproval({
     }
   };
   return (
-    <YStack gap="3">
-      <SetupStep number={1}>
-        <RowName>Copy your approval code</RowName>
-        <YStack {...OUTLINE} rounded={RADIUS_CONTROL} borderStyle="dashed" borderColor="border-color" items="center" p="3">
-          <Value fontSize={24} letterSpacing={3}>
-            {userCode}
-          </Value>
-        </YStack>
-        <Actions>
-          <SmallButton emphasis="secondary" onPress={copyCode}>
-            {copied ? "Copied" : "Copy code"}
-          </SmallButton>
-        </Actions>
-      </SetupStep>
-      <SetupStep number={2}>
-        <RowName>{`Approve in ${connectorName}`}</RowName>
-        <Value>Enter the code and approve temporary access to add both SSH keys.</Value>
-        <Actions>
-          <SmallButton emphasis="primary" onPress={openApproval}>{`Open ${connectorName}`}</SmallButton>
-        </Actions>
-      </SetupStep>
-      <SetupStep number={3}>
-        <RowName>Return here</RowName>
-        <Value>Adding your SSH keys once approved…</Value>
-        <Actions>
-          <SmallButton emphasis="secondary" onPress={onCancel}>
-            Cancel
-          </SmallButton>
-        </Actions>
-      </SetupStep>
+    <YStack gap="2-5">
+      <Value>Copy the approval code, then approve temporary access to add both SSH keys.</Value>
+      <YStack {...OUTLINE} rounded={RADIUS_CONTROL} borderStyle="dashed" borderColor="border-color" items="center" p="3">
+        <Value fontFamily={MONO_FAMILY} fontSize={22} letterSpacing={3}>
+          {userCode}
+        </Value>
+      </YStack>
+      <Dim fontSize={12}>Adding your SSH keys once approved…</Dim>
+      <Actions>
+        <SmallButton emphasis="secondary" onPress={copyCode}>
+          {copied ? "Copied" : "Copy code"}
+        </SmallButton>
+        <SmallButton emphasis="primary" onPress={openApproval}>{`Open ${connectorName}`}</SmallButton>
+        <SmallButton emphasis="secondary" onPress={onCancel}>
+          Cancel
+        </SmallButton>
+      </Actions>
       <RowProblem maybeProblem={maybeProblem} />
     </YStack>
   );
@@ -109,7 +94,13 @@ function SshKeyApproval({
 
 type Automation = { readonly status: "idle" } | { readonly status: "starting" } | Extract<SshKeyAutomationReply, { status: "waiting" }>;
 
-function useSshKeyAutomation({ organization, connectorName, connectionId, sshKeySetup, onDone }: ConnectorSshKeySetupProps) {
+function useSshKeyAutomation({
+  organization,
+  connectorName,
+  connectionId,
+  sshKeySetup,
+  onDone,
+}: Pick<FlatSshKeyStepProps, "organization" | "connectorName" | "connectionId" | "sshKeySetup" | "onDone">) {
   const [automation, setAutomation] = useState<Automation>({ status: "idle" });
   const [maybeProblem, setProblem] = useState(Option.none<string>());
   useHoldRestart("save", automation.status !== "idle");
@@ -193,8 +184,9 @@ function useSshKeyAutomation({ organization, connectorName, connectionId, sshKey
   return { automation, maybeProblem, start, reset };
 }
 
-function ConnectorSshKeySetup(props: ConnectorSshKeySetupProps) {
-  const { organization, connectorName, connectionId, sshKeySetup, isOpen, onDone } = props;
+/** Flat sibling step for SSH key setup, supporting both 1-click automated approval and manual fallback with no nested substeps. */
+export function FlatSshKeyStep(props: FlatSshKeyStepProps) {
+  const { organization, connectorName, connectionId, sshKeySetup, cancelLabel, onDone, onCancel } = props;
   const { automation, maybeProblem: maybeAutomationProblem, start, reset } = useSshKeyAutomation(props);
   const [showManual, setShowManual] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -203,12 +195,11 @@ function ConnectorSshKeySetup(props: ConnectorSshKeySetupProps) {
   const inFlight = useRef(false);
   useHoldRestart("save", verifying);
 
-  if (!isOpen) return <></>;
   if (automation.status === "waiting") {
-    return <SshKeyApproval key={automation.step.userCode} connectorName={connectorName} step={automation.step} onCancel={reset} />;
+    return <SshKeyApprovalInline key={automation.step.userCode} connectorName={connectorName} step={automation.step} onCancel={reset} />;
   }
   const view = sshKeySetupView({ connectorName, sshKeySetup });
-  const warning = drawSome(view.maybeMissingKeyWarning, (message) => <Dim>{message}</Dim>);
+  const warning = drawSome(view.maybeMissingKeyWarning, (message) => <Dim fontSize={12}>{message}</Dim>);
 
   const copyText = (field: "title" | "key", text: string, label: string) => {
     setProblem(Option.none());
@@ -265,72 +256,58 @@ function ConnectorSshKeySetup(props: ConnectorSshKeySetupProps) {
     );
   };
 
-  const manual = () => (
-    <YStack gap="3">
-      <YStack gap="1-5">
-        <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
-          1. Copy the title and public key
-        </Text>
+  const manualControls = (includeCancel: boolean) => (
+    <YStack gap="2-5">
+      {drawSome(view.maybeInstructions, (instructions) => (
+        <Value>{instructions}</Value>
+      ))}
+      <YStack gap="1">
+        <Dim fontSize={12}>Title</Dim>
+        <Value fontFamily={MONO_FAMILY}>{view.keyTitle}</Value>
+      </YStack>
+      {drawSome(view.maybeSshPublicKey, (publicKey) => (
         <YStack gap="1">
-          <Dim>Title</Dim>
-          <Value>{view.keyTitle}</Value>
+          <Dim fontSize={12}>Public key</Dim>
+          <Value fontFamily={MONO_FAMILY}>{publicKey}</Value>
         </YStack>
+      ))}
+      {!sshKeySetup.canAutomate && warning}
+      <Actions>
+        <SmallButton emphasis="secondary" onPress={() => copyText("title", view.keyTitle, "key title")}>
+          {Option.contains(maybeCopiedField, "title") ? "Copied title" : "Copy title"}
+        </SmallButton>
         {drawSome(view.maybeSshPublicKey, (publicKey) => (
-          <YStack gap="1">
-            <Dim>Public key</Dim>
-            <Value>{publicKey}</Value>
-          </YStack>
-        ))}
-        {!sshKeySetup.canAutomate && warning}
-        <Actions>
-          <SmallButton emphasis="secondary" onPress={() => copyText("title", view.keyTitle, "key title")}>
-            {Option.contains(maybeCopiedField, "title") ? "Copied title" : "Copy title"}
+          <SmallButton emphasis="secondary" onPress={() => copyText("key", publicKey, "public key")}>
+            {Option.contains(maybeCopiedField, "key") ? "Copied public key" : "Copy public key"}
           </SmallButton>
-          {drawSome(view.maybeSshPublicKey, (publicKey) => (
-            <SmallButton emphasis="secondary" onPress={() => copyText("key", publicKey, "public key")}>
-              {Option.contains(maybeCopiedField, "key") ? "Copied public key" : "Copy public key"}
-            </SmallButton>
-          ))}
-        </Actions>
-      </YStack>
-
-      <YStack gap="1-5">
-        <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
-          {`2. ${Option.isNone(view.maybeSetupUrl) ? "Add the SSH keys" : view.openLabel}`}
-        </Text>
-        {drawSome(view.maybeInstructions, (instructions) => (
-          <Value>{instructions}</Value>
         ))}
-        {drawSome(view.maybeSetupUrl, (href) => (
-          <Actions>{openPage(href)}</Actions>
-        ))}
-      </YStack>
-
-      <YStack gap="1-5">
-        <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
-          3. Return here and verify
-        </Text>
-        <Actions>
-          <SmallButton
-            emphasis="primary"
-            disabled={Option.isNone(view.maybeSshPublicKey) || verifying}
-            onPress={() => {
-              verify();
-            }}
-          >
-            {verifying ? "Checking…" : view.confirmLabel}
+        {drawSome(view.maybeSetupUrl, openPage)}
+      </Actions>
+      <Actions>
+        <SmallButton
+          emphasis="primary"
+          disabled={Option.isNone(view.maybeSshPublicKey) || verifying}
+          onPress={() => {
+            verify();
+          }}
+        >
+          {verifying ? "Checking…" : view.confirmLabel}
+        </SmallButton>
+        {includeCancel && (
+          <SmallButton emphasis="secondary" onPress={onCancel}>
+            {cancelLabel}
           </SmallButton>
-        </Actions>
-      </YStack>
-
+        )}
+      </Actions>
       <RowProblem maybeProblem={maybeProblem} />
     </YStack>
   );
-  if (!sshKeySetup.canAutomate) return manual();
+
+  if (!sshKeySetup.canAutomate) return manualControls(true);
 
   const starting = automation.status === "starting";
   return (
-    <YStack gap="3">
+    <YStack gap="2-5">
       <Value>{`Temporary permission lets ${connectorName} add the Authentication and Signing SSH keys automatically. It’s revoked right after.`}</Value>
       {warning}
       <Actions>
@@ -345,6 +322,9 @@ function ConnectorSshKeySetup(props: ConnectorSshKeySetupProps) {
           }}
         >
           Set up SSH keys automatically
+        </SmallButton>
+        <SmallButton emphasis="secondary" onPress={onCancel}>
+          {cancelLabel}
         </SmallButton>
       </Actions>
       {starting && <Spinner color="color" self="flex-start" />}
@@ -364,19 +344,7 @@ function ConnectorSshKeySetup(props: ConnectorSshKeySetupProps) {
           </SmallButton>
         </Actions>
       )}
-      {showManual && manual()}
+      {showManual && manualControls(false)}
     </YStack>
   );
 }
-
-/** An `OrganizationSshKey` step in the account's Setup section. */
-export const sshKeySetupStep = ({
-  account,
-  sshKeySetup,
-  ...props
-}: Pick<ConnectorSshKeySetupProps, "organization" | "connectionId" | "sshKeySetup"> & { readonly account: SetupAccount }): AccountSetupStep => ({
-  ...sshKeyStepText(account),
-  id: sshKeySetup.step,
-  done: sshKeySetup.verified,
-  drawToDo: (row) => <ConnectorSshKeySetup {...props} {...row} connectorName={account.connectorName} sshKeySetup={sshKeySetup} />,
-});

@@ -153,22 +153,24 @@ test.each([360, 412])(
             await page.evaluate((token) => sessionStorage.setItem("jive.session.token", token), sessionToken);
             await page.reload();
             await button("Open npm fixture-npm, Setup incomplete").click();
-            await button("I've added the key").waitFor();
+            await button("Finish setup").waitFor();
+            expect(await button("Edit").count()).toBe(0);
+            await button("Finish setup").click();
+            await page.getByText("Enable Jive as passkey provider", { exact: true }).waitFor();
           });
 
           yield* inBrowser(
-            "reactively hard-blocks Step 2 behind Step 1 at 0 ready devices, unlocks automatically at ≥1 device, then verifies refusal and verified state",
+            "reactively hard-blocks passkey registration behind passkey-provider at 0 ready devices, unlocks automatically at ≥1 device, then verifies refusal and verified state",
             async () => {
-              // Step 1 hard-blocks Step 2 and Step 3 with no manual bypass while 0 devices report passkeyProviderEnabled.
-              expect(await page.getByText("1. Enable Jive as a passkey provider", { exact: true }).count()).toBe(1);
+              // Step 4 hard-blocks Steps 5 and 6 with no manual bypass while 0 devices report passkeyProviderEnabled.
+              expect(await page.getByText("Enable Jive as passkey provider", { exact: true }).count()).toBe(1);
               await page.getByText("Required first", { exact: true }).waitFor();
               expect(await button("I've enabled it").count()).toBe(0);
               expect(await page.getByRole("link", { name: "Open npm 2FA settings", exact: true }).count()).toBe(0);
-              expect(await button("Open npm 2FA settings").isDisabled()).toBe(true);
-              expect(await button("I've added the key").isDisabled()).toBe(true);
+              expect(await button("I've added the key").count()).toBe(0);
               await capture("step1-blocked");
 
-              // Once a signed-in native device enables Jive as a passkey provider, Step 1 unlocks automatically without a click.
+              // Once a signed-in native device enables Jive as a passkey provider, passkey-provider auto-completes and activates passkey-register.
               passkeyProviders = [
                 {
                   sessionId: "sess-android",
@@ -182,7 +184,6 @@ test.each([360, 412])(
                 },
               ];
               await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-              await page.getByText("✓ Enabled", { exact: true }).waitFor();
               await page.getByText("Passkey provider ready on Pixel 9", { exact: true }).waitFor();
               expect(await page.getByText(/Use a phone or tablet/).count()).toBe(1);
 
@@ -196,7 +197,6 @@ test.each([360, 412])(
               expect(await page.getByText("Approve on npm", { exact: true }).count()).toBe(0);
               expect(await page.getByRole("button", { name: /Set up trusted publishing/ }).count()).toBe(0);
               expect(await page.getByRole("button", { name: "Set up first release", exact: true }).count()).toBe(0);
-              expect(await page.getByText("jive-connector-npm", { exact: true }).count()).toBe(1);
               expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
               await capture("setup");
 
@@ -218,10 +218,9 @@ test.each([360, 412])(
 
               passkeyRegistered = true;
               await button("I've added the key").click();
-              await page.getByText("✓ Setup complete", { exact: true }).waitFor();
-              await button("Setup complete").click();
-              await page.getByRole("button", { name: /^Add the passkey, Done/ }).click();
-              await page.getByText("Passkey registered. Automated 2FA ready", { exact: true }).waitFor();
+              await button("Edit").waitFor();
+              expect(await page.getByText("jive-connector-npm", { exact: true }).count()).toBe(1);
+              expect(await button("Finish setup").count()).toBe(0);
               expect(await button("I've added the key").count()).toBe(0);
               await capture("verified");
             },
