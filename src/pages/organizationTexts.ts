@@ -8,11 +8,17 @@ import { UNKNOWN } from "./deviceTexts";
 
 const dollars = (value: number): string => usageFigure({ unit: "dollars", currentMonth: value });
 
+/** `Jan 1`: the UTC day of a moment, so a day the server counts in UTC reads the same in every time zone. */
+const utcDayText = (at: number): string => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
 export interface BillingLineTexts {
   readonly used: string;
   readonly maybeIncluded: Option.Option<string>;
   readonly maybeProjected: Option.Option<string>;
+  /** The UTC day a storage line was measured on, when the server says (`measuredOn`, the day's first instant). */
+  readonly maybeMeasured: Option.Option<string>;
 }
+
 /** A line of the month: what was used, what the plan includes of it, and what the month will come to, as used so far. */
 export function billingLineTexts(line: BillingLine): BillingLineTexts {
   const figureOf = (value: number) => usageFigure({ unit: line.unit, currentMonth: value });
@@ -24,13 +30,14 @@ export function billingLineTexts(line: BillingLine): BillingLineTexts {
     used: Option.match(Option.fromUndefinedOr(line.value), { onNone: () => UNKNOWN, onSome: figureOf }),
     maybeIncluded: Option.map(Option.fromUndefinedOr(line.included), (included) => `Included ${figureOf(included)}`),
     maybeProjected: projected.length === 0 ? Option.none() : Option.some(`Projected ${projected.join(" · ")}`),
+    maybeMeasured: Option.map(Option.fromUndefinedOr(line.measuredOn), (measuredOn) => `Measured ${utcDayText(measuredOn)}`),
   };
 }
 
 export const costText = (maybeCost: Option.Option<number>): string => Option.match(maybeCost, { onNone: () => UNKNOWN, onSome: dollars });
 
 /** `Jan 1`, the day a month ends by its own calendar, UTC. */
-export const monthEndText = (at: number): string => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+export const monthEndText = utcDayText;
 
 /** `Dec 1, 2026`, of a day written `2026-12-01`. */
 export const dayText = (day: string): string =>
