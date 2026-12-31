@@ -396,6 +396,30 @@ describe("one workflow", () => {
     await app.close();
   });
 
+  test("says in its live line when run figures are read again, and when the new ones were read", async () => {
+    const app = await openAt("&workflow=commentAnswering");
+    // The line a screen reader follows: what it says is `aria-live` on the website and Android, and told to iOS.
+    expect(app.page()).toMatch(/text \{"aria-live":"polite","color":"muted-color"[^\n]*\}\n\s*"Every run the server keeps, as of 12:00 PM"/);
+    servers.forget("workflowView:stepStats");
+    await app.press("Refresh run figures");
+    expect(app.texts()).toContain("Every run the server keeps, as of 12:00 PM · Refreshing…");
+    expect(app.texts()).toContain("Refreshing…");
+    servers.answer("workflowView:stepStats", {
+      calls: 1,
+      running: 0,
+      failed: 0,
+      endStates: [{ endState: "done", runs: 1 }],
+      filesWritten: 0,
+      tasks: 1,
+      perTask: { wallSeconds: { median: 0 } },
+    });
+    await app.settle();
+    expect(app.texts()).toContain("Every run the server keeps, as of 12:00 PM");
+    expect(app.texts()).not.toContain("Every run the server keeps, as of 12:00 PM · Refreshing…");
+    expect(app.texts()).toContain("■ done · 1 run");
+    await app.close();
+  });
+
   test("shows its proposals, one compared with today's", async () => {
     servers.answer("proposals:list", [proposal("pull/2", "Shorter replies"), proposal("mock/later", "Later")]);
     const app = await openWorkflows();

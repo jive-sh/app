@@ -25,6 +25,10 @@ export const whenText = ({ at, now }: { readonly at: number; readonly now: numbe
 export const keptRunsText = ({ readAt, now }: { readonly readAt: number; readonly now: number }): string =>
   `Every run the server keeps, as of ${clockText({ at: readAt, now })}`;
 
+/** The same while the figures are read again, so a screen reader hears a read start and end: `… as of 7:04 PM · Refreshing…`. */
+export const keptRunsStatusText = ({ readAt, now, isReading }: { readonly readAt: number; readonly now: number; readonly isReading: boolean }): string =>
+  isReading ? `${keptRunsText({ readAt, now })} · Refreshing…` : keptRunsText({ readAt, now });
+
 /** One run as the page lists it: `judge · ▶ Running · 7:04 PM · 3 minutes ago`. */
 export const runText = ({ run, now }: { readonly run: RecentRun; readonly now: number }): string =>
   `${run.step} · ${runOutcomeText(run)} · ${whenText({ at: run.startedAt, now })}`;
