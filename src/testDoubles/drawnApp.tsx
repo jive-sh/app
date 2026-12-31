@@ -3,6 +3,7 @@ import { api } from "@jive-sh/server-client";
 import { Effect, Option, Predicate, Queue, Stream } from "effect";
 import { act, createElement, isValidElement, useLayoutEffect, useRef, type ReactElement } from "react";
 import type { Root } from "react-dom/client";
+import { classifyConvexError } from "../convex/errors";
 import { getFunctionName } from "../convex/functions";
 import { Answer, type LiveCall, type LiveServer } from "../convex/liveServer";
 import { ABSENT, orAbsent } from "./absent";
@@ -195,18 +196,37 @@ const Diagram = ({ ref, compare, isPanShared, onPan, getOrgSessionToken, ...prop
 };
 await mock.module("../workflowDiagram/WorkflowDiagramDom", () => ({ default: Diagram }));
 
+const ofServer = (server: string, name: string): string => server + " " + name;
+interface Follower {
+  readonly server: string;
+  readonly name: string;
+  readonly args: Readonly<Record<string, unknown>>;
+  readonly give: (answer: Answer) => void;
+}
+
 /** Every Convex server, by the function's name, whichever server is asked. */
 export class PlayedServers {
   readonly calls: Array<{ readonly name: string; readonly args: Readonly<Record<string, unknown>> }> = [];
   /** What queries were asked for, in the order they were first followed. */
   readonly asked: Array<{ readonly name: string; readonly args: Readonly<Record<string, unknown>> }> = [];
+  /** The one-time calls to organizations' servers, with the address each went to. */
+  readonly sent: Array<{ readonly url: string; readonly name: string; readonly args: Readonly<Record<string, unknown>> }> = [];
   private readonly answers = new Map<string, (args: Readonly<Record<string, unknown>>) => Answer>();
   private readonly replies = new Map<string, () => Promise<unknown>>();
-  private readonly followers = new Set<{ readonly name: string; readonly args: Readonly<Record<string, unknown>>; readonly give: (answer: Answer) => void }>();
+  private readonly followers = new Set<Follower>();
 
   /** What a query answers, now and to whoever follows it. */
   answer(name: string, data: unknown): void {
     this.give(name, () => Answer.Answered({ data }));
+  }
+  /** What one server, such as `organization:studio`, makes of a query, whatever the others do. */
+  answerFrom({ server, name, answer }: { readonly server: string; readonly name: string; readonly answer: Answer }): void {
+    this.answers.set(ofServer(server, name), () => answer);
+    for (const follower of this.followers) if (follower.server === server && follower.name === name) follower.give(answer);
+  }
+  /** What `server` answers `name`: its own answer when it has one, and otherwise every server's. */
+  private getAnswer(server: string, name: string) {
+    return Option.orElse(Option.fromUndefinedOr(this.answers.get(ofServer(server, name))), () => Option.fromUndefinedOr(this.answers.get(name)));
   }
   /** What a query answers to what it is asked with. An error it gives is how the query failed. */
   answerWith(name: string, answer: (args: Readonly<Record<string, unknown>>) => unknown): void {
@@ -220,7 +240,9 @@ export class PlayedServers {
   }
   private give(name: string, answer: (args: Readonly<Record<string, unknown>>) => Answer): void {
     this.answers.set(name, answer);
-    for (const follower of this.followers) if (follower.name === name) follower.give(answer(follower.args));
+    for (const follower of this.followers) {
+      if (follower.name === name && !this.answers.has(ofServer(follower.server, name))) follower.give(answer(follower.args));
+    }
   }
   /** Leaves a query unanswered, for who follows it from now on. */
   forget(name: string): void {
@@ -237,6 +259,7 @@ export class PlayedServers {
   reset(): void {
     this.calls.length = 0;
     this.asked.length = 0;
+    this.sent.length = 0;
     this.answers.clear();
     this.replies.clear();
   }
@@ -246,12 +269,36 @@ export class PlayedServers {
     this.calls.push({ name, args });
     return await Option.getOrThrowWith(Option.fromUndefinedOr(this.replies.get(name)), () => new Error("Nothing plays " + name))();
   };
-  readonly read = async (reference: Parameters<typeof getFunctionName>[0], args: Readonly<Record<string, unknown>>): Promise<unknown> => {
-    const name = getFunctionName(reference);
-    const maybeAnswer = Option.map(Option.fromUndefinedOr(this.answers.get(name)), (answer) => answer(args));
-    if (Option.isSome(maybeAnswer) && maybeAnswer.value._tag === "Answered") return maybeAnswer.value.data;
-    if (Option.isSome(maybeAnswer) && maybeAnswer.value._tag === "Failed") throw maybeAnswer.value.error;
-    throw new Error("Nothing plays " + name);
+  private readonly readFrom = async (server: string, name: string, args: Readonly<Record<string, unknown>>): Promise<unknown> => {
+    const answer = Option.getOrThrowWith(this.getAnswer(server, name), () => new Error("Nothing plays " + name))(args);
+    if (answer._tag === "Answered") return answer.data;
+    if (answer._tag === "Interrupted") throw new Error(name + " was interrupted");
+    throw answer.error;
+  };
+  readonly read = (reference: Parameters<typeof getFunctionName>[0], args: Readonly<Record<string, unknown>>): Promise<unknown> =>
+    this.readFrom("jive", getFunctionName(reference), args);
+  /**
+   * One-time calls to the organization's server at `url`. `reply` says what a query answers here alone, for a server that
+   * has something newer than its live answer. Failures are named as the app's own calls name them.
+   */
+  readonly oneTimeCallsTo = ({ server, url }: { readonly server: string; readonly url: string }) => {
+    const send = (call: () => Promise<unknown>) => Effect.tryPromise({ try: call, catch: (cause) => classifyConvexError(server, cause) });
+    const change = (reference: Parameters<typeof getFunctionName>[0], args: Readonly<Record<string, unknown>>) =>
+      send(async () => {
+        this.sent.push({ url, name: getFunctionName(reference), args });
+        return await this.call(reference, args);
+      });
+    return {
+      query: (reference: Parameters<typeof getFunctionName>[0], args: Readonly<Record<string, unknown>>) =>
+        send(async () => {
+          const name = getFunctionName(reference);
+          this.sent.push({ url, name, args });
+          const maybeReply = Option.fromUndefinedOr(this.replies.get(name));
+          return Option.isSome(maybeReply) ? await maybeReply.value() : await this.readFrom(server, name, args);
+        }),
+      mutation: change,
+      action: change,
+    };
   };
   follow(name: string): LiveServer {
     return {
@@ -261,6 +308,7 @@ export class PlayedServers {
           Effect.acquireRelease(
             Effect.sync(() => {
               const follower = {
+                server: name,
                 name: getFunctionName(query),
                 args,
                 give: (answer: Answer) => {
@@ -269,7 +317,7 @@ export class PlayedServers {
               };
               this.followers.add(follower);
               this.asked.push({ name: follower.name, args });
-              const maybeAnswer = Option.fromUndefinedOr(this.answers.get(follower.name));
+              const maybeAnswer = this.getAnswer(name, follower.name);
               if (Option.isSome(maybeAnswer)) follower.give(maybeAnswer.value(args));
               return follower;
             }),
@@ -305,6 +353,7 @@ await mock.module("../convex/signedInServers/signedInServer", () => ({
       *close() {},
     }),
 }));
+await mock.module("../convex/oneTimeCalls", () => ({ createOneTimeCalls: servers.oneTimeCallsTo }));
 
 /** The addresses the app fetched. Each answers that all is well unless `sites` says otherwise, and nothing leaves this process. */
 export const fetched: Array<string> = [];

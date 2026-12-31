@@ -1,7 +1,8 @@
 import { api } from "@jive-sh/server-client";
 import { Option, Schema } from "effect";
-import { coreCalls, type MutationOptions } from "./convex/coreServer";
+import { coreCalls } from "./convex/coreServer";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "./convex/functions";
+import type { MutationOptions } from "./convex/oneTimeCalls";
 import { isVisible } from "./foreground";
 import { isSessionEnded, isSessionEndedReason } from "./problem";
 import { createSessionRenewal } from "./sessionRenewal";
@@ -72,6 +73,12 @@ const observedServer = (renewOnActivity: boolean) => ({
 export const getSessionAccount = async (sessionToken: string) => {
   const args = { sessionToken };
   return Option.fromNullOr(await observe({ args, renewOnActivity: false, call: () => coreCalls.query(api.accounts.me, args) }));
+};
+
+/** The organizations of the session's account, asked once. */
+export const getOrganizations = async (sessionToken: string) => {
+  const args = { sessionToken };
+  return await observe({ args, renewOnActivity: false, call: () => coreCalls.query(api.organizations.list, args) });
 };
 
 /** The session's account's role in an organization, asked afresh. Refuses an account that isn't one of its users. */

@@ -38,13 +38,14 @@ await mock.module("expo-secure-store", () => ({
 /** The person at the passkey prompt: what answering it gives, and none when it is closed. */
 export interface PasskeyPrompts {
   create: () => Promise<Option.Option<object>>;
-  use: () => Promise<Option.Option<object>>;
+  /** Hears what the prompt was opened with. */
+  use: (options: unknown) => Promise<Option.Option<object>>;
 }
 const answered = { create: async () => Option.some({ id: "created" }), use: async () => Option.some({ id: "used" }) } satisfies PasskeyPrompts;
 export const passkeyPrompts: PasskeyPrompts = { ...answered };
 await mock.module("react-native-passkeys", () => ({
   create: async () => orAbsent(await passkeyPrompts.create()),
-  get: async () => orAbsent(await passkeyPrompts.use()),
+  get: async (options: unknown) => orAbsent(await passkeyPrompts.use(options)),
 }));
 
 await mock.module("react-native", () => ({

@@ -9,8 +9,10 @@ through its published client, `@jive-sh/server-client`, whose `convexUrl` is the
 
 | Path | What it does |
 | --- | --- |
-| The home page | Signed out, Create an account or Sign in with a `jive.sh` passkey. Signed in, **Account**, **Organizations** and **Community** are the main tabs. Account contains **Sessions**, **Keychain**, **Preferences** and **Profile**. Organizations has a selector and **Connectors**, **Workflows**, **Billing**, **Teams** and **Settings**. The website stores the page in its address. Reopening the app returns you to your last page in the same session, including the selected organization and workflow. A link or notification opens its own destination. |
+| The home page | Signed out, Create an account or Sign in with a `jive.sh` passkey. Signed in, **Account**, **Organizations** and **Community** are the main tabs. Account contains **Sessions**, **Approvals**, **Keychain**, **Preferences** and **Profile**. Organizations has a selector and **Connectors**, **Workflows**, **Billing**, **Teams** and **Settings**. The website stores the page in its address. Reopening the app returns you to your last page in the same session, including the selected organization and workflow. A link or notification opens its own destination. |
 | `/`, Account › Sessions | The current device appears first. Each row has its name, its live session's start time when there is one, and **Online now** or **Last seen**. Computer trust, keys, Rename and History remain in the row. The current device always has **Log out**. Its **Session admin** switch asks for a passkey when turned on. Session admins can log out or forget another device. Forget asks for confirmation and removes the device from the list. |
+| `/approvals`, Account › Approvals | One list of the actions waiting for this account's answer, from every organization it is in, the next to expire first. An organization asks for one with `require2FA` in its declaration ([jive-abstract-organization](https://github.com/jive-sh/jive-abstract-organization#readme)). While it is open, the list follows each organization's server (`twoFactor:listPending`), and it drops a request when it expires. The number beside **Account** and **Approvals** is how many wait. With the list closed no query stays open for it: each server is asked once when the app opens or comes to the front and when Account is opened, at most once a minute, so a new request can take until then to be counted. Each row has the action, **Agent** or **Person**, the resource, who asked, the organization and the time left, and **Review**. An organization whose server can't be reached, hasn't answered or is older than 0.101.1 is named beside the others' requests, so **Nothing waiting for you** means that every one of them answered. |
+| `/approvals?organization=<name>&request=<id>` | **Approve Action?**, one request in full (`twoFactor:getChallenge`): **organization**, **asked by**, the workflow's **step** or the person's **device**, **action**, **on**, **change**, **rule**, **time** and **expires**. A field the server doesn't give reads "unknown". **Approve** asks for a passkey ([below](#approving-an-action)), and **Deny** takes none. Once the request is decided or expired, here or elsewhere, the page says so in words and has nothing left to answer: **Action Approved** with whether the approval was used, **Action Denied**, **Action Request Expired**, or **Approval Expired** for one nobody used in time. |
 | `/keychain`, Account › Keychain | Lists the account’s passkeys from `keychain:list`, with each name and the dates it was added and last used. You can rename any passkey. If you have more than one, **Remove** shows which devices will sign out and asks you to confirm with another passkey. **Add a passkey** asks for an existing passkey before creating one on this device. |
 | `/preferences`, Account › Preferences | **Username**, what the account is shown as; **Tab style**, Flat (the default: the open tab is bold with a bar under it) or Boxed (ozy-app's: each tab a box, the open one filled and bold), and **Appearance**, System, Light or Dark; System follows the browser's or phone's setting; and one of six themes (Ink, Slate, Paper, Terminal, Bloom, Bold), each shown as a live swatch of a strip, a row and a button. A theme is one Tamagui theme per scheme and one font (`tamagui.config.ts`), from its palette, radius, weights, face and border (`src/theme/palettes.ts`), whose test holds every text at 4.5:1 and every chosen thing apart from an unchosen one by lightness. All are saved to the account (`accounts:setPreferences`) and apply at once. |
 | `/review/skill-refinement`, anyone | A workflow design to review, signed in or not: today's skill refinement and the proposed one, drawn by `@jive-sh/workflow-platform`'s renderer from their graphs (`src/reviews`), with **Today**, **Proposed** and, 1000 px wide or more, **Side by side**. What the proposal adds, removes and changes is tagged NEW, REMOVED and CHANGED with an outline of its own. Hover over a connection to trace it. Click or tap a path to keep it highlighted. Tap empty space to clear the highlight. Drag either diagram to pan both, or zoom each independently. Tapping an element names it at the foot of the screen with **Comment**, which opens its comments on jive-sh's Workflows tab (sign-in needed there), where each comment goes to the comment-answering workflow. Website only. |
@@ -66,7 +68,7 @@ and `index.ts` for the app, which Metro picks by platform:
 | `src/preferenceStorage` | Preferences an old version kept in `localStorage`, moved to the account once | The same, from the platform keystore |
 | `src/convex/liveData/deviceStore` | Saved answers in `sessionStorage`, beside the session token: one tab's, gone with it, and readable by any script on jive.sh in that tab | Saved answers as files in the app's private cache folder, which no other app reads, Android's backup leaves out and Android may empty |
 | `src/deviceCheckIn` | A browser: its name and system, and a secret of its own in `localStorage` | A phone: its model, a secret of its own in the platform keystore, and its push token when it may already notify |
-| `src/place` | The page's address (`/`, `/keychain`, `/preferences`, `/organizations`, `/organizations?name=<name>`, `/organizations?name=<name>&tab=workflows`, with `&workflow=`, `&version=`, `&element=` and `&comment=` for an open workflow, `/organizations/new`), pushed when a tab, an organization, a workflow, a version or an element is chosen | The app saves the account's page path in `expo-secure-store` on navigation and clears it when the session ends or changes. It skips sign-in and phone approval requests. With no valid saved page, it opens Sessions. |
+| `src/place` | The page's address (`/`, `/approvals`, with `?organization=<name>&request=<id>` for an open request, `/keychain`, `/preferences`, `/organizations`, `/organizations?name=<name>`, `/organizations?name=<name>&tab=workflows`, with `&workflow=`, `&version=`, `&element=` and `&comment=` for an open workflow, `/organizations/new`), pushed when a tab, an organization, a workflow, a version or an element is chosen | The app saves the account's page path in `expo-secure-store` on navigation and clears it when the session ends or changes. It skips sign-in and phone approval requests, and saves the Approvals list in place of an open request. With no valid saved page, it opens Sessions. |
 | `src/appUpdate` | Nothing to do: the website runs what it was served | On launch and each return to the front: checks, downloads and restarts into a newer version by itself, once per update, never while a sign-in request, a passkey prompt or a form with text is open (`useHoldRestart`, `withoutRestart`); the version line says which of these it is doing, and each finished check is reported in the device's check-in. One updater runs for as long as the app's code does, whatever is drawn: Android can close the app's activity and draw the app anew over the same running code, and the update still restarts it once it is back at the front. A passkey prompt that Android removed without an answer holds nothing: `src/device` counts it as closed 5 seconds after the app is back at the front |
 | `src/appBuildUpdate` | Nothing to do | On launch and each return to the front: reads `https://jive.sh/install-links.json`, and when the build it names runs a newer runtime than the installed APK, so no over-the-air update can reach it, every page is replaced by **Please update the app** and one button, **Download the update** (`src/pages/UpdateRequiredPage.tsx`). The app hands that build's APK to the browser with `Linking.openURL` once by itself (the device's check-in then reports `newBuildFetched`) and again on each tap; the browser downloads it and opens its download page, where installing it is one tap. When the browser can't be handed it, the page says so under the button. An install-links file that names no newer build, or doesn't decode, shows the app; one that can't be read leaves the screen as it was |
 | `src/runningVersion` | This package's version | This package's version, the runtime version and channel, and the running update's id and publish time (`expo-updates`) |
@@ -321,8 +323,8 @@ live `organizations:list` no longer names it. A server refusal (`ConvexRefusal`)
 transient outage (`ConvexNetworkError`, `AccessTokenUnreachable`, `ConnectionLost`, `CallUnanswered`, or backend
 `ConvexServerFault` `Server Error`) keeps the saved copy on screen and on disk so the app can recover cleanly across reloads.
 
-`{ cache: false }` keeps an answer only while a component shows it and never saves it. Sign-in requests, a device's
-login history, billing status and cards, and a new credential's warning use it.
+`{ cache: false }` keeps an answer only while a component shows it and never saves it. Sign-in requests, requests to
+approve an action, a device's login history, billing status and cards, and a new credential's warning use it.
 
 `readOnce` reads a query once while a component shows it instead of following it, for an answer too large to read again on
 every change, and again when the component mounts anew or asks. Its copy is kept and saved like a live query's, and each
@@ -353,6 +355,11 @@ Three calls can be sent again without looking first, also after a connection tha
 - **A feedback post or comment** (`src/pages/FeedbackComposer.tsx`). Each draft has an id, sent as `attemptId`, by which the
   server posts it once. The server remembers an id for an hour. A changed text or package gets another id, and so does the
   next draft.
+
+`organizationRequests` (`src/convex/index.ts`) makes one-time calls to an organization's own server over HTTP, with the same
+limits (`src/convex/oneTimeCalls.ts`) and that organization's session token. Approving and denying an action use it, because
+a live query keeps its last answer while its connection is down, and a mutation on that connection waits for it. The count
+of waiting requests uses it to ask once and keep nothing open. An action called this way is given up after 30 seconds.
 
 A server checks membership on each read, so a copy never stands in for a check.
 
@@ -434,6 +441,33 @@ push token only when it may already notify; it never asks for that. The device l
 what the server made of these.
 
 **Log out** ends the device’s sessions and push registration on the server. If the call fails, or the session can't be deleted from the device, the app keeps the local session and shows a problem label.
+
+## Approving an action
+
+Approve covers exactly the change on the page. The organization's server computes what the passkey signs
+(`webAuthnChallenge`) from the request, its exact arguments, its expiry and the account approving it.
+
+1. The app asks the server for the request again. If it changed, expired or was decided meanwhile, the page shows that, and
+   no passkey is asked for.
+2. The passkey prompt opens for `jive.sh` with the server's challenge, unchanged. Closing it leaves the request waiting.
+3. The passkey's answer goes to that organization's server (`twoFactor:approve`), which verifies it. The page says
+   **Action Approved** once the server has.
+
+Denying asks for the request again too, so trying either again after no answer shows what became of it.
+
+Approving allows the action once, until the request expires. Whoever asked tries again to do it. No update restarts the
+app while a request is waiting on the page, and the challenge, the passkey's answer and the token are never stored or logged.
+
+It works on the website and in the Android app. Android's passkey prompt answers from the app's own
+`android:apk-key-hash:` origin, which an organization's server accepts because jive.sh's `/.well-known/assetlinks.json`
+grants `sh.jive.app` its passkeys. The server reads that file as it approves, so `twoFactor:approve` is an action.
+
+Each request says when it expires and what time its server had as it answered (`serverNow`). The app takes the time left
+from those two and counts it from the moment the answer arrived, so a device whose clock is wrong neither drops a request
+early nor keeps it too long. An organization's server older than 0.101.1 sends no `serverNow`, and is named as too old.
+
+A request names a person only by id, so the app takes the name from the organization's members (`organizationMemberships:list`).
+It names the device they asked from (jive-abstract-organization 0.107.0); one of the account's own reads as the account names it.
 
 ## Phone approval
 

@@ -855,7 +855,7 @@ test(
 /** Every tab's name is drawn whole on a 360-wide phone, whichever tab is open (the open one is bold, so wider). */
 const expectTabsFit = Effect.fn(function* (where: string) {
   yield* inBrowser("make the window a small phone's", () => browser.page.setViewportSize({ width: 360, height: 640 }));
-  for (const name of ["Sessions", "Keychain", "Preferences"]) {
+  for (const name of ["Sessions", "Approvals", "Keychain", "Preferences"]) {
     yield* inBrowser(`open ${name}`, () => tab(name).click());
     const cut = yield* inBrowser("measure the tabs", () =>
       browser.page.evaluate(() =>
@@ -897,7 +897,7 @@ test(
     yield* inBrowser("show the choice", () => radio("Flat").waitFor());
     expect(yield* inBrowser("read Flat", () => getAttribute(radio("Flat"), "aria-checked"))).toEqual(Option.some("true"));
     const flat = yield* looks();
-    expect(flat.map(({ name }) => name)).toEqual(["Account", "Organizations", "Community", "Sessions", "Keychain", "Preferences", "Profile"]);
+    expect(flat.map(({ name }) => name)).toEqual(["Account", "Organizations", "Community", "Sessions", "Approvals", "Keychain", "Preferences", "Profile"]);
     expect(flat.every(({ bar, round }) => bar === "3px" && round === "0px")).toBe(true);
     expect(flat.map(({ selected, weight }) => ({ selected, weight }))).toEqual(flat.map(({ selected }) => ({ selected, weight: selected ? "700" : "400" })));
     yield* screenshot("preferences-flat");

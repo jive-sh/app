@@ -143,7 +143,7 @@ test("Profile saves both private Git fields together, clears one, and fits all f
             }, style === "boxed");
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
             expect(await page.getByText(longIdentity.gitEmail, { exact: true }).evaluate((value) => value.scrollWidth <= value.clientWidth)).toBe(true);
-            const labels = ["Sessions", "Keychain", "Preferences", "Profile"];
+            const labels = ["Sessions", "Approvals", "Keychain", "Preferences", "Profile"];
             const clipped = [];
             for (const selected of labels) {
               await navigation(selected).click();

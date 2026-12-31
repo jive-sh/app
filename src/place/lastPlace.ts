@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect";
 import type { Account } from "../session";
-import { pathOfPlace, placeOfUrl, type Place } from "./parse";
+import { APPROVALS, pathOfPlace, placeOfUrl, type Place } from "./parse";
 
 type Owner = Pick<Account, "username" | "createdAt">;
 const LastPlace = Schema.fromJsonString(
@@ -21,8 +21,10 @@ export function getLinkedPlace(url: string): Option.Option<Place> {
   return Option.some(place);
 }
 
+/** An open request to approve an action is over soon, so its list is saved instead. */
 export function encodeLastPlace({ account, place }: { readonly account: Owner; readonly place: Place }): string {
-  return Schema.encodeSync(LastPlace)({ username: account.username, createdAt: account.createdAt, path: pathOfPlace(place) });
+  const path = pathOfPlace(place.page === "approvals" ? APPROVALS : place);
+  return Schema.encodeSync(LastPlace)({ username: account.username, createdAt: account.createdAt, path });
 }
 
 export function restoreLastPlace({ account, maybeSaved }: { readonly account: Owner; readonly maybeSaved: Option.Option<string> }): Place {

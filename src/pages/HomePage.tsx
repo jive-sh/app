@@ -1,6 +1,8 @@
 import { Option } from "effect";
 import { useEffect, useRef, useState } from "react";
+import { useWaitingCount } from "../actionRequestsData";
 import {
+  APPROVALS,
   currentWorkflow,
   isAccountPlace,
   isCommunityPlace,
@@ -14,6 +16,8 @@ import {
 } from "../place";
 import { type Account } from "../session";
 import { plainTab, TabStrip } from "../theme/TabStrip";
+import { ApprovalsPage } from "./ApprovalsPage";
+import { ApproveActionRequestPage } from "./ApproveActionRequestPage";
 import { KeychainPage } from "./KeychainPage";
 import { Spinner, YStack } from "../theme/tamagui";
 import { SessionsPage } from "./SessionsPage";
@@ -51,6 +55,9 @@ function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & Curren
   const [connectorSelections, setConnectorSelections] = useState<ReadonlyMap<string, ConnectorSelection>>(() => new Map());
   const connectorSlugs = useRef(new Map<string, string>());
   const workflowSelections = useRef(new Map<string, string>());
+  const waiting = useWaitingCount({ isAccountOpen: accountPlace, isListOpen: place.page === "approvals" });
+  /** How many requests wait for this account, none while there are none. */
+  const maybeWaitingCount = waiting.count === 0 ? Option.none() : Option.some(String(waiting.count));
 
   useEffect(() => {
     if (isAccountPlace(place)) lastPlace.current.account = place;
@@ -72,20 +79,27 @@ function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & Curren
     go({ page: "organization", name, tab, maybeConnector, maybeWorkflow: Option.map(maybeWorkflow, currentWorkflow) });
   };
   const rememberConnector = (name: string, selection: ConnectorSelection) => setConnectorSelections((previous) => new Map(previous).set(name, selection));
+  if (place.page === "approvals" && Option.isSome(place.maybeRequest)) {
+    const address = place.maybeRequest.value;
+    return <ApproveActionRequestPage key={address.organization + " " + address.challengeId} address={address} onBack={() => go(APPROVALS)} />;
+  }
   const sections = (
     <TabStrip
       label="Sections"
       first
       compact={false}
       tabs={[
-        plainTab({
-          key: "account",
-          label: "Account",
-          selected: accountPlace,
-          onPress: () => {
-            if (!accountPlace) go(lastPlace.current.account);
-          },
-        }),
+        {
+          ...plainTab({
+            key: "account",
+            label: "Account",
+            selected: accountPlace,
+            onPress: () => {
+              if (!accountPlace) go(lastPlace.current.account);
+            },
+          }),
+          maybeDetail: maybeWaitingCount,
+        },
         plainTab({
           key: "organizations",
           label: "Organizations",
@@ -127,6 +141,10 @@ function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & Curren
         compact
         tabs={[
           plainTab({ key: "linkedDevices", label: "Sessions", selected: place.page === "linkedDevices", onPress: () => go({ page: "linkedDevices" }) }),
+          {
+            ...plainTab({ key: "approvals", label: "Approvals", selected: place.page === "approvals", onPress: () => go(APPROVALS) }),
+            maybeDetail: maybeWaitingCount,
+          },
           plainTab({ key: "keychain", label: "Keychain", selected: place.page === "keychain", onPress: () => go({ page: "keychain" }) }),
           plainTab({ key: "preferences", label: "Preferences", selected: place.page === "preferences", onPress: () => go({ page: "preferences" }) }),
           plainTab({ key: "profile", label: "Profile", selected: place.page === "profile", onPress: () => go({ page: "profile" }) }),
@@ -139,6 +157,8 @@ function HomeTabs({ account, onLogOut, place, go, restored }: HomeProps & Curren
     <PageUnder maybeHeader={Option.some(header)} keepDiagramInPlace={false}>
       {place.page === "linkedDevices" ? (
         <SessionsPage onLogOut={onLogOut} />
+      ) : place.page === "approvals" ? (
+        <ApprovalsPage onHeard={waiting.learn} onOpen={(address) => go({ page: "approvals", maybeRequest: Option.some(address) })} />
       ) : place.page === "keychain" ? (
         <KeychainPage />
       ) : place.page === "profile" ? (

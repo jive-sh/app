@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Option } from "effect";
 import { encodeLastPlace, getLinkedPlace, restoreLastPlace } from "./lastPlace";
-import { currentWorkflow, type Place } from "./parse";
+import { APPROVALS, currentWorkflow, type Place } from "./parse";
 
 const account = { username: "amber-river-stone", createdAt: 17 };
 const workflow: Place = {
@@ -33,6 +33,13 @@ test.each<{ name: string; place: Place }>([
   { name: "Sessions after navigating back", place: { page: "linkedDevices" } },
 ])("a new launch restores $name", ({ place }) => {
   expect(restoreLastPlace({ account, maybeSaved: Option.some(encodeLastPlace({ account, place })) })).toEqual(place);
+});
+
+test("an open request to approve an action is saved as its list", () => {
+  const place: Place = { page: "approvals", maybeRequest: Option.some({ organization: "northwind", challengeId: "tfa_1" }) };
+  const saved = encodeLastPlace({ account, place });
+  expect(JSON.parse(saved)).toEqual({ ...account, path: "/approvals" });
+  expect(restoreLastPlace({ account, maybeSaved: Option.some(saved) })).toEqual(APPROVALS);
 });
 
 test("the saved record contains only the account identity and canonical page path", () => {

@@ -48,8 +48,13 @@ export const SIGN_UP = getFunctionName(api.auth.register);
 /** Sent again with the same `attemptId`, it is posted once. */
 const POST_AGAIN = "Try again without changing it: it won’t be posted twice.";
 
+/** Each asks the organization's server for the request again first, so one that was decided shows how, and nothing is decided twice. */
+const DECIDE_AGAIN = "Try again: if it did, this page will say so.";
+
 /** What to do where looking first isn't needed, or isn't enough. */
 const FIRST_STEPS = new Map([
+  ["twoFactor:approve", DECIDE_AGAIN],
+  ["twoFactor:deny", DECIDE_AGAIN],
   [SIGN_UP, "Try again now: it won’t make a second account. After five minutes, sign in with the passkey you just made instead."],
   [getFunctionName(api.auth.signIn), "Sign in again. If a program was waiting for this sign-in, look there first."],
   [getFunctionName(api.feedback.createComment), POST_AGAIN],

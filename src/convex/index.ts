@@ -5,11 +5,13 @@ import { serverWithoutRenewal } from "../server";
 import type { Organization } from "../session";
 import { endSession, getSessionToken, onSessionChanged } from "../sessionState";
 import type { RequestAccessToken } from "./accessToken";
+import { ANSWER_LIMITS, type AnswerLimits } from "./answerLimits";
 import { DiagramClient, DiagramSession } from "./diagramClient";
 import { AccessTokenRefused, AccessTokenUnreachable, NoSession, unwrapConvexErrorData } from "./errors";
 import { JIVE } from "./coreServer";
 import { readOnce } from "./liveServer";
 import { type FunctionArgs, type FunctionReference, type FunctionReturnType } from "./functions";
+import { createOneTimeCalls, type MutationOptions } from "./oneTimeCalls";
 import { deriveOrgSessionToken } from "./orgSessionToken";
 import { deviceStore } from "./liveData/deviceStore";
 import { LiveDataLive } from "./liveData/impl";
@@ -168,6 +170,30 @@ export const organizationCalls = (organization: OrganizationAddress, unavailable
     Option.map(callsTo),
     Option.getOrThrowWith(() => unavailable),
   );
+
+const AT_ONCE: MutationOptions = { skipQueue: true };
+/** A person waits for each of these, so an action is given up as soon as a mutation is. */
+const REQUEST_LIMITS: AnswerLimits = { ...ANSWER_LIMITS, actionMs: ANSWER_LIMITS.runMs };
+
+/**
+ * One request each to the organization's own server, for what must be true now: a live query keeps the answer it had when
+ * its connection dropped, and a mutation on that connection waits until it is back. Each carries the session token of that
+ * organization alone, as its connection does. Throws `unavailable` when Jive records no server for it.
+ */
+export const organizationRequests = (organization: OrganizationAddress, unavailable: Problem) => {
+  const { name } = organization;
+  const { url } = Option.getOrThrowWith(Option.fromNullishOr(organization.convexServer), () => unavailable);
+  const calls = createOneTimeCalls({ server: organizationServerName(name), url: url.replace(/\/+$/, ""), limits: REQUEST_LIMITS });
+  const session = Effect.gen(() => organizationSession(name));
+  return {
+    query: <Query extends FunctionReference<"query">>(query: Query, args: FunctionArgs<Query>): Promise<FunctionReturnType<Query>> =>
+      Effect.runPromise(Effect.flatMap(session, (sessionToken) => calls.query(query, Object.assign({}, args, { sessionToken })))),
+    mutation: <Mutation extends FunctionReference<"mutation">>(mutation: Mutation, args: FunctionArgs<Mutation>): Promise<FunctionReturnType<Mutation>> =>
+      Effect.runPromise(Effect.flatMap(session, (sessionToken) => calls.mutation(mutation, Object.assign({}, args, { sessionToken }), AT_ONCE))),
+    action: <Action extends FunctionReference<"action">>(action: Action, args: FunctionArgs<Action>): Promise<FunctionReturnType<Action>> =>
+      Effect.runPromise(Effect.flatMap(session, (sessionToken) => calls.action(action, Object.assign({}, args, { sessionToken })))),
+  };
+};
 
 /** Replaces the connection to the organization's server, once it may have begun to accept the app's tokens. */
 export const reconnectToOrganization = (organization: OrganizationAddress): void => {

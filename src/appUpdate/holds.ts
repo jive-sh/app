@@ -7,10 +7,10 @@ export const HOLD_KINDS = ["background", "passkey", "approval", "signIn", "signO
 export type HoldKind = (typeof HOLD_KINDS)[number];
 
 /**
- * What must not be interrupted by a restart into a new version: a sign-in request being read or approved, a passkey
- * prompt, a form with text in it, the app being in the background. Each takes a hold while it lasts; a downloaded
- * version waits until no hold is left. A hold outlives the component that took it, so whoever takes one must be sure to
- * see its work end.
+ * What must not be interrupted by a restart into a new version: a request to sign in or to approve an action being read or
+ * answered, a passkey prompt, a form with text in it, the app being in the background. Each takes a hold while it lasts; a
+ * downloaded version waits until no hold is left. A hold outlives the component that took it, so whoever takes one must
+ * be sure to see its work end.
  */
 export interface Holds {
   take(kind: HoldKind): { release(): void };

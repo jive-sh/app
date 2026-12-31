@@ -28,7 +28,7 @@ test("signing out discards the owner's organization list and its pending refresh
         const releaseOwner = Promise.withResolvers<void>();
         const nonmemberRead = Promise.withResolvers<void>();
         const releaseNonmember = Promise.withResolvers<void>();
-        let ownerReads = 0;
+        let isRefreshing = false;
         try {
           yield* inBrowser("route all requests to local fixtures", () =>
             playServers(page, {
@@ -51,14 +51,14 @@ test("signing out discards the owner's organization list and its pending refresh
                     break;
                   case "organizations:list":
                     if (token === ownerToken) {
-                      ownerReads += 1;
-                      if (ownerReads > 1) {
+                      const isRefresh = isRefreshing;
+                      if (isRefresh) {
                         ownerRefresh.resolve();
                         await releaseOwner.promise;
                       }
                       value = [
                         {
-                          name: ownerReads === 1 ? organizationName : staleOrganization,
+                          name: isRefresh ? staleOrganization : organizationName,
                           convexServer: { hosting: "managed", url: convexUrl },
                           codeRepositories: [{ owner: "private-owner", name: "private-repository" }],
                         },
@@ -120,6 +120,7 @@ test("signing out discards the owner's organization list and its pending refresh
             page.getByText("private-owner/private-repository", { exact: true }).waitFor(),
           );
           yield* inBrowser("close and reopen Organizations and trigger a refresh", async () => {
+            isRefreshing = true;
             await tab("Account").click();
             await tab("Organizations").click();
             await setForeground(page, false);

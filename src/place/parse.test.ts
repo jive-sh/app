@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
-import { currentWorkflow, pathOfPlace, placeOfUrl, type OrganizationTab, type Place, type WorkflowFocus } from "./parse";
+import { APPROVALS, currentWorkflow, pathOfPlace, placeOfUrl, type OrganizationTab, type Place, type WorkflowFocus } from "./parse";
 
 const inTab = (name: string, tab: OrganizationTab): Place => ({
   page: "organization",
@@ -28,6 +28,12 @@ const element = (key: string) => ({ maybeElement: Option.some(key) });
 describe("the place an address names", () => {
   test.each<{ readonly name: string; readonly place: Place; readonly path: string }>([
     { name: "Sessions", place: { page: "linkedDevices" }, path: "/" },
+    { name: "Approvals", place: APPROVALS, path: "/approvals" },
+    {
+      name: "a request to approve an action",
+      place: { page: "approvals", maybeRequest: Option.some({ organization: "a b&c", challengeId: "tfa_1" }) },
+      path: "/approvals?organization=a%20b%26c&request=tfa_1",
+    },
     { name: "Keychain", place: { page: "keychain" }, path: "/keychain" },
     { name: "Preferences", place: { page: "preferences" }, path: "/preferences" },
     { name: "Profile", place: { page: "profile" }, path: "/profile" },
@@ -86,6 +92,8 @@ describe("the place an address names", () => {
     { href: "https://jive.sh", place: { page: "linkedDevices" } },
     { href: "https://jive.sh/login?request=abc", place: { page: "linkedDevices" } },
     { href: "no address", place: { page: "linkedDevices" } },
+    { href: "https://jive.sh/approvals?request=tfa_1", place: APPROVALS },
+    { href: "https://jive.sh/approvals?organization=northwind&request=", place: APPROVALS },
     { href: "https://jive.sh/organizations?name=", place: { page: "organizations" } },
     { href: "https://jive.sh/organizations?other=1&name=jive-sh#top", place: inTab("jive-sh", "connectors") },
     { href: "https://jive.sh/organizations?tab=billing&name=jive-sh", place: inTab("jive-sh", "billing") },

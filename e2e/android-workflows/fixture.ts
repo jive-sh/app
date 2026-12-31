@@ -105,6 +105,7 @@ const answers = new Map<string, unknown>(
     "organizations:requiredResources": [],
     "organizationMemberships:list": { role: "member", users: [] },
     "connectors:groups": { canConnect: false, categories: [] },
+    "twoFactor:listPending": [],
     "workflowView:list": [
       {
         name: graph.name,

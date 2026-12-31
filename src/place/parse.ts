@@ -2,10 +2,12 @@ import { Array as Arr, Option, pipe } from "effect";
 import { defaultFeedbackCategory, feedbackCategoryOf, type FeedbackCategory } from "./feedbackPlaces";
 
 /**
- * Which page of the home screen is open: under Account, Sessions, Keychain, Preferences or Profile; under Organizations, the first
- * organization, a named one, or the form for a new one. On the website it is the address, so a link opens it:
+ * Which page of the home screen is open: under Account, Sessions, Approvals, Keychain, Preferences or Profile; under Organizations,
+ * the first organization, a named one, or the form for a new one. On the website it is the address, so a link opens it:
  *
  * - `/` is Account, Sessions;
+ * - `/approvals` is Account, Approvals;
+ * - `/approvals?organization=<name>&request=<id>` is one organization's request to approve an action;
  * - `/keychain` is Account, Keychain;
  * - `/preferences` is Account, Preferences;
  * - `/profile` is Account, Profile;
@@ -23,7 +25,21 @@ import { defaultFeedbackCategory, feedbackCategoryOf, type FeedbackCategory } fr
  *
  * The name is a query value, never a path segment, so an organization named "new" still has an address of its own.
  */
-export type AccountPlace = { readonly page: "linkedDevices" } | { readonly page: "keychain" } | { readonly page: "preferences" } | { readonly page: "profile" };
+export type AccountPlace =
+  | { readonly page: "linkedDevices" }
+  | { readonly page: "approvals"; readonly maybeRequest: Option.Option<ApprovalAddress> }
+  | { readonly page: "keychain" }
+  | { readonly page: "preferences" }
+  | { readonly page: "profile" };
+
+/** One request to approve an action, by the organization whose server has it. */
+export interface ApprovalAddress {
+  readonly organization: string;
+  readonly challengeId: string;
+}
+
+/** The Approvals list, with no request open. */
+export const APPROVALS: AccountPlace = { page: "approvals", maybeRequest: Option.none() };
 
 /** The tabs under one organization, in their order; the first is the one its bare address opens. */
 export const ORGANIZATION_TABS = ["connectors", "workflows", "billing", "teams", "settings"] as const;
@@ -71,9 +87,10 @@ export type CommunityPlace = { readonly page: "communityWorkflows" } | { readonl
 export type Place = AccountPlace | OrganizationsPlace | CommunityPlace;
 
 export const isAccountPlace = (place: Place): place is AccountPlace =>
-  place.page === "linkedDevices" || place.page === "keychain" || place.page === "preferences" || place.page === "profile";
+  place.page === "linkedDevices" || place.page === "approvals" || place.page === "keychain" || place.page === "preferences" || place.page === "profile";
 export const isCommunityPlace = (place: Place): place is CommunityPlace => place.page === "communityWorkflows" || place.page === "communityFeedback";
 
+const APPROVALS_PATH = "/approvals";
 const KEYCHAIN_PATH = "/keychain";
 const PREFERENCES_PATH = "/preferences";
 const PROFILE_PATH = "/profile";
@@ -103,6 +120,10 @@ const getQueryValue = (input: Parameters<typeof queryValues>[0]): Option.Option<
 /** The place an address names; any other path (`/`, `/login`) is Sessions. Parsed by hand, as `signInRequestLink/parse.ts` explains. */
 export function placeOfUrl(href: string): Place {
   const [, path = "/", query = ""] = Option.getOrElse(Option.fromNullOr(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(\/[^?#]*)?(?:\?([^#]*))?/i.exec(href)), () => []);
+  if (path === APPROVALS_PATH) {
+    const maybeRequest = Option.all({ organization: getQueryValue({ query, key: "organization" }), challengeId: getQueryValue({ query, key: "request" }) });
+    return { page: "approvals", maybeRequest };
+  }
   if (path === KEYCHAIN_PATH) return { page: "keychain" };
   if (path === PREFERENCES_PATH) return { page: "preferences" };
   if (path === PROFILE_PATH) return { page: "profile" };
@@ -156,6 +177,12 @@ export function pathOfPlace(place: Place): string {
   switch (place.page) {
     case "linkedDevices":
       return "/";
+    case "approvals":
+      return Option.match(place.maybeRequest, {
+        onNone: () => APPROVALS_PATH,
+        onSome: ({ organization, challengeId }) =>
+          `${APPROVALS_PATH}?organization=${encodeURIComponent(organization)}&request=${encodeURIComponent(challengeId)}`,
+      });
     case "keychain":
       return KEYCHAIN_PATH;
     case "preferences":

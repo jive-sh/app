@@ -17,6 +17,24 @@ const requestPath = "/login?request=layout-approval";
 const widths = [360, 393, 412];
 const passkey = { passkeyId: "first", name: "Google Password Manager", addedAt: 0, usedByThisDevice: true };
 const now = Date.now();
+/** A request to approve an action, with every name as long as they get. */
+const actionRequest = {
+  challengeId: "layout-action",
+  webAuthnChallenge: "bGF5b3V0",
+  actor: "agent",
+  requestedBy: "workflow:" + workflow,
+  workflow,
+  step: "publish-the-release-after-every-check-has-passed",
+  actionLabel: "Administer repository collaborators",
+  resourceTypeLabel: "GitHub repository",
+  targetLabel: "northwind/storefront-with-a-much-longer-repository-name-than-most",
+  changeSummary: `Commit to main: "Release the storefront" (3 files: src/index.ts, src/checkout/payment-methods.ts, package.json, +12 more)`,
+  description: "Confirm changes to core repositories",
+  status: "pending",
+  createdAt: now,
+  expiresAt: now + 3_600_000,
+  serverNow: now,
+};
 
 async function auditText(page: Page, label: string) {
   const cropped = await page.evaluate(() => {
@@ -274,6 +292,9 @@ test.each(widths)(
                   },
                   "workflows:list": [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }],
                   "feedback:listPosts": { page: [], isDone: true, continueCursor: "" },
+                  "twoFactor:listPending": [actionRequest],
+                  "twoFactor:getChallenge":
+                    args.challengeId === actionRequest.challengeId ? { status: "found", challenge: actionRequest } : { status: "missing" },
                   "signInRequests:describe":
                     args.requestId === "expired" || args.requestId === "missing"
                       ? ABSENT
@@ -309,8 +330,12 @@ test.each(widths)(
             await capture("requester");
             await page.evaluate(() => sessionStorage.setItem("jive.session.token", "label-layout-fixture"));
             const orgPath = "/organizations?name=" + organization;
+            const approvalPath = "/approvals?organization=" + organization + "&request=";
             const pages = [
               { path: "/", shown: "This device", label: "sessions" },
+              { path: "/approvals", shown: actionRequest.targetLabel, label: "action-requests" },
+              { path: approvalPath + actionRequest.challengeId, shown: actionRequest.changeSummary, label: "action-request" },
+              { path: approvalPath + "gone", shown: "Back to Approvals", label: "action-request-gone" },
               { path: "/keychain", shown: "Add a passkey", label: "keychain" },
               { path: "/preferences", shown: "Appearance", label: "preferences" },
               { path: "/profile", shown: "Git email", label: "profile" },

@@ -1,7 +1,7 @@
 import { Option } from "effect";
 import { useAppearance } from ".";
 import { Text } from "./components";
-import { tabShare } from "./tabShare";
+import { compactFontSize, tabShare } from "./tabShare";
 import { XStack } from "./tamagui";
 import { RADIUS_SMALL, WEIGHT_STRONG, WEIGHT_TEXT } from "./shape";
 
@@ -18,6 +18,8 @@ export interface StripTab extends PlainTab {
 }
 /** A tab that is its name and nothing more. */
 export const plainTab = (tab: PlainTab): StripTab => ({ ...tab, maybeDetail: Option.none(), maybeOpen: Option.none() });
+
+const nameOf = ({ label, maybeDetail }: StripTab): string => Option.match(maybeDetail, { onNone: () => label, onSome: (detail) => label + " " + detail });
 
 /** A flat strip's height, its tabs' names on one line. A boxed strip is lower. */
 export const TAB_STRIP_HEIGHT = 44;
@@ -43,6 +45,7 @@ export function TabStrip({
 }) {
   const { tabStyle } = useAppearance();
   const boxed = tabStyle === "boxed";
+  const fontSize = compact ? compactFontSize(tabs.map(nameOf)) : 14;
   return (
     <XStack role="tablist" aria-label={label} self="stretch" bg="strip-background" {...(boxed ? { px: 4, pb: 4, pt: first ? 4 : 0 } : {})}>
       {tabs.map((tab) => (
@@ -50,12 +53,12 @@ export function TabStrip({
           key={tab.key}
           role="tab"
           tabIndex={0}
-          aria-label={Option.match(tab.maybeDetail, { onNone: () => tab.label, onSome: (detail) => tab.label + " " + detail })}
+          aria-label={nameOf(tab)}
           aria-selected={tab.selected}
           {...Option.match(tab.maybeOpen, { onNone: () => ({}), onSome: (open) => ({ "aria-expanded": open }) })}
           onPress={tab.onPress}
           cursor="pointer"
-          flex={tabShare({ label: tab.label, tabs: tabs.length, style: tabStyle })}
+          flex={tabShare({ label: nameOf(tab), tabs: tabs.length, style: tabStyle })}
           items="center"
           justify="center"
           {...(boxed
@@ -65,7 +68,7 @@ export function TabStrip({
           <Text
             flex={1}
             text="center"
-            fontSize={compact ? 13 : 14}
+            fontSize={fontSize}
             fontWeight={tab.selected ? WEIGHT_STRONG : WEIGHT_TEXT}
             color={boxed ? (tab.selected ? "primary-color" : "color") : tab.selected ? "color" : "muted-color"}
           >

@@ -30,6 +30,8 @@
   "signInRequests:describe": "047650cec69db81f",
   "signInRequests:describeExpired": "223a8f4dc91b7f4a",
   "teams:listMemberships": "48c78f1afcb9bb79",
+  "twoFactor:getChallenge": "b23a6a8439c0dde5",
+  "twoFactor:listPending": "b23a6a8439c0dde5",
   "workflowComments:list": "98e98bc739bbcd34",
   "workflows:list": "ae4a7dcba1236d8a",
   "workflows:requirements": "e3c461113415bfc6",

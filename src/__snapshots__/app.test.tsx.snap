@@ -44,16 +44,19 @@ exports[`signed in, the app opens on Sessions 1`] = `
                     "Community"
               x {"aria-label":"Account","bg":"strip-background","role":"tablist","self":"stretch"}
                 x {"aria-label":"Sessions","aria-selected":true,"borderBottomWidth":3,"borderColor":"primary-background","cursor":"pointer","flex":9,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
-                  text {"color":"color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"strong","text":"center"}
+                  text {"color":"color","flex":1,"fontFamily":"body","fontSize":12,"fontWeight":"strong","text":"center"}
                     "Sessions"
+                x {"aria-label":"Approvals","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":10,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
+                  text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":12,"fontWeight":"text","text":"center"}
+                    "Approvals"
                 x {"aria-label":"Keychain","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":9,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
-                  text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                  text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":12,"fontWeight":"text","text":"center"}
                     "Keychain"
                 x {"aria-label":"Preferences","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":12,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
-                  text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                  text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":12,"fontWeight":"text","text":"center"}
                     "Preferences"
                 x {"aria-label":"Profile","aria-selected":false,"borderBottomWidth":3,"borderColor":"strip-line","cursor":"pointer","flex":8,"items":"center","justify":"center","minH":44,"onPress":"ƒ","px":2,"role":"tab","tabIndex":0}
-                  text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":13,"fontWeight":"text","text":"center"}
+                  text {"color":"muted-color","flex":1,"fontFamily":"body","fontSize":12,"fontWeight":"text","text":"center"}
                     "Profile"
           view {"onLayout":"ƒ","style":{"flex":1}}
             scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}

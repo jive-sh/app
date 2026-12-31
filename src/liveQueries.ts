@@ -44,19 +44,18 @@ export function useSameList<T>(list: ReadonlyArray<T>): ReadonlyArray<T> {
   return last.current;
 }
 
-/** One read for each call, in their order. None while the server isn't known. */
-export function useServerQueries<Query extends FunctionReference<"query">>(
-  maybeServer: Option.Option<LiveServer>,
-  calls: ReadonlyArray<LiveQueryCall<Query>>,
+/** A query and the server it is asked of. */
+export interface ServerQueryCall<Query extends FunctionReference<"query">> extends LiveQueryCall<Query> {
+  readonly server: LiveServer;
+}
+
+/** One read for each call, in their order, whichever servers they go to. */
+export function useQueriesOfServers<Query extends FunctionReference<"query">>(
+  calls: ReadonlyArray<ServerQueryCall<Query>>,
 ): ReadonlyArray<LiveRead<FunctionReturnType<Query>>> {
   // Deleting every copy ends the queries held here, so ask for them again.
   useSyncExternalStore(liveData.onForgotten, liveData.generation, liveData.generation);
-  const queries = useSameList(
-    Option.match(maybeServer, {
-      onNone: () => [],
-      onSome: (server) => calls.map(({ query, args, cache }) => Effect.runSync(Effect.gen(() => liveData.query({ server, query, args, cache })))),
-    }),
-  );
+  const queries = useSameList(calls.map(({ server, query, args, cache }) => Effect.runSync(Effect.gen(() => liveData.query({ server, query, args, cache })))));
   const subscribe = useCallback(
     (changed: () => void) => {
       const stops = queries.map((query) => query.subscribe(changed));
@@ -74,6 +73,13 @@ export function useServerQueries<Query extends FunctionReference<"query">>(
   };
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
+
+/** One read for each call, in their order. None while the server isn't known. */
+export const useServerQueries = <Query extends FunctionReference<"query">>(
+  maybeServer: Option.Option<LiveServer>,
+  calls: ReadonlyArray<LiveQueryCall<Query>>,
+): ReadonlyArray<LiveRead<FunctionReturnType<Query>>> =>
+  useQueriesOfServers(Option.match(maybeServer, { onNone: () => [], onSome: (server) => calls.map((call) => ({ ...call, server })) }));
 
 /** The read of a query that was asked for. One that was skipped is still loading. */
 const firstOf = <T>(reads: ReadonlyArray<LiveRead<T>>): LiveRead<T> => Option.getOrElse(Arr.head(reads), () => LiveRead.Loading());

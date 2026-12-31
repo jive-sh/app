@@ -159,6 +159,7 @@ export const openSignedIn = Effect.fn(function* (path: string) {
         return { options: { challenge: "Zml4dHVyZQ", rpId: "localhost", userVerification: "required" } };
       case "auth:signIn":
         return { sessionToken: "second-account", expiresAt: Date.now() + 3_600_000 };
+      case "twoFactor:listPending":
       case "workflows:requirements":
       case "proposals:list":
       case "workflowComments:list":
