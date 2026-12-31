@@ -449,26 +449,23 @@ function UsedByList({ items, onOpenWorkflow }: { readonly items: ReadonlyArray<U
     );
   };
   return (
-    <YStack>
-      <XStack flexWrap="wrap">
-        {items.map((item, index) => {
-          const maybePress =
-            item.kind === "workflow" ? Option.some(() => onOpenWorkflow(item.workflow)) : Option.map(repositoryUrl(item), (url) => () => openRepository(url));
-          return (
-            <XStack key={index} maxW="100%">
-              {Option.match(maybePress, {
-                onNone: () => <Value>{item.label}</Value>,
-                onSome: (onPress) => (
-                  <Value role="link" tabIndex={0} cursor="pointer" textDecorationLine="underline" onPress={onPress}>
-                    {item.label}
-                  </Value>
-                ),
-              })}
-              {index < items.length - 1 && <Value>{", "}</Value>}
-            </XStack>
-          );
-        })}
-      </XStack>
+    <YStack gap="0-5">
+      {items.map((item, index) => {
+        const maybePress =
+          item.kind === "workflow" ? Option.some(() => onOpenWorkflow(item.workflow)) : Option.map(repositoryUrl(item), (url) => () => openRepository(url));
+        return Option.match(maybePress, {
+          onNone: () => (
+            <Value key={index} fontSize={13}>
+              {item.label}
+            </Value>
+          ),
+          onSome: (onPress) => (
+            <Value key={index} role="link" tabIndex={0} cursor="pointer" textDecorationLine="underline" fontSize={13} self="flex-start" onPress={onPress}>
+              {item.label}
+            </Value>
+          ),
+        });
+      })}
       <RowProblem maybeProblem={maybeProblem} />
     </YStack>
   );

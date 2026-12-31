@@ -1663,11 +1663,9 @@ exports[`a connector's resources can't be ticked by a member, who signs in to no
           y {"borderBottomWidth":1,"borderColor":"line-color","gap":"1","px":"4","py":"3"}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "Used by"
-            y
-              x {"flexWrap":"wrap"}
-                x {"maxW":"100%"}
-                  text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
-                    "studio/infra"
+            y {"gap":"0-5"}
+              text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
+                "studio/infra"
             y {"gap":"2"}
           y {"gap":"2","px":"4","py":"3"}
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
@@ -2018,11 +2016,9 @@ exports[`an account is disconnected only once that is confirmed: the account 1`]
           y {"borderBottomWidth":1,"borderColor":"line-color","gap":"1","px":"4","py":"3"}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "Used by"
-            y
-              x {"flexWrap":"wrap"}
-                x {"maxW":"100%"}
-                  text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
-                    "studio/infra"
+            y {"gap":"0-5"}
+              text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
+                "studio/infra"
             y {"gap":"2"}
               y {"gap":"1"}
                 text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -2045,33 +2041,33 @@ exports[`an account is disconnected only once that is confirmed: the account 1`]
 `;
 
 exports[`an account is disconnected only once that is confirmed: asked first 1`] = `
-"@ 79
+"@ 77
 -            button {"aria-label":"Disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 +            button {"aria-label":"Confirm disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
-@ 82
+@ 80
 +            button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 +              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
 +                "Cancel""
 `;
 
 exports[`an account is disconnected only once that is confirmed: kept 1`] = `
-"@ 79
+"@ 77
 -            button {"aria-label":"Confirm disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 +            button {"aria-label":"Disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
-@ 82
+@ 80
 -            button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 -              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
 -                "Cancel""
 `;
 
 exports[`an account is disconnected only once that is confirmed: refused 1`] = `
-"@ 76
+"@ 74
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +              "Couldn’t disconnect this account. Only organization owners can disconnect a connector account. Ask an organization owner to disconnect this account.""
 `;
 
 exports[`an account is disconnected only once that is confirmed: out of reach 1`] = `
-"@ 77
+"@ 75
 -              "Couldn’t disconnect this account. Only organization owners can disconnect a connector account. Ask an organization owner to disconnect this account."
 +              "Couldn’t disconnect this account. Couldn’t reach the server. Check your internet connection and try again.""
 `;
@@ -2128,11 +2124,9 @@ exports[`an account is disconnected only once that is confirmed: disconnected 1`
 -          y {"borderBottomWidth":1,"borderColor":"line-color","gap":"1","px":"4","py":"3"}
 -            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -              "Used by"
--            y
--              x {"flexWrap":"wrap"}
--                x {"maxW":"100%"}
--                  text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
--                    "studio/infra"
+-            y {"gap":"0-5"}
+-              text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
+-                "studio/infra"
 -            y {"gap":"2"}
 -              y {"gap":"1"}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -2181,11 +2175,9 @@ exports[`an account is disconnected only once that is confirmed: disconnected 1`
 +            y {"gap":"0-5","pb":"2-5","px":"4"}
 +              text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                "Used by"
-+              y
-+                x {"flexWrap":"wrap"}
-+                  x {"maxW":"100%"}
-+                    text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
-+                      "studio/site"
++              y {"gap":"0-5"}
++                text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
++                  "studio/site"
 +          y {"px":"4","py":"3"}
 +            button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 +              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
@@ -2252,11 +2244,9 @@ exports[`an account takes over a repository, which its server may refuse: the ac
           y {"borderBottomWidth":1,"borderColor":"line-color","gap":"1","px":"4","py":"3"}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "Used by"
-            y
-              x {"flexWrap":"wrap"}
-                x {"maxW":"100%"}
-                  text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
-                    "studio/site"
+            y {"gap":"0-5"}
+              text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
+                "studio/site"
             y {"gap":"2"}
               y {"gap":"1"}
                 text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -2279,12 +2269,12 @@ exports[`an account takes over a repository, which its server may refuse: the ac
 `;
 
 exports[`an account takes over a repository, which its server may refuse: the other repositories 1`] = `
-"@ 69
+"@ 67
 -                y {"borderColor":"border-color","borderWidth":"border-width","rounded":"radius-control"}
 -                  x {"aria-disabled":false,"aria-expanded":false,"aria-label":"Use this account for","cursor":"pointer","gap":"2","items":"center","justify":"space-between","minH":42,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
 +                y {"borderColor":"primary-background","borderWidth":"border-width","rounded":"radius-control"}
 +                  x {"aria-disabled":false,"aria-expanded":true,"aria-label":"Use this account for","cursor":"pointer","gap":"2","items":"center","justify":"space-between","minH":42,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
-@ 74
+@ 72
 -                      "▾"
 +                      "▴"
 +                  y {"aria-label":"Use this account for options","role":"list"}
@@ -2299,15 +2289,15 @@ exports[`an account takes over a repository, which its server may refuse: the ot
 `;
 
 exports[`an account takes over a repository, which its server may refuse: one chosen 1`] = `
-"@ 69
+"@ 67
 -                y {"borderColor":"primary-background","borderWidth":"border-width","rounded":"radius-control"}
 -                  x {"aria-disabled":false,"aria-expanded":true,"aria-label":"Use this account for","cursor":"pointer","gap":"2","items":"center","justify":"space-between","minH":42,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
 +                y {"borderColor":"border-color","borderWidth":"border-width","rounded":"radius-control"}
 +                  x {"aria-disabled":false,"aria-expanded":false,"aria-label":"Use this account for","cursor":"pointer","gap":"2","items":"center","justify":"space-between","minH":42,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
-@ 72
+@ 70
 -                      "Choose a repository"
 +                      "studio/infra"
-@ 74
+@ 72
 -                      "▴"
 -                  y {"aria-label":"Use this account for options","role":"list"}
 -                    x {"aria-label":"studio/infra","aria-pressed":false,"borderColor":"line-color","borderTopWidth":1,"cursor":"pointer","gap":"2","items":"center","minH":42,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
@@ -2326,22 +2316,22 @@ exports[`an account takes over a repository, which its server may refuse: one ch
 `;
 
 exports[`an account takes over a repository, which its server may refuse: not changed 1`] = `
-"@ 79
+"@ 77
 +              text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +                "Couldn’t reassign this repository. This organization’s server couldn’t reassign the repository to that account. Verify the account is still connected and try again.""
 `;
 
 exports[`an account takes over a repository, which its server may refuse: out of reach 1`] = `
-"@ 80
+"@ 78
 -                "Couldn’t reassign this repository. This organization’s server couldn’t reassign the repository to that account. Verify the account is still connected and try again."
 +                "Couldn’t reassign this repository. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`an account takes over a repository, which its server may refuse: changed 1`] = `
-"@ 72
+"@ 70
 -                      "studio/infra"
 +                      "Choose a repository"
-@ 75
+@ 73
 -              x {"flexWrap":"wrap","gap":"2"}
 -                button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 -                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -2393,11 +2383,9 @@ exports[`an account is joined by another, beside it: the detail view 1`] = `
             y {"gap":"0-5","pb":"2-5","px":"4"}
               text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
                 "Used by"
-              y
-                x {"flexWrap":"wrap"}
-                  x {"maxW":"100%"}
-                    text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
-                      "studio/infra"
+              y {"gap":"0-5"}
+                text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
+                  "studio/infra"
           y {"borderBottomWidth":1,"borderColor":"line-color"}
             x {"aria-label":"second, Connected","cursor":"pointer","gap":"3","items":"flex-start","onPress":"ƒ","px":"4","py":"3","role":"button","tabIndex":0}
               y {"flex":1,"gap":"1-5","minW":0}
@@ -2427,11 +2415,9 @@ exports[`an account is joined by another, beside it: the detail view 1`] = `
             y {"gap":"0-5","pb":"2-5","px":"4"}
               text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
                 "Used by"
-              y
-                x {"flexWrap":"wrap"}
-                  x {"maxW":"100%"}
-                    text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
-                      "studio/site"
+              y {"gap":"0-5"}
+                text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
+                  "studio/site"
           y {"px":"4","py":"3"}
             button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
               text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
@@ -2480,11 +2466,9 @@ exports[`an account is joined by another, beside it: another one asked for 1`] =
 -            y {"gap":"0-5","pb":"2-5","px":"4"}
 -              text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                "Used by"
--              y
--                x {"flexWrap":"wrap"}
--                  x {"maxW":"100%"}
--                    text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
--                      "studio/infra"
+-              y {"gap":"0-5"}
+-                text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
+-                  "studio/infra"
 -          y {"borderBottomWidth":1,"borderColor":"line-color"}
 -            x {"aria-label":"second, Connected","cursor":"pointer","gap":"3","items":"flex-start","onPress":"ƒ","px":"4","py":"3","role":"button","tabIndex":0}
 -              y {"flex":1,"gap":"1-5","minW":0}
@@ -2514,11 +2498,9 @@ exports[`an account is joined by another, beside it: another one asked for 1`] =
 -            y {"gap":"0-5","pb":"2-5","px":"4"}
 -              text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                "Used by"
--              y
--                x {"flexWrap":"wrap"}
--                  x {"maxW":"100%"}
--                    text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
--                      "studio/site"
+-              y {"gap":"0-5"}
+-                text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
+-                  "studio/site"
 -          y {"px":"4","py":"3"}
 +          y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
 +            x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
@@ -2641,11 +2623,9 @@ exports[`an account is joined by another, beside it: cancelled back to detail 1`
 +            y {"gap":"0-5","pb":"2-5","px":"4"}
 +              text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                "Used by"
-+              y
-+                x {"flexWrap":"wrap"}
-+                  x {"maxW":"100%"}
-+                    text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
-+                      "studio/infra"
++              y {"gap":"0-5"}
++                text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
++                  "studio/infra"
 +          y {"borderBottomWidth":1,"borderColor":"line-color"}
 +            x {"aria-label":"second, Connected","cursor":"pointer","gap":"3","items":"flex-start","onPress":"ƒ","px":"4","py":"3","role":"button","tabIndex":0}
 +              y {"flex":1,"gap":"1-5","minW":0}
@@ -2675,13 +2655,11 @@ exports[`an account is joined by another, beside it: cancelled back to detail 1`
 +            y {"gap":"0-5","pb":"2-5","px":"4"}
 +              text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                "Used by"
-+              y
-+                x {"flexWrap":"wrap"}
-+                  x {"maxW":"100%"}
-+                    text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
-+                      "studio/site"
++              y {"gap":"0-5"}
++                text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
++                  "studio/site"
 +          y {"px":"4","py":"3"}
-@ 85
+@ 81
 -                "Cancel"
 +                "+ Add connection""
 `;
@@ -2730,11 +2708,9 @@ exports[`an account is joined by another, beside it: back to the list 1`] = `
 -            y {"gap":"0-5","pb":"2-5","px":"4"}
 -              text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                "Used by"
--              y
--                x {"flexWrap":"wrap"}
--                  x {"maxW":"100%"}
--                    text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
--                      "studio/infra"
+-              y {"gap":"0-5"}
+-                text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
+-                  "studio/infra"
 -          y {"borderBottomWidth":1,"borderColor":"line-color"}
 -            x {"aria-label":"second, Connected","cursor":"pointer","gap":"3","items":"flex-start","onPress":"ƒ","px":"4","py":"3","role":"button","tabIndex":0}
 -              y {"flex":1,"gap":"1-5","minW":0}
@@ -2764,11 +2740,9 @@ exports[`an account is joined by another, beside it: back to the list 1`] = `
 -            y {"gap":"0-5","pb":"2-5","px":"4"}
 -              text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                "Used by"
--              y
--                x {"flexWrap":"wrap"}
--                  x {"maxW":"100%"}
--                    text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":14,"fontWeight":"text","onPress":"ƒ","role":"link","tabIndex":0,"textDecorationLine":"underline"}
--                      "studio/site"
+-              y {"gap":"0-5"}
+-                text {"color":"color","cursor":"pointer","fontFamily":"body","fontSize":13,"fontWeight":"text","onPress":"ƒ","role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"}
+-                  "studio/site"
 -          y {"px":"4","py":"3"}
 -            button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 -              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}

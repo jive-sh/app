@@ -1337,10 +1337,13 @@ describe("Needed for and Used by", () => {
     ]);
     const app = await openConnectors();
     await app.press("Open GitHub");
-    expect(app.texts()).not.toContain("old label");
-    expect(app.page()).toMatch(/"role":"link","tabIndex":0,"textDecorationLine":"underline"[^\n]*\n\s*"Organization repository"/);
-    expect(app.page()).toMatch(/"role":"link","tabIndex":0,"textDecorationLine":"underline"[^\n]*\n\s*"jive-sh\/docs"/);
-    expect(app.page()).toMatch(/"role":"link","tabIndex":0,"textDecorationLine":"underline"[^\n]*\n\s*"Release workflow"/);
+    const texts = app.texts();
+    expect(texts).not.toContain("old label");
+    const usedBy = texts.indexOf("Used by");
+    expect(texts.slice(usedBy, usedBy + 6)).toEqual(["Used by", "Organization repository", "jive-sh/docs", "Unknown", "Invalid", "Release workflow"]);
+    expect(app.page()).toMatch(/"role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"[^\n]*\n\s*"Organization repository"/);
+    expect(app.page()).toMatch(/"role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"[^\n]*\n\s*"jive-sh\/docs"/);
+    expect(app.page()).toMatch(/"role":"link","self":"flex-start","tabIndex":0,"textDecorationLine":"underline"[^\n]*\n\s*"Release workflow"/);
     for (const label of ["Invalid", "Unknown"]) {
       expect(app.texts()).toContain(label);
       expect(app.pressable()).not.toContain(label);
