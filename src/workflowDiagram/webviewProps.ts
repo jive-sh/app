@@ -31,6 +31,8 @@ export const WebviewProps = pipe(
     maybeExpandedHeight: Schema.OptionFromOptionalKey(Schema.Number),
     /** Whether another diagram beside this one pans with it. */
     isPanShared: Schema.Boolean,
+    /** Whether the app may be on the screen (any state but the background), which the webview can't tell by itself. */
+    isAppShown: Schema.Boolean,
   }),
   Schema.encodeKeys({ maybeCompare: "compare", maybeServer: "server", maybeExpandedHeight: "expandedHeight" }),
 );

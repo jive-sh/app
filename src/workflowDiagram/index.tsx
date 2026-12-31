@@ -1,9 +1,10 @@
 import { Option, Schema } from "effect";
 import type { DOMImperativeFactory } from "expo/dom";
-import { createRef, useMemo, useState } from "react";
-import { Platform, View, useWindowDimensions } from "react-native";
+import { createRef, useMemo, useState, useSyncExternalStore } from "react";
+import { AppState, Platform, View, useWindowDimensions } from "react-native";
 import { orgSessionTokenFor } from "../convex";
 import { DiagramSession } from "../convex/diagramClient";
+import { isAppStateShown } from "../foreground";
 
 import { useStableOption } from "../stableOption";
 import { useAppearance } from "../theme";
@@ -18,6 +19,11 @@ export type { DiagramPanel, TappedElement, WorkflowComparison, WorkflowDiagramPr
 
 const writeVisiblePart = Schema.encodeSync(VisiblePart);
 
+const onAppState = (listener: () => void) => {
+  const listening = AppState.addEventListener("change", listener);
+  return () => listening.remove();
+};
+
 /**
  * In the app, the website's diagram inside an Expo DOM component (`WorkflowDiagramDom`), sized to what it draws. The
  * webview passes touches to the diagram, so it pinches and pans as on jive.sh while the page scrolls around it.
@@ -26,6 +32,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
   const { palette } = useAppearance();
   const { height } = useWindowDimensions();
   const android = Platform.OS === "android";
+  const isShown = useSyncExternalStore(onAppState, () => isAppStateShown(Option.fromNullishOr(AppState.currentState)));
   const commentCounts = useMemo(() => Object.fromEntries(props.commentCounts), [props.commentCounts]);
   const maybeServer = Option.flatMap(props.maybeOrganization, (organization) =>
     Option.map(Option.fromUndefinedOr(organization.convexServer), ({ url }) => ({ organization: organization.name, url })),
@@ -57,6 +64,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
     startFullscreen: props.startFullscreen,
     maybeExpandedHeight,
     isPanShared: Option.isSome(props.maybePanGroup),
+    isAppShown: isShown,
   });
   /** The part of the diagram that shows on the screen, in the webview's own pixels. None while nothing is laid out. */
   const getVisibleRange = (viewportHeight: number) => {

@@ -7,6 +7,7 @@ import { useElementRef } from "../elementRef";
 import { DiagramCanvas } from "./DiagramCanvas";
 import { useSetFullscreen } from "./fullscreen";
 import type { WorkflowDiagramProps } from "./interface";
+import { documentVisibility } from "./visibility";
 
 export type { DiagramPanel, TappedElement, WorkflowComparison, WorkflowDiagramProps, WorkflowGraphs } from "./interface";
 
@@ -32,6 +33,7 @@ export function WorkflowDiagram({ maybeOrganization, address, ...drawn }: Workfl
         maybeConnection={maybeConnection}
         view={view}
         maybeGetVisibleRange={Option.none()}
+        visibility={documentVisibility}
         onFullscreenChange={async (open) => setFullscreen(open ? Option.some({ frame, address }) : Option.none())}
       />
     </div>

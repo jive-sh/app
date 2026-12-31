@@ -21,6 +21,7 @@ const least: typeof WebviewProps.Type = {
   startFullscreen: false,
   maybeExpandedHeight: Option.none(),
   isPanShared: false,
+  isAppShown: true,
 };
 const most: typeof WebviewProps.Type = {
   ...least,
@@ -29,6 +30,7 @@ const most: typeof WebviewProps.Type = {
   dark: true,
   startFullscreen: true,
   isPanShared: true,
+  isAppShown: false,
   maybeCompare: Option.some({ current, proposed, side: "proposed", otherGraphs: review.today }),
   maybeServer: Option.some({ organization: "studio", url: "https://studio.convex.cloud" }),
   maybeExpandedHeight: Option.some(640),
@@ -55,6 +57,7 @@ test("what is none isn't sent", () => {
     "colors",
     "commentCounts",
     "dark",
+    "isAppShown",
     "isPanShared",
     "source",
     "startFullscreen",

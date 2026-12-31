@@ -21,9 +21,11 @@ import { makeFunctionReference } from "../convex/functions";
 import { useElementRef } from "../elementRef";
 import { WORKFLOW_VIEW_QUERIES } from "../organizationWorkflowView";
 import { useStableOption } from "../stableOption";
+import { createTimer } from "../timer";
 import { followActivity } from "./activityRuntime";
 import { FullscreenOverlay } from "./FullscreenOverlay";
 import type { WorkflowComparison, WorkflowDiagramProps } from "./interface";
+import type { PageVisibility } from "./visibility";
 
 /** The organization's member reads, under the names the dashboard calls them by. */
 const QUERIES: WorkforceQueries = {
@@ -53,6 +55,8 @@ interface DiagramCanvasProps extends Omit<WorkflowDiagramProps, "maybeOrganizati
   readonly onFullscreenChange: (isFullscreen: boolean) => Promise<void>;
   /** Holds the renderer's own handle while the diagram is drawn. */
   readonly view: RefObject<Option.Option<ActivityView>>;
+  /** Live measurements are followed only while the diagram can be seen. */
+  readonly visibility: PageVisibility;
 }
 
 interface Child {
@@ -231,6 +235,9 @@ function ActivityDiagram(
       followActivity({
         client,
         workflow: graph.name,
+        visibility: latest.current.visibility,
+        now: Date.now,
+        timer: createTimer(),
         onSnapshot: (runtime) => show(Option.some(runtime)),
         onError: () => show(Option.none()),
       }),

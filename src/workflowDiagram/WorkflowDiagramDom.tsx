@@ -10,6 +10,7 @@ import { useStableOption } from "../stableOption";
 import { usePanRelay, type PanDelta } from "./usePanRelay";
 import { DiagramCanvas } from "./DiagramCanvas";
 import type { TappedElement } from "./interface";
+import { createSentVisibility } from "./visibility";
 import { VisiblePart, WebviewProps } from "./webviewProps";
 
 /** The app's own functions, which the webview calls over Expo's bridge. */
@@ -46,9 +47,11 @@ export default function WorkflowDiagramDom({
     readonly ref: ReturnType<typeof createRef<DOMImperativeFactory>>;
     readonly dom: DOMProps;
   }) {
-  const { workflow, source, maybeCompare, dark, colors, maybeServer, startFullscreen, maybeExpandedHeight, isPanShared } = readProps(sent);
+  const { workflow, source, maybeCompare, dark, colors, maybeServer, startFullscreen, maybeExpandedHeight, isPanShared, isAppShown } = readProps(sent);
   const [group] = useState<DiagramPanGroup>(() => new Set());
   const view = useRef(Option.none<ActivityView>());
+  const [visibility] = useState(() => createSentVisibility(isAppShown));
+  useEffect(() => visibility.set(isAppShown), [visibility, isAppShown]);
   const maybePanGroup = useStableOption(isPanShared ? Option.some(group) : Option.none());
   const receive = usePanRelay({
     maybeGroup: maybePanGroup,
@@ -114,6 +117,7 @@ export default function WorkflowDiagramDom({
         })}
         dark={dark}
         maybeConnection={maybeConnection}
+        visibility={visibility}
       />
     </div>
   );
