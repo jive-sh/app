@@ -986,9 +986,7 @@ export function ConnectorFlatSetup({
                             userError(
                               `Couldn’t open ${connector.name}.`,
                               "Your device couldn’t open the approval link in a browser.",
-                              hasUserCode
-                                ? "Try again, or copy the code and open the approval page manually."
-                                : "Check your browser settings and try again.",
+                              hasUserCode ? "Try again, or copy the code and open the approval page manually." : "Check your browser settings and try again.",
                             ),
                           ),
                         ),

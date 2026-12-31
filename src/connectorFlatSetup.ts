@@ -78,15 +78,17 @@ const readSshKeyPreview = Schema.decodeUnknownOption(SshKeyPreviewSchema);
 
 const decodeSetupStepPreview = (raw: unknown): Option.Option<SetupStepPreview> =>
   Option.orElse(
-    Option.map(
-      readPasskeyPreview(raw),
-      ({ step, maybeRpId }): SetupStepPreview => ({ _tag: "OrganizationPasskey", step, maybeRpId: Option.filter(maybeRpId, Predicate.isString) }),
-    ),
+    Option.map(readPasskeyPreview(raw), ({ step, maybeRpId }): SetupStepPreview => ({
+      _tag: "OrganizationPasskey",
+      step,
+      maybeRpId: Option.filter(maybeRpId, Predicate.isString),
+    })),
     () =>
-      Option.map(
-        readSshKeyPreview(raw),
-        ({ step, maybeCanAutomate }): SetupStepPreview => ({ _tag: "OrganizationSshKey", step, canAutomate: Option.contains(maybeCanAutomate, true) }),
-      ),
+      Option.map(readSshKeyPreview(raw), ({ step, maybeCanAutomate }): SetupStepPreview => ({
+        _tag: "OrganizationSshKey",
+        step,
+        canAutomate: Option.contains(maybeCanAutomate, true),
+      })),
   );
 
 export const decodeSetupStepPreviews = (raw: ReadonlyArray<unknown>): ReadonlyArray<SetupStepPreview> => Arr.getSomes(raw.map(decodeSetupStepPreview));

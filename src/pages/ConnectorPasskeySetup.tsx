@@ -204,14 +204,10 @@ export function usePasskeyProviderGate({ enabled }: { readonly enabled: boolean 
   };
 
   const openPlayStore = () => {
+    const error = userError("Couldn’t open Play Store.", "Your device couldn’t launch the store link.", "Open Play Store manually and search for Firefox.");
     Linking.openURL(FIREFOX_STORE_URL).then(
       () => setProblem(Option.none()),
-      () =>
-        setProblem(
-          Option.some(
-            userError("Couldn’t open Play Store.", "Your device couldn’t launch the store link.", "Open Play Store manually and search for Firefox."),
-          ),
-        ),
+      () => setProblem(Option.some(error)),
     );
   };
 
@@ -314,9 +310,7 @@ export function PasskeyProviderStep({
                 </SmallButton>
               )}
               {drawSome(gate.maybeInstallUrl, (href) => (
-                <WebLink href={href} onOpen={() => {}}>
-                  Install the Jive app
-                </WebLink>
+                <WebLink href={href} onOpen={() => {}}>Install the Jive app</WebLink>
               ))}
               {drawSome(maybeConfirmLabel, (label) => (
                 <SmallButton emphasis="primary" onPress={gate.confirmManual}>
@@ -359,13 +353,7 @@ export function PasskeyRegisterStep({
   const maybeInstructions = Option.orElse(view.maybeInstructions, () => maybeFallbackDescription);
 
   const openPage = (href: string) => {
-    if (Platform.OS === "web") {
-      return (
-        <WebLink href={href} onOpen={onOpened}>
-          {view.openLabel}
-        </WebLink>
-      );
-    }
+    if (Platform.OS === "web") return <WebLink href={href} onOpen={onOpened}>{view.openLabel}</WebLink>;
     return (
       <SmallButton
         emphasis="primary"
