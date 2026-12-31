@@ -444,6 +444,10 @@ Build of the `production` profile when no build exists for the app version (`run
 version bump in `app.json` makes a new APK), then publishes the JavaScript as an EAS Update to channel `production`,
 which installed apps pick up. A project's first build generates the Android keystore EAS holds.
 
+A pull request from a branch of this repository gets its own copy of the website, at
+`https://jive-sh--pr-<number>-<commit>.expo.app/` ([jive-abstract-app-expo](https://github.com/jive-sh/jive-abstract-app-expo#readme)).
+It talks to the production server. Nobody can sign in on it yet, because a passkey for `jive.sh` works only on `jive.sh`.
+
 The workflow diagram uses Expo’s own DOM WebView on Android. Runtime 0.13.0 derives organization sessions in the native passkey provider. The APK
 offers only passkeys a website accepts and asks for a fingerprint, a face or the screen lock before it uses one. It also
 adds two native modules no screen uses yet: `expo-web-browser`, which opens a web page in a browser tab over the app, and

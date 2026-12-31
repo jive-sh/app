@@ -7,6 +7,7 @@ import {
   connectorApprovalUrl,
   getConnectionOf,
   getConnectorInputs,
+  getRefusalText,
   readSignInReply,
   ConnectorConnectDeclaration,
   connectorInputLabel,
@@ -201,4 +202,18 @@ test.each([
   },
 ])("derive connection type label generically for $name", ({ connectHosts, maybeConnect, label }) => {
   expect(connectionTypeLabel({ connectHosts, maybeConnect })).toBe(label);
+});
+
+test.each([
+  {
+    reason: "This connector sign-in expired. Start it again.",
+    says: "npm sign-in expired. This sign-in can’t be continued. Select Connect npm to start a new one.",
+  },
+  {
+    reason: "Only an owner of this organization may connect it.",
+    says: "Couldn’t connect npm. Only organization owners can connect accounts here. Ask an organization owner to connect this account.",
+  },
+  { reason: "npm is closed for maintenance", says: "Couldn’t connect npm. npm is closed for maintenance. Try again." },
+])("a sign-in refused with $reason says so, and blames nothing else", ({ reason, says }) => {
+  expect(getRefusalText(reason, "npm")).toBe(says);
 });

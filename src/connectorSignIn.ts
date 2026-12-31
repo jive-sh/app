@@ -1,5 +1,5 @@
 import { Array as Arr, Option, pipe, Schema } from "effect";
-import { Problem } from "./problem";
+import { Problem, userError } from "./problem";
 
 const ConnectorInput = pipe(
   Schema.Struct({
@@ -180,4 +180,34 @@ export function connectionTypeLabel(input: {
       return inputs.length > 0 ? "Credentials" : "Direct sign-in";
     },
   });
+}
+
+/**
+ * What a refused sign-in says, by the reason the organization's server gives. A reason this app doesn't know is shown in the
+ * server's own words, never replaced by a cause made up here.
+ */
+export function getRefusalText(reason: string, name: string): string {
+  switch (reason) {
+    case "expired":
+    case "This connector sign-in expired. Start it again.":
+      return userError(`${name} sign-in expired.`, "This sign-in can’t be continued.", `Select Connect ${name} to start a new one.`);
+    case "denied":
+      return userError(`${name} sign-in was denied.`, `Access wasn’t approved on ${name}.`, `Select Connect ${name} and approve the request to connect.`);
+    case "Only an owner of this organization may connect it.":
+      return userError(
+        `Couldn’t connect ${name}.`,
+        "Only organization owners can connect accounts here.",
+        "Ask an organization owner to connect this account.",
+      );
+    case "additional accounts are unavailable until activated for this organization":
+      return userError(
+        `Couldn’t connect another ${name} account.`,
+        "Additional accounts aren’t enabled for this organization yet.",
+        "Use the existing connected account or enable additional accounts for this organization.",
+      );
+  }
+  if (reason.includes("couldn't start authorization")) {
+    return userError(`Couldn’t start ${name} sign-in.`, `${name} didn’t return an authorization code.`, "Try again in a moment.");
+  }
+  return userError(`Couldn’t connect ${name}.`, reason, "Try again.");
 }

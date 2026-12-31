@@ -8,6 +8,7 @@ import {
   connectorApprovalUrl,
   connectorInputLabel,
   getConnectorInputs,
+  getRefusalText,
   readSignInReply,
   type ConnectorConnectDeclaration,
   type ConnectorSignInReply,
@@ -61,27 +62,6 @@ interface ConnectorSignInProps extends ConnectorSignInBaseProps {
 
 interface ConnectorSignInWithDriverProps extends ConnectorSignInBaseProps {
   readonly driver: ConnectorSignInDriver;
-}
-
-/** What a refused sign-in says, by the reason the organization's server gives. */
-function refusalText(reason: string, name: string): string {
-  if (reason === "expired") {
-    return userError(`${name} sign-in expired.`, "The approval timed out before it was completed.", `Select Connect ${name} to start a new sign-in.`);
-  }
-  if (reason === "denied") {
-    return userError(`${name} sign-in was denied.`, `Access wasn’t approved on ${name}.`, `Select Connect ${name} and approve the request to connect.`);
-  }
-  if (reason === "additional accounts are unavailable until activated for this organization") {
-    return userError(
-      `Couldn’t connect another ${name} account.`,
-      "Additional accounts aren’t enabled for this organization yet.",
-      "Use the existing connected account or enable additional accounts for this organization.",
-    );
-  }
-  if (reason.includes("couldn't start authorization")) {
-    return userError(`Couldn’t start ${name} sign-in.`, `${name} didn’t return an authorization code.`, "Try again in a moment.");
-  }
-  return userError(`Couldn’t connect ${name}.`, "Only organization owners can connect accounts here.", "Ask an organization owner to connect this account.");
 }
 
 export function ConnectionTypeChoice({
@@ -236,7 +216,7 @@ export function ConnectorSignInWithDriver({
         onConnected(reply.step.connectionId);
         break;
       case "refused":
-        fail(refusalText(reply.reason, name));
+        fail(getRefusalText(reply.reason, name));
         break;
     }
   };
@@ -247,7 +227,7 @@ export function ConnectorSignInWithDriver({
       fail(formatFailure(cause, `Couldn’t complete ${name} sign-in.`));
     }
   });
-  const expire = useEffectEvent(() => fail(refusalText("expired", name)));
+  const expire = useEffectEvent(() => fail(getRefusalText("expired", name)));
 
   useEffect(() => {
     if (state.status !== "waiting") return () => {};
