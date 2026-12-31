@@ -1,14 +1,15 @@
 import { api } from "@jive-sh/server-client";
 import { Option, pipe } from "effect";
-import { hasData, useLiveQuery } from "../liveQueries";
+import { dataOf, hasData, useLiveQuery } from "../liveQueries";
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
 import { approveSignInRequest, refuseSignInRequest, signInApproving } from "../session";
-import { formatFailure, formatProblem, userError } from "../problem";
+import { formatFailure, formatProblem } from "../problem";
 import { getTrustOffer } from "../signInRequest/approval";
 import type { ApprovalVisit } from "../signInRequestLink/interface";
 import { PageButton, ErrorText, Heading, Note, PageContent, Panel } from "../theme/components";
+import { EndedSignInRequest } from "./EndedSignInRequest";
 import { Page } from "./Screen";
 import { SignInRequestDetails, type SignInRequestShown } from "./SignInRequestDetails";
 import { TrustThisMachine, type TrustChoice } from "./TrustThisMachine";
@@ -48,7 +49,10 @@ export function ApproveSignInRequestPage({
   const isAdmin = Option.contains(maybeIsAdmin, true);
   const [state, setState] = useState<State>({ status: "starting" });
   const [trustChoice, setTrustChoice] = useState<TrustChoice>({ trusted: false, machineName: "" });
-  useHoldRestart(state.status !== "failed" && state.status !== "refused");
+  const isGone = Option.exists(dataOf(requestRead), (answer) => Option.isNone(Option.fromNullOr(answer)));
+  /** The server no longer has the request, and not because this page is answering it or refused it. */
+  const isEnded = isGone && state.status !== "working" && state.status !== "refused";
+  useHoldRestart(state.status !== "failed" && state.status !== "refused" && !isEnded);
 
   useEffect(() => {
     setState((current) => {
@@ -56,16 +60,7 @@ export function ApproveSignInRequestPage({
       if (requestRead._tag === "Failed") return { status: "failed", message: formatFailure(requestRead.error, "Couldn’t load this sign-in request.") };
       if (!hasData(requestRead)) return current;
       const maybeRequest = Option.fromNullOr(requestRead.data);
-      if (Option.isNone(maybeRequest)) {
-        return {
-          status: "failed",
-          message: userError(
-            "This sign-in request can’t be approved.",
-            "It has expired or was already completed.",
-            "Start a new sign-in from the other device to get a fresh link.",
-          ),
-        };
-      }
+      if (Option.isNone(maybeRequest)) return current;
       const request = maybeRequest.value;
       if (request.status !== "pending") return { status: "failed", message: "✓ Already approved" };
       return { status: "ready", request, maybeProblem: current.status === "ready" ? current.maybeProblem : Option.none() };
@@ -111,11 +106,11 @@ export function ApproveSignInRequestPage({
 
   const [autoStarted, setAutoStarted] = useState(false);
   useEffect(() => {
-    if (openedFrom !== "notification" || !isAdmin || state.status !== "ready" || autoStarted) return;
+    if (openedFrom !== "notification" || !isAdmin || state.status !== "ready" || isEnded || autoStarted) return;
     setAutoStarted(true);
     // A tap on the notification leaves the machine's trust as it was.
     approve(state.request, Option.none());
-  }, [isAdmin, openedFrom, state, autoStarted, approve]);
+  }, [isAdmin, openedFrom, state, isEnded, autoStarted, approve]);
 
   const maybeShown = state.status === "ready" || state.status === "working" ? Option.some(state.request) : Option.none();
   const isTrustOffered = pipe(
@@ -126,6 +121,16 @@ export function ApproveSignInRequestPage({
   const canApprove = isAdmin || Option.isSome(maybeApprovalLinkSecret);
   const maybeTrustedMachineName = isTrustOffered && trustChoice.trusted ? Option.some(trustChoice.machineName) : Option.none();
   const isSignedIn = Option.isSome(maybeSessionToken);
+
+  if (isEnded) {
+    return (
+      <Page>
+        <PageContent>
+          <EndedSignInRequest requestId={requestId} maybeSessionToken={maybeSessionToken} />
+        </PageContent>
+      </Page>
+    );
+  }
 
   return (
     <Page>

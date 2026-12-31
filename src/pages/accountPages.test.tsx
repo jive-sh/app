@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun
 import { Option } from "effect";
 
 import { ABSENT } from "../testDoubles/absent";
-import { arrival, openApp, resetApp, servers, TOKEN } from "../testDoubles/drawnApp";
+import { arrival, openApp, resetApp, servers, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
 import { files, keystore, passkeyPrompts, slowKeys } from "../testDoubles/phone";
 import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
 
@@ -512,6 +512,123 @@ describe("a program's request to sign in", () => {
     await walk(app, [["sign in required", nothing]]);
   });
 
+  /** What the server keeps of that request once it expired. */
+  const EXPIRED = {
+    requestedAt: REQUEST.requestedAt,
+    callers: REQUEST.callers,
+    jiveVersion: REQUEST.jiveVersion,
+    ipAddress: REQUEST.ipAddress,
+    location: REQUEST.location,
+    machine: { name: "Work laptop", keyName: "plain-copper-lantern", trusted: false },
+  };
+  const DETAILS = [
+    "0.30.0",
+    "Work laptop · key plain-copper-lantern",
+    "⚠ Not trusted",
+    "Toronto, CA",
+    "203.0.113.9",
+    "Nov 30, 11:59 AM",
+    "launchd › jive login",
+  ];
+  const EXPIRED_HEADING = "Sign-In Request Expired";
+  const CANNOT_BE_APPROVED =
+    "This sign-in request can’t be approved. It has expired or was already completed. Start a new sign-in from the other device to get a fresh link.";
+  /** Everything a page offers to do with a request. */
+  const ACTIONS = ["Approve", "Refuse", "Trust this machine"];
+  const expectNoActions = (app: DrawnApp) => {
+    for (const action of ACTIONS) expect([...app.pressable(), ...app.texts()]).not.toContain(action);
+  };
+  const expectShown = (app: DrawnApp, texts: ReadonlyArray<string>) => {
+    for (const text of texts) expect(app.texts()).toContain(text);
+  };
+  /** Opens the app on a request that is gone, and waits for what else the page asks. */
+  const openOnGone = async (session: { readonly signedIn: boolean } = { signedIn: true }) => {
+    servers.answer("signInRequests:describe", ABSENT);
+    const app = await openApp(session);
+    await app.settle();
+    return app;
+  };
+
+  test.each([
+    { name: "its link", arrive: () => openLink(LINK) },
+    { name: "its link with its secret", arrive: () => openLink(LINK + "&approval=fixture-secret") },
+    { name: "its notification", arrive: tapNotification },
+  ])("that expired says so with its details, and offers nothing to do with it, from $name", async ({ arrive }) => {
+    servers.answer("signInRequests:describeExpired", EXPIRED);
+    answerApproval();
+    arrive();
+    const app = await openOnGone();
+    expectShown(app, [EXPIRED_HEADING, ...DETAILS, "Start a new sign-in from the other device to get a fresh link."]);
+    expect(app.texts()).not.toContain("Approve Sign-In?");
+    expectNoActions(app);
+    expect(servers.asked).toContainEqual({ name: "signInRequests:describeExpired", args: { sessionToken: TOKEN, requestId: "k57abc" } });
+    expect(servers.callsOf("signInRequests:approve")).toEqual([]);
+    await app.close();
+  });
+
+  test("that expires while its page is open keeps its details and loses its buttons", async () => {
+    servers.answer("signInRequests:describe", REQUEST);
+    openLink(LINK);
+    const app = await openApp();
+    expect(app.pressable()).toContain("Approve");
+    expectShown(app, DETAILS);
+    servers.answer("signInRequests:describeExpired", EXPIRED);
+    servers.answer("signInRequests:describe", ABSENT);
+    await app.settle();
+    expectShown(app, [EXPIRED_HEADING, ...DETAILS]);
+    expectNoActions(app);
+    await app.close();
+  });
+
+  test("that expires while the passkey prompt is open shows as expired, not its buttons again", async () => {
+    servers.answer("signInRequests:describe", REQUEST);
+    servers.reply("signInRequests:approveOptions", async () => {
+      servers.answer("signInRequests:describeExpired", EXPIRED);
+      servers.answer("signInRequests:describe", ABSENT);
+      return await refusing("This sign-in request has expired or was already used. Start again from the program that opened it.")();
+    });
+    openLink(LINK);
+    const app = await openApp();
+    await app.press("Approve");
+    await app.settle();
+    expectShown(app, [EXPIRED_HEADING, ...DETAILS]);
+    expectNoActions(app);
+    await app.close();
+  });
+
+  test("from an old version, which names no machine, says so once expired", async () => {
+    servers.answer("signInRequests:describeExpired", { requestedAt: NOW, callers: [], jiveVersion: "0.12 or older", unidentifiedMachine: {} });
+    openLink(LINK);
+    const app = await openOnGone();
+    expectShown(app, [EXPIRED_HEADING, "0.12 or older", "⚠ unknown", "⚠ Not trusted"]);
+    await app.close();
+  });
+
+  test.each([
+    { name: "the server says nothing of", play: () => servers.answer("signInRequests:describeExpired", ABSENT) },
+    {
+      name: "an older server can't describe",
+      play: () => servers.fail("signInRequests:describeExpired", new Error("Could not find public function for 'signInRequests:describeExpired'.")),
+    },
+  ])("that is gone and $name only can't be approved", async ({ play }) => {
+    play();
+    openLink(LINK);
+    const app = await openOnGone();
+    expect(app.texts()).toContain(CANNOT_BE_APPROVED);
+    expect(app.texts()).not.toContain(EXPIRED_HEADING);
+    expectNoActions(app);
+    await app.close();
+  });
+
+  test("that is gone asks for no details signed out", async () => {
+    openLink(LINK + "&approval=fixture-secret");
+    const app = await openOnGone({ signedIn: false });
+    expect(app.texts()).toContain(CANNOT_BE_APPROVED);
+    expect(servers.asked.map(({ name }) => name)).not.toContain("signInRequests:describeExpired");
+    expectNoActions(app);
+    await app.close();
+  });
+
   test.each([
     { name: "one that is gone", answer: ABSENT },
     { name: "one that was approved", answer: { ...REQUEST, status: "approved" } },
@@ -519,8 +636,10 @@ describe("a program's request to sign in", () => {
     { name: "one from a trusted machine", answer: { ...REQUEST, machine: { ...REQUEST.machine, trusted: true } } },
   ])("$name", async ({ name, answer }) => {
     servers.answer("signInRequests:describe", answer);
+    servers.answer("signInRequests:describeExpired", ABSENT);
     openLink(LINK);
     const app = await openApp();
+    await app.settle();
     await walk(app, [[name, nothing]]);
   });
 

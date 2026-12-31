@@ -275,7 +275,7 @@ test.each(widths)(
                   "workflows:list": [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }],
                   "feedback:listPosts": { page: [], isDone: true, continueCursor: "" },
                   "signInRequests:describe":
-                    args.requestId === "expired"
+                    args.requestId === "expired" || args.requestId === "missing"
                       ? ABSENT
                       : {
                           status: "pending",
@@ -283,6 +283,17 @@ test.each(widths)(
                           callers: [{ programs: ["jive login"] }],
                           machine: { name: "Layout laptop", keyName: "fixture-machine-key", trusted: false },
                         },
+                  "signInRequests:describeExpired":
+                    args.requestId === "expired"
+                      ? {
+                          requestedAt: now,
+                          callers: [{ programs: ["launchd", "a-program-with-a-much-longer-name", "jive"] }, { programs: ["zsh", "jive"] }],
+                          jiveVersion: "0.30.0",
+                          ipAddress: "2001:db8:1234:5678:9abc:def0:1234:5678",
+                          location: { city: "Toronto", region: "Ontario", countryCode: "CA", latitude: 43.7, longitude: -79.4 },
+                          machine: { name: "A layout laptop with a longer name", keyName: "fixture-machine-key", trusted: false },
+                        }
+                      : ABSENT,
                   "signInRequests:refuse": ABSENT,
                 };
                 return called in answers ? answers[called] : UNREACHABLE;
@@ -312,11 +323,12 @@ test.each(widths)(
               { path: "/community", shown: workflow, label: "community" },
               { path: "/community/feedback", shown: "New post", label: "feedback" },
               { path: requestPath, shown: "Refuse", label: "approval" },
+              { path: "/login?request=expired&approval=layout-fixture", shown: "Sign-In Request Expired", label: "expired" },
               {
-                path: "/login?request=expired",
+                path: "/login?request=missing",
                 shown:
                   "This sign-in request can’t be approved. It has expired or was already completed. Start a new sign-in from the other device to get a fresh link.",
-                label: "expired",
+                label: "missing",
               },
             ];
             for (const style of ["flat", "boxed"]) {
@@ -343,6 +355,10 @@ test.each(widths)(
                   await page.getByRole("checkbox", { name: "Trust this machine" }).click();
                   await page.getByRole("textbox", { name: "Nickname" }).waitFor();
                   await capture("trust-machine");
+                } else if (label === "expired") {
+                  await text("launchd › a-program-with-a-much-longer-name › jive").waitFor();
+                  await text("⚠ Not trusted").waitFor();
+                  for (const action of [button("Approve"), button("Refuse"), page.getByRole("checkbox")]) expect(await action.count()).toBe(0);
                 }
               }
             }

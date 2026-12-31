@@ -12,6 +12,7 @@ import { isOrganizationRefused } from "../src/problem";
 import {
   FAKE_TEAM,
   addPasskeyRow,
+  expireSignInRequest,
   fakeProjects,
   grantPlatformAdmin,
   publishOrganizationSample,
@@ -333,6 +334,42 @@ test(
     expect(yield* inBrowser("read jive version", () => textOf(detailRow("jive version")))).toBe("jive version0.12 or older");
     expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
     yield* screenshot("old-jive-request");
+  }),
+);
+
+/** Every field of a request, as its page shows them. */
+const readDetails = () =>
+  Effect.forEach(["jive version", "device", "trust", "location (unverified)", "IP address (unverified)", "time", "asked by"], (label) =>
+    inBrowser(`read ${label}`, () => textOf(detailRow(label))),
+  );
+
+test(
+  "a request that expires while its page is open keeps its details under Sign-In Request Expired, with nothing left to answer it with, and so does its link",
+  Effect.gen(function* () {
+    const request = yield* openMachineRequest();
+    yield* openRequestPage(request);
+    const details = yield* readDetails();
+    expect(details).toContain("asked bylaunchd › agenticloud-connect › jive");
+    yield* expireSignInRequest(request);
+    const expectExpired = Effect.fn(function* () {
+      yield* inBrowser("say that it expired", () => browser.page.getByText("Sign-In Request Expired", { exact: true }).waitFor());
+      expect(yield* readDetails()).toEqual(details);
+      for (const name of ["Approve", "Refuse"])
+        expect(yield* inBrowser(`count ${name}`, () => browser.page.getByRole("button", { name, exact: true }).count())).toBe(0);
+      expect(yield* inBrowser("count trust boxes", () => browser.page.getByRole("checkbox").count())).toBe(0);
+    });
+    yield* expectExpired();
+    for (const direct of [true, false]) {
+      yield* inBrowser("open its link again", () => browser.page.goto(requestPageUrl(request, direct)));
+      yield* expectExpired();
+    }
+    yield* expectNothingOverlaps("an expired request");
+    yield* screenshot("machine-request-expired");
+    const signature = yield* claimSignatureOf({ key: machineKey, requestId: request.requestId });
+    const claimed = yield* Effect.promise(() =>
+      server.action(api.signInRequests.claim, { requestId: request.requestId, claimSecret: request.claimSecret, signature }),
+    );
+    expect(claimed.status).toBe("gone");
   }),
 );
 

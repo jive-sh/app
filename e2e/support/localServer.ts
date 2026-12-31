@@ -390,6 +390,16 @@ export const seedOrganizationWithServer = Effect.fn(function* (input: {
   });
 });
 
+/** Expires a sign-in request now, with the function the server schedules for ten minutes after it was opened. */
+export const expireSignInRequest = Effect.fn(function* ({ requestId }: { readonly requestId: string }) {
+  yield* localDeploymentUrls();
+  yield* runToCompletion({
+    command: "bunx",
+    args: ["convex", "run", "signInRequests:deleteRequest", JSON.stringify({ id: requestId })],
+    cwd: SERVER_DIR,
+  });
+});
+
 /** Gives an account on the local backend a second passkey, which nothing here can use, for one to be removed. */
 export const addPasskeyRow = Effect.fn(function* (input: { readonly username: string }) {
   const accountId = yield* fixtureAccountId(input.username);
