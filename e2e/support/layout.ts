@@ -26,8 +26,8 @@ export const VIEWPORTS: ReadonlyArray<{ readonly width: number; readonly height:
 ];
 
 /**
- * Measures the page as it is. Each text, control and picture is scrolled to, and must then be on the screen with
- * nothing in front of its centre or its corners; and no two of them may be drawn over each other.
+ * Measures the page as it is. Each text, control and picture is scrolled to the way a person could, and must then be on
+ * the screen with nothing in front of its centre or its corners; and no two of them may be drawn over each other.
  */
 export const measureLayout = (page: Page) =>
   inBrowser("measure the layout", (): Promise<Layout> =>
@@ -52,6 +52,8 @@ export const measureLayout = (page: Page) =>
       };
       const scrollers = all(HTMLElement, "div").filter((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowY));
       for (const scroller of scrollers) scroller.scrollTop = 0;
+      /** What hides the part of the page that runs off it, the window included: `scrollIntoView` scrolls it, and a person can't. */
+      const hiders = all(Element, "*").filter((element) => element === document.documentElement || getComputedStyle(element).overflowY === "hidden");
       /** Empty for what no scroller holds. */
       const scrollerOf = (element: Element) => scrollers.filter((scroller) => scroller.contains(element)).slice(-1);
       const isApart = (element: Element, other: Element) =>
@@ -90,6 +92,7 @@ export const measureLayout = (page: Page) =>
       }
       for (const element of shown) {
         element.scrollIntoView({ block: "center", inline: "nearest" });
+        for (const hider of hiders) hider.scrollTop = 0;
         const box = element.getBoundingClientRect();
         if (box.top < -1 || box.left < -1 || box.right > innerWidth + 1 || (box.bottom > innerHeight + 1 && box.height <= innerHeight)) {
           problems.push(`"${name(element)}" cannot be scrolled onto the screen`);

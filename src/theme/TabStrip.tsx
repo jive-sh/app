@@ -19,6 +19,9 @@ export interface StripTab extends PlainTab {
 /** A tab that is its name and nothing more. */
 export const plainTab = (tab: PlainTab): StripTab => ({ ...tab, maybeDetail: Option.none(), maybeOpen: Option.none() });
 
+/** A flat strip's height, its tabs' names on one line. A boxed strip is lower. */
+export const TAB_STRIP_HEIGHT = 44;
+
 /**
  * One level of tabs: a strip across the whole screen that its tabs fill edge to edge, in the style chosen in Preferences.
  * Flat: the selected tab is bold with a bar under it. Boxed, ozy-app's: each tab is a box, the selected one filled in the
@@ -57,7 +60,7 @@ export function TabStrip({
           justify="center"
           {...(boxed
             ? { minH: 36, mx: tabs.length > 3 ? 2 : 4, px: compact ? 0 : 4, rounded: RADIUS_SMALL, bg: tab.selected ? "primary-background" : "tab-background" }
-            : { minH: 44, px: compact ? 2 : 6, borderBottomWidth: 3, borderColor: tab.selected ? "primary-background" : "strip-line" })}
+            : { minH: TAB_STRIP_HEIGHT, px: compact ? 2 : 6, borderBottomWidth: 3, borderColor: tab.selected ? "primary-background" : "strip-line" })}
         >
           <Text
             flex={1}

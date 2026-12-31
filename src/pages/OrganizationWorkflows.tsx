@@ -46,7 +46,7 @@ import { useAppearance } from "../theme";
 import { ErrorText, SmallButton, Value } from "../theme/components";
 import type { Content } from "../theme/content";
 import { drawSome, RowProblem } from "../theme/drawSome";
-import { Dropdown, type DropdownOption } from "../theme/Dropdown";
+import { DropdownBelow, type DropdownOption } from "../theme/Dropdown";
 import { DenseRow, Dim, Row, RowName, Segmented } from "../theme/rows";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { WorkflowDiagram, type DiagramPanel, type TappedElement, type WorkflowComparison, type WorkflowGraphs } from "../workflowDiagram";
@@ -200,7 +200,9 @@ export function OrganizationWorkflows({
   );
   const shown = !showAdd ? Option.getOrElse(maybeOpenName, () => allLabel) : Option.isNone(maybeConnector) ? addLabel : "+ Add connector";
   const selector = (
-    <Dropdown
+    <DropdownBelow
+      // The organization selector's strip and the organization's tabs.
+      moreStrips={2}
       label="Organization workflow"
       listLabel="Organization workflows"
       shown={shown}

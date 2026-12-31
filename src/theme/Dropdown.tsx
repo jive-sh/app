@@ -2,7 +2,7 @@ import { Option } from "effect";
 import { useWindowDimensions } from "react-native";
 import { Text } from "./components";
 import { WEIGHT_STRONG, WEIGHT_TEXT } from "./shape";
-import { TabStrip } from "./TabStrip";
+import { TAB_STRIP_HEIGHT, TabStrip } from "./TabStrip";
 import { ScrollView, XStack } from "./tamagui";
 
 export interface DropdownOption {
@@ -21,16 +21,10 @@ export function DropdownSelectionMark({ selected }: { readonly selected: boolean
 
 /** The website's header, two strips of tabs and one line of the page: what a dropped list leaves room for in a short window. */
 const ROOM_BESIDE_LIST = 200;
+/** What a list under two strips is given however short the window is: three options. */
+const LEAST_LIST = 138;
 
-export function Dropdown({
-  label,
-  listLabel,
-  shown,
-  maybeShownDetail,
-  open,
-  onToggle,
-  options,
-}: {
+interface DropdownProps {
   readonly label: string;
   readonly listLabel: string;
   readonly shown: string;
@@ -38,8 +32,27 @@ export function Dropdown({
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly options: ReadonlyArray<DropdownOption>;
-}) {
+}
+
+/** A dropdown in the second strip of tabs, or inside a page that scrolls. */
+export const Dropdown = (props: DropdownProps) => <DropdownBelow {...props} moreStrips={0} />;
+
+/**
+ * A dropdown with `moreStrips` more strips of tabs above it than `Dropdown` has. They stay at the top while the page
+ * scrolls, so in a short window its list is that much shorter: what runs off the window can't be scrolled to.
+ */
+export function DropdownBelow({
+  label,
+  listLabel,
+  shown,
+  maybeShownDetail,
+  open,
+  onToggle,
+  options,
+  moreStrips,
+}: DropdownProps & { readonly moreStrips: number }) {
   const { height } = useWindowDimensions();
+  const stripsHeight = moreStrips * TAB_STRIP_HEIGHT;
   return (
     <>
       <TabStrip
@@ -49,7 +62,12 @@ export function Dropdown({
         tabs={[{ key: label, label: shown, maybeDetail: maybeShownDetail, selected: true, maybeOpen: Option.some(open), onPress: onToggle }]}
       />
       {open && (
-        <ScrollView role="list" aria-label={listLabel} bg="strip-background" maxH={Math.max(138, Math.min(height / 2, height - ROOM_BESIDE_LIST))}>
+        <ScrollView
+          role="list"
+          aria-label={listLabel}
+          bg="strip-background"
+          maxH={Math.max(LEAST_LIST - stripsHeight, Math.min(height / 2, height - ROOM_BESIDE_LIST - stripsHeight))}
+        >
           {options.map(({ key, label, maybeDetail, selected, accent, onPress }) => (
             <XStack
               key={key}

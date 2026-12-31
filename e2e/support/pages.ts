@@ -3,10 +3,12 @@ import type { ConvexHttpClient } from "convex/browser";
 import { Effect, Option } from "effect";
 import type { Page } from "playwright";
 import { inBrowser } from "./browser";
+import { pageTools } from "./bundle";
 import { seedOrganization, seedOrganizationWithServer } from "./localServer";
 import { getStored } from "./read";
 import { publishUsage, serveBillingFixture } from "./usage";
 import { createMachineKey, openMachineSignInRequest } from "./machine";
+import { LISTED_WORKFLOWS, serveWorkflowList } from "./workflowList";
 
 /** Every metric Convex names, each with a figure as long as one gets. */
 const EVERY_METRIC = [
@@ -249,6 +251,17 @@ export const walkPages = Effect.fn(function* <R>(input: {
     yield* inBrowser("open the dropdown", () => page.getByRole("tab", { name, exact: true }).click());
     yield* each({ name: `organization ${name.slice(0, -9)}, dropdown open`, required: ["+ New"] });
   }
+  const workflowServer = yield* serveWorkflowList();
+  const withWorkflows = `l-workflows-${run}`;
+  yield* seedOrganizationWithServer({ username, name: withWorkflows, convexServer: { hosting: "selfHosted", url: workflowServer } });
+  yield* inBrowser("answer for the organization's server", async () =>
+    page.addInitScript({ content: `${await pageTools()}\nwindow.inPage.installFixtureSocket(${JSON.stringify({ origin: workflowServer })});` }),
+  );
+  yield* goto(`/organizations?name=${withWorkflows}&tab=workflows`);
+  yield* inBrowser("show the workflows", () => page.getByRole("list", { name: "Workflows", exact: true }).waitFor());
+  yield* inBrowser("drop the workflow list", () => page.getByRole("tablist", { name: "Organization workflow", exact: true }).getByRole("tab").click());
+  yield* inBrowser("list the workflows", () => page.getByRole("list", { name: "Organization workflows", exact: true }).waitFor());
+  yield* each({ name: "organization l-workflows, workflow list dropped", required: ["All workflows", ...LISTED_WORKFLOWS, "Version"] });
   yield* goto("/organizations/new");
   yield* inBrowser("show step 1 of new organization", () => button("Connect GitHub").waitFor());
   yield* each({ name: "new organization, git host", required: ["Connect GitHub", "Version"] });
