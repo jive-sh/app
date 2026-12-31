@@ -321,7 +321,10 @@ exports[`the workflows are chosen from the strip 2`] = `
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                             "0 runs"
                         text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                          "Every run the server keeps"
+                          "Every run the server keeps, as of 12:00 PM"
+                        button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                            "Refresh run figures"
                       y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
                         text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
                           "What runs produced"
@@ -992,7 +995,10 @@ exports[`one workflow shows its diagram, tasks, limits, runs and connections: al
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "0 runs"
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Every run the server keeps"
+              "Every run the server keeps, as of 12:00 PM"
+            button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                "Refresh run figures"
           y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
             text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
               "What runs produced"
@@ -1007,7 +1013,7 @@ exports[`one workflow shows its diagram, tasks, limits, runs and connections: al
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                   "3 file writes"
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Every run the server keeps"
+              "Every run the server keeps, as of 12:00 PM"
           y {"aria-label":"Queued for agent steps","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
             text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
               "Queued for agent steps"
@@ -1509,7 +1515,10 @@ exports[`one workflow shows its proposals, one compared with today's: today's 1`
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "0 runs"
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Every run the server keeps"
+              "Every run the server keeps, as of 12:00 PM"
+            button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                "Refresh run figures"
           y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
             text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
               "What runs produced"
@@ -2049,7 +2058,10 @@ exports[`one workflow is drawn side by side on a wide screen: both 1`] = `
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "0 runs"
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Every run the server keeps"
+              "Every run the server keeps, as of 12:00 PM"
+            button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                "Refresh run figures"
           y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
             text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
               "What runs produced"
@@ -2647,7 +2659,10 @@ exports[`one workflow has comments on its elements, which are answered and appro
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "0 runs"
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Every run the server keeps"
+              "Every run the server keeps, as of 12:00 PM"
+            button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                "Refresh run figures"
           y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
             text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
               "What runs produced"
@@ -2727,20 +2742,20 @@ exports[`one workflow has comments on its elements, which are answered and appro
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: an agent tagged 1`] = `
-"@ 454
+"@ 457
 -                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
 +                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":"Thanks @cl"}
 +                    y {"aria-label":"Agents to tag","borderColor":"border-color","borderWidth":1,"role":"list","rounded":6}
 +                      x {"aria-label":"Tag clanker","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
 +                        text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
 +                          "@clanker · Agent"
-@ 460
+@ 463
 -                      button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                      button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}"
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: its name filled in 1`] = `
-"@ 454
+"@ 457
 -                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":"Thanks @cl"}
 -                    y {"aria-label":"Agents to tag","borderColor":"border-color","borderWidth":1,"role":"list","rounded":6}
 -                      x {"aria-label":"Tag clanker","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
@@ -2750,18 +2765,18 @@ exports[`one workflow has comments on its elements, which are answered and appro
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: not sent 1`] = `
-"@ 455
+"@ 458
 +                    text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +                      "Couldn’t send your reply. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: sent 1`] = `
-"@ 454
+"@ 457
 -                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":"Thanks @clanker "}
 -                    text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 -                      "Couldn’t send your reply. Couldn’t reach the server. Check your internet connection and try again."
 +                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
-@ 456
+@ 459
 -                      button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                      button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}"
 `;
@@ -2774,7 +2789,7 @@ exports[`one workflow has comments on its elements, which are answered and appro
 "@ 1
 -scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
 +scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16,"scrollsChildToFocus":false}
-@ 406
+@ 409
 -          y {"aria-label":"Comments on Step: Draft reply","bg":"background","borderColor":"border-color","borderTopWidth":2,"maxH":641,"role":"dialog"}
 -            x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
 -              y {"flex":1}
@@ -2840,7 +2855,7 @@ exports[`one workflow has comments on its elements, which are answered and appro
 "@ 1
 -scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16,"scrollsChildToFocus":false}
 +scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
-@ 406
+@ 409
 +          y {"aria-label":"Comments on Line: Draft reply, done, to end state posted","bg":"background","borderColor":"border-color","borderTopWidth":2,"maxH":641,"role":"dialog"}
 +            x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
 +              y {"flex":1}
@@ -2904,7 +2919,10 @@ exports[`one workflow opens the workflow of a step, and the one in that: the ste
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "0 runs"
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Every run the server keeps"
+              "Every run the server keeps, as of 12:00 PM"
+            button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                "Refresh run figures"
           y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
             text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
               "What runs produced"
@@ -2956,7 +2974,7 @@ exports[`one workflow opens the workflow of a step, and the one in that: its com
 "@ 1
 -scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16,"scrollsChildToFocus":false}
 +scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
-@ 65
+@ 68
 +          y {"aria-label":"Comments on Step: Read case","bg":"background","borderColor":"border-color","borderTopWidth":2,"maxH":641,"role":"dialog"}
 +            x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
 +              y {"flex":1}
@@ -2992,7 +3010,7 @@ exports[`one workflow opens the workflow of a step, and the one in that: back 1`
 @ 19
 -                  "Copy link"
 +                  "Copied"
-@ 65
+@ 68
 -          y {"aria-label":"Comments on Step: Read case","bg":"background","borderColor":"border-color","borderTopWidth":2,"maxH":641,"role":"dialog"}
 -            x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
 -              y {"flex":1}
@@ -3041,7 +3059,10 @@ exports[`one workflow opens the workflow of a step, and the one in that: one tha
 -                "0 runs"
 +              "Sub-workflow unavailable"
 @ 21
--              "Every run the server keeps"
+-              "Every run the server keeps, as of 12:00 PM"
+-            button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+-              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+-                "Refresh run figures"
 -          y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
 -            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
 -              "What runs produced"
@@ -3468,7 +3489,10 @@ exports[`one workflow fills the screen with its diagram, and keeps doing so in a
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                             "0 runs"
                         text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                          "Every run the server keeps"
+                          "Every run the server keeps, as of 12:00 PM"
+                        button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                            "Refresh run figures"
                       y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
                         text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
                           "What runs produced"
@@ -3946,7 +3970,10 @@ exports[`one workflow fills the screen with its diagram, and keeps doing so in a
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                             "0 runs"
                         text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                          "Every run the server keeps"
+                          "Every run the server keeps, as of 12:00 PM"
+                        button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                            "Refresh run figures"
                       y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
                         text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
                           "What runs produced"
@@ -4013,7 +4040,10 @@ exports[`one workflow fills the screen with its diagram, and keeps doing so in a
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                             "0 runs"
                         text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                          "Every run the server keeps"
+                          "Every run the server keeps, as of 12:00 PM"
+                        button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                            "Refresh run figures"
                       y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
                         text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
                           "What runs produced"
@@ -4135,7 +4165,10 @@ exports[`one workflow fills the screen with its diagram, and keeps doing so in a
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                             "0 runs"
                         text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                          "Every run the server keeps"
+                          "Every run the server keeps, as of 12:00 PM"
+                        button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                            "Refresh run figures"
                       y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
                         text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
                           "What runs produced"
@@ -4610,7 +4643,10 @@ exports[`one workflow a comment in a proposal opens from its address: a comment 
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "0 runs"
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Every run the server keeps"
+              "Every run the server keeps, as of 12:00 PM"
+            button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                "Refresh run figures"
           y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
             text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
               "What runs produced"

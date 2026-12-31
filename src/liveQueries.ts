@@ -124,6 +124,57 @@ export function useOrganizationQueries<Query extends FunctionReference<"query">>
   return Option.isSome(maybeServer) ? reads : calls.map(() => LiveRead.Failed({ error: unavailable }));
 }
 
+/** What a page shows of reads made once (`ILiveData.readOnce`): each read's kept answer, whether any is under way, and what reads them all again. */
+export interface OnceReads<Answer> {
+  readonly reads: ReadonlyArray<LiveRead<{ readonly data: Answer; readonly readAt: number }>>;
+  readonly isReading: boolean;
+  readonly readAgain: () => void;
+}
+
+/** Calls to an organization's own server read once while they are shown, not followed. Without a server each reads as `unavailable`. */
+export function useOrganizationReadsOnce<Query extends FunctionReference<"query">>(
+  organization: OrganizationAddress,
+  {
+    calls,
+    unavailable,
+  }: {
+    readonly calls: ReadonlyArray<LiveQueryCall<Query>>;
+    readonly unavailable: Problem;
+  },
+): OnceReads<FunctionReturnType<Query>> {
+  const maybeServer = getOrganizationServer(organization);
+  useSyncExternalStore(liveData.onForgotten, liveData.generation, liveData.generation);
+  const queries = useSameList(
+    Option.match(maybeServer, {
+      onNone: () => [],
+      onSome: (server) => calls.map(({ query, args, cache }) => Effect.runSync(Effect.gen(() => liveData.readOnce({ server, query, args, cache })))),
+    }),
+  );
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      const stops = queries.map((query) => query.subscribe(changed));
+      return () => {
+        for (const stop of stops) stop();
+      };
+    },
+    [queries],
+  );
+  const last = useRef<Pick<OnceReads<FunctionReturnType<Query>>, "reads" | "isReading">>({ reads: [], isReading: false });
+  const snapshot = () => {
+    const reads = queries.map((query) => query.read());
+    const isReading = queries.some((query) => query.isReading());
+    if (!sameItems(last.current.reads, reads) || last.current.isReading !== isReading) last.current = { reads, isReading };
+    return last.current;
+  };
+  const shown = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const readAgain = useCallback(() => {
+    for (const query of queries) query.readAgain();
+  }, [queries]);
+  return Option.isSome(maybeServer)
+    ? { reads: shown.reads, isReading: shown.isReading, readAgain }
+    : { reads: calls.map(() => LiveRead.Failed({ error: unavailable })), isReading: false, readAgain };
+}
+
 /** A live query of the organization's own server. */
 export function useOrganizationQuery<Query extends FunctionReference<"query">>(
   organization: OrganizationAddress,

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Option } from "effect";
 import { newestRuns } from "../workflowRuns";
-import { endedText, limitText, runOutcomeText, runText, taskPartsText, taskTotalText, taskTotalsOf, whenText } from "./workflowRunTexts";
+import { endedText, keptRunsText, limitText, runOutcomeText, runText, taskPartsText, taskTotalText, taskTotalsOf, whenText } from "./workflowRunTexts";
 
 const run = { task: "t", call: 1, status: "ended", maybeEndedAt: Option.none(), maybeEndState: Option.none(), maybeError: Option.none() };
 const now = Date.UTC(2026, 11, 8, 19, 30);
@@ -16,6 +16,11 @@ test("a run's outcome is a mark and a word", () => {
 test("a time today shows its clock time, an older one its date, and both how long ago", () => {
   expect(whenText({ at: now - 3 * 60_000, now })).toBe("7:27 PM · 3 minutes ago");
   expect(whenText({ at: now - 2 * 86_400_000, now })).toBe("Dec 6, 7:30 PM · 2 days ago");
+});
+
+test("figures over every run kept say when they were read, with the date when it wasn't today", () => {
+  expect(keptRunsText({ readAt: now - 3 * 60_000, now })).toBe("Every run the server keeps, as of 7:27 PM");
+  expect(keptRunsText({ readAt: now - 2 * 86_400_000, now })).toBe("Every run the server keeps, as of Dec 6, 7:30 PM");
 });
 
 test("a run line names its step, outcome and start", () => {

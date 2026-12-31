@@ -64,6 +64,7 @@ import {
   endedText,
   fileWritesText,
   getStopReasonsText,
+  keptRunsText,
   limitText,
   medianText,
   mostStoppedText,
@@ -1494,16 +1495,26 @@ function WorkflowRunFigures({
   readonly graph: WorkflowGraph;
 }) {
   const steps = graph.steps.map(({ id }) => id);
-  const stats = useStepRunStats(organization, { workflow, maybeSteps: Option.some(steps) });
+  const { read: stats, isReading, readAgain } = useStepRunStats(organization, { workflow, maybeSteps: Option.some(steps) });
+  /** Both sections show one read, which is read again only when this is pressed. */
+  const refresh = (
+    <SmallButton emphasis="secondary" disabled={isReading} onPress={readAgain}>
+      {isReading ? "Refreshing…" : "Refresh run figures"}
+    </SmallButton>
+  );
   const drawStops = () => {
     if (stats._tag === "Failed")
       return (
-        <ErrorText mt="0" text="left">
-          {formatFailure(stats.error, "Couldn’t load where runs stopped.")}
-        </ErrorText>
+        <>
+          <ErrorText mt="0" text="left">
+            {formatFailure(stats.error, "Couldn’t load where runs stopped.")}
+          </ErrorText>
+          {refresh}
+        </>
       );
     if (stats._tag === "Loading") return <Spinner color="color" self="flex-start" />;
-    const stops = whereRunsStopped({ steps, lines: graph.lines, stats: stats.data });
+    const stops = whereRunsStopped({ steps, lines: graph.lines, stats: stats.data.steps });
+    const keptRuns = keptRunsText({ readAt: stats.data.readAt, now: Date.now() });
     return (
       <>
         <Value>{mostStoppedText({ maybeMost: getMostStopped(stops), anyRuns: stops.some(({ runs }) => runs > 0) })}</Value>
@@ -1519,7 +1530,8 @@ function WorkflowRunFigures({
             ))}
           </YStack>
         ))}
-        <Dim>Every run the server keeps</Dim>
+        <Dim>{keptRuns}</Dim>
+        {refresh}
       </>
     );
   };
@@ -1531,7 +1543,7 @@ function WorkflowRunFigures({
         </ErrorText>
       );
     if (stats._tag === "Loading") return <Dim>Loading run figures…</Dim>;
-    const outputs = runOutputs(stats.data);
+    const outputs = runOutputs(stats.data.steps);
     return (
       <>
         <Value>{runOutputsText(outputs)}</Value>
@@ -1548,7 +1560,7 @@ function WorkflowRunFigures({
                 </YStack>
               ))}
             </YStack>
-            <Dim>Every run the server keeps</Dim>
+            <Dim>{keptRunsText({ readAt: stats.data.readAt, now: Date.now() })}</Dim>
           </>
         )}
       </>

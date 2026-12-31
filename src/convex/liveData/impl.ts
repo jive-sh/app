@@ -1,4 +1,4 @@
-import { Duration, Effect, Equal, Layer, Option, Stream } from "effect";
+import { Clock, Duration, Effect, Equal, Layer, Option, pipe, Stream } from "effect";
 import { keepAlive, make, setIdleTTL } from "effect/reactivity/Atom";
 import { AtomRegistry, layer as atomRegistryLive } from "effect/reactivity/AtomRegistry";
 import { isTransientConvexFailure } from "../errors";
@@ -6,14 +6,32 @@ import { getFunctionName } from "../functions";
 import { hasData, LiveRead } from "../liveRead";
 import { Answer, type LiveServer } from "../liveServer";
 import { valueJson } from "../valueJson";
-import { LiveData, AnswerListener, SubscriptionLinger, type ILiveData, type IAnswerListener, type LiveQuery, type LiveRequest } from "./interface";
+import {
+  LiveData,
+  AnswerListener,
+  SubscriptionLinger,
+  type ILiveData,
+  type IAnswerListener,
+  type KeptAnswer,
+  type LiveQuery,
+  type LiveRequest,
+  type OnceQuery,
+} from "./interface";
 import { SavedCopies, type CopyName, type ISavedCopies, type Owner } from "./savedCopies/interface";
 
 interface Entry extends LiveQuery {
+  readonly kind: "live" | "once";
   reset(): void;
   isRead(): boolean;
   readonly name: CopyName;
 }
+interface OnceEntry extends Entry, OnceQuery {
+  readonly kind: "once";
+  read(): LiveRead<KeptAnswer>;
+}
+
+/** The answer a read once waits for: one, or a refusal that waiting won't change. */
+const isFinal = (answer: Answer) => answer._tag === "Answered" || (answer._tag === "Failed" && !isTransientConvexFailure(answer.error));
 
 class LiveDataImpl implements ILiveData {
   private readonly servers = new Map<LiveServer, Map<string, Entry>>();
@@ -29,13 +47,21 @@ class LiveDataImpl implements ILiveData {
   ) {}
 
   *query(request: LiveRequest) {
-    const { server, query, args, cache } = request;
-    const entries = Option.getOrElse(Option.fromUndefinedOr(this.servers.get(server)), () => new Map<string, Entry>());
-    this.servers.set(server, entries);
-    const key = JSON.stringify([cache, getFunctionName(query), valueJson.write(args)]);
+    const { entries, key } = this.placeOf(request, "live");
     const maybeExisting = Option.fromUndefinedOr(entries.get(key));
     if (Option.isSome(maybeExisting)) return maybeExisting.value;
     const entry = yield* this.newEntry(request, () => {
+      entries.delete(key);
+    });
+    entries.set(key, entry);
+    return entry;
+  }
+
+  *readOnce(request: LiveRequest) {
+    const { entries, key } = this.placeOf(request, "once");
+    const maybeExisting = Option.filter(Option.fromUndefinedOr(entries.get(key)), (entry): entry is OnceEntry => entry.kind === "once");
+    if (Option.isSome(maybeExisting)) return maybeExisting.value;
+    const entry = yield* this.newOnceEntry(request, () => {
       entries.delete(key);
     });
     entries.set(key, entry);
@@ -55,7 +81,7 @@ class LiveDataImpl implements ILiveData {
   }
 
   *getSavedAnswer(name: CopyName) {
-    return yield* this.copies.get(name);
+    return Option.map(yield* this.copies.get(name), ({ value }) => value);
   }
 
   *forget() {
@@ -111,13 +137,90 @@ class LiveDataImpl implements ILiveData {
     };
   };
 
+  /** Where a query's entry is kept: by its server, and by how it is read, whether it is kept, and what it is asked. */
+  private placeOf({ server, query, args, cache }: LiveRequest, kind: Entry["kind"]) {
+    const entries = Option.getOrElse(Option.fromUndefinedOr(this.servers.get(server)), () => new Map<string, Entry>());
+    this.servers.set(server, entries);
+    return { entries, key: JSON.stringify([kind, cache, getFunctionName(query), valueJson.write(args)]) };
+  }
+
+  private *newOnceEntry({ server, query, args, cache }: LiveRequest, dropped: () => void): Effect.fn.Return<OnceEntry> {
+    const { copies, listener, registry } = this;
+    const name: CopyName = { server: server.name, query: getFunctionName(query), args };
+    const last = make<LiveRead<KeptAnswer>>(LiveRead.Loading());
+    const copy = cache ? keepAlive(last) : last;
+    const reading = keepAlive(make(false));
+    // A copy saved without its time can't say when it was read, so it isn't shown.
+    const maybeSaved = cache ? yield* copies.get(name) : Option.none();
+    const maybeKept = Option.flatMap(maybeSaved, ({ value, maybeSavedAt }) => Option.map(maybeSavedAt, (readAt) => ({ data: value, readAt })));
+    if (Option.isSome(maybeKept)) registry.set(copy, LiveRead.Saved({ data: maybeKept.value }));
+
+    const failedWhileEmpty = (error: Error) => {
+      if (registry.get(copy)._tag === "Loading") registry.set(copy, LiveRead.Failed({ error }));
+    };
+    const hear = Answer.$match({
+      Answered: Effect.fn(function* ({ data }) {
+        const readAt = yield* Clock.currentTimeMillis;
+        registry.set(copy, LiveRead.Live({ data: { data, readAt } }));
+        if (cache) yield* copies.save(name, data);
+        yield* listener.answered({ server: name.server, query: name.query, data });
+      }),
+      Failed: Effect.fn(function* ({ error }) {
+        if (isTransientConvexFailure(error)) return failedWhileEmpty(error);
+        registry.set(copy, LiveRead.Failed({ error }));
+        if (cache) yield* copies.remove(name);
+        yield* listener.failed({ server: name.server, error, args });
+      }),
+      Unavailable: ({ error }) => Effect.sync(() => failedWhileEmpty(error)),
+      Interrupted: () => Effect.void,
+    });
+    const once = setIdleTTL(
+      make(
+        Effect.gen(function* () {
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              registry.set(reading, false);
+              if (!cache) dropped();
+            }),
+          );
+          registry.set(reading, true);
+          yield* pipe(server.answers({ query, args }), Stream.takeUntil(isFinal), Stream.runForEach(hear));
+          registry.set(reading, false);
+        }),
+      ),
+      Duration.zero,
+    );
+
+    let components = 0;
+    return {
+      kind: "once",
+      name,
+      isRead: () => components > 0,
+      read: () => registry.get(copy),
+      isReading: () => registry.get(reading),
+      reset: () => {
+        registry.set(copy, LiveRead.Loading());
+        registry.refresh(once);
+      },
+      readAgain: () => registry.refresh(once),
+      subscribe(changed) {
+        components++;
+        const stops = [registry.subscribe(copy, changed), registry.subscribe(reading, changed), registry.mount(once)];
+        return () => {
+          for (const stop of stops) stop();
+          components--;
+        };
+      },
+    };
+  }
+
   private *newEntry({ server, query, args, cache }: LiveRequest, dropped: () => void): Effect.fn.Return<Entry> {
     const { copies, listener, registry } = this;
     const name: CopyName = { server: server.name, query: getFunctionName(query), args };
     const last = make<LiveRead<unknown>>(LiveRead.Loading());
     const copy = cache ? keepAlive(last) : last;
-    const maybeSaved = cache ? yield* copies.get(name) : Option.none<unknown>();
-    if (Option.isSome(maybeSaved)) registry.set(copy, LiveRead.Saved({ data: maybeSaved.value }));
+    const maybeSaved = cache ? yield* copies.get(name) : Option.none();
+    if (Option.isSome(maybeSaved)) registry.set(copy, LiveRead.Saved({ data: maybeSaved.value.value }));
 
     const noLongerLive = () => {
       const shown = registry.get(copy);
@@ -166,6 +269,7 @@ class LiveDataImpl implements ILiveData {
       registry.refresh(live);
     };
     return {
+      kind: "live",
       name,
       isRead: () => components > 0,
       read: () => registry.get(copy),

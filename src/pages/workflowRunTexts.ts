@@ -10,15 +10,20 @@ export function runOutcomeText({ status, maybeEndState, maybeError }: Pick<Recen
   return "■ " + Option.getOrElse(maybeEndState, () => status);
 }
 
-/** When something happened: the local clock time, with the date when it wasn't today, then how long ago: `7:04 PM · 3 minutes ago`. */
-export function whenText({ at, now }: { readonly at: number; readonly now: number }): string {
+/** The local clock time of a moment, with the date when it wasn't today: `7:04 PM` or `Dec 30, 7:04 PM`. */
+function clockText({ at, now }: { readonly at: number; readonly now: number }): string {
   const day = (time: number) => new Date(time).toLocaleDateString("en-US");
-  const clock =
-    day(at) === day(now)
-      ? new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
-      : new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  return `${clock} · ${agoText({ at, now })}`;
+  return day(at) === day(now)
+    ? new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+    : new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
+
+/** When something happened, then how long ago: `7:04 PM · 3 minutes ago`. */
+export const whenText = ({ at, now }: { readonly at: number; readonly now: number }): string => `${clockText({ at, now })} · ${agoText({ at, now })}`;
+
+/** Figures that cover every run the server keeps, and when they were read: `Every run the server keeps, as of 7:04 PM`. */
+export const keptRunsText = ({ readAt, now }: { readonly readAt: number; readonly now: number }): string =>
+  `Every run the server keeps, as of ${clockText({ at: readAt, now })}`;
 
 /** One run as the page lists it: `judge · ▶ Running · 7:04 PM · 3 minutes ago`. */
 export const runText = ({ run, now }: { readonly run: RecentRun; readonly now: number }): string =>

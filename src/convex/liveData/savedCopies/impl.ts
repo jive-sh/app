@@ -1,4 +1,4 @@
-import { Effect, Layer, Option, pipe, Schema } from "effect";
+import { Clock, Effect, Layer, Option, pipe, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence/KeyValueStore";
 import { valueJson } from "../../valueJson";
 import resultShapes from "../resultShapes.json";
@@ -7,8 +7,13 @@ import { SavedCopies, type CopyName, type ISavedCopies, type Owner } from "./int
 const OWNER_KEY = "owner";
 
 const SavedOwner = Schema.fromJsonString(Schema.Struct({ username: Schema.String, createdAt: Schema.Number }));
-/** `shape` is the query's result type when the copy was saved (`resultShapes.json`). */
-const SavedCopy = Schema.fromJsonString(Schema.Struct({ shape: Schema.String, value: Schema.Unknown }));
+/** `shape` is the query's result type when the copy was saved (`resultShapes.json`). Copies saved before 0.92.7 have no time. */
+const SavedCopy = Schema.fromJsonString(
+  pipe(
+    Schema.Struct({ shape: Schema.String, value: Schema.Unknown, maybeSavedAt: Schema.OptionFromOptionalKey(Schema.Number) }),
+    Schema.encodeKeys({ maybeSavedAt: "savedAt" }),
+  ),
+);
 
 /** None for a query this version doesn't know, whose copies are neither saved nor read. */
 const shapes = new Map<string, string>(Object.entries(resultShapes));
@@ -54,7 +59,7 @@ class SavedCopiesImpl implements ISavedCopies {
     const maybeCopy = pipe(
       yield* this.decoded(keyOf(this.maybeOwner.value, name), SavedCopy),
       Option.filter(({ shape }) => Option.contains(maybeShape, shape)),
-      Option.map(({ value }) => valueJson.read(value)),
+      Option.map(({ value, maybeSavedAt }) => ({ value: valueJson.read(value), maybeSavedAt })),
     );
     if (Option.isNone(maybeCopy)) yield* this.remove(name);
     return maybeCopy;
@@ -63,7 +68,8 @@ class SavedCopiesImpl implements ISavedCopies {
   *save(name: CopyName, value: unknown) {
     const maybeShape = getResultShape(name.query);
     if (Option.isNone(this.maybeOwner) || Option.isNone(maybeShape)) return;
-    const saved = JSON.stringify({ shape: maybeShape.value, value: valueJson.write(value) });
+    const savedAt = yield* Clock.currentTimeMillis;
+    const saved = JSON.stringify({ shape: maybeShape.value, value: valueJson.write(value), savedAt });
     // An older copy must not outlive a newer one that didn't fit.
     yield* pipe(
       this.store.set(keyOf(this.maybeOwner.value, name), saved),

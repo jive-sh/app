@@ -13,6 +13,12 @@ export interface CopyName {
   readonly args: Readonly<Record<string, unknown>>;
 }
 
+/** A saved copy, and when it was saved: none for a copy an earlier version saved without saying. */
+export interface SavedAnswer {
+  readonly value: unknown;
+  readonly maybeSavedAt: Option.Option<number>;
+}
+
 /**
  * The copies of live queries this device keeps for the signed-in account, so the next launch can show them at once.
  * Storage that fails costs a copy, never the page, so nothing here fails.
@@ -23,7 +29,8 @@ export interface ISavedCopies {
   /** Reads and saves for this account from now on, and deletes every other account's copies. */
   open(owner: Owner): Effect.fn.Return<void>;
   /** The saved copy, unless its shape is no longer the one the running version reads. */
-  get(name: CopyName): Effect.fn.Return<Option.Option<unknown>>;
+  get(name: CopyName): Effect.fn.Return<Option.Option<SavedAnswer>>;
+  /** Saves the copy with the time it is saved at. */
   save(name: CopyName, value: unknown): Effect.fn.Return<void>;
   remove(name: CopyName): Effect.fn.Return<void>;
   /** The servers this account has saved copies of. */

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Duration, Effect, Layer, ManagedRuntime, Option, pipe, Queue, Stream } from "effect";
+import { Duration, Effect, Layer, ManagedRuntime, Option, pipe, Queue, Schema, Stream } from "effect";
 import { KeyValueStore, KeyValueStoreError, makeStringOnly } from "effect/persistence/KeyValueStore";
 import { ConvexNetworkError, ConvexRefusal, ConvexServerFault } from "../errors";
 import { ConvexError, makeFunctionReference } from "../functions";
@@ -100,7 +100,9 @@ function launch(saved = new Map<string, string>(), { full = false } = {}) {
     run(() => live.query({ server, query, args: { sessionToken: TOKEN, ...args }, cache }));
   const read = (server: LiveServer, args: Record<string, unknown> = {}) => ask(server, args, true);
   const readUncached = (server: LiveServer) => ask(server, {}, false);
-  return { live, run, read, readUncached, saved, errors, heard, signIn: (owner = alice) => run(() => live.openSession({ token: TOKEN, owner })) };
+  const readOnce = (server: LiveServer, args: Record<string, unknown> = {}) =>
+    run(() => live.readOnce({ server, query, args: { sessionToken: TOKEN, ...args }, cache: true }));
+  return { live, run, read, readUncached, readOnce, saved, errors, heard, signIn: (owner = alice) => run(() => live.openSession({ token: TOKEN, owner })) };
 }
 
 test("a query is followed once for every component that reads it, and each answer replaces the last", async () => {
@@ -364,4 +366,78 @@ test("a genuine ConvexRefusal still evicts the cached copy from memory and disk"
   expect(query.read()._tag).toBe("Failed");
   expect([...app.saved].join()).not.toContain("cached-account-copy");
   expect(app.errors.length).toBe(1);
+});
+
+/** The answer a read once shows, and when it was read. */
+const keptOf = (read: LiveRead<{ readonly data: unknown; readonly readAt: number }>) => {
+  if (read._tag !== "Live" && read._tag !== "Saved") throw new Error("nothing is shown: " + read._tag);
+  return read.data;
+};
+
+test("a query read once is followed only until it answers, keeps its answer with when it was read, and is read again only when asked", async () => {
+  const { server, following, answer } = fakeServer();
+  const app = launch();
+  app.signIn();
+  const query = app.readOnce(server);
+  expect(app.readOnce(server)).toBe(query);
+  expect(app.read(server)).not.toBe(query);
+  const stop = query.subscribe(() => {});
+  await settle();
+  expect(following()).toBe(1);
+  expect(query.isReading()).toBe(true);
+  const before = Date.now();
+  await answer(["one"]);
+  expect(following()).toBe(0);
+  expect(query.isReading()).toBe(false);
+  const first = query.read();
+  expect(first._tag).toBe("Live");
+  expect(keptOf(first).data).toEqual(["one"]);
+  expect(keptOf(first).readAt).toBeGreaterThanOrEqual(before);
+
+  await answer(["changed while nobody follows"]);
+  expect(query.read()).toBe(first);
+
+  query.readAgain();
+  await settle();
+  expect(following()).toBe(1);
+  expect(query.isReading()).toBe(true);
+  expect(query.read()).toBe(first);
+  await answer(["two"]);
+  expect(keptOf(query.read()).data).toEqual(["two"]);
+  expect(following()).toBe(0);
+  stop();
+});
+
+test("the next launch shows what was read once, with when it was read, until it is read again", async () => {
+  const { server, answer } = fakeServer();
+  const first = launch();
+  first.signIn();
+  const stop = first.readOnce(server).subscribe(() => {});
+  await answer(["one"]);
+  const { readAt } = keptOf(first.readOnce(server).read());
+  stop();
+
+  const second = launch(first.saved);
+  second.signIn();
+  expect(second.readOnce(server).read()).toEqual(LiveRead.Saved({ data: { data: ["one"], readAt } }));
+  expect(second.read(server).read()).toEqual(LiveRead.Saved({ data: ["one"] }));
+});
+
+test("a copy saved without its time is shown by a live query, but not by a read once, which can't say when it was read", async () => {
+  const { server, answer } = fakeServer();
+  const first = launch();
+  first.signIn();
+  first.read(server).subscribe(() => {});
+  await answer(["one"]);
+  // As a version before 0.92.7 saved it: the copy without its time.
+  const Older = Schema.fromJsonString(Schema.Struct({ shape: Schema.String, value: Schema.Unknown }));
+  for (const [key, text] of first.saved) {
+    const maybeOlder = Schema.decodeUnknownOption(Older)(text);
+    if (Option.isSome(maybeOlder)) first.saved.set(key, JSON.stringify(maybeOlder.value));
+  }
+
+  const second = launch(first.saved);
+  second.signIn();
+  expect(second.read(server).read()).toEqual(LiveRead.Saved({ data: ["one"] }));
+  expect(second.readOnce(server).read()).toEqual(LiveRead.Loading());
 });

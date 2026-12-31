@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Option } from "effect";
 import { ABSENT } from "../testDoubles/absent";
-import { arrival, diagramCalls, openApp, opened, resetApp, screen, servers } from "../testDoubles/drawnApp";
+import { arrival, diagramCalls, openApp, opened, resetApp, returnToApp, screen, servers } from "../testDoubles/drawnApp";
 import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
 
 /** An organization's Workflows tab, drawn whole in each of its states. The diagram is a box that keeps what it is given. */
@@ -364,6 +364,35 @@ describe("one workflow", () => {
     await app.press("Retry");
     expect(app.tree()).not.toContain("Workflows couldn’t open.");
     expect(app.tree()).toContain("diagram {");
+    await app.close();
+  });
+
+  test("reads where its runs stopped and what they produced once, not on each change, and again when asked", async () => {
+    const app = await openAt("&workflow=commentAnswering");
+    // One read is a query for each of its two steps.
+    const reads = () => servers.asked.filter(({ name }) => name === "workflowView:stepStats").length;
+    expect(reads()).toBe(2);
+    expect(app.texts()).toContain("Every run the server keeps, as of 12:00 PM");
+    for (let change = 1; change <= 60; change++) {
+      servers.answer("workflowView:stepStats", {
+        calls: change,
+        running: 0,
+        failed: 0,
+        endStates: [{ endState: "done", runs: change }],
+        filesWritten: 0,
+        tasks: change,
+        perTask: { wallSeconds: { median: 0 } },
+      });
+      servers.answer("workflowView:counts", { lines: [{ line: "start", tasks: 1200 + change }] });
+      await app.settle();
+    }
+    await returnToApp();
+    await app.settle();
+    expect(reads()).toBe(2);
+    expect(app.texts()).not.toContain("■ done · 60 runs");
+    await app.press("Refresh run figures");
+    expect(reads()).toBe(4);
+    expect(app.texts()).toContain("■ done · 60 runs");
     await app.close();
   });
 

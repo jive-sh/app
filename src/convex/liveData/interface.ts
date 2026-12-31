@@ -17,12 +17,34 @@ export interface LiveQuery {
   subscribe(changed: () => void): () => void;
 }
 
+/** An answer read once, and when it was read. */
+export interface KeptAnswer {
+  readonly data: unknown;
+  readonly readAt: number;
+}
+
+/**
+ * A query read once while a component shows it, for an answer too large to read again on every change. It is kept and
+ * saved like a live query's, with when it was read, so the next launch shows it at once. It is read again only when a
+ * component mounts it anew or asks, and shows its last answer until the new one arrives.
+ */
+export interface OnceQuery {
+  read(): LiveRead<KeptAnswer>;
+  /** Whether a read of it is under way. */
+  isReading(): boolean;
+  /** Reads it if it isn't read yet, and calls `changed` with each change to it, until stopped. */
+  subscribe(changed: () => void): () => void;
+  readAgain(): void;
+}
+
 /**
  * The only code that follows a server's queries for a component. Each query and its arguments has one subscription and
  * one copy: its last answer. A component gets the copy at once, and each new answer replaces it.
  */
 export interface ILiveData {
   query(request: LiveRequest): Effect.fn.Return<LiveQuery>;
+  /** The same, read once instead of followed. */
+  readOnce(request: LiveRequest): Effect.fn.Return<OnceQuery>;
   /** Keeps and saves copies for this session's account. Another session's copies are deleted first. */
   openSession(session: { readonly token: string; readonly owner: Owner }): Effect.fn.Return<void>;
   /** Opens the copies an earlier launch saved, before any server has answered, and names their account. */
