@@ -889,7 +889,8 @@ const ROW_MARGIN = 8;
 
 /**
  * Opens a connected account that has a setup step to do and a permission whose "Needed for" takes two lines, and checks
- * that every row holds its own text. Then it verifies the step, which closes Setup to one line.
+ * that every row holds its own text. Then it verifies the step, which closes Setup to one line. It ends by removing the
+ * account's row under a held finger, and checks that the next tap works.
  */
 async function checkConnectorAccount(appearance: Appearance) {
   const shot = (name: string) => capture(appearance + "-account-" + name);
@@ -980,7 +981,21 @@ async function checkConnectorAccount(appearance: Appearance) {
   if (shows(complete, "Add the SSH key") || shows(complete, "⚠ Setup incomplete")) throw new Error("Finishing the last step didn't close Setup to one line");
   // The next launch reopens the page this one ends on, and the check starts from the list.
   await tap("Back to Connectors");
-  await awaitPage({ ready: (xml) => shows(xml, "Open GitHub " + SETUP_ACCOUNT), step: wait, name: "the list of connectors again" });
+  const row = "Open GitHub " + SETUP_ACCOUNT;
+  const list = await awaitPage({ ready: (xml) => shows(xml, row), step: wait, name: "the list of connectors again" });
+
+  // React Native 0.88.0 ignores the tap after a touch whose view was removed under the finger (`patches/`). The account
+  // goes from the server's answer while its row is held, and the one tap after that must open the list of organizations.
+  const { x, y } = need(centerOf(list, row), "the account's row");
+  await shell("input", "motionevent", "DOWN", String(x), String(y));
+  fixture.answer("connectors:groups", { canConnect: false, categories: [] });
+  fixture.dropConnections();
+  await Bun.sleep(4000);
+  const held = await shot("row-removed");
+  await shell("input", "motionevent", "UP", String(x), String(y));
+  if (shows(held, row)) throw new Error("The account's row stayed under the finger, so no touch ended on a removed view");
+  await tap("jive-sh");
+  await awaitPage({ ready: (xml) => shows(xml, "+ New"), step: wait, name: "the organizations after one tap" });
   await shell("am", "force-stop", app);
 }
 

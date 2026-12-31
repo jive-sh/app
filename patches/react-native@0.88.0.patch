@@ -1,0 +1,83 @@
+diff --git a/Libraries/Renderer/implementations/ReactFabric-dev.js b/Libraries/Renderer/implementations/ReactFabric-dev.js
+index 615eb91780098d8082c560978b92b9f7bb4f973f..3bc88eb6b8eeb318701d8b23a4bf964fdea0d640 100644
+--- a/Libraries/Renderer/implementations/ReactFabric-dev.js
++++ b/Libraries/Renderer/implementations/ReactFabric-dev.js
+@@ -1307,12 +1307,11 @@ __DEV__ &&
+           (_enableNativeEventTargetEventDispatching =
+             "function" === typeof event && event()));
+         if (_enableNativeEventTargetEventDispatching)
+-          null != eventTarget &&
+-            reactPrivateInterface.dispatchNativeEvent(
+-              eventTarget,
+-              topLevelType,
+-              nativeEvent
+-            );
++          reactPrivateInterface.dispatchNativeEvent(
++            eventTarget,
++            topLevelType,
++            nativeEvent
++          );
+         else {
+           event = eventTarget;
+           for (
+diff --git a/Libraries/Renderer/implementations/ReactFabric-prod.js b/Libraries/Renderer/implementations/ReactFabric-prod.js
+index bf3cacd4395cf42885e4e16b7cf2b1829c5b00ec..39051478afe4a108c2d97dc2cec89bb46c24b899 100644
+--- a/Libraries/Renderer/implementations/ReactFabric-prod.js
++++ b/Libraries/Renderer/implementations/ReactFabric-prod.js
+@@ -1338,12 +1338,11 @@ function dispatchEvent(target, topLevelType, nativeEventParam) {
+       (_enableNativeEventTargetEventDispatching =
+         "function" === typeof event && event()));
+     if (_enableNativeEventTargetEventDispatching)
+-      null != eventTarget &&
+-        reactPrivateInterface.dispatchNativeEvent(
+-          eventTarget,
+-          topLevelType,
+-          nativeEvent
+-        );
++      reactPrivateInterface.dispatchNativeEvent(
++        eventTarget,
++        topLevelType,
++        nativeEvent
++      );
+     else {
+       event = eventTarget;
+       for (
+diff --git a/Libraries/Renderer/implementations/ReactFabric-profiling.js b/Libraries/Renderer/implementations/ReactFabric-profiling.js
+index 1934f48a23dc8c44de0e640bdcfff5b41e5b2fdc..ef5d06dc4beb85270812dc75f73b7ad99e351299 100644
+--- a/Libraries/Renderer/implementations/ReactFabric-profiling.js
++++ b/Libraries/Renderer/implementations/ReactFabric-profiling.js
+@@ -1405,12 +1405,11 @@ function dispatchEvent(target, topLevelType, nativeEventParam) {
+       (_enableNativeEventTargetEventDispatching =
+         "function" === typeof event && event()));
+     if (_enableNativeEventTargetEventDispatching)
+-      null != eventTarget &&
+-        reactPrivateInterface.dispatchNativeEvent(
+-          eventTarget,
+-          topLevelType,
+-          nativeEvent
+-        );
++      reactPrivateInterface.dispatchNativeEvent(
++        eventTarget,
++        topLevelType,
++        nativeEvent
++      );
+     else {
+       event = eventTarget;
+       for (
+diff --git a/src/private/renderer/events/dispatchNativeEvent.js b/src/private/renderer/events/dispatchNativeEvent.js
+index f7333082cea00c2119bef8b9edc58ec1faaebef5..5514141f723cadc611b4e683656ba89c27a81ee4 100644
+--- a/src/private/renderer/events/dispatchNativeEvent.js
++++ b/src/private/renderer/events/dispatchNativeEvent.js
+@@ -45,6 +45,12 @@ export default function dispatchNativeEvent(
+   processResponderEvent(type, target, payload);
+ 
+   try {
++    // The target is missing when its view unmounted during the touch, so only
++    // the responder step above applies.
++    if (target == null) {
++      return;
++    }
++
+     // Normal EventTarget dispatch
+     const bubbleConfig = customBubblingEventTypes[type];
+     const directConfig = customDirectEventTypes[type];
