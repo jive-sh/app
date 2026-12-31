@@ -43,7 +43,15 @@ The session token is sent as the `sessionToken` argument of each `@jive-sh/serve
 app derives a domain-separated per-organization session token (`jive_org_...`, two-stage HMAC-SHA256 in
 `src/convex/orgSessionToken.ts`) locally from the session token and passes it in each organization query/mutation/action
 argument. When `@jive-sh/server` revokes the session in the organization's `syncedSessions` table, the organization
-stops serving its subscriptions. `src/` holds only React Native code; the web
+stops serving its subscriptions.
+
+Reads and changes of the stored session are made one after another (`src/sessionState.ts`), so a late reply for an earlier
+session never touches a newer one. A storage call that takes longer than 5 seconds fails, as does every request waiting
+behind it, and the page that asked says so (`src/storageQueue.ts`). A late read is given up, and trying again asks the
+storage again. A late write may still happen, so until it settles every request that needs the session fails at once and
+no update restarts the app. A write that never settles is over only once the app's process ends.
+
+`src/` holds only React Native code; the web
 build is react-native-web. What differs by platform is one interface per concern, with `index.web.ts` for the website
 and `index.ts` for the app, which Metro picks by platform:
 
@@ -394,7 +402,7 @@ on coming to the front, at most once a minute, and at once when an update check 
 push token only when it may already notify; it never asks for that. The device list, history and Remote approval all read
 what the server made of these.
 
-**Log out** ends the device’s sessions and push registration on the server. If the call fails, the app keeps the local session and shows a problem label.
+**Log out** ends the device’s sessions and push registration on the server. If the call fails, or the session can't be deleted from the device, the app keeps the local session and shows a problem label.
 
 ## Phone approval
 

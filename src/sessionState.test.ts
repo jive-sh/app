@@ -1,13 +1,17 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Option } from "effect";
-import { keystore, resetPhone } from "./testDoubles/phone";
+import { holds } from "./appUpdate/holds";
+import { formatFailure } from "./problem";
+import { keystore, resetPhone, slowKeys, slowWrites } from "./testDoubles/phone";
 
 /** Who may read, replace and end the stored session, and in what order. */
 
 const state = await import("./sessionState");
+const { saveLastPlace } = await import("./place/storage");
 
 const TOKEN_KEY = "jive.session.token";
 const EXPIRY_KEY = "jive.session.expiresAt";
+const PLACE_KEY = "jive.session.place";
 const at = (key: string) => Option.fromUndefinedOr(keystore.get(key));
 
 beforeEach(resetPhone);
@@ -29,7 +33,7 @@ describe("the stored session", () => {
     expect(await state.sessionIsCurrent("")).toBe(false);
   });
 
-  test("ends for its own token only, and tells who listens before it is deleted", async () => {
+  test("ends for its own token only, and tells who listens once it is deleted", async () => {
     await state.rememberSession("first", 5);
     const heard: Array<Option.Option<string>> = [];
     const stop = state.onSessionEnded(() => {
@@ -41,7 +45,7 @@ describe("the stored session", () => {
     await state.endSession("first");
     await state.endSession("first");
     stop();
-    expect(heard).toEqual([Option.some("first")]);
+    expect(heard).toEqual([Option.none()]);
     expect(keystore.size).toBe(0);
   });
 
@@ -126,5 +130,183 @@ describe("work for one session", () => {
     });
     await expect(failing).rejects.toThrow("Broken");
     expect(await state.sessionIsCurrent("second")).toBe(true);
+  });
+});
+
+describe("a storage call that doesn't settle in time", () => {
+  const LIMIT_MS = 30;
+  const STUCK = "Your device’s secure storage didn’t respond.";
+  /** Long enough for anything a late call set off to have happened. */
+  const passTime = () => Bun.sleep(2 * LIMIT_MS);
+
+  interface StuckCall {
+    /** The storage answers new calls again, and still not the one that is stuck. */
+    workAgain(): void;
+    /** The call that is stuck happens after all. */
+    settle(): Promise<void>;
+  }
+  const stuckCalls: Array<StuckCall> = [];
+  /** From now on, what is asked of `key` gets no answer. */
+  const stick = (slow: Map<string, Promise<void>>, key: string): StuckCall => {
+    const answer = Promise.withResolvers<void>();
+    slow.set(key, answer.promise);
+    const workAgain = () => {
+      slow.delete(key);
+    };
+    const stuckCall = {
+      workAgain,
+      async settle() {
+        workAgain();
+        answer.resolve();
+        await Bun.sleep(1);
+      },
+    };
+    stuckCalls.push(stuckCall);
+    return stuckCall;
+  };
+  afterEach(async () => {
+    for (const stuckCall of stuckCalls.splice(0)) await stuckCall.settle();
+  });
+
+  /** A session state of its own, so that no other test waits for what is stuck in it. */
+  const signedInAs = async (token: string) => {
+    const session = state.createSessionState({ limitMs: LIMIT_MS });
+    await session.rememberSession(token, 5);
+    return session;
+  };
+
+  test("says so, and once the storage works again every request does, though a read is never answered", async () => {
+    const session = await signedInAs("first");
+    const reading = stick(slowKeys, TOKEN_KEY);
+    const message = await session.getSessionToken().then(
+      () => "",
+      (cause: unknown) => formatFailure(cause, "Couldn’t load your account."),
+    );
+    expect(message).toBe(`Couldn’t load your account. ${STUCK} Try again. If that doesn’t work, restart your device.`);
+
+    reading.workAgain();
+    expect(await session.getSessionToken()).toEqual(Option.some("first"));
+    expect(await session.sessionIsCurrent("first")).toBe(true);
+    expect(await session.runForSession({ token: "first", run: async () => "ran" })).toEqual(Option.some("ran"));
+    await session.rememberSession("second", 6);
+    await reading.settle();
+    expect(await session.getSessionToken()).toEqual(Option.some("second"));
+  });
+
+  test("ends every request waiting behind it at the same moment", async () => {
+    const session = await signedInAs("first");
+    stick(slowKeys, TOKEN_KEY);
+    const ended: Array<string> = [];
+    const requests = ["one", "two", "three"].map((name) => session.getSessionToken().catch(() => ended.push(name)));
+    await Promise.race(requests);
+    await Bun.sleep(0);
+    expect(ended).toEqual(["one", "two", "three"]);
+  });
+
+  test("doesn't let a sign-out waiting behind it happen later, after it was said to have failed", async () => {
+    const session = await signedInAs("first");
+    const reading = stick(slowKeys, TOKEN_KEY);
+    const [read, signOut] = await Promise.allSettled([session.getSessionToken(), session.endSession("first")]);
+    expect([read.status, signOut.status]).toEqual(["rejected", "rejected"]);
+    await reading.settle();
+    await passTime();
+    expect(at(TOKEN_KEY)).toEqual(Option.some("first"));
+  });
+
+  test("storing a session late never replaces a newer one, and until then nothing is done for either", async () => {
+    const session = await signedInAs("first");
+    const storing = stick(slowWrites, TOKEN_KEY);
+    await expect(session.rememberSession("second", 6)).rejects.toThrow(STUCK);
+    storing.workAgain();
+    const ran: Array<string> = [];
+    const runFor = (token: string) => session.runForSession({ token, run: async () => ran.push(token) });
+    await expect(session.getSessionToken()).rejects.toThrow(STUCK);
+    await expect(session.sessionIsCurrent("first")).rejects.toThrow(STUCK);
+    await expect(runFor("first")).rejects.toThrow(STUCK);
+    await expect(runFor("second")).rejects.toThrow(STUCK);
+    await expect(session.endSession("first")).rejects.toThrow(STUCK);
+    await expect(session.rememberSession("third", 7)).rejects.toThrow(STUCK);
+    expect(ran).toEqual([]);
+
+    await storing.settle();
+    expect(at(TOKEN_KEY)).toEqual(Option.some("second"));
+    await session.rememberSession("third", 7);
+    await passTime();
+    expect(Object.fromEntries(keystore)).toEqual({ [TOKEN_KEY]: "third", [EXPIRY_KEY]: "7" });
+  });
+
+  test("deleting a session late is never told as signed out, and never ends a newer one", async () => {
+    const session = await signedInAs("first");
+    let ended = 0;
+    session.onSessionEnded(() => {
+      ended++;
+    });
+    const deleting = stick(slowWrites, TOKEN_KEY);
+    await expect(session.endSession("first")).rejects.toThrow(STUCK);
+    deleting.workAgain();
+    await expect(session.rememberSession("second", 6)).rejects.toThrow(STUCK);
+    expect(at(TOKEN_KEY)).toEqual(Option.some("first"));
+
+    await deleting.settle();
+    expect(at(TOKEN_KEY)).toEqual(Option.none());
+    await session.rememberSession("second", 6);
+    await session.endSession("first");
+    await passTime();
+    expect(at(TOKEN_KEY)).toEqual(Option.some("second"));
+    expect(ended).toBe(0);
+  });
+
+  test("storing a renewed expiry late never extends a newer session", async () => {
+    const session = await signedInAs("first");
+    const storing = stick(slowWrites, EXPIRY_KEY);
+    await expect(session.writeSessionExpiry("first", 99)).rejects.toThrow(STUCK);
+    storing.workAgain();
+    await expect(session.rememberSession("second", 6)).rejects.toThrow(STUCK);
+    await storing.settle();
+    await session.rememberSession("second", 6);
+    await passTime();
+    expect(Object.fromEntries(keystore)).toEqual({ [TOKEN_KEY]: "second", [EXPIRY_KEY]: "6" });
+  });
+
+  test("in the work for one session leaves nothing to the next session", async () => {
+    const session = await signedInAs("first");
+    const saving = stick(slowWrites, PLACE_KEY);
+    await expect(session.runForSession({ token: "first", run: () => saveLastPlace("first page") })).rejects.toThrow(STUCK);
+    saving.workAgain();
+    await expect(session.rememberSession("second", 6)).rejects.toThrow(STUCK);
+    await saving.settle();
+    expect(at(PLACE_KEY)).toEqual(Option.some("first page"));
+    await session.rememberSession("second", 6);
+    await passTime();
+    expect(at(PLACE_KEY)).toEqual(Option.none());
+  });
+
+  test("holds off a restart into an update until a late write has settled", async () => {
+    const session = await signedInAs("first");
+    const storing = stick(slowWrites, EXPIRY_KEY);
+    await expect(session.writeSessionExpiry("first", 8)).rejects.toThrow(STUCK);
+    expect(holds.getHolding()).toContain("save");
+    await storing.settle();
+    expect(holds.getHolding()).not.toContain("save");
+  });
+
+  test("puts the token in no other key, no log and no error", async () => {
+    const SECRET = "jive_secret_token";
+    const logs = (["log", "info", "warn", "error"] as const).map((level) => spyOn(console, level).mockImplementation(() => {}));
+    try {
+      const session = await signedInAs("first");
+      const storing = stick(slowWrites, TOKEN_KEY);
+      const problem = await session.rememberSession(SECRET, 6).then(
+        () => "",
+        (cause: unknown) => String(cause) + JSON.stringify(cause),
+      );
+      expect(problem).toContain(STUCK);
+      expect(problem).not.toContain(SECRET);
+      await storing.settle();
+      expect([...keystore].filter(([key, value]) => (key + value).includes(SECRET))).toEqual([[TOKEN_KEY, SECRET]]);
+      expect(JSON.stringify(logs.map((log) => log.mock.calls))).not.toContain(SECRET);
+    } finally {
+      for (const log of logs) log.mockRestore();
+    }
   });
 });

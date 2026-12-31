@@ -4,7 +4,7 @@ import { Option } from "effect";
 import { holds } from "../appUpdate/holds";
 import { ABSENT } from "../testDoubles/absent";
 import { arrival, openApp, resetApp, servers, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
-import { files, keystore, passkeyPrompts, slowKeys } from "../testDoubles/phone";
+import { files, keystore, passkeyPrompts, slowKeys, slowWrites } from "../testDoubles/phone";
 import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
 
 /** The pages under Account and signing in, drawn whole in each of their states. */
@@ -15,6 +15,7 @@ const DAY = 24 * 60 * 60_000;
 beforeEach(async () => {
   setSystemTime(NOW);
   slowKeys.clear();
+  slowWrites.clear();
   await resetApp();
   servers.answer("linkedDevices:list", { activeWithinMs: 60_000, devices: DEVICES });
 });
@@ -143,6 +144,24 @@ describe("Sessions", () => {
       ],
     ]);
     expect(keystore.size).toBe(0);
+  });
+
+  test("logging out that the phone can't finish stays signed in and says so, until trying again does", async () => {
+    servers.reply("sessions:signOut", async () => ABSENT);
+    const app = await openApp();
+    const refused = Promise.reject(new Error("The keystore refused"));
+    refused.catch(() => {});
+    slowWrites.set("jive.session.token", refused);
+    await app.press("Log out");
+    expect(app.texts()).toContain("Couldn’t sign out. An unexpected error stopped this request. Try again in a moment.");
+    expect(app.texts()).not.toContain("Create an account");
+    expect(Option.fromUndefinedOr(keystore.get("jive.session.token"))).toEqual(Option.some(TOKEN));
+
+    slowWrites.clear();
+    await app.press("Log out");
+    expect(app.texts()).toContain("Create an account");
+    expect(keystore.size).toBe(0);
+    await app.close();
   });
 
   test("logging out holds off an update until the server has answered", async () => {

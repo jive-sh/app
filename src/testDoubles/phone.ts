@@ -11,6 +11,8 @@ import { orAbsent } from "./absent";
 export const keystore = new Map<string, string>();
 /** The keys whose reading waits, each until its promise is done. */
 export const slowKeys = new Map<string, Promise<void>>();
+/** The keys whose writing and deleting wait, each until its promise is done. One whose promise fails is refused. */
+export const slowWrites = new Map<string, Promise<void>>();
 await mock.module("expo-secure-store", () => ({
   getItem: (key: string) => orAbsent(Option.fromUndefinedOr(keystore.get(key))),
   setItem(key: string, value: string) {
@@ -22,9 +24,13 @@ await mock.module("expo-secure-store", () => ({
     return orAbsent(Option.fromUndefinedOr(keystore.get(key)));
   },
   setItemAsync: async (key: string, value: string) => {
+    const maybeWait = Option.fromUndefinedOr(slowWrites.get(key));
+    if (Option.isSome(maybeWait)) await maybeWait.value;
     keystore.set(key, value);
   },
   deleteItemAsync: async (key: string) => {
+    const maybeWait = Option.fromUndefinedOr(slowWrites.get(key));
+    if (Option.isSome(maybeWait)) await maybeWait.value;
     keystore.delete(key);
   },
 }));

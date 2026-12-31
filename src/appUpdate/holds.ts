@@ -1,7 +1,7 @@
 /**
  * The kinds of work a restart must not interrupt, each a fixed name in this code and never anything a person wrote: the
  * device's check-in names the ones an update waits for (`getFinishedCheck`). `save` is a change the open page asked a
- * server for, and `place` the write of which page is open.
+ * server for or a write to the stored session that hasn't settled, and `place` the write of which page is open.
  */
 export const HOLD_KINDS = ["background", "passkey", "approval", "signIn", "signOut", "addPhone", "form", "save", "place"] as const;
 export type HoldKind = (typeof HOLD_KINDS)[number];
