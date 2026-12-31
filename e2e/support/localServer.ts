@@ -201,7 +201,8 @@ const checkOutServerSource = Effect.fn(function* () {
   if (!existsSync(SERVER_DIR)) {
     yield* runToCompletion({ command: "git", args: ["clone", "--quiet", SERVER_REPOSITORY, SERVER_DIR], cwd: SCRATCH_DIR });
   }
-  yield* runToCompletion({ command: "git", args: ["fetch", "--quiet", "origin"], cwd: SERVER_DIR });
+  // By its own id: a preview's client can come from a commit its pull request has since replaced, which no branch holds.
+  yield* runToCompletion({ command: "git", args: ["fetch", "--quiet", "origin", deployment.sourceCommitSha], cwd: SERVER_DIR });
   yield* runToCompletion({ command: "git", args: ["checkout", "--quiet", "--force", deployment.sourceCommitSha], cwd: SERVER_DIR });
   yield* runToCompletion({ command: "bun", args: ["install", "--frozen-lockfile"], cwd: SERVER_DIR });
 });
