@@ -29,12 +29,14 @@ export const openWebsiteInBrowser = Effect.fn(function* (input: {
   readonly localServerUrl: string;
   readonly productionSiteUrl: string;
   readonly localSiteUrl: string;
+  /** How many of a picture's pixels one of the page's takes on each side. */
+  readonly deviceScaleFactor?: number;
 }) {
   const browser = yield* Effect.acquireRelease(
     inBrowser("launch Chromium", () => chromium.launch({ headless: true })),
     (browser) => Effect.promise(() => browser.close()),
   );
-  const context = yield* inBrowser("open a context", () => browser.newContext());
+  const context = yield* inBrowser("open a context", () => browser.newContext({ deviceScaleFactor: input.deviceScaleFactor }));
   yield* inBrowser("allow the clipboard", () => context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: input.origin }));
   // A request still being answered when the browser closes, such as a check-in, would otherwise fail a finished suite.
   const page = yield* Effect.acquireRelease(

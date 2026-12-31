@@ -1,100 +1,45 @@
-name: CI/CD Pipeline
+# One-off, on a branch that is never merged: captures every screen of the app for Figma. It deploys nothing.
+name: Screen capture
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 on:
-  pull_request:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  apple-passkeys:
-    name: Apple passkey offers and organization sessions
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/check/')
-    runs-on: macos-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Check the extension's CryptoKit derivation and passkey offers
-        working-directory: plugins/passkeyProvider
-        run: |
-          swiftc -typecheck ios/JiveConvexClient.swift ios/JiveSharedStore.swift ios/JivePasskeyOffers.swift ../../modules/passkey-provider/ios/JivePasskeyProviderStore.swift
-          swiftc ios/JiveWebAuthn.swift ios/JivePasskeyOffers.swift iosTests/main.swift -o "$RUNNER_TEMP/passkey-offers"
-          "$RUNNER_TEMP/passkey-offers"
-  android-workflows:
-    name: Workflows diagram on Android
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/check/')
+  capture:
+    name: Capture every screen
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
       - run: bun install --frozen-lockfile
-      - name: Room for the build and the emulator
-        run: |
-          for directory in /usr/share/dotnet /opt/ghc /usr/local/.ghcup; do
-            if test -d "$directory"; then sudo rm -r -- "$directory"; fi
-          done
-          df -h .
-      - name: Build the fixture APK and OTA
-        run: bash e2e/android-workflows/prepare.sh
-      - name: Test the Android passkey provider's own code
-        working-directory: android
-        run: ./gradlew :passkey-provider:testDebugUnitTest -PreactNativeArchitectures=x86_64 --no-daemon
-      - name: Firefox as Mozilla releases it
-        run: |
-          curl --fail --silent --show-error --location --retry 5 --output .e2e/firefox.apk https://archive.mozilla.org/pub/fenix/releases/162.0.2/android/fenix-162.0.2-android-x86_64/fenix-162.0.2.multi.android-x86_64.apk
-          echo "a7f496ad3bef9f7be8affc843010ce5ff9c1ba64161637116ab0b40b3bbda3d7  .e2e/firefox.apk" | sha256sum --check
-      - name: Enable Android emulator acceleration
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
+      - name: Build the website
         env:
-          ADB_MDNS: "0"
-          ADB_MDNS_OPENSCREEN: "0"
-          ANDROID_SERIAL: emulator-5554
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          ram-size: 3072M
-          cores: 2
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            ANDROID_USER_HOME="$HOME/.android" HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/runner-temp" bun e2e/android-workflows/run.ts
-            adb wait-for-device
-            adb install .e2e/firefox.apk
-            ANDROID_USER_HOME="$HOME/.android" HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/runner-temp" bun e2e/android-workflows/passkeys.ts
-      - uses: actions/upload-artifact@v4
+          JIVE_BUILD_TARGET: web
+        run: bun run jive:cicd:build
+      - name: Install Chrome
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.e2e/browsers
+        run: ./node_modules/.bin/playwright install --only-shell chromium
+      - name: Capture the screens
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.e2e/browsers
+        run: bun e2e/capture/run.ts
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: android-workflows-412x915
-          path: .e2e/android-workflows/evidence
-          include-hidden-files: true
+          name: app-screens
+          path: app-screens
+          if-no-files-found: warn
           retention-days: 14
-  pipeline:
-    name: Pipeline
-    needs: [apple-passkeys, android-workflows]
-    uses: jive-sh/jive/.github/workflows/reusable-pipeline.yml@main
-    secrets: inherit
-    permissions:
-      contents: read
-      id-token: write
