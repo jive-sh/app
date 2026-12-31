@@ -122,6 +122,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
           });
         const connect = page.getByRole("button", { name: "Connect", exact: true });
         const addConnection = page.getByRole("button", { name: "+ Add connection", exact: true });
+        const edit = page.getByRole("button", { name: "Edit", exact: true });
         const saveReconnect = page.getByRole("button", { name: "Save & reconnect", exact: true });
         const disconnect = page.getByRole("button", { name: "Disconnect GitHub", exact: true });
         yield* inBrowser("open the owner connector", () => page.goto(origin + "/organizations?name=" + name));
@@ -182,7 +183,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
         });
         expect(yield* inBrowser("no member controls on detail view", () => connect.or(addConnection).or(disconnect).count())).toBe(0);
         yield* inBrowser("open the account as a member", () => page.getByRole("button", { name: "fixture-account, Connected", exact: true }).click());
-        expect(yield* inBrowser("no member controls on modify view", () => saveReconnect.or(disconnect).count())).toBe(0);
+        expect(yield* inBrowser("no member controls on the account", () => edit.or(saveReconnect).or(disconnect).count())).toBe(0);
         role = "owner";
         yield* inBrowser("restore the owner", async () => {
           await page.reload();

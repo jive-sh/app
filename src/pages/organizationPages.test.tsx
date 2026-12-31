@@ -135,6 +135,22 @@ describe("a new organization", () => {
     servers.answer("billing:mine", { required: false, managed: { status: "comingSoon" } });
   });
 
+  test("shows setup instructions before starting a repository host sign-in with no fields", async () => {
+    const instructions = "Use the account that owns the repository.";
+    servers.answer("pendingGitHostConnections:options", [{ ...GITHUB_OPTION, connect: { ...CONNECT, instructions } }]);
+    servers.reply("pendingGitHostConnections:startSignIn", async () => WAITING);
+    const app = await openOrganizations();
+    await app.press("Connect GitHub");
+    expect(app.texts()).toContain("Setup steps");
+    expect(app.texts()).toContain(instructions);
+    expect(servers.callsOf("pendingGitHostConnections:startSignIn")).toEqual([]);
+    await app.press("Connect GitHub");
+    expect(app.texts()).toContain("Approve in GitHub");
+    expect(app.texts()).toContain(instructions);
+    expect(servers.callsOf("pendingGitHostConnections:startSignIn")).toHaveLength(1);
+    await app.close();
+  });
+
   test("connects GitHub, selects a writable repository, auto-suggests name, and opens awaiting Settings", async () => {
     servers.reply("pendingGitHostConnections:startSignIn", async () => ({ ...WAITING, step: { ...WAITING.step, pollAfterMs: 15 } }));
     servers.reply("pendingGitHostConnections:pollSignIn", async () => ({ status: "completed", step: { kind: "done", connectionId: "pending-new-1" } }));
@@ -670,6 +686,7 @@ describe("Connectors", () => {
       [
         "signed in",
         async () => {
+          await app.press("Edit");
           await app.press("Save & reconnect");
           await Bun.sleep(40);
           await app.settle();

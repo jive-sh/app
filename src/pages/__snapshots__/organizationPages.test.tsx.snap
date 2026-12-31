@@ -603,27 +603,20 @@ exports[`Connectors signs in to an installed one for what is ticked: the connect
                   "Connection type:"
                 text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
                   "Device code"
-          y
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pb":"1","pt":"3","px":"4"}
-              "Permissions"
-            y {"pt":"2"}
-              text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
-                "git-host"
-              y {"borderColor":"line-color","borderLeftWidth":2,"ml":"4"}
-                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"flex-start","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","py":"3","rounded":0,"size":false,"w":"100%"}
-                  x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","shrink":0,"w":22}
-                    text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                      "✓"
-                  y {"flex":1,"gap":"1","minW":0}
-                    x {"gap":"3","items":"center","justify":"space-between","minH":22}
-                      text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text","minW":0,"text":"left"}
-                        "Repositories"
-                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","shrink":0}
-                        "Enabled"
+            y {"gap":"1"}
+              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                "Permissions"
+              y {"gap":"2"}
+                y {"gap":"1"}
+                  text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong"}
+                    "git-host"
+                  y {"borderColor":"line-color","borderLeftWidth":2,"gap":"0-5","pl":"2-5"}
+                    text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                      "Repositories"
           y {"gap":"2","px":"4","py":"3"}
-            button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
+            button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
               text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
-                "Save & reconnect"
+                "Edit"
             button {"aria-label":"Disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
               text {"color":"error-color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
                 "Disconnect"
@@ -649,30 +642,10 @@ exports[`Connectors signs in to an installed one for what is ticked: signed in 1
 -                  "Connection type:"
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 -                  "Device code"
--          y
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","pb":"1","pt":"3","px":"4"}
--              "Permissions"
--            y {"pt":"2"}
--              text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong","px":"4","py":"1"}
--                "git-host"
--              y {"borderColor":"line-color","borderLeftWidth":2,"ml":"4"}
--                checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderBottomWidth":1,"borderColor":"line-color","borderWidth":0,"checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"3","items":"flex-start","justify":"flex-start","maxW":"100%","minH":48,"onCheckedChange":"ƒ","px":"4","py":"3","rounded":0,"size":false,"w":"100%"}
--                  x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":22,"items":"center","justify":"center","opacity":1,"rounded":"radius-small","shrink":0,"w":22}
--                    text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
--                      "✓"
--                  y {"flex":1,"gap":"1","minW":0}
--                    x {"gap":"3","items":"center","justify":"space-between","minH":22}
--                      text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text","minW":0,"text":"left"}
--                        "Repositories"
--                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text","shrink":0}
--                        "Enabled"
--          y {"gap":"2","px":"4","py":"3"}
--            button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
--              text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
--                "Save & reconnect"
--            button {"aria-label":"Disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
--              text {"color":"error-color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
--                "Disconnect"
+-            y {"gap":"1"}
+-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+-                "Permissions"
+-              y {"gap":"2"}
 +          y {"borderBottomWidth":1,"borderColor":"line-color"}
 +            x {"aria-label":"first, Connected","cursor":"pointer","gap":"3","items":"flex-start","onPress":"ƒ","px":"4","py":"3","role":"button","tabIndex":0}
 +              y {"flex":1,"gap":"1-5","minW":0}
@@ -687,7 +660,19 @@ exports[`Connectors signs in to an installed one for what is ticked: signed in 1
 +                    "Account:"
 +                  text {"color":"color","flex":1,"fontFamily":"body","fontSize":14,"fontWeight":"text","numberOfLines":1}
 +                    "first"
-+                y {"gap":"1"}
+@ 29
+-                  text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong"}
+-                    "git-host"
+-                  y {"borderColor":"line-color","borderLeftWidth":2,"gap":"0-5","pl":"2-5"}
+-                    text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+-                      "Repositories"
+-          y {"gap":"2","px":"4","py":"3"}
+-            button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
+-              text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
+-                "Edit"
+-            button {"aria-label":"Disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
+-              text {"color":"error-color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
+-                "Disconnect"
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                    "Permissions"
 +                  y {"gap":"2"}

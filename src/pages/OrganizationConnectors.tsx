@@ -16,7 +16,7 @@ import {
   resourceKey,
   type RequestedResource,
 } from "../connectorResources";
-import { accountSignIn, connectionTypeLabel, connectorLabel, getConnectorInputs, type SignInOption } from "../connectorSignIn";
+import { accountSignIn, connectionTypeLabel, getConnectorInputs, type SignInOption } from "../connectorSignIn";
 import { dataOf, hasData, type LiveRead } from "../liveQueries";
 import {
   disconnectConnection,
@@ -35,7 +35,7 @@ import {
 import { addDependency, useCanInstall, useDependencyAdditions, type DependencyCommit } from "../organizationDependenciesData";
 import { formatFailure, userError } from "../problem";
 import type { Organization } from "../session";
-import { Actions, ErrorText, PageButton, SmallButton, Text, TextField, Value } from "../theme/components";
+import { Actions, ErrorText, PageButton, SmallButton, Text, Value } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
 import { CheckboxRow, DenseRow, Dim, Row, RowLabel } from "../theme/rows";
 import { MONO_FAMILY, OUTLINE, RADIUS_CONTROL, WEIGHT_STRONG } from "../theme/shape";
@@ -43,14 +43,16 @@ import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { AccountSetup } from "./AccountSetup";
 import { AccountStatusPill } from "./AccountStatusPill";
 import { CommitLink } from "./AddConnector";
-import { ConnectionTypeChoice, ConnectorSignIn } from "./ConnectorConnection";
+import { ConnectionTypeChoice, ConnectorInputs, ConnectorSignIn } from "./ConnectorConnection";
 import { ChoiceField } from "./ConnectorField";
 import { NpmTrustedPublishing } from "./NpmTrustedPublishing";
 import type { OrganizationTabProps } from "./organizationTabs";
 
-/** Which screen inside a connector is open: its detail summary, adding a new connection, or modifying an existing account. */
 export type ConnectorSubView =
-  { readonly _tag: "Detail" } | { readonly _tag: "NewConnection" } | { readonly _tag: "ModifyConnection"; readonly connectionId: string };
+  | { readonly _tag: "Detail" }
+  | { readonly _tag: "NewConnection" }
+  | { readonly _tag: "ViewConnection"; readonly connectionId: string }
+  | { readonly _tag: "EditConnection"; readonly connectionId: string };
 
 /** The open connector, identified by its mount or package before installation, its URL slug, and which screen within it is shown. */
 export interface ConnectorSelection {
@@ -221,7 +223,7 @@ function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<Co
                   role="button"
                   tabIndex={0}
                   aria-label={`Open ${entry.name} ${accountLabel(account)}, ${accountStatusLabel[account.status]}`}
-                  onPress={() => onOpen({ maybeEntryId, maybeSlug, subView: { _tag: "ModifyConnection", connectionId: account.connectionId } })}
+                  onPress={() => onOpen({ maybeEntryId, maybeSlug, subView: { _tag: "ViewConnection", connectionId: account.connectionId } })}
                   cursor="pointer"
                   pl="8"
                   pr="4"
@@ -248,56 +250,45 @@ function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<Co
   );
 }
 
-/** Compact one-line breadcrumb header (`‹ Connectors / <Name>` or `‹ Connectors / <Name> / <Leaf>`). */
 function ConnectorBreadcrumb({
   connectorName,
   maybeLeaf,
   onConnectors,
   onConnector,
+  maybeBackToAccount,
 }: {
   readonly connectorName: string;
   readonly maybeLeaf: Option.Option<string>;
   readonly onConnectors: () => void;
   readonly onConnector: () => void;
+  readonly maybeBackToAccount: Option.Option<() => void>;
 }) {
-  return (
-    <XStack px="4" py="2" borderBottomWidth={1} borderColor="line-color" items="center" gap="1-5" flexWrap="wrap">
-      <XStack role="link" tabIndex={0} aria-label="Back to Connectors" onPress={onConnectors} cursor="pointer" minH={32} items="center">
-        <Dim fontSize={14}>‹ Connectors</Dim>
+  const link = (name: string, onPress: () => void, label = name) => (
+    <>
+      <XStack role="link" tabIndex={0} aria-label={`Back to ${name}`} onPress={onPress} cursor="pointer" minH={32} items="center">
+        <Dim fontSize={14}>{label}</Dim>
       </XStack>
       <Dim fontSize={14} aria-hidden>
         /
       </Dim>
-      {Option.match(maybeLeaf, {
-        onNone: () => (
-          <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
-            {connectorName}
-          </Text>
-        ),
-        onSome: (leaf) => (
-          <>
-            <XStack role="link" tabIndex={0} aria-label={`Back to ${connectorName}`} onPress={onConnector} cursor="pointer" minH={32} items="center">
-              <Dim fontSize={14}>{connectorName}</Dim>
-            </XStack>
-            <Dim fontSize={14} aria-hidden>
-              /
-            </Dim>
-            <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
-              {leaf}
-            </Text>
-          </>
-        ),
-      })}
+    </>
+  );
+  return (
+    <XStack px="4" py="2" borderBottomWidth={1} borderColor="line-color" items="center" gap="1-5" flexWrap="wrap">
+      {link("Connectors", onConnectors, "‹ Connectors")}
+      {drawSome(maybeLeaf, (leaf) => (
+        <>
+          {link(connectorName, onConnector)}
+          {drawSome(maybeBackToAccount, (back) => link(leaf, back))}
+        </>
+      ))}
+      <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
+        {Option.isSome(maybeBackToAccount) ? "Edit" : Option.getOrElse(maybeLeaf, () => connectorName)}
+      </Text>
     </XStack>
   );
 }
 
-/**
- * Compact 3-state connector flow:
- * 1. Connector detail (`‹ Connectors / <Name>`): empty state + primary `Connect`, or connected account list + secondary `+ Add connection`.
- * 2. New connection (`‹ Connectors / <Name> / New connection`): connection type, declared inputs, provider-grouped permissions, `Connect` + `Cancel`.
- * 3. Modify connection (`‹ Connectors / <Name> / <Account>`): setup steps, connection type, permissions, connected resources / repository bindings, `Save & reconnect` + `Disconnect`.
- */
 function ConnectorPage({
   onOpenWorkflow,
   organization,
@@ -316,21 +307,24 @@ function ConnectorPage({
   readonly onBack: () => void;
 }) {
   const toDetail = () => onSubView(DETAIL_VIEW);
+  const name = entry.name;
+  const breadcrumb = (maybeLeaf: Option.Option<string>, maybeBack: Option.Option<() => void> = Option.none()) => {
+    return <ConnectorBreadcrumb connectorName={name} maybeLeaf={maybeLeaf} onConnectors={onBack} onConnector={toDetail} maybeBackToAccount={maybeBack} />;
+  };
   if (Option.isNone(entry.maybeConnector)) {
     return (
       <>
-        <ConnectorBreadcrumb connectorName={entry.name} maybeLeaf={Option.none()} onConnectors={onBack} onConnector={toDetail} />
+        {breadcrumb(Option.none())}
         <InstallConnector organization={organization} label={entry.name} name={entry.packageName} catalog={catalog} />
       </>
     );
   }
   const connector = entry.maybeConnector.value;
-  if (subView._tag === "NewConnection") {
+  if (subView._tag === "NewConnection" && catalog.canConnect) {
     return (
       <>
-        <ConnectorBreadcrumb connectorName={entry.name} maybeLeaf={Option.some("New connection")} onConnectors={onBack} onConnector={toDetail} />
+        {breadcrumb(Option.some("New connection"))}
         <ConnectorConnectionForm
-          onOpenWorkflow={onOpenWorkflow}
           key="new"
           organization={organization}
           catalog={catalog}
@@ -342,36 +336,50 @@ function ConnectorPage({
       </>
     );
   }
-  if (subView._tag === "ModifyConnection") {
+  if (subView._tag === "ViewConnection" || subView._tag === "EditConnection") {
     const maybeAccount = Arr.findFirst(connector.connections, ({ connectionId }) => connectionId === subView.connectionId);
     if (Option.isSome(maybeAccount)) {
       const account = maybeAccount.value;
+      const toAccount = () => onSubView({ _tag: "ViewConnection", connectionId: account.connectionId });
+      const editing = subView._tag === "EditConnection" && catalog.canConnect && connector.connectOptions.length > 0;
       return (
         <>
-          <ConnectorBreadcrumb connectorName={entry.name} maybeLeaf={Option.some(accountLabel(account))} onConnectors={onBack} onConnector={toDetail} />
-          <ConnectorConnectionForm
-            onOpenWorkflow={onOpenWorkflow}
-            key={account.connectionId}
-            organization={organization}
-            catalog={catalog}
-            connector={connector}
-            maybeAccount={Option.some(account)}
-            onDone={toDetail}
-            onCancel={toDetail}
-          />
+          {breadcrumb(Option.some(accountLabel(account)), editing ? Option.some(toAccount) : Option.none())}
+          {editing ? (
+            <ConnectorConnectionForm
+              key={account.connectionId}
+              organization={organization}
+              catalog={catalog}
+              connector={connector}
+              maybeAccount={maybeAccount}
+              onDone={(connectionId) => (connectionId === account.connectionId ? toAccount() : toDetail())}
+              onCancel={toAccount}
+            />
+          ) : (
+            <AccountView
+              key={account.connectionId}
+              onOpenWorkflow={onOpenWorkflow}
+              organization={organization}
+              catalog={catalog}
+              connector={connector}
+              account={account}
+              onEdit={() => onSubView({ _tag: "EditConnection", connectionId: account.connectionId })}
+              onDisconnect={toDetail}
+            />
+          )}
         </>
       );
     }
   }
   return (
     <>
-      <ConnectorBreadcrumb connectorName={entry.name} maybeLeaf={Option.none()} onConnectors={onBack} onConnector={toDetail} />
+      {breadcrumb(Option.none())}
       <ConnectorDetailView
         onOpenWorkflow={onOpenWorkflow}
         catalog={catalog}
         connector={connector}
         onAddConnection={() => onSubView({ _tag: "NewConnection" })}
-        onModifyAccount={(connectionId) => onSubView({ _tag: "ModifyConnection", connectionId })}
+        onViewAccount={(connectionId) => onSubView({ _tag: "ViewConnection", connectionId })}
       />
     </>
   );
@@ -477,13 +485,13 @@ function ConnectorDetailView({
   catalog,
   connector,
   onAddConnection,
-  onModifyAccount,
+  onViewAccount,
 }: {
   readonly onOpenWorkflow: OrganizationTabProps["onOpenWorkflow"];
   readonly catalog: ConnectorGroups;
   readonly connector: Connector;
   readonly onAddConnection: () => void;
-  readonly onModifyAccount: (connectionId: string) => void;
+  readonly onViewAccount: (connectionId: string) => void;
 }) {
   const canSignIn = catalog.canConnect && connector.connectOptions.length > 0;
   if (connector.connections.length === 0) {
@@ -509,7 +517,7 @@ function ConnectorDetailView({
               role="button"
               tabIndex={0}
               aria-label={`${accountLabel(account)}, ${accountStatusLabel[account.status]}`}
-              onPress={() => onModifyAccount(account.connectionId)}
+              onPress={() => onViewAccount(account.connectionId)}
               cursor="pointer"
               px="4"
               py="3"
@@ -570,14 +578,126 @@ function ConnectorDetailView({
   );
 }
 
-/**
- * Dedicated screen for adding a new connection or modifying an existing account:
- * shows connection type (and any connector-declared inputs), provider-grouped permission checkboxes (on New connection,
- * permissions with `neededFor.length > 0` start pre-checked; on Modify, enabled permissions start checked), the
- * `connectors:request` scope/replacement warning, and bottom actions. An existing account's setup comes first (`AccountSetup`).
- */
+interface AccountProps {
+  readonly onOpenWorkflow: OrganizationTabProps["onOpenWorkflow"];
+  readonly organization: Organization;
+  readonly catalog: ConnectorGroups;
+  readonly connector: Connector;
+  readonly account: ConnectorAccount;
+}
+
+function AccountView({ onEdit, onDisconnect, ...props }: AccountProps & { readonly onEdit: () => void; readonly onDisconnect: () => void }) {
+  const { organization, catalog, connector, account } = props;
+  const canEdit = catalog.canConnect && connector.connectOptions.length > 0;
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
+  const [maybeProblem, setProblem] = useState(Option.none<string>());
+
+  const confirmDisconnect = () => {
+    setDisconnecting(true);
+    setProblem(Option.none());
+    disconnectConnection({ organization, connectionId: account.connectionId })
+      .then(
+        () => {
+          onDisconnect();
+        },
+        (error) => {
+          setProblem(Option.some(formatFailure(error, "Couldn’t disconnect this account.")));
+        },
+      )
+      .finally(() => {
+        setDisconnecting(false);
+        setConfirmingDisconnect(false);
+      });
+  };
+
+  return (
+    <YStack>
+      <AccountSetup
+        organization={organization}
+        connectorName={connector.name}
+        account={account}
+        canConnect={catalog.canConnect}
+        signInAgain={{ isOffered: canEdit }}
+      />
+      <YStack px="4" py="3" borderBottomWidth={1} borderColor="line-color" gap="2">
+        <XStack items="center" justify="space-between" flexWrap="wrap" gap="2">
+          <XStack items="center" gap="1-5" flexWrap="wrap">
+            <Dim fontSize={13}>Connection type:</Dim>
+            <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
+              {Option.getOrElse(accountType(connector, account), () => unspecifiedType(connector))}
+            </Text>
+          </XStack>
+          {account.status !== "SetupIncomplete" && <AccountStatusPill status={account.status} />}
+        </XStack>
+        <YStack gap="1">
+          <Dim fontSize={13}>Permissions</Dim>
+          <AccountPermissionsSummary connector={connector} account={account} />
+        </YStack>
+      </YStack>
+      <AccountBindings {...props} />
+      {catalog.canConnect && (
+        <YStack px="4" py="3" gap="2">
+          <RowProblem maybeProblem={maybeProblem} />
+          {canEdit && !disconnecting && (
+            <PageButton emphasis="primary" onPress={onEdit}>
+              Edit
+            </PageButton>
+          )}
+          {disconnecting ? (
+            <Spinner color="color" self="center" />
+          ) : confirmingDisconnect ? (
+            <>
+              <PageButton emphasis="danger" aria-label={`Confirm disconnect ${connector.name}`} onPress={confirmDisconnect}>
+                Disconnect
+              </PageButton>
+              <PageButton emphasis="secondary" onPress={() => setConfirmingDisconnect(false)}>
+                Cancel
+              </PageButton>
+            </>
+          ) : (
+            <PageButton emphasis="danger" aria-label={`Disconnect ${connector.name}`} onPress={() => setConfirmingDisconnect(true)}>
+              Disconnect
+            </PageButton>
+          )}
+        </YStack>
+      )}
+    </YStack>
+  );
+}
+
+function PermissionWarning({ warning, maybeDropped }: { readonly warning: string; readonly maybeDropped: Option.Option<string> }) {
+  const split = warning.replace(/([;.!?])\s+/g, "$1\n").split("\n");
+  const lines = split.map((line) => line.trim()).filter((line) => line !== "");
+  const items = [...lines, ...Option.toArray(maybeDropped)];
+  if (items.length === 1) {
+    return (
+      <>
+        {items.map((line, index) => (
+          <Text key={index} fontSize={15}>
+            {line}
+          </Text>
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      {items.map((line, index) => (
+        <XStack key={index} gap="2">
+          <Text fontSize={15} aria-hidden>
+            •
+          </Text>
+          <Text fontSize={15} flex={1}>
+            {line}
+          </Text>
+        </XStack>
+      ))}
+    </>
+  );
+}
+
 function ConnectorConnectionForm({
-  onOpenWorkflow,
   organization,
   catalog,
   connector,
@@ -585,12 +705,11 @@ function ConnectorConnectionForm({
   onDone,
   onCancel,
 }: {
-  readonly onOpenWorkflow: OrganizationTabProps["onOpenWorkflow"];
   readonly organization: Organization;
   readonly catalog: ConnectorGroups;
   readonly connector: Connector;
   readonly maybeAccount: Option.Option<ConnectorAccount>;
-  readonly onDone: () => void;
+  readonly onDone: (connectionId: string) => void;
   readonly onCancel: () => void;
 }) {
   const resourcePermissions = connector.resourcePermissions;
@@ -609,16 +728,14 @@ function ConnectorConnectionForm({
   const [maybeSigningIn, setSigningIn] = useState(
     Option.none<{ readonly option: SignInOption; readonly requested: ReadonlyArray<RequestedResource>; readonly inputs: Record<string, string> }>(),
   );
-  const [disconnecting, setDisconnecting] = useState(false);
-  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
 
   const isSigningIn = Option.isSome(maybeSigningIn);
   const replacing = Option.isSome(maybeAccount);
   const permissionsChanged = replacing && (checked.size !== enabledKeys.size || [...checked].some((key) => !enabledKeys.has(key)));
   const inputsChanged = [...inputValues.values()].some((value) => value !== "");
-  useHoldRestart("form", isSigningIn || (replacing ? permissionsChanged : checked.size > 0) || inputsChanged);
-  const showWarning = !replacing || permissionsChanged || inputsChanged || maybeAccount.value.status === "SignInExpired";
+  useHoldRestart("form", isSigningIn || (replacing ? permissionsChanged : checked.size > 0) || inputsChanged || Option.isSome(maybeChoice));
+  const showWarning = !replacing || permissionsChanged || inputsChanged || Option.isSome(maybeChoice) || maybeAccount.value.status === "SignInExpired";
 
   const { canConnect } = catalog;
   const options = connector.connectOptions;
@@ -668,42 +785,14 @@ function ConnectorConnectionForm({
     setSigningIn(Option.some({ option: declaration, requested, inputs: maybeInputs.value }));
   };
 
-  const confirmDisconnect = (account: ConnectorAccount) => {
-    setDisconnecting(true);
-    setProblem(Option.none());
-    disconnectConnection({ organization, connectionId: account.connectionId })
-      .then(
-        () => {
-          onDone();
-        },
-        (error) => {
-          setProblem(Option.some(formatFailure(error, "Couldn’t disconnect this account.")));
-        },
-      )
-      .finally(() => {
-        setDisconnecting(false);
-        setConfirmingDisconnect(false);
-      });
-  };
-
   const connectDisabled = selectsResources && (Option.isNone(maybeRequested) || !hasData(warning));
   const maybeType = Option.match(maybeAccount, {
     onSome: (account) => accountType(connector, account),
     onNone: () => Option.map(maybeSignIn, ({ label }) => label),
   });
-  const maybeDeclaredInputs = Option.filter(maybeSignIn, ({ inputs }) => inputs.length > 0 && canConnect);
-
+  const maybeConnectSignIn = Option.filter(maybeSignIn, () => canConnect);
   return (
     <YStack>
-      {drawSome(maybeAccount, (account) => (
-        <AccountSetup
-          organization={organization}
-          connectorName={connector.name}
-          account={account}
-          canConnect={canConnect}
-          signInAgain={{ isOffered: Option.isSome(maybeSignIn), selectsPermissions: selectsResources, isUnderWay: isSigningIn }}
-        />
-      ))}
       {Option.match(maybeSigningIn, {
         onSome: (signingIn) => (
           <YStack px="4" py="3" gap="3">
@@ -720,11 +809,7 @@ function ConnectorConnectionForm({
               startAtOnce
               onProgress={() => {}}
               onCancel={() => setSigningIn(Option.none())}
-              onConnected={() => {
-                setSigningIn(Option.none());
-                setChecked(new Set());
-                onDone();
-              }}
+              onConnected={onDone}
             />
           </YStack>
         ),
@@ -756,32 +841,8 @@ function ConnectorConnectionForm({
                 {Option.exists(maybeAccount, ({ status }) => status === "SignInExpired") && <AccountStatusPill status="SignInExpired" />}
               </XStack>
               {canConnect && Option.isNone(maybeSignIn) && <Dim>Sign-in unavailable</Dim>}
-              {drawSome(maybeDeclaredInputs, ({ inputs }) => (
-                <YStack gap="2" pt="1">
-                  {inputs.map(({ name, input }) => {
-                    const label = connectorLabel(name);
-                    const maybeValue = Option.fromUndefinedOr(inputValues.get(name));
-                    return input._tag === "Choice" ? (
-                      <ChoiceField
-                        key={name}
-                        name={label}
-                        value={Option.getOrElse(maybeValue, () => `Choose ${label.toLowerCase()}`)}
-                        maybeSelected={maybeValue}
-                        options={input.options.map((option) => ({ key: option, label: option }))}
-                        onChoose={(value) => updateInput(name, value)}
-                      />
-                    ) : (
-                      <YStack key={name} gap="1">
-                        <Dim>{label}</Dim>
-                        <TextField
-                          aria-label={label}
-                          value={Option.getOrElse(maybeValue, () => "")}
-                          onChangeText={(value: string) => updateInput(name, value)}
-                        />
-                      </YStack>
-                    );
-                  })}
-                </YStack>
+              {drawSome(maybeConnectSignIn, (declaration) => (
+                <ConnectorInputs declaration={declaration} values={inputValues} onChange={updateInput} />
               ))}
             </YStack>
 
@@ -824,7 +885,7 @@ function ConnectorConnectionForm({
                       {replacing ? "New token replaces the current one" : `${connector.name} will grant`}
                     </Text>
                     {hasData(warning) ? (
-                      <Text fontSize={15}>{[warning.data.warning, ...Option.toArray(getDroppedResourcesText({ enabled, requested }))].join(" ")}</Text>
+                      <PermissionWarning warning={warning.data.warning} maybeDropped={getDroppedResourcesText({ enabled, requested })} />
                     ) : warning._tag === "Failed" ? (
                       <ErrorText mt="0" text="left">
                         {formatFailure(warning.error, "Couldn’t load requested permissions.")}
@@ -837,57 +898,16 @@ function ConnectorConnectionForm({
               ),
             )}
 
-            {drawSome(maybeAccount, (account) => (
-              <AccountBindings onOpenWorkflow={onOpenWorkflow} organization={organization} catalog={catalog} connector={connector} account={account} />
-            ))}
-
             <YStack px="4" py="3" gap="2">
               <RowProblem maybeProblem={maybeProblem} />
-              {Option.match(maybeAccount, {
-                onNone: () => (
-                  <>
-                    {drawSome(
-                      Option.filter(maybeSignIn, () => canConnect),
-                      (declaration) => (
-                        <PageButton emphasis="primary" disabled={connectDisabled} onPress={() => startConnect(declaration)}>
-                          Connect
-                        </PageButton>
-                      ),
-                    )}
-                    <PageButton emphasis="secondary" onPress={onCancel}>
-                      Cancel
-                    </PageButton>
-                  </>
-                ),
-                onSome: (account) =>
-                  canConnect ? (
-                    <>
-                      {drawSome(maybeSignIn, (declaration) => (
-                        <PageButton emphasis="primary" disabled={connectDisabled} onPress={() => startConnect(declaration)}>
-                          Save & reconnect
-                        </PageButton>
-                      ))}
-                      {disconnecting ? (
-                        <Spinner color="color" self="center" />
-                      ) : confirmingDisconnect ? (
-                        <>
-                          <PageButton emphasis="danger" aria-label={`Confirm disconnect ${connector.name}`} onPress={() => confirmDisconnect(account)}>
-                            Disconnect
-                          </PageButton>
-                          <PageButton emphasis="secondary" onPress={() => setConfirmingDisconnect(false)}>
-                            Cancel
-                          </PageButton>
-                        </>
-                      ) : (
-                        <PageButton emphasis="danger" aria-label={`Disconnect ${connector.name}`} onPress={() => setConfirmingDisconnect(true)}>
-                          Disconnect
-                        </PageButton>
-                      )}
-                    </>
-                  ) : (
-                    <></>
-                  ),
-              })}
+              {drawSome(maybeConnectSignIn, (declaration) => (
+                <PageButton emphasis="primary" disabled={connectDisabled} onPress={() => startConnect(declaration)}>
+                  {replacing ? "Save & reconnect" : "Connect"}
+                </PageButton>
+              ))}
+              <PageButton emphasis="secondary" onPress={onCancel}>
+                Cancel
+              </PageButton>
             </YStack>
           </>
         ),
@@ -897,19 +917,7 @@ function ConnectorConnectionForm({
 }
 
 /** Connected resources, repository usage / reassignment, and npm trusted publishing for one account. */
-function AccountBindings({
-  onOpenWorkflow,
-  organization,
-  catalog,
-  connector,
-  account,
-}: {
-  readonly onOpenWorkflow: OrganizationTabProps["onOpenWorkflow"];
-  readonly organization: Organization;
-  readonly catalog: ConnectorGroups;
-  readonly connector: Connector;
-  readonly account: ConnectorAccount;
-}) {
+function AccountBindings({ onOpenWorkflow, organization, catalog, connector, account }: AccountProps) {
   const { connectionId } = account;
   const npmTrust = catalog.canConnect && organization.name === "jive-sh" && connector.system === "npm";
   const maybeReassign: Option.Option<Reassign> = catalog.canConnect

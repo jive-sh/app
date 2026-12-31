@@ -219,8 +219,8 @@ test("an account with every step done has one line, which opens on a tap", async
 
 describe("an account whose sign-in expired", () => {
   test.each([
-    { name: "with permissions to choose", connector: {}, says: "Choose permissions below, then tap “Save & reconnect”." },
-    { name: "without any to choose", connector: { resourcePermissions: [] }, says: "Tap “Save & reconnect” below." },
+    { name: "with permissions to choose", connector: {}, says: "Tap “Edit”, then “Save & reconnect”." },
+    { name: "without any to choose", connector: { resourcePermissions: [] }, says: "Tap “Edit”, then “Save & reconnect”." },
     {
       name: "that was connected elsewhere",
       connector: { connectHosts: ["extension"] },
@@ -238,7 +238,7 @@ describe("an account whose sign-in expired", () => {
     await app.close();
   });
 
-  test("is pointed to the sign-in while that is under way", async () => {
+  test("shows the approval steps after the owner edits the account", async () => {
     servers.reply("connectors:startSignIn", async () => ({
       status: "waiting",
       requestId: "r1",
@@ -246,8 +246,11 @@ describe("an account whose sign-in expired", () => {
     }));
     listed({ status: EXPIRED, setup: [SSH_KEY] }, { resourcePermissions: [] });
     const app = await openAccount("Sign-in expired");
+    await app.press("Edit");
+    expect(app.texts()).toContain("⚠ Sign-in expired");
+    expect(app.texts()).not.toContain("Setup");
     await app.press("Save & reconnect");
-    expect(app.texts()).toContain("Finish signing in below.");
+    expect(app.texts()).toContain("Approve in Forge");
     await app.close();
   });
 

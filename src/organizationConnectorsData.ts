@@ -115,7 +115,7 @@ type Retyped<T, Fields> = { [Key in keyof T]: Key extends keyof Fields ? Fields[
 type AccountAnswer = Pick<typeof ListedAccount.Encoded, "connectionId" | "accountName"> & Omit<typeof ListedAccount.Encoded, "connectionId" | "accountName">;
 type ConnectorAnswer = Retyped<
   Omit<typeof ListedConnector.Encoded, "resourcePermissions" | "offers" | "connections">,
-  { connectHosts: ReadonlyArray<"app" | "extension">; connect: OrNothing<ConnectorConnectDeclaration> }
+  { connectHosts: ReadonlyArray<"app" | "extension">; connect: OrNothing<typeof ConnectorConnectDeclaration.Encoded> }
 > &
   Pick<typeof ListedConnector.Encoded, "resourcePermissions"> &
   Retyped<Pick<typeof ListedConnector.Encoded, "connections">, { connections: ReadonlyArray<AccountAnswer> }>;

@@ -895,6 +895,7 @@ async function checkConnectorAccount(appearance: Appearance) {
   const shot = (name: string) => capture(appearance + "-account-" + name);
   fixture.configure(appearance);
   fixture.answer("connectors:groups", setupAccountGroups("jive-sh"));
+  fixture.answer("connectors:request", { warning: "Read and update repositories." });
   fixture.answer("connectors:completeSetupStep", { status: "completed" });
   fixture.answer("packageIndex:list", []);
   await shell("am", "force-stop", app);
@@ -938,6 +939,10 @@ async function checkConnectorAccount(appearance: Appearance) {
   await awaitPage({ ready: (xml) => shows(xml, "1 of 2 steps done") && shows(xml, "Connectors"), step: wait, name: "how far its setup is" });
   await requireRows({ xml: await shot("setup-unfinished"), names: SETUP_ROWS });
 
+  await awaitPage({ ready: (xml) => shows(xml, "Edit"), step: () => scrollBy(300), name: "Edit" });
+  await tap("Edit");
+  await scrollBy(-900);
+
   // A row the page's edge cuts has its text cut too, so all of them must be on the screen.
   const showsWhole = (xml: string) => {
     const rows = shownRows(xml, PERMISSION_ROWS);
@@ -965,6 +970,8 @@ async function checkConnectorAccount(appearance: Appearance) {
   };
   if (heightOf(LONGEST_NOTE) < heightOf("read, administer") * 1.5) throw new Error("The longest Needed for took one line, so no row had to grow");
 
+  await awaitPage({ ready: (xml) => shows(xml, "Cancel"), step: () => scrollBy(300), name: "Cancel" });
+  await tap("Cancel");
   await awaitPage({ ready: (xml) => shows(xml, VERIFY_SSH_KEYS), step: () => scrollBy(-300), name: VERIFY_SSH_KEYS });
   await tap(VERIFY_SSH_KEYS);
   await awaitPage({ ready: (xml) => shows(xml, "Setup complete"), step: () => scrollBy(-300), name: "Setup complete" });

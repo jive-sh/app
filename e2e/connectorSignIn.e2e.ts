@@ -326,9 +326,8 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await box("Pages sites").click();
         expect(await getAttribute(box("Repositories"), "aria-checked")).toEqual(Option.some("true"));
         await page.getByText("GitHub will grant", { exact: true }).waitFor();
-        await page
-          .getByText("Read and write every repository the account can reach, including private ones. Publish the repositories' Pages sites.", { exact: true })
-          .waitFor();
+        await page.getByText("Read and write every repository the account can reach, including private ones.", { exact: true }).waitFor();
+        await page.getByText("Publish the repositories' Pages sites.", { exact: true }).waitFor();
         await button("Connection type").getByText("Personal account", { exact: true }).waitFor();
         await page.getByText("Use your personal account.", { exact: true }).waitFor();
         const organizationInput = page.getByRole("textbox", { name: "Organization", exact: true });
@@ -336,11 +335,9 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await button("Connection type").click();
         await button("Jive GitHub App").click();
         await page.getByText("Install for an organization.", { exact: true }).waitFor();
-        await page
-          .getByText("Install the app. Read and write every repository the account can reach, including private ones. Publish the repositories' Pages sites.", {
-            exact: true,
-          })
-          .waitFor();
+        await page.getByText("Install the app.", { exact: true }).waitFor();
+        await page.getByText("Read and write every repository the account can reach, including private ones.", { exact: true }).waitFor();
+        await page.getByText("Publish the repositories' Pages sites.", { exact: true }).waitFor();
         await organizationInput.fill("discarded");
         await button("Connection type").click();
         await button("Personal account").click();
@@ -381,6 +378,10 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await capture("3-cloudflare-detail");
 
         await page.getByRole("button", { name: "fixture-cloudflare, Connected", exact: true }).click();
+        await page.getByText("Zones: zone:write", { exact: true }).waitFor();
+        expect(await page.getByRole("checkbox").count()).toBe(0);
+        await button("Edit").click();
+        await page.getByRole("link", { name: "Back to fixture-cloudflare", exact: true }).waitFor();
         for (const name of ["Zones", "DNS records"]) expect(await box(name).isChecked()).toBe(true);
         await expectUnchecked(["Servers", "Deployments", "Buckets"]);
         expect(await page.getByText("New token replaces the current one", { exact: true }).count()).toBe(0);
@@ -389,24 +390,28 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await box("DNS records").click();
 
         await box("Servers").click();
-        await page
-          .getByText("Edit Workers scripts and D1 databases. Zones and DNS records stop working, because they aren’t checked.", { exact: true })
-          .waitFor();
+        await page.getByText("Edit Workers scripts and D1 databases.", { exact: true }).waitFor();
+        await page.getByText("Zones and DNS records stop working, because they aren’t checked.", { exact: true }).waitFor();
         await box("Servers").click();
         expect(await button("Save & reconnect").isDisabled()).toBe(true);
 
         await box("Zones").click();
         await box("Servers").click();
         await page.getByText("New token replaces the current one", { exact: true }).waitFor();
-        await page
-          .getByText("Edit zones. Edit Workers scripts and D1 databases. DNS records stop working, because they aren’t checked.", { exact: true })
-          .waitFor();
+        await page.getByText("Edit zones.", { exact: true }).waitFor();
+        await page.getByText("Edit Workers scripts and D1 databases.", { exact: true }).waitFor();
+        await page.getByText("DNS records stop working, because they aren’t checked.", { exact: true }).waitFor();
         await capture("4-cloudflare-checked");
         const saveReconnect = button("Save & reconnect");
         await saveReconnect.scrollIntoViewIfNeeded();
         await capture("4-cloudflare-warning-and-button");
         await saveReconnect.click();
         await page.getByText("CFLR-4444", { exact: true }).waitFor();
+        await page.getByText("Copy your sign-in code", { exact: true }).waitFor();
+        await page.getByText("Approve in Cloudflare", { exact: true }).waitFor();
+        await page.getByText("Enable sensitive scopes.", { exact: true }).waitFor();
+        await page.getByText("Return here", { exact: true }).waitFor();
+        await capture("4-cloudflare-approval");
         const replacement = [
           { provider: "domain-host", resourceType: "zone" },
           { provider: "backend-host", resourceType: "server" },

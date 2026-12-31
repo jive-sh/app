@@ -148,7 +148,13 @@ export const groups = query({
           connectHosts: ["app"],
           ...(mount === "github"
             ? { connect: ABSENT, connectOptions: githubOptions }
-            : { connect: { inputs: [], steps: [{ kind: approval }, { kind: "done" }] } }),
+            : {
+                connect: {
+                  inputs: [],
+                  steps: [{ kind: approval }, { kind: "done" }],
+                  ...(mount === "cloudflare" ? { instructions: "Enable sensitive scopes." } : {}),
+                },
+              }),
           resourceTypes: types.filter(({ provider }) => provider === kind).map(({ resourceType }) => resourceType),
           offers: offers.map(({ provider, resourceType, label }) => ({
             provider,

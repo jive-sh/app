@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Option } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 import {
   accountSignIn,
   signInOptions,
@@ -8,12 +8,13 @@ import {
   getConnectionOf,
   getConnectorInputs,
   readSignInReply,
-  type ConnectorConnectDeclaration,
-  type ConnectorInput,
+  ConnectorConnectDeclaration,
+  connectorInputLabel,
   type WaitingForConnector,
 } from "./connectorSignIn";
 
-const device: ConnectorConnectDeclaration = { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] };
+const readDeclaration = Schema.decodeUnknownSync(ConnectorConnectDeclaration);
+const device = { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] } as const;
 const personal = { ...device, id: "personal-account", label: "Personal account", description: "Use your account" };
 const installed = {
   id: "jive-app",
@@ -34,7 +35,7 @@ test("prefer declared methods, omit unsupported flows, and match accounts by id"
     { label: personal.label, maybeMethod: Option.some(personal.id) },
     { label: installed.label, maybeMethod: Option.some(installed.id) },
   ]);
-  expect(Option.map(accountSignIn(options, Option.some(installed.id)), ({ inputs }) => inputs)).toEqual(Option.some(installed.inputs));
+  expect(Option.map(accountSignIn(options, Option.some(installed.id)), ({ inputs }) => inputs)).toEqual(Option.some(readDeclaration(installed).inputs));
   expect(accountSignIn(options, Option.none())).toEqual(Option.none());
   expect(accountSignIn(options, Option.some("removed"))).toEqual(Option.none());
   expect(signInOptions({ ...input, connectHosts: ["extension"] })).toEqual([]);
@@ -42,18 +43,22 @@ test("prefer declared methods, omit unsupported flows, and match accounts by id"
 
 test("legacy and default flows omit method, while a single named option retains it", () => {
   const legacy = { connectHosts: ["app"], connect: device };
-  const expected = [{ ...device, id: "default", label: "Device code", description: "", maybeMethod: Option.none<string>() }];
+  const expected = [{ ...readDeclaration(device), id: "default", label: "Device code", description: "", maybeMethod: Option.none<string>() }];
   expect(signInOptions({ ...legacy, maybeConnectOptions: Option.none() })).toEqual(expected);
   expect(signInOptions({ ...legacy, maybeConnectOptions: Option.some([]) })).toEqual(expected);
   expect(signInOptions({ ...legacy, maybeConnectOptions: Option.some([{ ...device, id: "default", label: "Default", description: "" }]) })).toEqual(expected);
-  expect(signInOptions({ ...legacy, maybeConnectOptions: Option.some([personal]) })).toEqual([{ ...personal, maybeMethod: Option.some(personal.id) }]);
+  const named = { ...personal, ...readDeclaration(personal), maybeMethod: Option.some(personal.id) };
+  expect(signInOptions({ ...legacy, maybeConnectOptions: Option.some([personal]) })).toEqual([named]);
 });
 
 const timing = { expiresAt: 10_000, pollAfterMs: 250 };
-const fields: ReadonlyArray<ConnectorInput> = [
-  { name: "Account", input: { _tag: "FreeText" } },
-  { name: "Region", input: { _tag: "Choice", options: ["Toronto", "London"] } },
-];
+const { inputs: fields } = readDeclaration({
+  inputs: [
+    { name: "Account", input: { _tag: "FreeText" } },
+    { name: "Region", input: { _tag: "Choice", options: ["Toronto", "London"] } },
+  ],
+  steps: [{ kind: "done" }],
+});
 /** A step as the organization's server sends it. */
 const stepOf = (step: object): WaitingForConnector["step"] => {
   const reply = readSignInReply({ status: "waiting", requestId: "r", step: { ...timing, ...step } });
@@ -93,6 +98,37 @@ test("collect only the declaration's required inputs and choices", () => {
   expect(getConnectorInputs([], new Map())).toEqual(Option.some({}));
 });
 
+test("reads optional setup metadata and omits only empty optional fields", () => {
+  const declaration = readDeclaration({
+    instructions: "Generate a key.",
+    inputs: [
+      { name: "api-key", input: { _tag: "FreeText" }, label: "API key", description: "Paste the key.", secret: true, file: true, multiline: true },
+      { name: "project-name", input: { _tag: "FreeText" }, optional: true },
+      { name: "region", input: { _tag: "Choice", options: ["Toronto"] }, optional: true },
+    ],
+    steps: [{ kind: "done" }],
+  });
+  const { inputs } = declaration;
+  expect(declaration.maybeInstructions).toEqual(Option.some("Generate a key."));
+  expect(inputs.map(connectorInputLabel)).toEqual(["API key", "Project name", "Region"]);
+  expect(Option.getOrThrow(Arr.head(inputs))).toMatchObject({
+    maybeDescription: Option.some("Paste the key."),
+    maybeSecret: Option.some(true),
+    maybeFile: Option.some(true),
+    maybeMultiline: Option.some(true),
+  });
+  const values = new Map([["api-key", "abc"]]);
+  expect(getConnectorInputs(inputs, new Map())).toEqual(Option.none());
+  expect(getConnectorInputs(inputs, values)).toEqual(Option.some({ "api-key": "abc" }));
+  values.set("project-name", "  ");
+  values.set("region", "");
+  expect(getConnectorInputs(inputs, values)).toEqual(Option.some({ "api-key": "abc" }));
+  values.set("region", "Paris");
+  expect(getConnectorInputs(inputs, values)).toEqual(Option.none());
+  values.set("region", "Toronto");
+  expect(getConnectorInputs(inputs, values)).toEqual(Option.some({ "api-key": "abc", region: "Toronto" }));
+});
+
 test("prefer a prefilled device link and accept a server-issued OAuth link", () => {
   const device = { kind: "device-code", verificationUrl: "https://example.com/device", userCode: "TEST-CODE" };
   expect(connectorApprovalUrl(stepOf(device))).toBe(device.verificationUrl);
@@ -124,31 +160,31 @@ test.each([
   {
     name: "device code in app",
     connectHosts: ["app"],
-    maybeConnect: Option.some<ConnectorConnectDeclaration>({ inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] }),
+    maybeConnect: Option.some(readDeclaration(device)),
     label: "Device code",
   },
   {
     name: "oauth redirect in app",
     connectHosts: ["app"],
-    maybeConnect: Option.some<ConnectorConnectDeclaration>({ inputs: [], steps: [{ kind: "oauth-pkce" }, { kind: "done" }] }),
+    maybeConnect: Option.some(readDeclaration({ inputs: [], steps: [{ kind: "oauth-pkce" }, { kind: "done" }] })),
     label: "OAuth redirect",
   },
   {
     name: "credential input in app",
     connectHosts: ["app"],
-    maybeConnect: Option.some<ConnectorConnectDeclaration>({ inputs: fields, steps: [{ kind: "done" }] }),
+    maybeConnect: Option.some<ConnectorConnectDeclaration>({ maybeInstructions: Option.none(), inputs: fields, steps: [{ kind: "done" }] }),
     label: "Credentials",
   },
   {
     name: "direct sign-in in app",
     connectHosts: ["app"],
-    maybeConnect: Option.some<ConnectorConnectDeclaration>({ inputs: [], steps: [{ kind: "done" }] }),
+    maybeConnect: Option.some<ConnectorConnectDeclaration>({ maybeInstructions: Option.none(), inputs: [], steps: [{ kind: "done" }] }),
     label: "Direct sign-in",
   },
   {
     name: "extension-only connector",
     connectHosts: ["extension"],
-    maybeConnect: Option.some<ConnectorConnectDeclaration>({ inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] }),
+    maybeConnect: Option.some(readDeclaration(device)),
     label: "Browser extension",
   },
   {

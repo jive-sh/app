@@ -266,7 +266,13 @@ describe("a connector's resources", () => {
     await walk(app, [
       ["the detail view", () => app.press("Open GitHub")],
       ["the account", () => app.press("first, Connected")],
-      ["one of its two ticked", () => app.tick("Repositories")],
+      [
+        "one of its two ticked",
+        async () => {
+          await app.press("Edit");
+          await app.tick("Repositories");
+        },
+      ],
       [
         "signed in to another account",
         async () => {
@@ -304,10 +310,10 @@ describe("a connector's resources", () => {
       { canConnect: false },
     );
     const app = await openConnectors();
-    await walk(app, [
-      ["a member", () => app.press("Open GitHub first, Connected")],
-      ["a tick that does nothing", () => app.tick("Sites").catch(nothing)],
-    ]);
+    await app.press("Open GitHub first, Connected");
+    expect(app.page()).not.toContain("checkbox {");
+    expect(app.pressable()).not.toContain("Edit");
+    await walk(app, [["a member", nothing]]);
     expect(servers.asked.some(({ name }) => name === "connectors:request")).toBe(false);
   });
 
@@ -360,6 +366,8 @@ describe("connection types", () => {
     await app.press("studio, Connected");
     expect(app.texts()).toContain(installation.label);
     expect(app.pressable()).not.toContain("Connection type");
+    await app.press("Edit");
+    expect(app.pressable()).not.toContain("Connection type");
     await app.type("Organization", "studio");
     await app.press("Save & reconnect");
     const request = { mount: "github", method: installation.id, requested };
@@ -378,6 +386,7 @@ describe("connection types", () => {
     await app.press(existing ? "Open GitHub" : "Open GitHub, Not connected");
     if (existing) expect(app.texts()).toContain("Not specified");
     await app.press(existing ? "owner, Connected" : "Connect");
+    if (existing) await app.press("Edit");
     expect(app.texts()).toContain(personal.description);
     if (!existing) await app.tick("Repositories");
     await app.press("Connection type");
@@ -398,6 +407,91 @@ describe("connection types", () => {
     expect(warnings).toContainEqual({ mount: "github", method: personal.id, requested });
     expect(warnings).toContainEqual({ mount: "github", method: installation.id, requested });
     expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "github", method: installation.id, requested, inputs: { organization: "studio" } }]);
+    await app.close();
+  });
+});
+
+describe("guided sign-in", () => {
+  test("reads instructions and input metadata from the chosen option, then returns to the same account", async () => {
+    const option = {
+      id: "key",
+      label: "API key",
+      description: "",
+      instructions: "1. Create a key.\n\n2. Paste it here.",
+      inputs: [
+        { name: "token", label: "Access key", description: "Keep it private.", secret: true, input: { _tag: "FreeText" } },
+        { name: "notes", optional: true, multiline: true, input: { _tag: "FreeText" } },
+        { name: "region", optional: true, description: "Choose a location.", input: { _tag: "Choice", options: ["Toronto"] } },
+      ],
+      steps: [{ kind: "done" }],
+    };
+    listed([{ ...JIRA, connectOptions: [option], connections: [account("jira:1", "first", { enabled: [] })] }]);
+    servers.reply("connectors:startSignIn", signedInTo("jira:1"));
+    const app = await openConnectors();
+    await app.press("Open Jira first, Connected");
+    expect(app.texts()).not.toContain("Setup steps");
+    await app.press("Edit");
+    const labels = app.texts();
+    const start = labels.indexOf("Setup steps");
+    expect(labels.slice(start, start + 7)).toEqual(["Setup steps", "1", "Create a key.", "2", "Paste it here.", "Access key", "Keep it private."]);
+    expect(app.page()).toMatch(/"aria-label":"Access key"[^\n]*"secureTextEntry":true/);
+    expect(app.page()).toMatch(/"aria-label":"Notes \(optional\)"[^\n]*"multiline":true/);
+    expect(labels).toContain("Choose a location.");
+    await app.press("Region (optional)");
+    await app.press("Toronto");
+    await app.press("Region (optional)");
+    await app.press("None");
+    await app.type("Access key", "fixture");
+    await app.press("Save & reconnect");
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "jira", method: "key", inputs: { token: "fixture" }, requested: [] }]);
+    expect(app.pressable()).toContain("Edit");
+    expect(app.page()).not.toContain("fixture");
+    await app.close();
+  });
+
+  test.each(["device-code", "oauth-pkce"] as const)("shows the instructions at approval for %s", async (kind) => {
+    const instructions = "Enable sensitive scopes.\nApprove access.";
+    listed([{ ...JIRA, connect: { instructions, inputs: [], steps: [{ kind }, { kind: "done" }] } }]);
+    servers.reply("connectors:startSignIn", async () => ({
+      ...WAITING,
+      step: { ...WAITING.step, kind, authorizationUrl: "https://example.com/authorize" },
+    }));
+    const app = await openConnectors();
+    await app.press("Open Jira, Not connected");
+    await app.press("Connect");
+    expect(app.texts()).toContain("Setup steps");
+    await app.press("Connect");
+    const texts = app.texts();
+    const start = texts.indexOf("Connect Jira");
+    const device = kind === "device-code";
+    expect(texts.slice(start + 1, texts.indexOf("Cancel") + 1)).toEqual([
+      ...(device ? ["1", "Copy your sign-in code", "ABCD-1234", "Copy code"] : []),
+      device ? "2" : "1",
+      "Approve in Jira",
+      "Enable sensitive scopes.",
+      "Approve access.",
+      "Open Jira",
+      device ? "3" : "2",
+      "Return here",
+      "Waiting for you to approve…",
+      "Cancel",
+    ]);
+    await app.close();
+  });
+
+  test("splits scope clauses without losing the warning or dropped permissions", async () => {
+    listed([{ ...GITHUB, connections: [account("github:one", "first")] }]);
+    servers.answer("connectors:request", { warning: "Read sites; deploy builds. Replace the token." });
+    const app = await openConnectors();
+    await app.press("Open GitHub first, Connected");
+    await app.press("Edit");
+    await app.tick("Sites");
+    await app.tick("Repositories");
+    const texts = app.texts();
+    expect(texts.filter((text) => text === "•")).toHaveLength(4);
+    const start = texts.indexOf("New token replaces the current one");
+    const dropped = "Repositories stop working, because they aren’t checked.";
+    expect(texts.slice(start + 1, start + 9)).toEqual(["•", "Read sites;", "•", "deploy builds.", "•", "Replace the token.", "•", dropped]);
     await app.close();
   });
 });
@@ -572,7 +666,7 @@ describe("an account", () => {
     await app.close();
   });
 
-  test("renders compact 3-state breadcrumbs, grouped permissions, status pills, and zero inline checkboxes on detail view", async () => {
+  test("keeps account permissions read-only until Edit and discards changes on either route back", async () => {
     listed([
       {
         ...GITHUB,
@@ -592,7 +686,7 @@ describe("an account", () => {
     expect(app.texts()).toContain("No accounts connected.");
     expect(app.pressable()).toContain("Connect");
     expect(app.pressable()).not.toContain("+ Add connection");
-    expect(app.page()).not.toContain("app-checkbox");
+    expect(app.page()).not.toContain("checkbox {");
     await app.press("Back to Connectors");
 
     // Connected detail view: multi-account list, multi-provider grouped permissions, status pill, secondary + Add connection, zero checkboxes
@@ -609,20 +703,37 @@ describe("an account", () => {
     expect(app.texts()).toContain("Sites: deploy");
     expect(app.pressable()).toContain("+ Add connection");
     expect(app.pressable()).not.toContain("Connect");
-    expect(app.page()).not.toContain("app-checkbox");
+    expect(app.page()).not.toContain("checkbox {");
     expect(app.texts().join(" ")).not.toMatch(/\boffers?\b/i);
 
-    // Tapping an account opens Modify screen with breadcrumb ‹ Connectors / GitHub / release-bot
+    // Account details show only the permissions that are enabled.
     await app.press("release-bot, Sign-in expired");
     expect(app.texts()).toContain("‹ Connectors");
     expect(app.texts()).toContain("GitHub");
     expect(app.texts()).toContain("release-bot");
     expect(app.texts()).toContain("Connection type:");
     expect(app.texts()).toContain("Permissions");
-    expect(app.texts()).toContain("read, write");
-    expect(app.texts()).toContain("deploy");
+    expect(app.texts()).toContain("Repositories: read, write");
+    expect(app.texts()).not.toContain("Sites: deploy");
+    expect(app.page()).not.toContain("checkbox {");
     expect(app.pressable()).toContain("Disconnect GitHub");
-    expect(app.texts()).toContain("Save & reconnect");
+    expect(app.texts()).not.toContain("Save & reconnect");
+    expect(servers.asked.some(({ name }) => name === "connectors:request")).toBe(false);
+
+    for (const back of ["Back to release-bot", "Cancel"]) {
+      await app.press("Edit");
+      expect(app.texts()).toContain("Edit");
+      expect(app.texts()).toContain("⚠ Sign-in expired");
+      expect(app.texts()).toContain("Save & reconnect");
+      expect(app.pressable()).not.toContain("Disconnect GitHub");
+      expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Sites"[^}]*"checked":false/);
+      await app.tick("Sites");
+      await app.press(back);
+      expect(app.pressable()).toContain("Edit");
+      expect(app.page()).not.toContain("checkbox {");
+      expect(app.texts()).not.toContain("Sites: deploy");
+    }
+    await app.press("Edit");
 
     // Tapping connector name in breadcrumb returns to detail view
     await app.press("Back to GitHub");
@@ -1239,7 +1350,7 @@ describe("a connector's organization SSH key", () => {
     expect(app.texts()).not.toContain("Add the SSH key");
     expect(app.pressable()).not.toContain("Verify SSH keys");
     expect(app.pressable()).toContain("+ Add connection");
-    expect(app.page()).not.toContain("app-checkbox");
+    expect(app.page()).not.toContain("checkbox {");
     await app.press("octocat, Setup incomplete");
     expect(app.texts()).toContain("Add the SSH key");
     expect(app.pressable()).toContain("Verify SSH keys");
@@ -1287,6 +1398,7 @@ describe("Needed for and Used by", () => {
     servers.reply("connectors:startSignIn", async () => WAITING);
     const app = await openConnectors();
     await app.press("Open GitHub primary, Connected");
+    await app.press("Edit");
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Deployments"[^}]*"checked":true/);
     expect(app.texts()).toContain("Enabled");
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Sites"[^}]*"checked":false/);
@@ -1364,7 +1476,7 @@ describe("Needed for and Used by", () => {
     await app.close();
   });
 
-  test("shows Needed for alongside Enabled on Modify and displays Used by on Detail and Modify screens", async () => {
+  test("shows Used by on Detail and View and Needed for alongside Enabled on Edit", async () => {
     listed([
       {
         ...MODERN_GITHUB,
@@ -1384,13 +1496,16 @@ describe("Needed for and Used by", () => {
     await app.press("studio/organization");
 
     await app.press("primary-org, Connected");
-    expect(app.texts()).toContain("Needed for: Organization repo, CI workflows");
-    expect(app.texts()).toContain("Enabled");
+    expect(app.texts()).not.toContain("Enabled");
     expect(app.texts()).toContain("Used by");
     expect(app.texts()).toContain("Deploy workflow");
     expect(app.pressable()).not.toContain("Deploy workflow");
     await app.press("studio/organization");
     expect(opened).toEqual(["https://github.com/studio/organization", "https://github.com/studio/organization"]);
+    await app.press("Edit");
+    expect(app.texts()).not.toContain("Used by");
+    expect(app.texts()).toContain("Needed for: Organization repo, CI workflows");
+    expect(app.texts()).toContain("Enabled");
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Repositories"[^}]*"checked":true/);
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Sites"[^}]*"checked":false/);
     await app.close();

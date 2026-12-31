@@ -244,7 +244,7 @@ function RepoBackedNewOrganizationForm({
             maybeInitialInputs={Option.none()}
             fields={<></>}
             cancelLabel="Back"
-            startAtOnce={option.connect.inputs.length === 0}
+            startAtOnce={option.connect.inputs.length === 0 && Option.isNone(option.connect.maybeInstructions)}
             onProgress={() => {}}
             onCancel={() => {
               setProblem(Option.none());

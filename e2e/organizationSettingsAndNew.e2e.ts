@@ -286,12 +286,16 @@ test.each(MOBILE_WIDTHS)(
 
             await page.getByRole("button", { name: "Cancel", exact: true }).click();
             await page.getByRole("button", { name: "acme-bot, Connected", exact: true }).click();
-            await page.getByText("Needed for: Organization repo, Deploy workflow", { exact: true }).waitFor();
-            await page.getByText("Enabled", { exact: true }).waitFor();
             await page.getByRole("link", { name: "acme/studio-org", exact: true }).waitFor();
             await page.getByText("Release workflow", { exact: true }).waitFor();
+            expect(await page.getByRole("checkbox").count()).toBe(0);
+            await expectNoOverflow("Connector account Used by");
+            await page.getByRole("button", { name: "Edit", exact: true }).click();
+            await page.getByText("Needed for: Organization repo, Deploy workflow", { exact: true }).waitFor();
+            await page.getByText("Enabled", { exact: true }).waitFor();
+            expect(await page.getByText("Used by", { exact: true }).count()).toBe(0);
             expect(await getAttribute(page.getByRole("checkbox", { name: "Repositories", exact: true }), "aria-checked")).toEqual(Option.some("true"));
-            await expectNoOverflow("Connector Modify Needed for & Used by");
+            await expectNoOverflow("Connector Edit Needed for");
           });
 
           yield* inBrowser("verify repo-backed + New organization creation with Convex Hosting", async () => {

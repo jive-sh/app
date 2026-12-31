@@ -6,7 +6,7 @@ import { clipboard } from "../clipboard";
 import type { RequestedResource } from "../connectorResources";
 import {
   connectorApprovalUrl,
-  connectorLabel,
+  connectorInputLabel,
   getConnectorInputs,
   readSignInReply,
   type ConnectorConnectDeclaration,
@@ -19,14 +19,14 @@ import { onForeground } from "../foreground";
 import { inAppBrowser } from "../inAppBrowser";
 import type { Organization } from "../session";
 import { Problem, formatFailure, userError } from "../problem";
-import { Actions, SmallButton, TextField, Value } from "../theme/components";
+import { Actions, SmallButton, Text, TextField, Value } from "../theme/components";
 import type { Content } from "../theme/content";
 import { drawSome, RowProblem } from "../theme/drawSome";
 import { Dim, RowName } from "../theme/rows";
-import { OUTLINE, RADIUS_CONTROL } from "../theme/shape";
-import { Spinner, YStack } from "../theme/tamagui";
+import { OUTLINE, RADIUS_CONTROL, WEIGHT_STRONG } from "../theme/shape";
+import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { createTimer } from "../timer";
-import { ChoiceField } from "./ConnectorField";
+import { ChoiceField, ChoiceFieldWithDetail } from "./ConnectorField";
 
 type State = { readonly status: "form" } | { readonly status: "starting" } | { readonly status: "waiting"; readonly request: WaitingForConnector };
 
@@ -103,6 +103,88 @@ export function ConnectionTypeChoice({
         onChoose={onChoose}
       />
       {selected.description !== "" && <Dim>{selected.description}</Dim>}
+    </>
+  );
+}
+
+function SetupStep({ number, children }: { readonly number: number; readonly children: Content }) {
+  return (
+    <XStack gap="3" items="flex-start">
+      <XStack w={24} h={24} rounded={12} bg="primary-background" items="center" justify="center" shrink={0}>
+        <Text color="primary-color" fontSize={14} fontWeight={WEIGHT_STRONG}>
+          {String(number)}
+        </Text>
+      </XStack>
+      <YStack flex={1} minW={0} gap="2">
+        {children}
+      </YStack>
+    </XStack>
+  );
+}
+
+const instructionLines = ({ maybeInstructions }: ConnectorConnectDeclaration) =>
+  Option.getOrElse(maybeInstructions, () => "")
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^(?:\d+[.)]|[-•])\s+/, ""))
+    .filter((line) => line !== "");
+
+export function ConnectorInputs({
+  declaration,
+  values,
+  onChange,
+}: {
+  readonly declaration: ConnectorConnectDeclaration;
+  readonly values: ReadonlyMap<string, string>;
+  readonly onChange: (name: string, value: string) => void;
+}) {
+  const instructions = instructionLines(declaration);
+  return (
+    <>
+      {instructions.length > 0 && (
+        <YStack {...OUTLINE} rounded={RADIUS_CONTROL} borderColor="border-color" p="3" gap="2">
+          <RowName>Setup steps</RowName>
+          {instructions.map((line, index) => (
+            <SetupStep key={index} number={index + 1}>
+              <Value>{line}</Value>
+            </SetupStep>
+          ))}
+        </YStack>
+      )}
+      {declaration.inputs.map((field) => {
+        const { name, input, maybeOptional, maybeSecret, maybeMultiline } = field;
+        const label = connectorInputLabel(field);
+        const optional = Option.contains(maybeOptional, true);
+        const title = optional ? `${label} (optional)` : label;
+        const description = drawSome(field.maybeDescription, (detail) => <Dim fontSize={13}>{detail}</Dim>);
+        const maybeValue = Option.filter(Option.fromUndefinedOr(values.get(name)), (value) => value !== "");
+        if (input._tag === "Choice") {
+          const options = input.options.map((option) => ({ key: option, label: option }));
+          return (
+            <ChoiceFieldWithDetail
+              key={name}
+              name={title}
+              value={Option.getOrElse(maybeValue, () => `Choose ${label.toLowerCase()}`)}
+              maybeSelected={maybeValue}
+              options={optional ? [{ key: "", label: "None" }, ...options] : options}
+              onChoose={(value) => onChange(name, value)}
+              detail={description}
+            />
+          );
+        }
+        return (
+          <YStack key={name} gap="1">
+            <Dim>{title}</Dim>
+            {description}
+            <TextField
+              aria-label={title}
+              value={Option.getOrElse(maybeValue, () => "")}
+              onChangeText={(value: string) => onChange(name, value)}
+              {...(Option.contains(maybeSecret, true) ? { type: "password" as const, secureTextEntry: true, autoCapitalize: "none" as const } : {})}
+              {...(Option.contains(maybeMultiline, true) ? { multiline: true, minH: 96 } : {})}
+            />
+          </YStack>
+        );
+      })}
     </>
   );
 }
@@ -261,56 +343,67 @@ export function ConnectorSignInWithDriver({
       <>
         <RowName>{title}</RowName>
         {drawSome(maybeCode, (code) => (
-          <YStack {...OUTLINE} rounded={RADIUS_CONTROL} borderStyle="dashed" borderColor="border-color" items="center" p="3">
-            <Value fontSize={24} letterSpacing={3}>
-              {code}
-            </Value>
-          </YStack>
+          <SetupStep number={1}>
+            <RowName>Copy your sign-in code</RowName>
+            <YStack {...OUTLINE} rounded={RADIUS_CONTROL} borderStyle="dashed" borderColor="border-color" items="center" p="3">
+              <Value fontSize={24} letterSpacing={3}>
+                {code}
+              </Value>
+            </YStack>
+            <Actions>
+              <SmallButton
+                emphasis="secondary"
+                onPress={() => {
+                  clipboard.write(code).then(
+                    () => {
+                      setCopied(true);
+                      succeed();
+                    },
+                    () =>
+                      setProblem(
+                        Option.some(
+                          userError("Couldn’t copy the sign-in code.", "Your device blocked clipboard access.", "Enter the code shown above manually."),
+                        ),
+                      ),
+                  );
+                }}
+              >
+                {copied ? "Copied" : "Copy code"}
+              </SmallButton>
+            </Actions>
+          </SetupStep>
         ))}
-        <Actions>
-          <SmallButton
-            emphasis="primary"
-            onPress={() => {
-              openApproval(connectorApprovalUrl(step)).then(succeed, () =>
-                setProblem(
-                  Option.some(
-                    userError(
-                      `Couldn’t open ${name}.`,
-                      "Your device couldn’t open the approval link in a browser.",
-                      "Try again, or copy the code and open the approval page manually.",
-                    ),
-                  ),
-                ),
-              );
-            }}
-          >{`Open ${name}`}</SmallButton>
-          {drawSome(maybeCode, (code) => (
+        <SetupStep number={Option.isSome(maybeCode) ? 2 : 1}>
+          <RowName>{`Approve in ${name}`}</RowName>
+          {instructionLines(declaration).map((line, index) => (
+            <Value key={index}>{line}</Value>
+          ))}
+          <Actions>
             <SmallButton
-              emphasis="secondary"
+              emphasis="primary"
               onPress={() => {
-                clipboard.write(code).then(
-                  () => {
-                    setCopied(true);
-                    succeed();
-                  },
-                  () =>
-                    setProblem(
-                      Option.some(
-                        userError("Couldn’t copy the sign-in code.", "Your device blocked clipboard access.", "Enter the code shown above manually."),
+                openApproval(connectorApprovalUrl(step)).then(succeed, () =>
+                  setProblem(
+                    Option.some(
+                      userError(
+                        `Couldn’t open ${name}.`,
+                        "Your device couldn’t open the approval link in a browser.",
+                        Option.isSome(maybeCode)
+                          ? "Try again, or copy the code and open the approval page manually."
+                          : "Check your browser settings and try again.",
                       ),
                     ),
+                  ),
                 );
               }}
-            >
-              {copied ? "Copied" : "Copy code"}
-            </SmallButton>
-          ))}
-        </Actions>
-        <YStack gap="1">
-          <Dim>Status</Dim>
+            >{`Open ${name}`}</SmallButton>
+          </Actions>
+        </SetupStep>
+        <SetupStep number={Option.isSome(maybeCode) ? 3 : 2}>
+          <RowName>Return here</RowName>
           <Value>Waiting for you to approve…</Value>
-        </YStack>
-        <Actions>{cancel}</Actions>
+          <Actions>{cancel}</Actions>
+        </SetupStep>
         {error}
       </>
     );
@@ -318,25 +411,7 @@ export function ConnectorSignInWithDriver({
   return (
     <>
       {fields}
-      {declaration.inputs.map(({ name, input }) => {
-        const label = connectorLabel(name);
-        const maybeValue = Option.fromUndefinedOr(values.get(name));
-        return input._tag === "Choice" ? (
-          <ChoiceField
-            key={name}
-            name={label}
-            value={Option.getOrElse(maybeValue, () => `Choose ${label.toLowerCase()}`)}
-            maybeSelected={maybeValue}
-            options={input.options.map((option) => ({ key: option, label: option }))}
-            onChoose={(value) => updateInput(name, value)}
-          />
-        ) : (
-          <YStack key={name} gap="1">
-            <Dim>{label}</Dim>
-            <TextField aria-label={label} value={Option.getOrElse(maybeValue, () => "")} onChangeText={(value: string) => updateInput(name, value)} />
-          </YStack>
-        );
-      })}
+      <ConnectorInputs declaration={declaration} values={values} onChange={updateInput} />
       <Actions>
         <SmallButton
           emphasis="primary"

@@ -179,6 +179,9 @@ test.each(matrix)(
           });
 
           yield* inBrowser("require declared inputs and open a complete device link without a copy code", async () => {
+            expect(await box("Packages").count()).toBe(0);
+            await button("Edit").click();
+            expect(await page.getByText(packageName, { exact: true }).count()).toBe(0);
             expect(await box("Packages").isChecked()).toBe(true);
             await button("Save & reconnect").click();
             await page
@@ -199,7 +202,7 @@ test.each(matrix)(
             await approvedPage.waitForURL(npmApprovalUrl);
             await approvedPage.close();
             approved = true;
-            await button("+ Add connection").waitFor();
+            await button("Edit").waitFor();
             expect(started).toBe(1);
             await back();
           });
@@ -210,6 +213,7 @@ test.each(matrix)(
             const account = page.getByRole("button", { name: "Your DigitalOcean team, Connected", exact: true });
             await account.click();
             await page.getByText("OAuth redirect", { exact: true }).waitFor();
+            await button("Edit").click();
             await button("Save & reconnect").waitFor();
             await capture("accounts");
             await back();
@@ -218,7 +222,8 @@ test.each(matrix)(
             await chooseGitHub(page);
             await page.getByText(repository, { exact: true }).waitFor();
             await page.getByRole("button", { name: "fixture-account, Connected", exact: true }).click();
-            expect(await box("Repositories").isDisabled()).toBe(true);
+            expect(await box("Repositories").count()).toBe(0);
+            expect(await button("Edit").count()).toBe(0);
             expect(await button("Disconnect GitHub").count()).toBe(0);
             await capture("member");
           });

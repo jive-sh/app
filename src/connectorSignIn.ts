@@ -1,18 +1,38 @@
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { Problem } from "./problem";
 
-const ConnectorInput = Schema.Struct({
-  name: Schema.String,
-  input: Schema.Union([Schema.TaggedStruct("FreeText", {}), Schema.TaggedStruct("Choice", { options: Schema.Array(Schema.String) })]),
-});
+const ConnectorInput = pipe(
+  Schema.Struct({
+    name: Schema.String,
+    input: Schema.Union([Schema.TaggedStruct("FreeText", {}), Schema.TaggedStruct("Choice", { options: Schema.Array(Schema.String) })]),
+    maybeLabel: Schema.OptionFromOptionalKey(Schema.String),
+    maybeDescription: Schema.OptionFromOptionalKey(Schema.String),
+    maybeOptional: Schema.OptionFromOptionalKey(Schema.Boolean),
+    maybeSecret: Schema.OptionFromOptionalKey(Schema.Boolean),
+    maybeFile: Schema.OptionFromOptionalKey(Schema.Boolean),
+    maybeMultiline: Schema.OptionFromOptionalKey(Schema.Boolean),
+  }),
+  Schema.encodeKeys({
+    maybeLabel: "label",
+    maybeDescription: "description",
+    maybeOptional: "optional",
+    maybeSecret: "secret",
+    maybeFile: "file",
+    maybeMultiline: "multiline",
+  }),
+);
 export type ConnectorInput = typeof ConnectorInput.Type;
 const Approval = Schema.Union([Schema.Struct({ kind: Schema.Literal("device-code") }), Schema.Struct({ kind: Schema.Literal("oauth-pkce") })]);
 const Done = Schema.Struct({ kind: Schema.Literal("done") });
 /** How a connector is signed in to: what its form asks, and the steps after it. */
-export const ConnectorConnectDeclaration = Schema.Struct({
-  inputs: Schema.Array(ConnectorInput),
-  steps: Schema.Union([Schema.Tuple([Approval, Done]), Schema.Tuple([Done])]),
-});
+export const ConnectorConnectDeclaration = pipe(
+  Schema.Struct({
+    inputs: Schema.Array(ConnectorInput),
+    steps: Schema.Union([Schema.Tuple([Approval, Done]), Schema.Tuple([Done])]),
+    maybeInstructions: Schema.OptionFromOptionalKey(Schema.String),
+  }),
+  Schema.encodeKeys({ maybeInstructions: "instructions" }),
+);
 export type ConnectorConnectDeclaration = typeof ConnectorConnectDeclaration.Type;
 
 /** Keep an unfamiliar declaration from disabling the other choices on the same connector. */
@@ -20,6 +40,7 @@ export const ConnectOptionSchema = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
   description: Schema.String,
+  instructions: Schema.optionalKey(Schema.Unknown),
   inputs: Schema.Unknown,
   steps: Schema.Unknown,
 });
@@ -119,18 +140,26 @@ const getInput = ({ input }: ConnectorInput, maybeTyped: Option.Option<string>):
         Option.filter((text) => text !== ""),
       );
 
-/** Every field's value by its name, none while one is missing. */
-export const getConnectorInputs = (fields: ReadonlyArray<ConnectorInput>, values: ReadonlyMap<string, string>): Option.Option<Record<string, string>> =>
-  Option.map(
-    Option.all(fields.map((field) => Option.map(getInput(field, Option.fromUndefinedOr(values.get(field.name))), (value) => [field.name, value] as const))),
-    Object.fromEntries,
-  );
+/** An empty optional field is absent from the request. A supplied choice must still be one the connector offered. */
+export function getConnectorInputs(fields: ReadonlyArray<ConnectorInput>, values: ReadonlyMap<string, string>): Option.Option<Record<string, string>> {
+  const inputs = new Map<string, string>();
+  for (const field of fields) {
+    const maybeTyped = Option.fromUndefinedOr(values.get(field.name));
+    if (Option.contains(field.maybeOptional, true) && !Option.exists(maybeTyped, (text) => text.trim() !== "")) continue;
+    const maybeValue = getInput(field, maybeTyped);
+    if (Option.isNone(maybeValue)) return Option.none();
+    inputs.set(field.name, maybeValue.value);
+  }
+  return Option.some(Object.fromEntries(inputs));
+}
 
 /** A completed sign-in names its connection `<mount>:<connection>`; the connector's functions take the second part. None for another mount's. */
 export const getConnectionOf = ({ mount, connectionId }: { readonly mount: string; readonly connectionId: string }): Option.Option<string> =>
   connectionId.startsWith(`${mount}:`) ? Option.some(connectionId.slice(mount.length + 1)) : Option.none();
 
 export const connectorLabel = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll("-", " ");
+
+export const connectorInputLabel = ({ name, maybeLabel }: ConnectorInput) => Option.getOrElse(maybeLabel, () => connectorLabel(name));
 
 /**
  * Human-readable label for how a connector connects, derived strictly from its declared `connect` flow and `connectHosts`.

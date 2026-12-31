@@ -6,16 +6,10 @@ import { Value } from "../theme/components";
 export interface SignInAgain {
   /** Whether this page can sign in to the connector's system. */
   readonly isOffered: boolean;
-  readonly selectsPermissions: boolean;
-  /** Whether that sign-in is open on the page now. */
-  readonly isUnderWay: boolean;
 }
 
-const signInAgainText = ({ isOffered, selectsPermissions, isUnderWay }: SignInAgain): string => {
-  if (isUnderWay) return "Finish signing in below.";
-  if (!isOffered) return "Sign in again where this account was connected.";
-  return selectsPermissions ? "Choose permissions below, then tap “Save & reconnect”." : "Tap “Save & reconnect” below.";
-};
+const signInAgainText = ({ isOffered }: SignInAgain): string =>
+  isOffered ? "Tap “Edit”, then “Save & reconnect”." : "Sign in again where this account was connected.";
 
 /** The first step of every account. A connected account has signed in, so only a sign-in that expired leaves it to do. */
 export function signInSetupStep({

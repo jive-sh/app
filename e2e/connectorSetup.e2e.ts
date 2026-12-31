@@ -78,6 +78,8 @@ test.each([360, 412].flatMap((width) => (["light", "dark"] as const).map((scheme
                     return [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
                   case "connectors:groups":
                     return setupAccountGroups(organization);
+                  case "connectors:request":
+                    return { warning: "Read and update repositories." };
                   case "connectors:completeSetupStep":
                     return { status: "completed" };
                   case "packageIndex:list":
@@ -118,6 +120,7 @@ test.each([360, 412].flatMap((width) => (["light", "dark"] as const).map((scheme
           });
 
           yield* inBrowser("make every permission as tall as its text", async () => {
+            await button("Edit").click();
             const rows = await drawnRows(page, PERMISSION_ROWS);
             expect(rows.map(({ name }) => name)).toEqual(PERMISSION_ROWS);
             expect(rows.flatMap(({ texts }) => texts.map(({ text }) => text))).toContain(LONGEST_NOTE);
@@ -127,6 +130,7 @@ test.each([360, 412].flatMap((width) => (["light", "dark"] as const).map((scheme
           });
 
           yield* inBrowser("close the section to one line once the key is verified", async () => {
+            await button("Cancel").click();
             await button(VERIFY_SSH_KEYS).click();
             await page.getByText(COMPLETE, { exact: true }).waitFor();
             expect(await page.getByText(PILL, { exact: true }).count()).toBe(0);
