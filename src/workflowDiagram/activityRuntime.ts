@@ -1,5 +1,5 @@
 import type { ActivityRuntime } from "@jive-sh/workflow-platform";
-import { Option } from "effect";
+import { Option, Record } from "effect";
 import { makeFunctionReference } from "../convex/functions";
 import { WORKFLOW_VIEW_QUERIES } from "../organizationWorkflowView";
 import type { Timer } from "../timer";
@@ -36,6 +36,35 @@ export const activityAsOf = (now: number): number => (Math.floor(now / ACTIVITY_
  */
 export const ACTIVITY_TICK_MS = 30_000;
 
+type Choice = NonNullable<ActivityRuntime["modelGroups"]>[string]["choices"][number];
+/** Older servers and installed connectors have no worker deadline. */
+const deadlineOf = (choice: Choice & { readonly reportExpiresAt?: number }) => Option.fromUndefinedOr(choice.reportExpiresAt);
+
+/** Time can remove a reading. Only the server can choose a replacement. */
+function readingsAt(snapshot: ActivityRuntime, at: number) {
+  let next = (Math.floor(at / ACTIVITY_TICK_MS) + 1) * ACTIVITY_TICK_MS;
+  const maybeGroups = Option.fromUndefinedOr(snapshot.modelGroups);
+  if (Option.isNone(maybeGroups)) return { current: snapshot, next };
+  let changed = false;
+  const modelGroups = Record.map(maybeGroups.value, (group) => {
+    let maybeActive = Option.fromNullOr(group.active);
+    const choices = group.choices.map((choice, index) => {
+      const maybeDeadline = deadlineOf(choice);
+      if (Option.isNone(maybeDeadline)) return choice;
+      const deadline = maybeDeadline.value;
+      if (Number.isSafeInteger(deadline) && deadline > at) {
+        next = Math.min(next, deadline);
+        return choice;
+      }
+      changed = true;
+      maybeActive = Option.filter(maybeActive, (active) => active !== index);
+      return { name: choice.name, icon: "", windows: Option.getOrNull(Option.none<never>()) };
+    });
+    return { ...group, choices, active: Option.getOrNull(maybeActive) };
+  });
+  return { current: changed ? { ...snapshot, modelGroups } : snapshot, next };
+}
+
 /**
  * Follows the workflow's measurements while the page can be seen. Convex sends a new answer whenever something the
  * question read changes; the end of the windows moves on once a step, so an idle workflow's finished work ages out of
@@ -55,36 +84,53 @@ export function followActivity(input: {
 }) {
   const { client, workflow, onSnapshot, onError, visibility, now, timer } = input;
   let maybeFollowing = Option.none<{ readonly asOf: number; readonly stop: () => void }>();
-  /** The last answer to the question followed now; none before it answers and after it fails. */
+  /** Keep expiring the visible answer while waiting for a replacement. */
   let maybeLatest = Option.none<ActivityRuntime>();
-  const showNow = (snapshot: ActivityRuntime) => onSnapshot({ ...snapshot, asOf: now() });
+  let answered = false;
+  const showNow = (asOf: number): void => {
+    const at = now();
+    if (Option.isNone(maybeLatest)) {
+      timer.start(tick, Math.max(0, Math.min(asOf - at, ACTIVITY_TICK_MS - (at % ACTIVITY_TICK_MS))));
+      return;
+    }
+    const previous = maybeLatest.value;
+    const { current, next } = readingsAt(previous, at);
+    maybeLatest = Option.some(current);
+    timer.start(tick, Math.max(0, Math.min(next, asOf) - now()));
+    if (answered || current !== previous) onSnapshot({ ...current, asOf: at });
+  };
   const stopFollowing = () => {
     timer.stop();
     if (Option.isSome(maybeFollowing)) maybeFollowing.value.stop();
     maybeFollowing = Option.none();
-    maybeLatest = Option.none();
+    answered = false;
   };
-  const tick = () => {
+  const tick = (): void => {
     const asOf = activityAsOf(now());
-    if (Option.exists(maybeFollowing, (following) => following.asOf === asOf)) {
-      if (Option.isSome(maybeLatest)) showNow(maybeLatest.value);
-    } else {
-      stopFollowing();
-      const stop = client.onUpdate(
-        runtime,
-        { workflow, asOf },
-        (snapshot) => {
-          maybeLatest = Option.some(snapshot);
-          showNow(snapshot);
-        },
-        () => {
-          maybeLatest = Option.none();
-          onError();
-        },
-      );
-      maybeFollowing = Option.some({ asOf, stop });
-    }
-    timer.start(tick, (Math.floor(now() / ACTIVITY_TICK_MS) + 1) * ACTIVITY_TICK_MS - now());
+    if (Option.exists(maybeFollowing, (following) => following.asOf === asOf)) return showNow(asOf);
+    stopFollowing();
+    showNow(asOf);
+    let stopped = false;
+    const unsubscribe = client.onUpdate(
+      runtime,
+      { workflow, asOf },
+      (snapshot) => {
+        if (stopped) return;
+        answered = true;
+        maybeLatest = Option.some(snapshot);
+        showNow(asOf);
+      },
+      () => {
+        if (stopped) return;
+        maybeLatest = Option.none();
+        onError();
+      },
+    );
+    const stop = () => {
+      stopped = true;
+      unsubscribe();
+    };
+    maybeFollowing = Option.some({ asOf, stop });
   };
   const onVisibility = () => {
     if (!visibility.isVisible()) return stopFollowing();

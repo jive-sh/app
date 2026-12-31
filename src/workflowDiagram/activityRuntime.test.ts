@@ -24,6 +24,7 @@ const UNMEASURED: Pick<ActivityWindow, "time" | "wait" | "cpu" | "usage"> = JSON
  * starting or finishing sends every followed question a new answer, as Convex does.
  */
 function playServer() {
+  let paused = false;
   const finishes = new Array<number>();
   const running = new Array<ActivityTask>();
   const reads = new Array<number>();
@@ -49,7 +50,7 @@ function playServer() {
     onUpdate(_query, { asOf }, onSnapshot, onError) {
       const question = { asOf, onSnapshot, onError };
       followed.add(question);
-      onSnapshot(answer(asOf));
+      if (!paused) onSnapshot(answer(asOf));
       return () => {
         followed.delete(question);
       };
@@ -59,6 +60,15 @@ function playServer() {
     client,
     reads,
     isFollowed: () => followed.size > 0,
+    pauseAnswers() {
+      paused = true;
+    },
+    /** Captures the original subscription, even if delivery happens after it was stopped. */
+    delivery(modelGroups: NonNullable<ActivityRuntime["modelGroups"]>) {
+      const question = Option.getOrThrow(Arr.head([...followed]));
+      const snapshot = { ...answer(question.asOf), modelGroups };
+      return () => question.onSnapshot(snapshot);
+    },
     finish(at: number) {
       finishes.push(at);
       for (const question of followed) question.onSnapshot(answer(question.asOf));
@@ -89,6 +99,12 @@ function playClock(start: number) {
     now: () => now,
     timer,
     isTimerSet: () => Option.isSome(maybeDue),
+    wakeLate(milliseconds: number) {
+      const due = Option.getOrThrow(maybeDue);
+      maybeDue = Option.none();
+      now += milliseconds;
+      due.run();
+    },
     /** Moves the clock on, running the timer at each moment it comes due on the way. */
     advance(milliseconds: number) {
       const end = now + milliseconds;
@@ -242,6 +258,66 @@ test("after a failed read the page shows nothing old again until the server answ
   expect(page.shown.length).toBe(shownBefore);
   page.clock.advance(1);
   expect(page.shown.length).toBe(shownBefore + 1);
+});
+
+const ABSENT = Option.getOrNull(Option.none<never>());
+const installed = { name: "claude", icon: "anthropic", connector: "Installed", subscription: { id: 2, plan: "Pro" }, windows: [] };
+const worker = (reportExpiresAt: number, id = 0) => ({
+  name: "claude",
+  icon: "anthropic",
+  connector: "Worker",
+  subscription: { id, plan: "Max" },
+  windows: [{ window: "5-hour", remainingPercent: 73, resetsAt: OPENED + HOUR }],
+  reportExpiresAt,
+});
+const unavailable = { name: "claude", icon: "", windows: ABSENT };
+const latestGroups = (page: ReturnType<typeof openPage>) => Option.getOrThrow(Arr.last(page.shown)).modelGroups;
+
+test("each worker expires at its own deadline without a history read or choosing a fallback", () => {
+  const page = openPage({ isVisible: true });
+  const first = worker(OPENED + 1234);
+  const second = worker(OPENED + MINUTE, 1);
+  const report = { writers: { active: 1, choices: [first, second, installed] } };
+  page.server.delivery(report)();
+  const reads = page.readsWhile(() => {
+    page.clock.advance(1233);
+    expect(latestGroups(page)).toEqual(report);
+    page.clock.advance(1);
+    expect(latestGroups(page)).toEqual({ writers: { active: 1, choices: [unavailable, second, installed] } });
+    page.clock.advance(MINUTE - 1234);
+    expect(latestGroups(page)).toEqual({ writers: { active: ABSENT, choices: [unavailable, unavailable, installed] } });
+  });
+  expect(reads).toBe(0);
+  expect(report.writers.choices).toEqual([first, second, installed]);
+});
+
+test("a newer report moves the deadline and a late wake removes expired readings immediately", () => {
+  const page = openPage({ isVisible: true });
+  const group = (at: number) => ({ writers: { active: 0, choices: [worker(at)] } });
+  page.server.delivery(group(OPENED + 1000))();
+  const refreshed = group(OPENED + MINUTE);
+  page.server.delivery(refreshed)();
+  page.clock.advance(1000);
+  expect(latestGroups(page)).toEqual(refreshed);
+  page.clock.wakeLate(MINUTE);
+  const expired = { writers: { active: ABSENT, choices: [unavailable] } };
+  expect(latestGroups(page)).toEqual(expired);
+  page.server.delivery(refreshed)();
+  expect(latestGroups(page)).toEqual(expired);
+});
+
+test.each([true, false])("a pending answer cannot prolong a report after rollover or resume (hidden %s)", (hidden) => {
+  const page = openPage({ isVisible: true });
+  const end = activityAsOf(OPENED);
+  const deliver = (at: number) => page.server.delivery({ writers: { active: 0, choices: [worker(at)] } });
+  deliver(end + 1)();
+  const late = deliver(end + 5000);
+  page.server.pauseAnswers();
+  if (hidden) page.visibility.set(false);
+  page.clock.advance(end + 1 - OPENED);
+  if (hidden) page.visibility.set(true);
+  late();
+  expect(latestGroups(page)).toEqual({ writers: { active: ABSENT, choices: [unavailable] } });
 });
 
 const APP_STATES: Array<{ readonly name: string; readonly maybeState: Option.Option<string>; readonly follows: boolean }> = [
