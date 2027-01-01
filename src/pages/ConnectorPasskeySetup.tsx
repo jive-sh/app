@@ -204,8 +204,19 @@ export function usePasskeyProviderGate({ enabled }: { readonly enabled: boolean 
   };
 
   const openPlayStore = () => {
-    const error = userError("Couldn’t open Play Store.", "Your device couldn’t launch the store link.", "Open Play Store manually and search for Firefox.");
-    Linking.openURL(FIREFOX_STORE_URL).then(() => setProblem(Option.none()), () => setProblem(Option.some(error)));
+    const open = async () => {
+      try {
+        await Linking.openURL(FIREFOX_STORE_URL);
+        setProblem(Option.none());
+      } catch {
+        setProblem(
+          Option.some(
+            userError("Couldn’t open Play Store.", "Your device couldn’t launch the store link.", "Open Play Store manually and search for Firefox."),
+          ),
+        );
+      }
+    };
+    open();
   };
 
   const confirmManual = () => {
@@ -246,38 +257,37 @@ export function PasskeyProviderStep({
 }) {
   const prerequisite = passkeyProviderStepView(gate.providerGate);
   const maybeFirefoxStep = firefoxStepView(gate.firefoxGate);
+  const maybePendingFirefox = Option.filter(maybeFirefoxStep, (firefox) => !firefox.ready);
   const { maybeSettingsLabel, maybeConfirmLabel, showRecheck } = prerequisite;
   const hasPrerequisiteActions = showRecheck || [maybeSettingsLabel, gate.maybeInstallUrl, maybeConfirmLabel].some(Option.isSome);
+  const StatusLabel = prerequisite.ready ? TrustedLabel : Dim;
 
   return (
     <YStack gap="2-5">
-      {drawSome(
-        Option.filter(maybeFirefoxStep, (firefox) => !firefox.ready),
-        (firefox) => (
-          <YStack gap="1-5">
-            <XStack items="center" justify="space-between" flexWrap="wrap" gap="2">
-              <Text fontSize={13} fontWeight={WEIGHT_STRONG}>
-                {firefox.title}
-              </Text>
-              <Dim fontSize={12}>{firefox.statusLabel}</Dim>
-            </XStack>
-            {drawSome(firefox.maybeDetail, (detail) => (
-              <Dim fontSize={12}>{detail}</Dim>
-            ))}
-            {drawSome(firefox.maybeStoreLabel, (label) => (
-              <Actions>
-                <SmallButton emphasis="primary" role="link" onPress={gate.openPlayStore}>
-                  {label}
-                </SmallButton>
-              </Actions>
-            ))}
-          </YStack>
-        ),
-      )}
+      {drawSome(maybePendingFirefox, (firefox) => (
+        <YStack gap="1-5">
+          <XStack items="center" justify="space-between" flexWrap="wrap" gap="2">
+            <Text fontSize={13} fontWeight={WEIGHT_STRONG}>
+              {firefox.title}
+            </Text>
+            <Dim fontSize={12}>{firefox.statusLabel}</Dim>
+          </XStack>
+          {drawSome(firefox.maybeDetail, (detail) => (
+            <Dim fontSize={12}>{detail}</Dim>
+          ))}
+          {drawSome(firefox.maybeStoreLabel, (label) => (
+            <Actions>
+              <SmallButton emphasis="primary" role="link" onPress={gate.openPlayStore}>
+                {label}
+              </SmallButton>
+            </Actions>
+          ))}
+        </YStack>
+      ))}
 
       <YStack gap="1-5">
         <XStack items="center" justify="space-between" flexWrap="wrap" gap="2">
-          {prerequisite.ready ? <TrustedLabel fontSize={12}>{prerequisite.statusLabel}</TrustedLabel> : <Dim fontSize={12}>{prerequisite.statusLabel}</Dim>}
+          <StatusLabel fontSize={12}>{prerequisite.statusLabel}</StatusLabel>
         </XStack>
         {drawSome(prerequisite.maybeDetail, (detail) => (
           <Dim fontSize={13}>{detail}</Dim>
