@@ -262,9 +262,12 @@ test.each([
             expect(await page.getByText("Unavailable", { exact: true }).count()).toBe(0);
             await capture("several-accounts");
             await button("fixture-owner, Setup incomplete").click();
-            await page.getByText("Add the SSH key", { exact: true }).waitFor();
-            await button("Verify SSH keys").waitFor();
+            await button("Finish setup").waitFor();
+            expect(await button("Edit").count()).toBe(0);
             await page.getByText("Personal account", { exact: true }).waitFor();
+            await button("Finish setup").click();
+            await page.getByText("Add SSH keys", { exact: true }).waitFor();
+            await button("Verify SSH keys").waitFor();
             await page.getByRole("link", { name: "Back to GitHub", exact: true }).click();
             await page.getByRole("button", { name: "fixture-release-bot, Sign-in expired", exact: true }).click();
             await page.getByRole("link", { name: "Back to GitHub", exact: true }).waitFor();
@@ -300,11 +303,18 @@ test.each([
           yield* inBrowser("complete npm's step only once npm accepts the key", async () => {
             await button("Open npm").click();
             await button("fixture-npm-bot, Setup incomplete").waitFor();
-            expect(await page.getByText("Add the passkey", { exact: true }).count()).toBe(0);
+            expect(await page.getByText("Add passkey in npm 2FA settings", { exact: true }).count()).toBe(0);
             await button("fixture-npm-bot, Setup incomplete").click();
-            await page.getByText("Add the passkey", { exact: true }).waitFor();
-            await page.getByText("⚠ Setup incomplete", { exact: true }).waitFor();
-            await page.getByText("1 of 2 steps done", { exact: true }).waitFor();
+            await page.getByText("⚠ Setup incomplete (4 of 7)", { exact: true }).waitFor();
+            await button("Finish setup").waitFor();
+            expect(await button("Edit").count()).toBe(0);
+            await button("Finish setup").click();
+            await page.getByText("Add passkey in npm 2FA settings", { exact: true }).waitFor();
+            await page.context().route("https://www.npmjs.com/**", (route) => route.fulfill({ body: "2fa settings fixture" }));
+            const popup = page.context().waitForEvent("page");
+            await page.getByRole("link", { name: "Open npm 2FA settings", exact: true }).click();
+            const tfaPage = await popup;
+            await tfaPage.close();
             await button("I've added the key").click();
             await page
               .getByText(
@@ -315,10 +325,8 @@ test.each([
             await capture("setup-refused");
             keyAdded = true;
             await button("I've added the key").click();
-            await page.getByText("✓ Setup complete", { exact: true }).waitFor();
-            await button("Setup complete").click();
-            await page.getByRole("button", { name: /^Add the passkey, Done/ }).click();
-            await page.getByText("Passkey registered. Automated 2FA ready", { exact: true }).waitFor();
+            await button("Edit").waitFor();
+            expect(await button("Finish setup").count()).toBe(0);
             const orgSessionToken = deriveOrgSessionToken(sessionToken, organization);
             expect(completions).toEqual([
               { connectionId: "npm:1", step: "passkey", sessionToken: orgSessionToken },

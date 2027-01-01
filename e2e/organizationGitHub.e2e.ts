@@ -132,7 +132,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
           yield* inBrowser("show the GitHub code", () => page.getByText("TEST-CODE", { exact: true }).waitFor());
           expect(yield* inBrowser("keep the request ID off-screen", () => page.getByText("private-device-request", { exact: true }).count())).toBe(0);
           yield* inBrowser("copy the GitHub code", () => page.getByRole("button", { name: "Copy code", exact: true }).click());
-          yield* inBrowser("show the copy state", () => page.getByText("Copied", { exact: true }).waitFor());
+          yield* inBrowser("show the copy state", () => page.getByText("TEST-CODE · Copied", { exact: true }).waitFor());
           expect(yield* inBrowser("read the clipboard", () => page.evaluate(() => navigator.clipboard.readText()))).toBe("TEST-CODE");
           yield* inBrowser("serve the GitHub device page locally", () =>
             page.context().route("https://github.com/login/device", (route) => route.fulfill({ body: "GitHub fixture" })),
@@ -156,7 +156,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
           });
           yield* inBrowser("show the foreground check's offline label and keep the code", async () => {
             await offline.waitFor();
-            expect(await page.getByText("TEST-CODE", { exact: true }).isVisible()).toBe(true);
+            expect(await page.getByText("TEST-CODE", { exact: false }).isVisible()).toBe(true);
           });
 
           accountOffline = false;
@@ -165,13 +165,11 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
           yield* inBrowser("try polling immediately on return and retain the code after failure", async () => {
             await pollFailed.promise;
             await offline.waitFor({ state: "detached" });
-            await page.getByText("TEST-CODE", { exact: true }).waitFor();
+            await page.getByText("TEST-CODE", { exact: false }).waitFor();
           });
           approved = true;
         }
-        yield* inBrowser("show the connected account on the connector detail view", async () => {
-          await addConnection.waitFor();
-          await page.getByRole("button", { name: "fixture-account, Connected", exact: true }).click();
+        yield* inBrowser("show the connected account on the account view", async () => {
           await disconnect.waitFor();
         });
         expect(issued).toBe(1);

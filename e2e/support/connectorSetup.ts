@@ -4,8 +4,6 @@ import { ABSENT } from "../../src/testDoubles/absent";
 
 export const SETUP_ACCOUNT = "fixture-owner";
 export const VERIFY_SSH_KEYS = "Verify SSH keys";
-/** The rows of its Setup section. */
-export const SETUP_ROWS = ["Sign in to GitHub", "Add the SSH key"];
 
 const permission = (provider: string, resourceType: string, label: string, permissions: ReadonlyArray<string>, neededFor: ReadonlyArray<string>) => ({
   provider,
@@ -15,7 +13,7 @@ const permission = (provider: string, resourceType: string, label: string, permi
   permissions,
   neededFor,
 });
-/** As long as a real connector's: "Needed for" takes two lines at a phone's width. */
+/** As long as a real connector's: "Needed by" items fill multiple lines at a phone's width. */
 const PERMISSIONS = [
   permission("git-host", "organization", "Organizations", ["read", "administer"], []),
   permission("git-host", "repository", "Repositories", ["read", "provision", "administer", "write-source"], ["Organization repository", "dependencyUpdates"]),
@@ -23,7 +21,7 @@ const PERMISSIONS = [
   permission("static-site-host", "site", "Sites", ["publish", "administer"], []),
 ];
 export const PERMISSION_ROWS = PERMISSIONS.map(({ label }) => label);
-export const LONGEST_NOTE = "Needed for: Organization repository, dependencyUpdates";
+export const LONGEST_NOTE = "Organization repository";
 
 /** What `connectors:groups` answers an owner of the organization. */
 export const setupAccountGroups = (organization: string) => ({

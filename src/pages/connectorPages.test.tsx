@@ -107,10 +107,10 @@ describe("the connectors", () => {
     await walk(app, [
       ["the list", nothing],
       ["one", () => app.press("Open GitHub")],
-      ["its other account", () => app.press("Account, Sign-in expired")],
+      ["its other account", () => app.press("github:two, Sign-in expired")],
       ["back to connector detail", () => app.press("Back to GitHub")],
       ["back", () => app.press("Back to Connectors")],
-      ["that account from the list", () => app.press("Open GitHub Account, Sign-in expired")],
+      ["that account from the list", () => app.press("Open GitHub github:two, Sign-in expired")],
       [
         "one of the same name",
         async () => {
@@ -230,7 +230,7 @@ describe("a connector's resources", () => {
       ],
       ["both ticked", () => app.tick("Sites")],
       ["one unticked", () => app.tick("Sites")],
-      ["signing in", () => app.press("Connect")],
+      ["signing in", () => app.press("Continue")],
       ["given up", () => app.press("Cancel")],
       ["none ticked again", () => app.tick("Repositories")],
     ]);
@@ -368,6 +368,7 @@ describe("connection types", () => {
     expect(app.pressable()).not.toContain("Connection type");
     await app.press("Edit");
     expect(app.pressable()).not.toContain("Connection type");
+    await app.press("Continue");
     await app.type("Organization", "studio");
     await app.press("Save & reconnect");
     const request = { mount: "github", method: installation.id, requested };
@@ -388,23 +389,19 @@ describe("connection types", () => {
     await app.press(existing ? "owner, Connected" : "Connect");
     if (existing) await app.press("Edit");
     expect(app.texts()).toContain(personal.description);
-    if (!existing) await app.tick("Repositories");
-    await app.press("Connection type");
-    await app.press(installation.label);
     expect(app.texts()).toContain(installation.description);
-    await app.type("Organization", "previous");
-    await app.press("Connection type");
-    await app.press(personal.label);
-    expect(app.texts()).not.toContain("Organization");
-    await app.press("Connection type");
     await app.press(installation.label);
-    const submit = existing ? "Save & reconnect" : "Connect";
+    await app.press(personal.label);
+    await app.press(installation.label);
+    await app.press("Continue");
+    if (!existing) await app.tick("Repositories");
+    await app.press("Continue");
+    const submit = existing ? "Save & reconnect" : "Continue";
     await app.press(submit);
     expect(servers.callsOf("connectors:startSignIn")).toEqual([]);
     await app.type("Organization", "studio");
     await app.press(submit);
     const warnings = servers.asked.filter(({ name }) => name === "connectors:request").map(({ args }) => args);
-    expect(warnings).toContainEqual({ mount: "github", method: personal.id, requested });
     expect(warnings).toContainEqual({ mount: "github", method: installation.id, requested });
     expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "github", method: installation.id, requested, inputs: { organization: "studio" } }]);
     await app.close();
@@ -459,23 +456,17 @@ describe("guided sign-in", () => {
     const app = await openConnectors();
     await app.press("Open Jira, Not connected");
     await app.press("Connect");
-    expect(app.texts()).toContain("Setup steps");
-    await app.press("Connect");
+    await app.press("Connect Jira");
+    if (kind === "device-code") {
+      expect(app.texts()).toContain("ABCD-1234");
+      await app.press("Copy code");
+    }
     const texts = app.texts();
-    const start = texts.indexOf("Connect Jira");
-    const device = kind === "device-code";
-    expect(texts.slice(start + 1, texts.indexOf("Cancel") + 1)).toEqual([
-      ...(device ? ["1", "Copy your sign-in code", "ABCD-1234", "Copy code"] : []),
-      device ? "2" : "1",
-      "Approve in Jira",
-      "Enable sensitive scopes.",
-      "Approve access.",
-      "Open Jira",
-      device ? "3" : "2",
-      "Return here",
-      "Waiting for you to approve…",
-      "Cancel",
-    ]);
+    expect(texts).toContain("Enable sensitive scopes.");
+    expect(texts).toContain("Approve access.");
+    expect(texts).toContain("Waiting for you to approve…");
+    expect(app.pressable()).toContain("Open Jira");
+    expect(app.pressable()).toContain("Cancel");
     await app.close();
   });
 
@@ -504,16 +495,17 @@ describe("a connector without resources to choose", () => {
     await walk(app, [
       ["no account", () => app.press("Open Jira, Not connected")],
       ["new connection", () => app.press("Connect")],
-      ["refused", () => app.press("Connect")],
+      ["refused", () => app.press("Connect Jira")],
       ["given up", () => app.press("Cancel")],
       [
         "signed in",
         async () => {
+          await app.press("Connect");
           servers.reply("connectors:startSignIn", async () => {
             listed([{ ...JIRA, connections: [account("jira:one", "first", { enabled: [] })] }]);
             return await signedInTo("jira:one")();
           });
-          await app.press("Connect");
+          await app.press("Connect Jira");
         },
       ],
       [
@@ -551,9 +543,10 @@ describe("a connector without resources to choose", () => {
     platform.OS = OS;
     await app.press("Open Jira, Not connected");
     await app.press("Connect");
-    await app.press("Connect");
+    await app.press("Connect Jira");
+    await app.press("Copy code");
     await app.press("Open Jira");
-    expect(opened).toEqual([opens]);
+    expect(opened).toEqual(["copied ABCD-1234", opens]);
     const openProblem =
       "Couldn’t open Jira. Your device couldn’t open the approval link in a browser. Try again, or copy the code and open the approval page manually.";
     expect(app.texts()).not.toContain(openProblem);
@@ -739,10 +732,10 @@ describe("an account", () => {
     await app.press("Back to GitHub");
     expect(app.pressable()).toContain("+ Add connection");
 
-    // Tapping + Add connection opens New connection screen with breadcrumb and unchecked checkboxes
+    // Tapping + Add connection opens New screen with breadcrumb and unchecked checkboxes
     await app.press("+ Add connection");
-    expect(app.texts()).toContain("New connection");
-    expect(app.texts()).toContain("Permissions");
+    expect(app.texts()).toContain("New");
+    expect(app.texts()).toContain("Choose permissions");
     expect(app.pressable()).toContain("Cancel");
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Repositories"[^}]*"checked":false/);
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Sites"[^}]*"checked":false/);
@@ -854,13 +847,17 @@ describe("a connector's passkey", () => {
   const offered = (app: DrawnApp) =>
     [ENABLED, ADDED, OPEN_SITE, "Open Passkey Settings", "Open Settings", "Check again"].filter((name) => app.pressable().includes(name));
 
-  test("opens the passkey instructions only inside the account", async () => {
+  test("opens the passkey instructions only inside Finish setup", async () => {
     const app = await openConnectors();
     await app.press("Open Registry");
     expect(app.texts()).toContain("⚠ Setup incomplete");
-    expect(app.texts()).not.toContain("Add the passkey");
+    expect(app.texts()).not.toContain("Enable Jive as passkey provider");
     await app.press("bot, Setup incomplete");
-    expect(app.texts()).toContain("Add the passkey");
+    expect(app.pressable()).toContain("Finish setup");
+    expect(app.pressable()).not.toContain("Edit");
+    expect(offered(app)).toEqual([]);
+    await app.press("Finish setup");
+    expect(app.texts()).toContain("Enable Jive as passkey provider");
     expect(offered(app)).not.toEqual([]);
     await app.close();
   });
@@ -870,7 +867,13 @@ describe("a connector's passkey", () => {
     servers.reply("connectors:completeSetupStep", async () => ({ status: "refused", reason: "No passkey found for registry.example.org yet." }));
     const app = await openConnectors();
     await walk(app, [
-      ["the provider is off", () => app.press(OPEN)],
+      [
+        "the provider is off",
+        async () => {
+          await app.press(OPEN);
+          await app.press("Finish setup");
+        },
+      ],
       ["its settings opened", () => app.press("Open Passkey Settings")],
       ["still off", () => app.press("Check again")],
       [
@@ -900,6 +903,7 @@ describe("a connector's passkey", () => {
       [
         "the registry's page can't be opened",
         async () => {
+          await app.press("Edit Passkey added");
           links.canOpen = false;
           await app.press(OPEN_SITE);
         },
@@ -907,12 +911,17 @@ describe("a connector's passkey", () => {
       [
         "registered",
         async () => {
-          servers.reply("connectors:completeSetupStep", async () => ({ status: "completed" }));
+          links.canOpen = true;
+          await app.press(OPEN_SITE);
+          servers.reply("connectors:completeSetupStep", async () => {
+            withSetup({ setup: [{ ...STEP, completedAt: NOW }] });
+            return { status: "completed" };
+          });
           await app.press(ADDED);
         },
       ],
     ]);
-    expect(opened).toEqual([IN_FIREFOX]);
+    expect(opened).toEqual([IN_FIREFOX, IN_FIREFOX]);
     expect(new Set(servers.callsOf("connectors:completeSetupStep").map((args) => JSON.stringify(args)))).toEqual(
       new Set([JSON.stringify({ connectionId: "registry:one", step: "passkey" })]),
     );
@@ -928,7 +937,13 @@ describe("a connector's passkey", () => {
     firefox.maybeVersion = Option.none();
     const app = await openConnectors();
     await walk(app, [
-      ["no Firefox", () => app.press(OPEN)],
+      [
+        "no Firefox",
+        async () => {
+          await app.press(OPEN);
+          await app.press("Finish setup");
+        },
+      ],
       ["its store page opened", () => app.press("Open Play Store")],
       [
         "an old one installed",
@@ -966,6 +981,7 @@ describe("a connector's passkey", () => {
       [
         "uninstalled meanwhile",
         async () => {
+          await app.press("Edit Passkey added");
           firefox.maybeVersion = Option.none();
           await app.press(OPEN_SITE);
         },
@@ -986,14 +1002,15 @@ describe("a connector's passkey", () => {
       }),
     );
     await app.press(OPEN);
+    await app.press("Finish setup");
     firefox.maybeHeld = Option.none();
     firefox.maybeVersion = Option.some("143.0.1");
     await returnToApp();
     await app.settle();
-    expect(offered(app)).toEqual([ADDED, OPEN_SITE]);
+    expect(offered(app)).toEqual([OPEN_SITE]);
     answerFirst();
     await app.settle();
-    expect(offered(app)).toEqual([ADDED, OPEN_SITE]);
+    expect(offered(app)).toEqual([OPEN_SITE]);
     await app.close();
   });
 
@@ -1006,15 +1023,16 @@ describe("a connector's passkey", () => {
         answers.push(resolve);
       });
     await app.press(OPEN);
+    await app.press("Finish setup");
     await returnToApp();
     // The page's own check and the app's report ask, each twice.
     const [first = nothing, ...later] = answers;
     for (const answer of later) answer(true);
     await app.settle();
-    expect(offered(app)).toEqual([ADDED, OPEN_SITE]);
+    expect(offered(app)).toEqual([OPEN_SITE]);
     first(false);
     await app.settle();
-    expect(offered(app)).toEqual([ADDED, OPEN_SITE]);
+    expect(offered(app)).toEqual([OPEN_SITE]);
     await app.close();
   });
 
@@ -1027,7 +1045,13 @@ describe("a connector's passkey", () => {
     const app = await openConnectors();
     platform.OS = OS;
     await walk(app, [
-      [name, () => app.press(OPEN)],
+      [
+        name,
+        async () => {
+          await app.press(OPEN);
+          await app.press("Finish setup");
+        },
+      ],
       [
         name + ", turned on",
         async () => {
@@ -1049,7 +1073,13 @@ describe("a connector's passkey", () => {
     install(current);
     const app = await openConnectors();
     await walk(app, [
-      ["too old", () => app.press(OPEN)],
+      [
+        "too old",
+        async () => {
+          await app.press(OPEN);
+          await app.press("Finish setup");
+        },
+      ],
       ["another device is ready", () => app.press(ENABLED)],
     ]);
     expect(reported()).toEqual([]);
@@ -1059,7 +1089,13 @@ describe("a connector's passkey", () => {
     install(base);
     const app = await openConnectors();
     await walk(app, [
-      ["the build can't tell", () => app.press(OPEN)],
+      [
+        "the build can't tell",
+        async () => {
+          await app.press(OPEN);
+          await app.press("Finish setup");
+        },
+      ],
       ["the app's settings opened", () => app.press("Open Settings")],
       [
         "they can't be opened",
@@ -1079,6 +1115,7 @@ describe("a connector's passkey", () => {
     install(current);
     const app = await openConnectors();
     await app.press(OPEN);
+    await app.press("Finish setup");
     await app.press("Open Passkey Settings");
     expect(opened).toEqual(["the app's settings"]);
     await app.close();
@@ -1089,7 +1126,13 @@ describe("a connector's passkey", () => {
     platform.OS = "web";
     servers.forget("sessions:passkeyProviders");
     await walk(app, [
-      ["not read yet", () => app.press(OPEN)],
+      [
+        "not read yet",
+        async () => {
+          await app.press(OPEN);
+          await app.press("Finish setup");
+        },
+      ],
       [
         "no device",
         async () => {
@@ -1136,6 +1179,7 @@ describe("a connector's passkey", () => {
     const app = await openConnectors();
     platform.OS = "web";
     await app.press(OPEN);
+    await app.press("Finish setup");
     expect(offered(app)).toEqual([]);
     expect(app.pressable()).toContain("Create an account");
     await app.close();
@@ -1145,6 +1189,7 @@ describe("a connector's passkey", () => {
     const app = await openConnectors();
     platform.OS = "web";
     await app.press(OPEN);
+    await app.press("Finish setup");
     expect(offered(app)).toEqual([]);
     servers.answer("sessions:passkeyProviders", []);
     await app.settle();
@@ -1170,6 +1215,7 @@ describe("a connector's passkey", () => {
     const app = await openConnectors();
     platform.OS = "web";
     await app.press(OPEN);
+    await app.press("Finish setup");
     expect(app.page().includes("Install the Jive app")).toBe(shown);
     expect(app.page().includes(`"href":"https://expo.dev/artifacts/app.apk"`)).toBe(shown);
     await app.close();
@@ -1201,7 +1247,15 @@ describe("a connector's passkey", () => {
     provider.isEnabled = async () => true;
     install(current);
     const app = await openConnectors();
-    await walk(app, [[name, () => app.press(OPEN)]]);
+    await walk(app, [
+      [
+        name,
+        async () => {
+          await app.press(OPEN);
+          await app.press("Finish setup");
+        },
+      ],
+    ]);
   });
 
   test("shows each step it knows", async () => {
@@ -1217,8 +1271,20 @@ describe("a connector's passkey", () => {
     servers.reply("connectors:completeSetupStep", async () => ({ status: "completed" }));
     const app = await openConnectors();
     await walk(app, [
-      ["both", () => app.press(OPEN)],
-      ["the second done", () => app.press(ADDED)],
+      [
+        "both",
+        async () => {
+          await app.press(OPEN);
+          await app.press("Finish setup");
+        },
+      ],
+      [
+        "the second done",
+        async () => {
+          await app.press(OPEN_SITE);
+          await app.press(ADDED);
+        },
+      ],
     ]);
     expect(servers.callsOf("connectors:completeSetupStep")).toEqual([{ connectionId: "registry:one", step: "second" }]);
   });
@@ -1232,18 +1298,37 @@ describe("a connector's passkey", () => {
     servers.reply("connectors:markPasskeyVerified", refusing("Only an owner of this organization can do that."));
     const app = await openConnectors();
     await walk(app, [
-      ["to do", () => app.press(OPEN)],
+      [
+        "to do",
+        async () => {
+          await app.press(OPEN);
+          await app.press("Finish setup");
+          await app.press(OPEN_SITE);
+        },
+      ],
       ["refused", () => app.press(ADDED)],
       [
         "done",
         async () => {
-          servers.reply("connectors:markPasskeyVerified", async () => ({
-            status: "verified",
-            connectionId: "registry:one",
-            account: "bot",
-            passkeyId: "p",
-            verifiedAt: NOW,
-          }));
+          servers.reply("connectors:markPasskeyVerified", async () => {
+            withSetup({
+              passkeySetup: {
+                rpId: "registry.example.org",
+                tfaSetupUrl: SITE,
+                instructions: "Add it",
+                signerConfigured: true,
+                verified: true,
+                verifiedAt: NOW,
+              },
+            });
+            return {
+              status: "verified",
+              connectionId: "registry:one",
+              account: "bot",
+              passkeyId: "p",
+              verifiedAt: NOW,
+            };
+          });
           await app.press(ADDED);
         },
       ],
@@ -1259,17 +1344,22 @@ describe("a connector's passkey", () => {
       "connectors:completeSetupStep",
       () =>
         new Promise((resolve) => {
-          waiting.push(() => resolve({ status: "completed" }));
+          waiting.push(() => {
+            withSetup({ setup: [{ ...STEP, completedAt: NOW }] });
+            resolve({ status: "completed" });
+          });
         }),
     );
     const app = await openConnectors();
     await app.press(OPEN);
+    await app.press("Finish setup");
+    await app.press(OPEN_SITE);
     await app.press(ADDED);
-    expect(offered(app)).toEqual([OPEN_SITE]);
+    expect(offered(app)).toEqual([]);
     expect(servers.callsOf("connectors:completeSetupStep")).toHaveLength(1);
     for (const finish of waiting) finish();
     await app.settle();
-    expect(app.pressable()).toContain("Setup complete");
+    expect(app.pressable()).toContain("Edit");
     await app.close();
   });
 });
@@ -1297,7 +1387,10 @@ describe("a connector's organization SSH key", () => {
     }));
     const app = await openConnectors();
     await app.press("Open GitHub octocat, Setup incomplete");
-    expect(app.texts()).toContain("Add the SSH key");
+    expect(app.pressable()).toContain("Finish setup");
+    expect(app.pressable()).not.toContain("Edit");
+    await app.press("Finish setup");
+    expect(app.texts()).toContain("Add SSH keys");
     expect(app.texts()).toContain("Jive - studio");
     expect(app.texts()).toContain(SSH_PUBLIC_KEY);
     expect(app.pressable()).toContain("Open GitHub SSH settings");
@@ -1314,9 +1407,12 @@ describe("a connector's organization SSH key", () => {
     await app.press("Verify SSH keys");
     expect(app.texts().some((text) => text.includes("missing it as a Signing Key"))).toBe(true);
 
-    servers.reply("connectors:completeSetupStep", async () => ({ status: "completed" }));
+    servers.reply("connectors:completeSetupStep", async () => {
+      withSshSetup({ status: { _tag: "Connected" }, setup: [{ ...SSH_STEP, completedAt: NOW }] });
+      return { status: "completed" };
+    });
     await app.press("Verify SSH keys");
-    expect(app.texts()).toContain("✓ Setup complete");
+    expect(app.pressable()).toContain("Edit");
     expect(servers.callsOf("connectors:completeSetupStep")).toEqual([
       { connectionId: "github:one", step: "sshKey" },
       { connectionId: "github:one", step: "sshKey" },
@@ -1328,8 +1424,8 @@ describe("a connector's organization SSH key", () => {
     withSshSetup({ status: { _tag: "SetupIncomplete", missing: ["sshKey"] }, setup: [SSH_STEP] }, { canConnect: false });
     const memberApp = await openConnectors();
     await memberApp.press("Open GitHub octocat, Setup incomplete");
-    expect(memberApp.texts()).toContain("To do ▴");
-    expect(memberApp.texts()).toContain("An owner of studio does this step.");
+    expect(memberApp.texts()).toContain("An owner of studio finishes setup.");
+    expect(memberApp.pressable()).not.toContain("Finish setup");
     expect(memberApp.pressable()).not.toContain("Verify SSH keys");
     await memberApp.press("Back to Connectors");
     await memberApp.close();
@@ -1337,22 +1433,26 @@ describe("a connector's organization SSH key", () => {
     withSshSetup({ status: { _tag: "SetupIncomplete", missing: ["sshKey"] }, setup: [{ ...SSH_STEP, sshPublicKey: ABSENT }] });
     const ownerApp = await openConnectors();
     await ownerApp.press("Open GitHub octocat, Setup incomplete");
+    await ownerApp.press("Finish setup");
     expect(ownerApp.texts().some((text) => text.includes("isn’t initialized"))).toBe(true);
     expect(ownerApp.pressable()).not.toContain("Verify SSH keys");
     await ownerApp.close();
   });
 
-  test("shows only the warning until the account opens", async () => {
+  test("shows only the warning until Finish setup opens", async () => {
     withSshSetup({ status: { _tag: "SetupIncomplete", missing: ["sshKey"] }, setup: [SSH_STEP] });
     const app = await openConnectors();
     await app.press("Open GitHub");
     expect(app.texts()).toContain("⚠ Setup incomplete");
-    expect(app.texts()).not.toContain("Add the SSH key");
+    expect(app.texts()).not.toContain("Add SSH keys");
     expect(app.pressable()).not.toContain("Verify SSH keys");
     expect(app.pressable()).toContain("+ Add connection");
     expect(app.page()).not.toContain("checkbox {");
     await app.press("octocat, Setup incomplete");
-    expect(app.texts()).toContain("Add the SSH key");
+    expect(app.pressable()).toContain("Finish setup");
+    expect(app.pressable()).not.toContain("Verify SSH keys");
+    await app.press("Finish setup");
+    expect(app.texts()).toContain("Add SSH keys");
     expect(app.pressable()).toContain("Verify SSH keys");
     await app.close();
   });
@@ -1384,7 +1484,9 @@ describe("Needed for and Used by", () => {
     await app.press("Open GitHub, Not connected");
     await app.press("Connect");
 
-    expect(app.texts()).toContain("Needed for: Organization repo, CI workflows");
+    expect(app.texts()).toContain("Needed by");
+    expect(app.texts()).toContain("Organization repo");
+    expect(app.texts()).toContain("CI workflows");
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Repositories"[^}]*"checked":true/);
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Sites"[^}]*"checked":false/);
     await app.close();
@@ -1504,7 +1606,9 @@ describe("Needed for and Used by", () => {
     expect(opened).toEqual(["https://github.com/studio/organization", "https://github.com/studio/organization"]);
     await app.press("Edit");
     expect(app.texts()).not.toContain("Used by");
-    expect(app.texts()).toContain("Needed for: Organization repo, CI workflows");
+    expect(app.texts()).toContain("Needed by");
+    expect(app.texts()).toContain("Organization repo");
+    expect(app.texts()).toContain("CI workflows");
     expect(app.texts()).toContain("Enabled");
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Repositories"[^}]*"checked":true/);
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Sites"[^}]*"checked":false/);

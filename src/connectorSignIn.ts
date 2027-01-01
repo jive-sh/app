@@ -1,4 +1,5 @@
 import { Array as Arr, Option, pipe, Schema } from "effect";
+import { decodeFlatSteps, decodeSetupStepPreviews, type FlatSetupStepDescriptor, type SetupStepPreview } from "./connectorFlatSetup";
 import { Problem, userError } from "./problem";
 
 const ConnectorInput = pipe(
@@ -43,6 +44,11 @@ export const ConnectOptionSchema = Schema.Struct({
   instructions: Schema.optionalKey(Schema.Unknown),
   inputs: Schema.Unknown,
   steps: Schema.Unknown,
+  canonicalType: Schema.optionalKey(Schema.String),
+  signInHost: Schema.optionalKey(Schema.String),
+  deviceCodeHasUserCode: Schema.optionalKey(Schema.Boolean),
+  setupSteps: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+  flatSteps: Schema.optionalKey(Schema.Array(Schema.Unknown)),
 });
 
 export interface SignInOption extends ConnectorConnectDeclaration {
@@ -50,6 +56,11 @@ export interface SignInOption extends ConnectorConnectDeclaration {
   readonly label: string;
   readonly description: string;
   readonly maybeMethod: Option.Option<string>;
+  readonly maybeCanonicalType: Option.Option<string>;
+  readonly maybeSignInHost: Option.Option<string>;
+  readonly maybeDeviceCodeHasUserCode: Option.Option<boolean>;
+  readonly setupSteps: ReadonlyArray<SetupStepPreview>;
+  readonly maybeFlatSteps: Option.Option<ReadonlyArray<FlatSetupStepDescriptor>>;
 }
 
 const readDeclaration = Schema.decodeUnknownOption(ConnectorConnectDeclaration);
@@ -69,6 +80,11 @@ export function signInOptions(input: {
         label: connectionTypeLabel({ connectHosts: input.connectHosts, maybeConnect }),
         description: "",
         maybeMethod: Option.none<string>(),
+        maybeCanonicalType: Option.none<string>(),
+        maybeSignInHost: Option.none<string>(),
+        maybeDeviceCodeHasUserCode: Option.none<boolean>(),
+        setupSteps: [],
+        maybeFlatSteps: Option.none<ReadonlyArray<FlatSetupStepDescriptor>>(),
       })),
     );
   }
@@ -76,12 +92,18 @@ export function signInOptions(input: {
     options.map((option) =>
       Option.map(readDeclaration(option), (declaration) => {
         const implicit = options.length === 1 && option.id === "default";
+        const useDerivedLabel = implicit && (option.label.trim() === "" || option.label === "Default");
         return {
           ...declaration,
           id: option.id,
           description: option.description,
-          label: implicit ? connectionTypeLabel({ connectHosts: input.connectHosts, maybeConnect: Option.some(declaration) }) : option.label,
+          label: useDerivedLabel ? connectionTypeLabel({ connectHosts: input.connectHosts, maybeConnect: Option.some(declaration) }) : option.label,
           maybeMethod: implicit ? Option.none<string>() : Option.some(option.id),
+          maybeCanonicalType: Option.fromUndefinedOr(option.canonicalType),
+          maybeSignInHost: Option.fromUndefinedOr(option.signInHost),
+          maybeDeviceCodeHasUserCode: Option.fromUndefinedOr(option.deviceCodeHasUserCode),
+          setupSteps: Option.match(Option.fromUndefinedOr(option.setupSteps), { onNone: () => [], onSome: decodeSetupStepPreviews }),
+          maybeFlatSteps: Option.flatMap(Option.fromUndefinedOr(option.flatSteps), decodeFlatSteps),
         };
       }),
     ),

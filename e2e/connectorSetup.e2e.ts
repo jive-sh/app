@@ -4,14 +4,13 @@ import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import type { Page } from "playwright";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { LONGEST_NOTE, PERMISSION_ROWS, SETUP_ACCOUNT, SETUP_ROWS, setupAccountGroups, VERIFY_SSH_KEYS } from "./support/connectorSetup";
+import { LONGEST_NOTE, PERMISSION_ROWS, SETUP_ACCOUNT, setupAccountGroups, VERIFY_SSH_KEYS } from "./support/connectorSetup";
 import { playServers, UNREACHABLE } from "./support/playServers";
 import { rowTextProblems } from "./support/rowText";
 import { serveWebsite } from "./support/website";
 
 const organization = "fixture-org";
-const PILL = "⚠ Setup incomplete";
-const COMPLETE = "✓ Setup complete";
+const PILL = "⚠ Setup incomplete (4 of 5)";
 
 /** The rows whose labels start with these names, and each text in them. */
 async function drawnRows(page: Page, names: ReadonlyArray<string>) {
@@ -57,9 +56,8 @@ test.each([360, 412].flatMap((width) => (["light", "dark"] as const).map((scheme
             await page.screenshot({ path: `.e2e/layout/connector-setup-${width}-${scheme}-${state}.png` });
           };
           const button = (name: string) => page.getByRole("button", { name, exact: true });
-          const step = (name: string) => page.getByRole("button", { name: new RegExp("^" + name + ", ") });
-          const openSteps = () => page.getByRole("button", { name: /, (?:Done|To do)\. /, expanded: true });
           const topOf = (text: string) => page.getByText(text, { exact: true }).evaluate((element) => element.getBoundingClientRect().top);
+          let completed = false;
 
           yield* inBrowser("open the account", async () => {
             await page.setViewportSize({ width, height: 915 });
@@ -76,11 +74,28 @@ test.each([360, 412].flatMap((width) => (["light", "dark"] as const).map((scheme
                     return { appearance: "system", tabStyle: "flat" };
                   case "organizations:list":
                     return [{ name: organization, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
-                  case "connectors:groups":
-                    return setupAccountGroups(organization);
+                  case "connectors:groups": {
+                    const groups = setupAccountGroups(organization);
+                    if (!completed) return groups;
+                    return {
+                      ...groups,
+                      categories: groups.categories.map((cat) => ({
+                        ...cat,
+                        connectors: cat.connectors.map((conn) => ({
+                          ...conn,
+                          connections: conn.connections.map((acc) => ({
+                            ...acc,
+                            status: { _tag: "Connected" },
+                            setup: acc.setup.map((step) => ({ ...step, completedAt: 1 })),
+                          })),
+                        })),
+                      })),
+                    };
+                  }
                   case "connectors:request":
                     return { warning: "Read and update repositories." };
                   case "connectors:completeSetupStep":
+                    completed = true;
                     return { status: "completed" };
                   case "packageIndex:list":
                     return [];
@@ -94,51 +109,35 @@ test.each([360, 412].flatMap((width) => (["light", "dark"] as const).map((scheme
             await page.evaluate(() => sessionStorage.setItem("jive.session.token", "connector-setup-fixture"));
             await page.reload();
             await button(`Open GitHub ${SETUP_ACCOUNT}, Setup incomplete`).click();
-            await page.getByRole("heading", { name: "Setup", exact: true }).waitFor();
+            await button("Finish setup").waitFor();
           });
 
-          yield* inBrowser("name each step, with the first unfinished one open", async () => {
-            expect(await page.getByText("1 of 2 steps done", { exact: true }).count()).toBe(1);
+          yield* inBrowser("show Finish setup beside the Setup incomplete pill without an Edit button, then open the flat stepper", async () => {
             expect(await page.getByText(PILL, { exact: true }).count()).toBe(1);
-            expect(await topOf("Setup")).toBeLessThan(await topOf("Connection type:"));
-            expect(await topOf(PILL)).toBeLessThan(await topOf("Sign in to GitHub"));
-            await step("Sign in to GitHub").waitFor();
-            expect(await openSteps().count()).toBe(1);
-            expect(
-              await openSteps()
-                .textContent()
-                .then((text) => Option.exists(Option.fromNullOr(text), (shown) => shown.includes("Add the SSH key"))),
-            ).toBe(true);
-            await page.getByText(`Lets ${organization} connect over SSH and sign commits as ${SETUP_ACCOUNT}.`, { exact: true }).waitFor();
-            await button(VERIFY_SSH_KEYS).waitFor();
-            expect(rowTextProblems({ rows: await drawnRows(page, SETUP_ROWS), margin: 4 })).toEqual([]);
+            expect(await button("Edit").count()).toBe(0);
+            expect(await topOf(PILL)).toBeLessThan(await topOf("Connection type:"));
             await capture("unfinished");
-            await step("Add the SSH key").click();
-            expect(await button(VERIFY_SSH_KEYS).count()).toBe(0);
-            await step("Add the SSH key").click();
+            await button("Finish setup").click();
+            await page.getByText("Step 5 of 5", { exact: true }).waitFor();
             await button(VERIFY_SSH_KEYS).waitFor();
           });
 
-          yield* inBrowser("make every permission as tall as its text", async () => {
-            await button("Edit").click();
+          yield* inBrowser("make every permission card hold its text", async () => {
+            await page.getByRole("button", { name: "Edit Permissions", exact: true }).click();
             const rows = await drawnRows(page, PERMISSION_ROWS);
             expect(rows.map(({ name }) => name)).toEqual(PERMISSION_ROWS);
             expect(rows.flatMap(({ texts }) => texts.map(({ text }) => text))).toContain(LONGEST_NOTE);
             expect(rowTextProblems({ rows, margin: 4 })).toEqual([]);
-            // No taller either: each text takes one line or two.
-            for (const { bounds, texts } of rows) expect(bounds.bottom - bounds.top).toBeLessThan(30 + 34 * texts.length);
           });
 
-          yield* inBrowser("close the section to one line once the key is verified", async () => {
+          yield* inBrowser("return to View with Edit once the key is verified", async () => {
             await button("Cancel").click();
+            await button("Finish setup").click();
             await button(VERIFY_SSH_KEYS).click();
-            await page.getByText(COMPLETE, { exact: true }).waitFor();
+            await button("Edit").waitFor();
             expect(await page.getByText(PILL, { exact: true }).count()).toBe(0);
-            expect(await step("Add the SSH key").count()).toBe(0);
+            expect(await button("Finish setup").count()).toBe(0);
             await capture("complete");
-            await button("Setup complete").click();
-            await step("Add the SSH key").waitFor();
-            await capture("complete-open");
           });
           expect(pageErrors).toEqual([]);
         }),

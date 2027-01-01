@@ -55,5 +55,5 @@ export async function chooseGitHub(page: Page): Promise<void> {
 export async function startGitHubSignIn(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await page.getByRole("checkbox", { name: "Repositories", exact: true }).click();
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
 }

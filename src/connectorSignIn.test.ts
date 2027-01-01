@@ -44,12 +44,44 @@ test("prefer declared methods, omit unsupported flows, and match accounts by id"
 
 test("legacy and default flows omit method, while a single named option retains it", () => {
   const legacy = { connectHosts: ["app"], connect: device };
-  const expected = [{ ...readDeclaration(device), id: "default", label: "Device code", description: "", maybeMethod: Option.none<string>() }];
+  const extraDefaults = {
+    maybeCanonicalType: Option.none<string>(),
+    maybeSignInHost: Option.none<string>(),
+    maybeDeviceCodeHasUserCode: Option.none<boolean>(),
+    setupSteps: [],
+    maybeFlatSteps: Option.none(),
+  };
+  const expected = [{ ...readDeclaration(device), id: "default", label: "Device code", description: "", maybeMethod: Option.none<string>(), ...extraDefaults }];
   expect(signInOptions({ ...legacy, maybeConnectOptions: Option.none() })).toEqual(expected);
   expect(signInOptions({ ...legacy, maybeConnectOptions: Option.some([]) })).toEqual(expected);
   expect(signInOptions({ ...legacy, maybeConnectOptions: Option.some([{ ...device, id: "default", label: "Default", description: "" }]) })).toEqual(expected);
-  const named = { ...personal, ...readDeclaration(personal), maybeMethod: Option.some(personal.id) };
+  const named = { ...personal, ...readDeclaration(personal), maybeMethod: Option.some(personal.id), ...extraDefaults };
   expect(signInOptions({ ...legacy, maybeConnectOptions: Option.some([personal]) })).toEqual([named]);
+});
+
+test("decodes Layer 3 flat setup metadata on connectOptions", () => {
+  const rich = {
+    ...device,
+    id: "account",
+    label: "Account (device sign-in)",
+    description: "Sign in with your account.",
+    canonicalType: "account",
+    signInHost: "npmjs.com",
+    deviceCodeHasUserCode: false,
+    setupSteps: [{ _tag: "OrganizationPasskey", step: "passkey", rpId: "www.npmjs.com" }],
+    flatSteps: [
+      { id: "connection-type", kind: "connection-type", title: "Choose connection type", doneTitle: "Connection type" },
+      { id: "permissions", kind: "permissions", title: "Choose permissions", doneTitle: "Permissions" },
+    ],
+  };
+  const options = signInOptions({ connectHosts: ["app"], connect: device, maybeConnectOptions: Option.some([rich]) });
+  expect(options).toHaveLength(1);
+  const first = Option.getOrThrow(Arr.head(options));
+  expect(first.maybeCanonicalType).toEqual(Option.some("account"));
+  expect(first.maybeSignInHost).toEqual(Option.some("npmjs.com"));
+  expect(first.maybeDeviceCodeHasUserCode).toEqual(Option.some(false));
+  expect(first.setupSteps).toEqual([{ _tag: "OrganizationPasskey", step: "passkey", maybeRpId: Option.some("www.npmjs.com") }]);
+  expect(Option.map(first.maybeFlatSteps, (steps) => steps.map(({ kind }) => kind))).toEqual(Option.some(["connection-type", "permissions"]));
 });
 
 const timing = { expiresAt: 10_000, pollAfterMs: 250 };

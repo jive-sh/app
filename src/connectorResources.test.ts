@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Option } from "effect";
 import {
+  capabilitiesForPermission,
   defaultCheckedResourceKeys,
   enabledResourceGroups,
   enabledResources,
@@ -8,9 +9,12 @@ import {
   formatResourcePermissionsLine,
   getDroppedResourcesText,
   getRequestedResources,
+  hasNeededBy,
   providerResourceGroups,
   resourceKey,
+  resourceNeededBy,
   type ConnectorResourcePermission,
+  type ResourceNeededBy,
 } from "./connectorResources";
 
 const resourcePermission = (
@@ -19,13 +23,17 @@ const resourcePermission = (
   label: string,
   permissions: ReadonlyArray<string> = [],
   neededFor: ReadonlyArray<string> = [],
+  permissionCapabilities: Readonly<Record<string, ReadonlyArray<string>>> = {},
+  maybeNeededBy: Option.Option<ResourceNeededBy> = Option.none(),
 ): ConnectorResourcePermission => ({
   provider,
   resourceType,
   label,
   description: "",
   permissions,
+  permissionCapabilities,
   neededFor,
+  maybeNeededBy,
 });
 
 const repositories = resourcePermission("git-host", "repository", "Repositories", ["read", "write"], ["Organization repo", "Workflow CI"]);
@@ -106,10 +114,37 @@ test.each([
   expect(getDroppedResourcesText({ enabled, requested: checked })).toEqual(maybeText);
 });
 
-test("pre-check only permissions with non-empty neededFor and format Needed for labels", () => {
+test("pre-check only permissions with non-empty neededFor or neededBy and format Needed for labels", () => {
   expect([...defaultCheckedResourceKeys(resourcePermissions)]).toEqual(["git-host/repository", "static-site-host/site"]);
   expect([...defaultCheckedResourceKeys([organizations])]).toEqual([]);
   expect(formatNeededFor(["Organization repo", "Workflow CI"])).toEqual(Option.some("Needed for: Organization repo, Workflow CI"));
   expect(formatNeededFor(["  ", ""])).toEqual(Option.none());
   expect(formatNeededFor([])).toEqual(Option.none());
+
+  const packages = resourcePermission(
+    "package-registry",
+    "package",
+    "Packages",
+    ["publish", "administer"],
+    [],
+    {
+      publish: ["Create new packages", "  ", "Issue CI publish tokens"],
+      administer: ["Change package visibility"],
+    },
+    Option.some({ workflows: ["dependencyUpdates"], repositories: ["jive-sh/jive-abstract-organization"] }),
+  );
+  expect(capabilitiesForPermission(packages, "publish")).toEqual(["Create new packages", "Issue CI publish tokens"]);
+  expect(capabilitiesForPermission(packages, "missing")).toEqual([]);
+  expect(resourceNeededBy(packages)).toEqual({
+    workflows: ["dependencyUpdates"],
+    repositories: ["jive-sh/jive-abstract-organization"],
+    legacy: [],
+  });
+  expect(hasNeededBy(resourceNeededBy(packages))).toBe(true);
+  expect([...defaultCheckedResourceKeys([packages, organizations])]).toEqual(["package-registry/package"]);
+  expect(resourceNeededBy(repositories)).toEqual({
+    workflows: [],
+    repositories: [],
+    legacy: ["Organization repo", "Workflow CI"],
+  });
 });

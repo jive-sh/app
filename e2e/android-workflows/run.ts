@@ -1,6 +1,6 @@
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { bundle } from "../support/bundle";
-import { LONGEST_NOTE, PERMISSION_ROWS, SETUP_ACCOUNT, SETUP_ROWS, setupAccountGroups, VERIFY_SSH_KEYS } from "../support/connectorSetup";
+import { PERMISSION_ROWS, SETUP_ACCOUNT, setupAccountGroups, VERIFY_SSH_KEYS } from "../support/connectorSetup";
 import { rowTextProblems, type Bounds } from "../support/rowText";
 import { createAdbClient } from "./adb";
 import {
@@ -936,48 +936,39 @@ async function checkConnectorAccount(appearance: Appearance) {
     return rows;
   };
 
-  await awaitPage({ ready: (xml) => shows(xml, "1 of 2 steps done") && shows(xml, "Connectors"), step: wait, name: "how far its setup is" });
-  await requireRows({ xml: await shot("setup-unfinished"), names: SETUP_ROWS });
+  await awaitPage({ ready: (xml) => shows(xml, "⚠ Setup incomplete (4 of 5)") && shows(xml, "Finish setup"), step: wait, name: "Setup incomplete view" });
+  await shot("setup-unfinished");
 
-  await awaitPage({ ready: (xml) => shows(xml, "Edit"), step: () => scrollBy(300), name: "Edit" });
-  await tap("Edit");
+  await tap("Finish setup");
+  await awaitPage({ ready: (xml) => shows(xml, "Step 5 of 5"), step: wait, name: "Finish setup flat stepper" });
+  await tap("Edit Permissions");
   await scrollBy(-900);
 
-  // A row the page's edge cuts has its text cut too, so all of them must be on the screen.
-  const showsWhole = (xml: string) => {
-    const rows = shownRows(xml, PERMISSION_ROWS);
+  // Rich permission cards stack monospace permissions + Needed by bullets, so scroll each card fully into view and check its margins.
+  const showsWholeRow = (xml: string, rowName: string) => {
+    const rows = shownRows(xml, [rowName]);
     return (
-      rows.length === PERMISSION_ROWS.length &&
+      rows.length === 1 &&
       Option.exists(nodeBounds(xml, /<node [^>]*class="android\.widget\.ScrollView"[^>]*>/), (page) =>
         rows.every(({ bounds }) => bounds.top > page.top && bounds.bottom < page.bottom),
       )
     );
   };
-  await awaitPage({ ready: showsWhole, step: () => scrollBy(300), name: "the whole Permissions list" });
-  const permissions = await requireRows({ xml: await shot("permissions"), names: PERMISSION_ROWS });
-  const heightOf = (text: string) => {
-    const { top, bottom } = need(
-      Option.flatMap(
-        Arr.findFirst(
-          permissions.flatMap(({ texts }) => texts),
-          (drawn) => drawn.text === text,
-        ),
-        ({ maybeBounds }) => maybeBounds,
-      ),
-      text,
-    );
-    return bottom - top;
-  };
-  if (heightOf(LONGEST_NOTE) < heightOf("read, administer") * 1.5) throw new Error("The longest Needed for took one line, so no row had to grow");
+  for (const rowName of PERMISSION_ROWS) {
+    await awaitPage({ ready: (xml) => showsWholeRow(xml, rowName), step: () => scrollBy(300), name: `the whole ${rowName} permission row` });
+    await requireRows({ xml: await shot(`permissions-${rowName.toLowerCase().replaceAll(" ", "-")}`), names: [rowName] });
+  }
 
   await awaitPage({ ready: (xml) => shows(xml, "Cancel"), step: () => scrollBy(300), name: "Cancel" });
   await tap("Cancel");
-  await awaitPage({ ready: (xml) => shows(xml, VERIFY_SSH_KEYS), step: () => scrollBy(-300), name: VERIFY_SSH_KEYS });
+  await awaitPage({ ready: (xml) => shows(xml, "Finish setup"), step: () => scrollBy(-300), name: "Finish setup" });
+  await tap("Finish setup");
+  await awaitPage({ ready: (xml) => shows(xml, VERIFY_SSH_KEYS), step: () => scrollBy(300), name: VERIFY_SSH_KEYS });
   await tap(VERIFY_SSH_KEYS);
-  await awaitPage({ ready: (xml) => shows(xml, "Setup complete"), step: () => scrollBy(-300), name: "Setup complete" });
+  await awaitPage({ ready: (xml) => shows(xml, "Edit") && !shows(xml, "Finish setup"), step: () => scrollBy(-300), name: "completed account view" });
   await scrollBy(-900);
   const complete = await shot("setup-complete");
-  if (shows(complete, "Add the SSH key") || shows(complete, "⚠ Setup incomplete")) throw new Error("Finishing the last step didn't close Setup to one line");
+  if (shows(complete, "Add SSH keys") || shows(complete, "⚠ Setup incomplete")) throw new Error("Finishing the last step didn't return to the completed view");
   // The next launch reopens the page this one ends on, and the check starts from the list.
   await tap("Back to Connectors");
   await awaitPage({ ready: (xml) => shows(xml, "Open GitHub " + SETUP_ACCOUNT), step: wait, name: "the list of connectors again" });

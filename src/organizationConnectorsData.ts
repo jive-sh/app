@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { organizationCalls } from "./convex";
 import { makeFunctionReference, type OrNothing } from "./convex/functions";
 import { type AccountStatus, decodeAccountStatus } from "./connectorAccountStatus";
+import { decodeFlatSteps, type FlatSetupStepDescriptor } from "./connectorFlatSetup";
 import { mergePackageIndexReads } from "./connectorKinds";
 import {
   completePasskeySetupOnClient,
@@ -40,21 +41,32 @@ const UsedByItem = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("repository"), label: Schema.String, repository: Schema.String, url: Schema.optionalKey(Schema.String) }),
 ]);
 export type UsedByItem = typeof UsedByItem.Type;
+const NeededBy = Schema.Struct({
+  workflows: Schema.Array(Schema.String),
+  repositories: Schema.Array(Schema.String),
+});
 const ResourcePermissionEntry = pipe(
   Schema.Struct({
     ...Requested.fields,
     label: Schema.String,
     description: Schema.String,
     permissions: Schema.Array(Schema.String),
+    maybePermissionCapabilities: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
     maybeNeededFor: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
+    maybeNeededBy: Schema.OptionFromOptionalKey(NeededBy),
   }),
-  Schema.encodeKeys({ maybeNeededFor: "neededFor" }),
+  Schema.encodeKeys({
+    maybePermissionCapabilities: "permissionCapabilities",
+    maybeNeededFor: "neededFor",
+    maybeNeededBy: "neededBy",
+  }),
 );
 
 /** An account as a server lists it. Its status and its setup are read apart, since a newer server may send kinds this app doesn't know. */
 const ListedAccount = pipe(
   Schema.Struct({
     connectionId: Schema.String,
+    maybeCanonicalId: Schema.OptionFromOptionalKey(Schema.String),
     maybeMethod: Schema.OptionFromOptionalKey(Schema.String),
     maybeAccountName: Schema.OptionFromNullOr(Schema.String),
     /** What it reaches. A server older than `enabled` lists the types it was signed in for among them. */
@@ -65,8 +77,10 @@ const ListedAccount = pipe(
     maybeStatus: Schema.OptionFromOptionalKey(Schema.Unknown),
     maybeSetup: Schema.OptionFromOptionalKey(Schema.Unknown),
     maybePasskeySetup: Schema.OptionFromOptionalKey(Schema.Unknown),
+    maybeFlatSteps: Schema.OptionFromOptionalKey(Schema.Array(Schema.Unknown)),
   }),
   Schema.encodeKeys({
+    maybeCanonicalId: "canonicalId",
     maybeMethod: "method",
     maybeAccountName: "accountName",
     maybeResources: "resources",
@@ -76,6 +90,7 @@ const ListedAccount = pipe(
     maybeStatus: "status",
     maybeSetup: "setup",
     maybePasskeySetup: "passkeySetup",
+    maybeFlatSteps: "flatSteps",
   }),
 );
 /** A connector as a server lists it. A way to connect or a host this app doesn't know costs only that connector's sign-in. */
@@ -129,6 +144,7 @@ type GroupsAnswer = Omit<typeof ListedGroups.Encoded, "categories"> & {
 export type ConnectorResource = typeof Resource.Type;
 export interface ConnectorAccount {
   readonly connectionId: string;
+  readonly maybeCanonicalId: Option.Option<string>;
   readonly maybeMethod: Option.Option<string>;
   readonly maybeAccountName: Option.Option<string>;
   readonly maybeResources: Option.Option<ReadonlyArray<ConnectorResource>>;
@@ -140,6 +156,7 @@ export interface ConnectorAccount {
   readonly status: AccountStatus;
   /** The setup steps a person does at the connector's own system (passkeys, SSH keys), done or not. */
   readonly setup: ReadonlyArray<AccountSetupStep>;
+  readonly maybeFlatSteps: Option.Option<ReadonlyArray<FlatSetupStepDescriptor>>;
 }
 export type RepositoryAccount = typeof RepositoryAccount.Type;
 /** `mount` is the name the organization's server mounts the connector's component under, which its sign-in calls name. */
@@ -160,6 +177,7 @@ const isResource = (listed: ConnectorResource | RequestedResource): listed is Co
 const isRequested = (listed: ConnectorResource | RequestedResource): listed is RequestedResource => "provider" in listed;
 function toAccount({
   connectionId,
+  maybeCanonicalId,
   maybeMethod,
   maybeAccountName,
   maybeResources,
@@ -169,13 +187,16 @@ function toAccount({
   maybeStatus,
   maybeSetup,
   maybePasskeySetup,
+  maybeFlatSteps,
 }: typeof ListedAccount.Type): ConnectorAccount {
   const setup = decodeAccountSetup({ maybeSetup, maybePasskeySetup });
   return {
     connectionId,
+    maybeCanonicalId,
     maybeMethod,
     maybeAccountName,
     setup,
+    maybeFlatSteps: Option.flatMap(maybeFlatSteps, decodeFlatSteps),
     maybeResources: Option.map(maybeResources, (listed) => listed.filter(isResource)),
     enabled: Option.getOrElse(maybeEnabled, () => Option.match(maybeResources, { onNone: () => [], onSome: (listed) => listed.filter(isRequested) })),
     maybeUsedByItems,
@@ -198,9 +219,11 @@ const toConnector = ({
   return {
     ...connector,
     connectOptions: signInOptions({ connectHosts: connector.connectHosts, connect, maybeConnectOptions }),
-    resourcePermissions: rawPermissions.map(({ maybeNeededFor, ...rest }) => ({
+    resourcePermissions: rawPermissions.map(({ maybePermissionCapabilities, maybeNeededFor, maybeNeededBy, ...rest }) => ({
       ...rest,
+      permissionCapabilities: Option.getOrElse(maybePermissionCapabilities, () => ({})),
       neededFor: Option.getOrElse(maybeNeededFor, () => []),
+      maybeNeededBy,
     })),
     connections: connections.map(toAccount),
   };

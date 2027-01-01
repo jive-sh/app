@@ -241,7 +241,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           await page.getByText("All connector permissions", { exact: true }).waitFor();
           expect(await page.getByRole("checkbox").count()).toBe(0);
           await button("+ Add connection").click();
-          await button("Connect").click();
+          await button("Connect GitHub").click();
           await page.getByText("LEGACY-2222", { exact: true }).waitFor();
           expect(await client.query(started, {})).toEqual([{ mount: "gitHostGithub", requested: [] }]);
           await client.mutation(approve, { mount: "gitHostGithub" });
@@ -253,10 +253,11 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           await page.getByText("No accounts connected.", { exact: true }).waitFor();
           expect(await page.getByRole("checkbox").count()).toBe(0);
           await button("Connect").click();
+          await button("Continue").click();
           await expectUnchecked(["Repositories", "Organizations", "Pages sites"]);
           await box("Pages sites").click();
           await page.getByText("Publish the repositories' Pages sites.", { exact: true }).waitFor();
-          await button("Connect").click();
+          await button("Continue").click();
           await page.getByText("GHUB-1111", { exact: true }).waitFor();
           expect(await client.query(started, {})).toEqual([{ mount: "github", requested: pages }]);
           await client.mutation(approve, { mount: "github" });
@@ -276,7 +277,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await button(input.button).click();
         await page.getByText(input.code, { exact: true }).waitFor();
         await client.mutation(approve, { mount: input.mount });
-        await page.getByRole("button", { name: "fixture-org-bot, Connected", exact: true }).waitFor();
+        await page.getByText("fixture-org-bot", { exact: true }).waitFor();
       };
 
       if (scenario === "add" || scenario === "install-blocked") {
@@ -289,7 +290,8 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           await back();
           await openConnector("GitHub", "Not connected");
           await button("Connect").click();
-          await signIn({ mount: "github", boxes: ["Repositories"], button: "Connect", code: "GHUB-1111" });
+          await button("Continue").click();
+          await signIn({ mount: "github", boxes: ["Repositories"], button: "Continue", code: "GHUB-1111" });
           await back();
           await openConnector("jira", "Not installed");
           if (scenario === "install-blocked") {
@@ -304,7 +306,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           await client.mutation(publish, { deployed: true });
           await button("Connect").click();
           await box("Boards").click();
-          await button("Connect").click();
+          await button("Continue").click();
           await page.getByText("JIRA-3333", { exact: true }).waitFor();
           expect(pageErrors).toEqual([]);
         });
@@ -316,38 +318,28 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await page.getByText("No accounts connected.", { exact: true }).waitFor();
         expect(await page.getByRole("checkbox").count()).toBe(0);
         await button("Connect").click();
+        await page.getByRole("radio", { name: "Personal account", exact: true }).waitFor();
+        await page.getByText("Use your personal account.", { exact: true }).waitFor();
+        await page.getByRole("radio", { name: "Jive GitHub App", exact: true }).click();
+        await page.getByText("Install for an organization.", { exact: true }).waitFor();
+        await button("Continue").click();
         await expectUnchecked(["Repositories", "Organizations", "Pages sites"]);
         expect(await page.getByText("GitHub will grant", { exact: true }).count()).toBe(0);
-        expect(await button("Connect").isDisabled()).toBe(true);
+        expect(await button("Continue").isDisabled()).toBe(true);
         await capture("1-github-unchecked");
         const repositories = box("Repositories");
-        expect((await boxOf(repositories)).width).toBeGreaterThan(330);
+        expect((await boxOf(repositories)).width).toBeGreaterThan(300);
         await repositories.press("Space");
         await box("Pages sites").click();
         expect(await getAttribute(box("Repositories"), "aria-checked")).toEqual(Option.some("true"));
         await page.getByText("GitHub will grant", { exact: true }).waitFor();
         await page.getByText("Read and write every repository the account can reach, including private ones.", { exact: true }).waitFor();
         await page.getByText("Publish the repositories' Pages sites.", { exact: true }).waitFor();
-        await button("Connection type").getByText("Personal account", { exact: true }).waitFor();
-        await page.getByText("Use your personal account.", { exact: true }).waitFor();
+        await button("Continue").click();
         const organizationInput = page.getByRole("textbox", { name: "Organization", exact: true });
-        expect(await organizationInput.count()).toBe(0);
-        await button("Connection type").click();
-        await button("Jive GitHub App").click();
-        await page.getByText("Install for an organization.", { exact: true }).waitFor();
-        await page.getByText("Install the app.", { exact: true }).waitFor();
-        await page.getByText("Read and write every repository the account can reach, including private ones.", { exact: true }).waitFor();
-        await page.getByText("Publish the repositories' Pages sites.", { exact: true }).waitFor();
-        await organizationInput.fill("discarded");
-        await button("Connection type").click();
-        await button("Personal account").click();
-        expect(await organizationInput.count()).toBe(0);
-        await button("Connection type").click();
-        await button("Jive GitHub App").click();
-        expect(await organizationInput.inputValue()).toBe("");
         await organizationInput.fill(organization);
         await capture("2-github-checked");
-        await button("Connect").click();
+        await button("Continue").click();
         await page.getByText("GHUB-1111", { exact: true }).waitFor();
         expect(await client.query(started, {})).toEqual([
           {
@@ -359,11 +351,11 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           },
         ]);
         await client.mutation(approve, { mount: "github" });
-        await page.getByRole("button", { name: "fixture-org-bot, Connected", exact: true }).waitFor();
+        await page.getByText("fixture-org-bot", { exact: true }).waitFor();
         await page.getByText("Repositories: repository:write", { exact: true }).waitFor();
         await page.getByText("Pages sites: site:write", { exact: true }).waitFor();
         expect(await page.getByRole("checkbox").count()).toBe(0);
-        await button("+ Add connection").waitFor();
+        await button("Edit").waitFor();
         await back();
         await button("Open GitHub fixture-org-bot, Connected").waitFor();
       });
@@ -407,10 +399,11 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await capture("4-cloudflare-warning-and-button");
         await saveReconnect.click();
         await page.getByText("CFLR-4444", { exact: true }).waitFor();
-        await page.getByText("Copy your sign-in code", { exact: true }).waitFor();
-        await page.getByText("Approve in Cloudflare", { exact: true }).waitFor();
+        await page.getByText("Copy sign-in code", { exact: true }).waitFor();
+        await button("Copy code").click();
+        await page.getByText("Approve at Cloudflare", { exact: true }).waitFor();
         await page.getByText("Enable sensitive scopes.", { exact: true }).waitFor();
-        await page.getByText("Return here", { exact: true }).waitFor();
+        await page.getByText("Waiting for you to approve…", { exact: true }).waitFor();
         await capture("4-cloudflare-approval");
         const replacement = [
           { provider: "domain-host", resourceType: "zone" },

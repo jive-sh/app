@@ -102,7 +102,7 @@ export function SetupStep({ number, children }: { readonly number: number; reado
   );
 }
 
-const instructionLines = ({ maybeInstructions }: ConnectorConnectDeclaration) =>
+export const instructionLines = ({ maybeInstructions }: ConnectorConnectDeclaration) =>
   Option.getOrElse(maybeInstructions, () => "")
     .split(/\r?\n/)
     .map((line) => line.trim().replace(/^(?:\d+[.)]|[-•])\s+/, ""))
