@@ -362,6 +362,25 @@ export function PasskeyRegisterStep({
   const view = passkeySetupView({ connectorName, passkeySetup, providerGate: gate.providerGate, firefoxGate: gate.firefoxGate });
   const maybeInstructions = Option.orElse(view.maybeInstructions, () => maybeFallbackDescription);
 
+  const openFirefoxPage = async (href: string) => {
+    try {
+      await gate.takeNewestBrowser(() => inAppBrowser.openOutsidePage(href));
+    } catch {
+      setProblem(
+        Option.some(
+          userError(
+            `Couldn’t open ${view.openLabel}.`,
+            "Your device couldn’t open the 2FA page in Firefox.",
+            "Make sure Firefox is installed and enabled, then try again.",
+          ),
+        ),
+      );
+      return;
+    }
+    setProblem(Option.none());
+    onOpened();
+  };
+
   const openPage = (href: string) => {
     if (Platform.OS === "web") {
       return (
@@ -375,22 +394,7 @@ export function PasskeyRegisterStep({
         emphasis="primary"
         role="link"
         onPress={() => {
-          gate.takeNewestBrowser(() => inAppBrowser.openOutsidePage(href)).then(
-            () => {
-              setProblem(Option.none());
-              onOpened();
-            },
-            () =>
-              setProblem(
-                Option.some(
-                  userError(
-                    `Couldn’t open ${view.openLabel}.`,
-                    "Your device couldn’t open the 2FA page in Firefox.",
-                    "Make sure Firefox is installed and enabled, then try again.",
-                  ),
-                ),
-              ),
-          );
+          openFirefoxPage(href);
         }}
       >
         {view.openLabel}
