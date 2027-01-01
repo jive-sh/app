@@ -583,14 +583,9 @@ exports[`Connectors signs in to an installed one for what is ticked: the connect
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "GitHub"
+              "‹ GitHub"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
@@ -625,12 +620,12 @@ exports[`Connectors signs in to an installed one for what is ticked: the connect
 `;
 
 exports[`Connectors signs in to an installed one for what is ticked: signed in 1`] = `
-"@ 11
+"@ 6
 -          x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "GitHub"
--          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--            "/"
++          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+@ 8
+-              "‹ GitHub"
++              "‹ Connectors"
 @ 12
 -            "first"
 +            "GitHub"

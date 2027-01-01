@@ -279,6 +279,8 @@ test.each(MOBILE_WIDTHS)(
             await page.getByText("Release workflow", { exact: true }).waitFor();
 
             await page.getByRole("button", { name: "+ Add connection", exact: true }).click();
+            await page.getByRole("link", { name: "Back to GitHub", exact: true }).waitFor();
+            expect(await page.getByRole("link", { name: "Back to Connectors", exact: true }).count()).toBe(0);
             await page.getByText("Needed by", { exact: true }).waitFor();
             await page.getByText("Organization repo", { exact: true }).waitFor();
             await page.getByText("Deploy workflow", { exact: true }).waitFor();
@@ -288,11 +290,16 @@ test.each(MOBILE_WIDTHS)(
 
             await page.getByRole("button", { name: "Cancel", exact: true }).click();
             await page.getByRole("button", { name: "acme-bot, Connected", exact: true }).click();
+            await page.getByRole("link", { name: "Back to GitHub", exact: true }).waitFor();
+            expect(await page.getByRole("link", { name: "Back to Connectors", exact: true }).count()).toBe(0);
             await page.getByRole("link", { name: "acme/studio-org", exact: true }).waitFor();
             await page.getByText("Release workflow", { exact: true }).waitFor();
             expect(await page.getByRole("checkbox").count()).toBe(0);
             await expectNoOverflow("Connector account Used by");
             await page.getByRole("button", { name: "Edit", exact: true }).click();
+            await page.getByRole("link", { name: "Back to GitHub", exact: true }).waitFor();
+            await page.getByRole("link", { name: "Back to acme-bot", exact: true }).waitFor();
+            expect(await page.getByRole("link", { name: "Back to Connectors", exact: true }).count()).toBe(0);
             await page.getByText("Needed by", { exact: true }).waitFor();
             await page.getByText("Organization repo", { exact: true }).waitFor();
             await page.getByText("Enabled", { exact: true }).waitFor();

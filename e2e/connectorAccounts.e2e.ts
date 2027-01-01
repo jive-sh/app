@@ -262,15 +262,20 @@ test.each([
             expect(await page.getByText("Unavailable", { exact: true }).count()).toBe(0);
             await capture("several-accounts");
             await button("fixture-owner, Setup incomplete").click();
+            await page.getByRole("link", { name: "Back to GitHub", exact: true }).waitFor();
+            expect(await page.getByRole("link", { name: "Back to Connectors", exact: true }).count()).toBe(0);
             await button("Finish setup").waitFor();
             expect(await button("Edit").count()).toBe(0);
             await page.getByText("Personal account", { exact: true }).waitFor();
             await button("Finish setup").click();
+            await page.getByRole("link", { name: "Back to fixture-owner", exact: true }).waitFor();
+            expect(await page.getByRole("link", { name: "Back to Connectors", exact: true }).count()).toBe(0);
             await page.getByText("Add SSH keys", { exact: true }).waitFor();
             await button("Verify SSH keys").waitFor();
             await page.getByRole("link", { name: "Back to GitHub", exact: true }).click();
             await page.getByRole("button", { name: "fixture-release-bot, Sign-in expired", exact: true }).click();
             await page.getByRole("link", { name: "Back to GitHub", exact: true }).waitFor();
+            expect(await page.getByRole("link", { name: "Back to Connectors", exact: true }).count()).toBe(0);
             await page.getByText("Jive GitHub App", { exact: true }).waitFor();
             expect(await button("Connection type").count()).toBe(0);
             await page.getByText("⚠ Sign-in expired", { exact: true }).waitFor();
@@ -285,18 +290,22 @@ test.each([
             await capture("expired-account");
             expect(await page.getByRole("checkbox").count()).toBe(0);
             await button("Edit").click();
+            await page.getByRole("link", { name: "Back to Cloudflare", exact: true }).waitFor();
             await page.getByRole("link", { name: "Back to Fixture Domains", exact: true }).waitFor();
+            expect(await page.getByRole("link", { name: "Back to Connectors", exact: true }).count()).toBe(0);
             await capture("edit-expired-account");
             expect(await page.getByRole("checkbox", { name: "Zones", exact: true }).isChecked()).toBe(true);
             await button("Save & reconnect").click();
             await button("Edit").waitFor();
             expect(await page.getByText("⚠ Sign-in expired", { exact: true }).count()).toBe(0);
+            await page.getByRole("link", { name: "Back to Cloudflare", exact: true }).click();
             await back();
             await button("Open Jira Fixture Person at fixture.example, Sign-in expired").click();
             await button("Edit").click();
             await button("Save & reconnect").click();
             await button("Edit").waitFor();
             expect(await page.getByText("⚠ Sign-in expired", { exact: true }).count()).toBe(0);
+            await page.getByRole("link", { name: "Back to Jira", exact: true }).click();
             await back();
           });
 
@@ -332,6 +341,7 @@ test.each([
               { connectionId: "npm:1", step: "passkey", sessionToken: orgSessionToken },
               { connectionId: "npm:1", step: "passkey", sessionToken: orgSessionToken },
             ]);
+            await page.getByRole("link", { name: "Back to npm", exact: true }).click();
             await back();
             await button("Open npm fixture-npm-bot, Connected").waitFor();
           });

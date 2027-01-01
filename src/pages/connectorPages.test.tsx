@@ -114,6 +114,7 @@ describe("the connectors", () => {
       [
         "one of the same name",
         async () => {
+          await app.press("Back to GitHub");
           await app.press("Back to Connectors");
           await app.press("Open Jira (jira2), Not connected");
         },
@@ -701,8 +702,8 @@ describe("an account", () => {
 
     // Account details show only the permissions that are enabled.
     await app.press("release-bot, Sign-in expired");
-    expect(app.texts()).toContain("‹ Connectors");
-    expect(app.texts()).toContain("GitHub");
+    expect(app.texts()).not.toContain("‹ Connectors");
+    expect(app.texts()).toContain("‹ GitHub");
     expect(app.texts()).toContain("release-bot");
     expect(app.texts()).toContain("Connection type:");
     expect(app.texts()).toContain("Permissions");
@@ -715,6 +716,9 @@ describe("an account", () => {
 
     for (const back of ["Back to release-bot", "Cancel"]) {
       await app.press("Edit");
+      expect(app.texts()).not.toContain("‹ Connectors");
+      expect(app.texts()).toContain("‹ GitHub");
+      expect(app.texts()).toContain("release-bot");
       expect(app.texts()).toContain("Edit");
       expect(app.texts()).toContain("⚠ Sign-in expired");
       expect(app.texts()).toContain("Save & reconnect");
@@ -734,6 +738,8 @@ describe("an account", () => {
 
     // Tapping + Add connection opens New screen with breadcrumb and unchecked checkboxes
     await app.press("+ Add connection");
+    expect(app.texts()).not.toContain("‹ Connectors");
+    expect(app.texts()).toContain("‹ GitHub");
     expect(app.texts()).toContain("New");
     expect(app.texts()).toContain("Choose permissions");
     expect(app.pressable()).toContain("Cancel");
@@ -1427,6 +1433,7 @@ describe("a connector's organization SSH key", () => {
     expect(memberApp.texts()).toContain("An owner of studio finishes setup.");
     expect(memberApp.pressable()).not.toContain("Finish setup");
     expect(memberApp.pressable()).not.toContain("Verify SSH keys");
+    await memberApp.press("Back to GitHub");
     await memberApp.press("Back to Connectors");
     await memberApp.close();
 

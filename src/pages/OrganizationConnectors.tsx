@@ -263,13 +263,15 @@ function ConnectorBreadcrumb({
   );
   return (
     <XStack px="4" py="2" borderBottomWidth={1} borderColor="line-color" items="center" gap="1-5" flexWrap="wrap">
-      {link("Connectors", onConnectors, "‹ Connectors")}
-      {drawSome(maybeLeaf, (leaf) => (
-        <>
-          {link(connectorName, onConnector)}
-          {drawSome(maybeBackToAccount, (back) => link(leaf, back))}
-        </>
-      ))}
+      {Option.match(maybeLeaf, {
+        onNone: () => link("Connectors", onConnectors, "‹ Connectors"),
+        onSome: (leaf) => (
+          <>
+            {link(connectorName, onConnector, `‹ ${connectorName}`)}
+            {drawSome(maybeBackToAccount, (back) => link(leaf, back))}
+          </>
+        ),
+      })}
       <Text fontSize={14} fontWeight={WEIGHT_STRONG}>
         {Option.isSome(maybeBackToAccount) ? "Edit" : Option.getOrElse(maybeLeaf, () => connectorName)}
       </Text>

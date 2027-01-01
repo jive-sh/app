@@ -205,6 +205,7 @@ test.each(matrix)(
             approved = true;
             await button("Edit").waitFor();
             expect(started).toBe(1);
+            await page.getByRole("link", { name: "Back to npm", exact: true }).click();
             await back();
           });
 
@@ -217,6 +218,7 @@ test.each(matrix)(
             await button("Edit").click();
             await button("Save & reconnect").waitFor();
             await capture("accounts");
+            await page.getByRole("link", { name: "Back to DigitalOcean", exact: true }).click();
             await back();
             owner = false;
             await page.reload();
