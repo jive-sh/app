@@ -1171,14 +1171,14 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 -                        "Copy code"
 -                    button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 -                      text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-@ 91
-+            x {"gap":"2-5","items":"flex-start","opacity":0.56}
-+              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
-+                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
+@ 94
 +                  "3"
 +              y {"flex":1,"gap":"1-5","minW":0}
 +                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-+                  "Copy sign-in code""
++                  "Copy sign-in code"
++            x {"gap":"2-5","items":"flex-start","opacity":0.56}
++              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
++                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}"
 `;
 
 exports[`a connector's resources are granted by what is ticked, once the connector says what that allows: none ticked again 1`] = `

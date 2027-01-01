@@ -205,10 +205,7 @@ export function usePasskeyProviderGate({ enabled }: { readonly enabled: boolean 
 
   const openPlayStore = () => {
     const error = userError("Couldn’t open Play Store.", "Your device couldn’t launch the store link.", "Open Play Store manually and search for Firefox.");
-    Linking.openURL(FIREFOX_STORE_URL).then(
-      () => setProblem(Option.none()),
-      () => setProblem(Option.some(error)),
-    );
+    Linking.openURL(FIREFOX_STORE_URL).then(() => setProblem(Option.none()), () => setProblem(Option.some(error)));
   };
 
   const confirmManual = () => {
