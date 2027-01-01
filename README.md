@@ -109,7 +109,15 @@ passkey sheets across mobile browsers, desktop Mac browsers, and apps.
     `keys:signPasskeyAssertion` with `$bytes` encoding), converts the 64-byte raw ECDSA `r||s` assertion signature to
     ASN.1 DER required by `ASPasskeyAssertionCredential`, and returns `ASPasskeyRegistrationCredential` or
     `ASPasskeyAssertionCredential`.
-  - `JivePasskeyOffers.swift` decides what is offered and signed with, as `PasskeyRequests.kt` does on Android.
+  - `JivePasskeyOffers.swift` decides what is offered and signed with, as `PasskeyRequests.kt` does on Android, and
+    enforces WebAuthn `userVerification` across silent QuickType and interactive passkey flows using
+    `LAContext.evaluatePolicy(.deviceOwnerAuthentication, ...)` (Face ID, Touch ID, Optic ID, or device passcode / Mac
+    password; fresh context per request with zero reuse duration), paired with `NSFaceIDUsageDescription` in the
+    extension and app `Info.plist`. Silent requests that need verification escalate via
+    `ASExtensionError.userInteractionRequired`; devices without a passcode refuse `"required"` requests
+    (`ASExtensionError.failed`) and answer `"preferred"` / `"discouraged"` requests with the `UV` bit (`0x04`) cleared.
+    The `UV` bit is set only after local authentication succeeds for that request, and cancelling or failing aborts with
+    zero passkey creation or signing.
 - **Android 14+ Credential Provider Service (`modules/passkey-provider/android/`):**
   - The Expo config plugin wires `sh.jive.passkeyprovider.JiveCredentialProviderService`
     (`android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE`, `android.service.credentials.CredentialProviderService`

@@ -20,14 +20,8 @@ enum JiveConvexError: Error, LocalizedError {
   }
 }
 
-struct JiveOrgPasskeyResult {
-  let credentialId: String
-  let publicKeySpki: String
-  let rpId: String
-}
-
 /// Minimal Convex HTTP API (`/api/action`) client using `convex_encoded_json` and `$bytes`.
-final class JiveConvexClient {
+final class JiveConvexClient: JivePasskeyServer {
   private let session: URLSession
 
   init(timeoutSeconds: TimeInterval = 15) {
@@ -35,6 +29,11 @@ final class JiveConvexClient {
     config.timeoutIntervalForRequest = timeoutSeconds
     config.timeoutIntervalForResource = timeoutSeconds
     self.session = URLSession(configuration: config)
+  }
+
+  /// Calls `keys:createPasskey` on the organization's Convex server (`fmt: "none"`, P-256 SPKI).
+  func createPasskey(orgConvexUrl: String, sessionToken: String, rpId: String) async throws -> JiveOrgPasskeyResult {
+    try await createPasskey(orgConvexUrl: orgConvexUrl, sessionToken: sessionToken, rpId: rpId, origin: nil, challenge: nil)
   }
 
   /// Calls `keys:createPasskey` on the organization's Convex server (`fmt: "none"`, P-256 SPKI).

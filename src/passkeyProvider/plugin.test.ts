@@ -176,6 +176,7 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
       CFBundleDisplayName: "Jive",
       JiveAppGroupIdentifier: "group.sh.jive.app",
       JiveAppIdentifierPrefix: "$(AppIdentifierPrefix)",
+      NSFaceIDUsageDescription: "Verify your identity with Face ID before creating or signing in with a passkey.",
       NSExtension: {
         NSExtensionPointIdentifier: "com.apple.authentication-services-credential-provider-ui",
         NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).CredentialProviderViewController",
@@ -239,6 +240,7 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
       CFBundleName: "Jive",
       JiveAppGroupIdentifier: "group.sh.jive.app",
       JiveAppIdentifierPrefix: "$(AppIdentifierPrefix)",
+      NSFaceIDUsageDescription: "Verify your identity with Face ID before creating or signing in with a passkey.",
     });
   });
 
@@ -302,6 +304,7 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
         expect(serialized).toContain(swiftFile);
       }
       expect(serialized).toContain("AuthenticationServices.framework");
+      expect(serialized).toContain("LocalAuthentication.framework");
     } finally {
       fs.rmSync(scratch, { recursive: true, force: true });
     }

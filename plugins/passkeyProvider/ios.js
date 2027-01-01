@@ -6,6 +6,8 @@ const { withDangerousMod, withEntitlementsPlist, withInfoPlist, withXcodeProject
 const { default: plist } = require("@expo/plist");
 const { IOS_EXTENSION_SWIFT_FILES } = require("./constants");
 
+const FACE_ID_USAGE_DESCRIPTION = "Verify your identity with Face ID before creating or signing in with a passkey.";
+
 /** @typedef {import("./constants").PasskeyProviderOptions} PasskeyProviderOptions */
 /** @typedef {import("@expo/config-types").ExpoConfig} ExpoConfig */
 /** @typedef {{ [key: string]: string | number | boolean | ReadonlyArray<string> }} PlistValues */
@@ -71,6 +73,7 @@ function buildExtensionInfoPlist(options) {
     CFBundleVersion: "$(CURRENT_PROJECT_VERSION)",
     JiveAppGroupIdentifier: options.appGroup,
     JiveAppIdentifierPrefix: "$(AppIdentifierPrefix)",
+    NSFaceIDUsageDescription: FACE_ID_USAGE_DESCRIPTION,
     NSExtension: {
       NSExtensionPointIdentifier: "com.apple.authentication-services-credential-provider-ui",
       NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).CredentialProviderViewController",
@@ -117,6 +120,7 @@ function mergeMainAppInfoPlist(existing, options) {
     ...existing,
     JiveAppGroupIdentifier: options.appGroup,
     JiveAppIdentifierPrefix: "$(AppIdentifierPrefix)",
+    NSFaceIDUsageDescription: "NSFaceIDUsageDescription" in existing ? existing["NSFaceIDUsageDescription"] : FACE_ID_USAGE_DESCRIPTION,
   };
 }
 
@@ -255,7 +259,7 @@ function configureXcodeProject(xcodeProject, options, sourceFiles = IOS_EXTENSIO
   const sourcePaths = sourceFiles.map((file) => `${options.extensionName}/${file}`);
   xcodeProject.addBuildPhase(sourcePaths, "PBXSourcesBuildPhase", "Sources", target.uuid);
   xcodeProject.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
-  xcodeProject.addBuildPhase(["AuthenticationServices.framework"], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
+  xcodeProject.addBuildPhase(["AuthenticationServices.framework", "LocalAuthentication.framework"], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
 
   configureExtensionBuildSettings(xcodeProject, target, options);
   return xcodeProject;
