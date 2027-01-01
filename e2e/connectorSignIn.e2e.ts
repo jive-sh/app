@@ -253,6 +253,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           await page.getByText("No accounts connected.", { exact: true }).waitFor();
           expect(await page.getByRole("checkbox").count()).toBe(0);
           await button("Connect").click();
+          await button("Continue").click();
           await expectUnchecked(["Repositories", "Organizations", "Pages sites"]);
           await box("Pages sites").click();
           await page.getByText("Publish the repositories' Pages sites.", { exact: true }).waitFor();

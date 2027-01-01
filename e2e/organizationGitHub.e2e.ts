@@ -132,7 +132,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
           yield* inBrowser("show the GitHub code", () => page.getByText("TEST-CODE", { exact: true }).waitFor());
           expect(yield* inBrowser("keep the request ID off-screen", () => page.getByText("private-device-request", { exact: true }).count())).toBe(0);
           yield* inBrowser("copy the GitHub code", () => page.getByRole("button", { name: "Copy code", exact: true }).click());
-          yield* inBrowser("show the copy state", () => page.getByText("Copied", { exact: true }).waitFor());
+          yield* inBrowser("show the copy state", () => page.getByText("TEST-CODE · Copied", { exact: true }).waitFor());
           expect(yield* inBrowser("read the clipboard", () => page.evaluate(() => navigator.clipboard.readText()))).toBe("TEST-CODE");
           yield* inBrowser("serve the GitHub device page locally", () =>
             page.context().route("https://github.com/login/device", (route) => route.fulfill({ body: "GitHub fixture" })),
