@@ -7,7 +7,10 @@ import {
   defaultTeamsForNewUser,
   derivedServerRole,
   isLastAdminError,
+  isMissingTeamsFunction,
   OrganizationTeamMembershipsStateSchema,
+  OrganizationTeamsViewState,
+  organizationTeamsViewState,
   rethrowTeamProblem,
   teamsForAccount,
   toggleTeamSelection,
@@ -25,7 +28,17 @@ import type { Organization } from "./session";
  * (`teams:listMemberships`, `teams:setMemberTeams`, `teams:removeMember` from `jive-abstract-organization`).
  */
 
-export { ADMIN_TEAM, defaultTeamsForNewUser, derivedServerRole, isLastAdminError, teamsForAccount, toggleTeamSelection };
+export {
+  ADMIN_TEAM,
+  defaultTeamsForNewUser,
+  derivedServerRole,
+  isLastAdminError,
+  isMissingTeamsFunction,
+  OrganizationTeamsViewState,
+  organizationTeamsViewState,
+  teamsForAccount,
+  toggleTeamSelection,
+};
 export type {
   OrganizationTeamMembership,
   OrganizationTeamMembershipsState,
