@@ -191,7 +191,7 @@ function ManagedUsageSection({
         <RowName>Current usage</RowName>
         <XStack items="center" gap="2">
           <Spinner color="color" />
-          <Dim fontSize={14}>Waiting for the first usage sample from Convex. Samples refresh every 5 minutes.</Dim>
+          <Dim fontSize={14}>Waiting for the first usage sample from Convex. Usage is checked hourly and appears once Convex returns a sample.</Dim>
         </XStack>
       </Row>
     );
@@ -201,7 +201,7 @@ function ManagedUsageSection({
       <Row role="group" aria-label="Current usage">
         <RowName>Current usage</RowName>
         <Value fontSize={15}>Temporarily unavailable</Value>
-        <Dim fontSize={14}>Convex did not return usage metrics for this deployment. Usage refreshes automatically every 5 minutes.</Dim>
+        <Dim fontSize={14}>Convex did not return usage metrics for this deployment. Usage is checked hourly and appears once Convex returns a sample.</Dim>
       </Row>
     );
   }

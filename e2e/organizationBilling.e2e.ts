@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { fail, playServers, UNREACHABLE, type ServerCall } from "./support/playServers";
+import { textOf } from "./support/read";
 import { serveWebsite } from "./support/website";
 
 const ORGANIZATION = "jive-sh";
@@ -85,6 +86,8 @@ test("Organization Billing displays active tier, usage progress against limits, 
         });
 
         let failBilling = true;
+        let billingUsage: typeof BILLING_SUMMARY.usage | { readonly status: "loading" } | { readonly status: "unavailable" } = BILLING_SUMMARY.usage;
+        let limitsSync: typeof BILLING_SUMMARY.limitsSync | { readonly status: "pending" } = BILLING_SUMMARY.limitsSync;
         let appearance: "dark" | "light" = "dark";
 
         const answer = (call: ServerCall): unknown => {
@@ -103,7 +106,7 @@ test("Organization Billing displays active tier, usage progress against limits, 
               return { kind: "jive" };
             case "billing:organization":
               if (failBilling) return fail("Network request failed");
-              return BILLING_SUMMARY;
+              return { ...BILLING_SUMMARY, limitsSync, usage: billingUsage };
             default:
               return UNREACHABLE;
           }
@@ -151,6 +154,27 @@ test("Organization Billing displays active tier, usage progress against limits, 
           await page.reload();
           await page.getByText("✓ Pro", { exact: true }).waitFor();
           await page.getByText("Limits per tier", { exact: true }).waitFor();
+        });
+
+        yield* inBrowser("verify first-sample and unavailable usage messages describe hourly checks without a five-minute promise", async () => {
+          const loadingMessage = "Waiting for the first usage sample from Convex. Usage is checked hourly and appears once Convex returns a sample.";
+          limitsSync = { status: "pending" };
+          billingUsage = { status: "loading" };
+          await page.reload();
+          const currentUsage = page.getByRole("group", { name: "Current usage", exact: true });
+          await currentUsage.getByText(loadingMessage, { exact: true }).waitFor();
+          expect(await textOf(currentUsage)).not.toMatch(/5 minutes|five minutes/i);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+
+          const unavailableMessage =
+            "Convex did not return usage metrics for this deployment. Usage is checked hourly and appears once Convex returns a sample.";
+          limitsSync = BILLING_SUMMARY.limitsSync;
+          billingUsage = { status: "unavailable" };
+          await page.reload();
+          await currentUsage.getByText("Temporarily unavailable", { exact: true }).waitFor();
+          await currentUsage.getByText(unavailableMessage, { exact: true }).waitFor();
+          expect(await textOf(currentUsage)).not.toMatch(/5 minutes|five minutes/i);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
         });
 
         expect(pageErrors).toEqual([]);
