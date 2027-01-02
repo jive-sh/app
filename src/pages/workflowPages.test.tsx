@@ -464,6 +464,44 @@ describe("one workflow", () => {
     await app.close();
   });
 
+  test.each(["android", "ios"])("keeps the live region mounted and announces retry after an initial run-figures failure on %s", async (os) => {
+    platform.OS = os;
+    servers.fail("workflowView:stepStats", new Error("Stats unavailable"));
+    const app = await openAt("&workflow=commentAnswering");
+    expect(announcements).toEqual([]);
+    // The polite live region is already mounted on the initial failure branch before the person taps Refresh.
+    expect(app.page()).toMatch(/text \{"aria-live":"polite","color":"muted-color"[^\n]*\}\n\s*button /);
+    servers.forget("workflowView:stepStats");
+    await app.press("Refresh run figures");
+    expect(app.page()).toMatch(/text \{"aria-live":"polite","color":"muted-color"[^\n]*\}\n\s*"Refreshing run figures…"/);
+    expect(app.texts()).toContain("Refreshing…");
+    expect(announcements).toEqual(os === "ios" ? ["Refreshing run figures…"] : []);
+    servers.fail("workflowView:stepStats", new Error("Still unavailable"));
+    await app.settle();
+    expect(app.page()).toMatch(/text \{"aria-live":"polite","color":"muted-color"[^\n]*\}\n\s*"Couldn’t refresh run figures\."/);
+    expect(app.texts()).toContain("Refresh run figures");
+    expect(announcements).toEqual(os === "ios" ? ["Refreshing run figures…", "Couldn’t refresh run figures."] : []);
+    servers.forget("workflowView:stepStats");
+    await app.press("Refresh run figures");
+    expect(app.page()).toMatch(/text \{"aria-live":"polite","color":"muted-color"[^\n]*\}\n\s*"Refreshing run figures…"/);
+    expect(announcements).toEqual(os === "ios" ? ["Refreshing run figures…", "Couldn’t refresh run figures.", "Refreshing run figures…"] : []);
+    servers.answer("workflowView:stepStats", {
+      calls: 1,
+      running: 0,
+      failed: 0,
+      endStates: [{ endState: "done", runs: 1 }],
+      filesWritten: 0,
+      tasks: 1,
+      perTask: { wallSeconds: { median: 0 } },
+    });
+    await app.settle();
+    const status = "Every run the server keeps, as of 12:00 PM";
+    expect(app.page()).toMatch(/text \{"aria-live":"polite","color":"muted-color"[^\n]*\}\n\s*"Every run the server keeps, as of 12:00 PM"/);
+    expect(app.texts()).toContain("■ done · 1 run");
+    expect(announcements).toEqual(os === "ios" ? ["Refreshing run figures…", "Couldn’t refresh run figures.", "Refreshing run figures…", status] : []);
+    await app.close();
+  });
+
   test("shows its proposals, one compared with today's", async () => {
     servers.answer("proposals:list", [proposal("pull/2", "Shorter replies"), proposal("mock/later", "Later")]);
     const app = await openWorkflows();

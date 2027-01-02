@@ -44,6 +44,57 @@ export const keptRunsStatusText = ({ isReading, ...coverage }: Parameters<typeof
   return isReading ? `${text} · Refreshing…` : text;
 };
 
+export type RunFiguresStatusInput =
+  | { readonly state: "loading" }
+  | { readonly state: "failed"; readonly isReading: boolean; readonly hasRetried: boolean }
+  | { readonly state: "ready"; readonly coverage: Parameters<typeof keptRunsText>[0]; readonly isReading: boolean };
+
+/**
+ * The live-region status for a workflow's run figures across loading, failed, and loaded states:
+ * - `loading`: none while the initial read hasn't settled yet;
+ * - `failed`: `Refreshing run figures…` while retrying, `Couldn’t refresh run figures.` after a retry fails, and none before any retry;
+ * - `ready`: coverage and as-of time, with `· Refreshing…` while refreshing.
+ */
+export function runFiguresStatusText(input: RunFiguresStatusInput): Option.Option<string> {
+  if (input.state === "loading") return Option.none();
+  if (input.state === "failed") {
+    if (input.isReading) return Option.some("Refreshing run figures…");
+    return input.hasRetried ? Option.some("Couldn’t refresh run figures.") : Option.none();
+  }
+  return Option.some(keptRunsStatusText({ ...input.coverage, isReading: input.isReading }));
+}
+
+export interface IosAnnouncementStep {
+  readonly maybeNext: Option.Option<string>;
+  readonly maybeAnnouncement: Option.Option<string>;
+}
+
+/**
+ * Models a polite live region for iOS VoiceOver, which has no native live regions:
+ * - while `mounted` is false, resets the baseline and speaks nothing;
+ * - on the first render `mounted` becomes true, records the initial text (including `""` on an initial failure) without speaking;
+ * - on later renders while `mounted` stays true, speaks any non-empty text that differs from the previous value, including `""` to non-empty.
+ */
+export function nextIosAnnouncement({
+  maybePrevious,
+  mounted,
+  maybeText,
+}: {
+  readonly maybePrevious: Option.Option<string>;
+  readonly mounted: boolean;
+  readonly maybeText: Option.Option<string>;
+}): IosAnnouncementStep {
+  if (!mounted) return { maybeNext: Option.none(), maybeAnnouncement: Option.none() };
+  const text = Option.getOrElse(maybeText, () => "");
+  return Option.match(maybePrevious, {
+    onNone: () => ({ maybeNext: Option.some(text), maybeAnnouncement: Option.none() }),
+    onSome: (previous) => ({
+      maybeNext: Option.some(text),
+      maybeAnnouncement: text !== "" && text !== previous ? Option.some(text) : Option.none(),
+    }),
+  });
+}
+
 /** One run as the page lists it: `judge · ▶ Running · 7:04 PM · 3 minutes ago`. */
 export const runText = ({ run, now }: { readonly run: RecentRun; readonly now: number }): string =>
   `${run.step} · ${runOutcomeText(run)} · ${whenText({ at: run.startedAt, now })}`;

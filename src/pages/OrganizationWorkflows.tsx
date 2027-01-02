@@ -66,11 +66,12 @@ import {
   endedText,
   fileWritesText,
   getStopReasonsText,
-  keptRunsStatusText,
   keptRunsText,
   limitText,
   medianText,
   mostStoppedText,
+  nextIosAnnouncement,
+  runFiguresStatusText,
   runOutputText,
   runOutputsText,
   runText,
@@ -1492,17 +1493,23 @@ function TaskTotal({ totals }: { readonly totals: TaskTotals }) {
 }
 
 /**
- * Says each change of a text to iOS's screen reader, which has no live regions, as a live region does on the website and
- * Android: a text that appears, or goes, is read with the page and isn't said.
+ * Says each change of a mounted live region's text to iOS's screen reader, which has no live regions, as a live region
+ * does on the website and Android: initial mount (even with empty text after a failed read) is not spoken, and every
+ * later change to a new non-empty text — including empty to non-empty on retry — is spoken.
  */
-function useAnnouncedOnIos(maybeText: Option.Option<string>) {
+function useAnnouncedOnIos({ scope, mounted, maybeText }: { readonly scope: string; readonly mounted: boolean; readonly maybeText: Option.Option<string> }) {
   const text = Option.getOrElse(maybeText, () => "");
-  const shown = useRef(text);
+  const last = useRef<{ readonly scope: string; readonly maybeShown: Option.Option<string> }>({ scope, maybeShown: Option.none() });
   useEffect(() => {
-    const previous = shown.current;
-    shown.current = text;
-    if (Platform.OS === "ios" && previous !== "" && text !== "" && previous !== text) AccessibilityInfo.announceForAccessibility(text);
-  }, [text]);
+    const maybePrevious = last.current.scope === scope ? last.current.maybeShown : Option.none();
+    const { maybeNext, maybeAnnouncement } = nextIosAnnouncement({
+      maybePrevious,
+      mounted,
+      maybeText: text === "" ? Option.none() : Option.some(text),
+    });
+    last.current = { scope, maybeShown: maybeNext };
+    if (Platform.OS === "ios" && Option.isSome(maybeAnnouncement)) AccessibilityInfo.announceForAccessibility(maybeAnnouncement.value);
+  }, [scope, mounted, text]);
 }
 
 /** Both run summaries use one read of the installed graph's steps. */
@@ -1516,27 +1523,35 @@ function WorkflowRunFigures({
   readonly graph: WorkflowGraph;
 }) {
   const steps = graph.steps.map(({ id }) => id);
+  const scope = `${organization.name}\0${workflow}`;
+  const [maybeRetriedScope, setRetriedScope] = useState(Option.none<string>());
+  const hasRetried = Option.contains(maybeRetriedScope, scope);
   const { read: stats, isReading, readAgain } = useStepRunStats(organization, { workflow, maybeSteps: Option.some(steps) });
+  const refreshFigures = () => {
+    setRetriedScope(Option.some(scope));
+    readAgain();
+  };
   // A live region on the website and Android. iOS has none, so it is told each change itself.
-  const maybeStatus = Option.map(dataOf(stats), ({ steps: figures, readAt }) =>
-    keptRunsStatusText({ partlyCounted: partlyCountedSteps(figures), readAt, now: Date.now(), isReading }),
+  const maybeStatus = runFiguresStatusText(
+    stats._tag === "Loading"
+      ? { state: "loading" }
+      : stats._tag === "Failed"
+        ? { state: "failed", isReading, hasRetried }
+        : { state: "ready", coverage: { partlyCounted: partlyCountedSteps(stats.data.steps), readAt: stats.data.readAt, now: Date.now() }, isReading },
   );
-  useAnnouncedOnIos(maybeStatus);
+  useAnnouncedOnIos({ scope, mounted: stats._tag !== "Loading", maybeText: maybeStatus });
   /** Both sections show one read, which is read again only when this is pressed. */
   const refresh = (
-    <SmallButton emphasis="secondary" disabled={isReading} onPress={readAgain}>
+    <SmallButton emphasis="secondary" disabled={isReading} onPress={refreshFigures}>
       {isReading ? "Refreshing…" : "Refresh run figures"}
     </SmallButton>
   );
-  const drawStops = () => {
+  const drawStopsBody = () => {
     if (stats._tag === "Failed")
       return (
-        <>
-          <ErrorText mt="0" text="left">
-            {formatFailure(stats.error, "Couldn’t load where runs stopped.")}
-          </ErrorText>
-          {refresh}
-        </>
+        <ErrorText mt="0" text="left">
+          {formatFailure(stats.error, "Couldn’t load where runs stopped.")}
+        </ErrorText>
       );
     if (stats._tag === "Loading") return <Spinner color="color" self="flex-start" />;
     const stops = whereRunsStopped({ steps, lines: graph.lines, stats: stats.data.steps });
@@ -1555,8 +1570,6 @@ function WorkflowRunFigures({
             ))}
           </YStack>
         ))}
-        <Dim aria-live="polite">{Option.getOrElse(maybeStatus, () => "")}</Dim>
-        {refresh}
       </>
     );
   };
@@ -1595,7 +1608,9 @@ function WorkflowRunFigures({
     <>
       <YStack role="group" aria-label="Where runs stopped" px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
         <RowName fontSize={15}>Where runs stopped</RowName>
-        {drawStops()}
+        {drawStopsBody()}
+        {stats._tag !== "Loading" && <Dim aria-live="polite">{Option.getOrElse(maybeStatus, () => "")}</Dim>}
+        {stats._tag !== "Loading" && refresh}
       </YStack>
       <YStack role="group" aria-label="What runs produced" px="4" py="3" gap="2" borderBottomWidth={1} borderColor="line-color">
         <RowName fontSize={15}>What runs produced</RowName>

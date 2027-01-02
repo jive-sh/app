@@ -1592,3 +1592,202 @@ test.each(views)(
   },
   120_000,
 );
+
+test("keeps the run-figures live region mounted across an initial failure and retry at phone width", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { origin } = yield* serveWebsite();
+        const { page, pageErrors } = yield* openWebsiteInBrowser({
+          origin,
+          productionServerUrl: convexUrl,
+          localServerUrl: origin,
+          productionSiteUrl: convexSiteUrl,
+          localSiteUrl: origin,
+        });
+        const now = Date.now();
+        const deadline = now + 90_000;
+        const countedSince = now - 3 * 24 * 60 * 60_000;
+        let stepStatsMode: "fail" | "ok" = "fail";
+        let pendingStepStats = Promise.resolve();
+
+        const checkPhoneLayout = async ({
+          stopped,
+          button,
+          live,
+          expectStatusVisible,
+        }: {
+          readonly stopped: Locator;
+          readonly button: Locator;
+          readonly live: Locator;
+          readonly expectStatusVisible: boolean;
+        }) => {
+          const viewport = windowOf(page);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+          const stoppedBox = await boxOf(stopped);
+          const buttonBox = await boxOf(button);
+          expect(stoppedBox.x).toBeGreaterThanOrEqual(-1);
+          expect(stoppedBox.x + stoppedBox.width).toBeLessThanOrEqual(viewport.width + 1);
+          expect(buttonBox.x).toBeGreaterThanOrEqual(-1);
+          expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(viewport.width + 1);
+          if (expectStatusVisible) {
+            const statusBox = await boxOf(live);
+            expect(statusBox.x).toBeGreaterThanOrEqual(-1);
+            expect(statusBox.x + statusBox.width).toBeLessThanOrEqual(viewport.width + 1);
+            expect(statusBox.y + statusBox.height).toBeLessThanOrEqual(buttonBox.y + 1);
+          }
+        };
+
+        yield* inBrowser("open a workflow whose initial run-figures read fails", async () => {
+          await page.setViewportSize({ width: 360, height: 844 });
+          await page.emulateMedia({ colorScheme: "light" });
+          await page.addInitScript(() => sessionStorage.setItem("jive.session.token", "workflow-page-fixture"));
+          await playServers(page, {
+            origin,
+            answer: async ({ name: called, args }) => {
+              const asked = textArg({ args }, "workflow");
+              switch (called) {
+                case "sessions:renew":
+                  return { username: "fixture-user", sessionExpiresAt: deadline };
+                case "accounts:me":
+                  return { username: "fixture-user", createdAt: 0, passkeys: [] };
+                case "accounts:preferences":
+                  return { appearance: "system", tabStyle: "flat" };
+                case "organizations:list":
+                  return [{ name, codeRepositories: [], convexServer: { hosting: "managed", url: convexUrl } }];
+                case "connectors:groups":
+                  return { canConnect: true, categories: [] };
+                case "workflowView:workflowPause":
+                  return false;
+                case "workflowView:spendingLimit":
+                  return { limit: { limit: 500, setAt: now }, reading: ABSENT, failedSince: ABSENT, holds: false };
+                case "workflowView:list":
+                  return [
+                    {
+                      name: "skillRefinement",
+                      usesAgents: true,
+                      usesCode: false,
+                      registered: {
+                        version: "v1",
+                        queued: 1,
+                        inSteps: 2,
+                        ends: counts.ends,
+                        budgets: { agents: { inUse: 1, limit: 3 }, cpu: { inUse: 0, limit: 0 } },
+                        runLimit: { inProgress: 2, limit: 3, overridden: true, per: { field: "group", limit: 1 } },
+                      },
+                    },
+                  ];
+                case "workflows:requirements":
+                  return [];
+                case "workflowView:workflow":
+                  return asked === "skillRefinement" ? { graph: graphs.today, version: "v1" } : ABSENT;
+                case "workflowView:activityNow":
+                case "workflowView:activityFinished": {
+                  const asOf = called === "workflowView:activityNow" ? Date.now() : Number(args["asOf"]);
+                  const whole = finishedActivityRuntime(
+                    {
+                      workflow: activityOfGraph(graphs.today),
+                      asOf,
+                      modelGroups: memberModels(graphs.today),
+                      running: [],
+                      queued: [],
+                      attempts: [],
+                      completions: [],
+                    },
+                    { localCounts: "available" },
+                  );
+                  return answerActivity({ name: called, isSplit: true, whole });
+                }
+                case "workflowView:counts":
+                  return counts;
+                case "workflowView:stepRuns":
+                  return { page: [], isDone: true, continueCursor: "" };
+                case "workflowView:stepStats": {
+                  expect(args["since"]).toBe(0);
+                  await pendingStepStats;
+                  if (stepStatsMode === "fail") return fail("Fixture stepStats unavailable");
+                  const stats = Option.getOrElse(
+                    Option.filter(Option.fromUndefinedOr(refinementStats[textArg({ args }, "step")]), () => asked === "skillRefinement"),
+                    () => NO_STATS,
+                  );
+                  return stats === JUDGE_STATS ? { ...stats, countedSince } : stats;
+                }
+                case "proposals:list":
+                case "workflowComments:list":
+                  return [];
+                default:
+                  return UNREACHABLE;
+              }
+            },
+          });
+          await page.goto(origin + "/organizations?name=" + name + "&tab=workflows&workflow=skillRefinement");
+        });
+
+        yield* inBrowser("verify the polite live region stays mounted across failure, retry failure, recovery, and phone widths", async () => {
+          const stopped = page.getByRole("group", { name: "Where runs stopped" });
+          await stopped.getByText(/^Couldn’t load where runs stopped\./).waitFor();
+          const live = stopped.locator('[aria-live="polite"]');
+          await live.waitFor({ state: "attached" });
+          expect(await textOf(live)).toBe("");
+          const liveHandle = await handleOf(live);
+          const refreshButton = stopped.getByRole("button", { name: "Refresh run figures", exact: true });
+          const refreshingButton = stopped.getByRole("button", { name: "Refreshing…", exact: true });
+          await refreshButton.scrollIntoViewIfNeeded();
+          await checkPhoneLayout({ stopped, button: refreshButton, live, expectStatusVisible: false });
+
+          // First retry: stays failed, announcing both refresh start and retry failure through the same live node.
+          const retryFailureGate = Promise.withResolvers<void>();
+          pendingStepStats = retryFailureGate.promise;
+          await refreshButton.click();
+          await stopped.getByText("Refreshing run figures…", { exact: true }).waitFor();
+          expect(await textOf(live)).toBe("Refreshing run figures…");
+          expect(await live.evaluate((node, original) => node === original, liveHandle)).toBe(true);
+          expect(await refreshingButton.isDisabled()).toBe(true);
+          await checkPhoneLayout({ stopped, button: refreshingButton, live, expectStatusVisible: true });
+
+          retryFailureGate.resolve();
+          await stopped.getByText("Couldn’t refresh run figures.", { exact: true }).waitFor();
+          expect(await textOf(live)).toBe("Couldn’t refresh run figures.");
+          expect(await live.evaluate((node, original) => node === original, liveHandle)).toBe(true);
+          await refreshButton.waitFor();
+          await checkPhoneLayout({ stopped, button: refreshButton, live, expectStatusVisible: true });
+
+          // Second retry: recovers from Failed into Ready while keeping the exact same live-region DOM element mounted.
+          stepStatsMode = "ok";
+          const retrySuccessGate = Promise.withResolvers<void>();
+          pendingStepStats = retrySuccessGate.promise;
+          await refreshButton.click();
+          await stopped.getByText("Refreshing run figures…", { exact: true }).waitFor();
+          expect(await live.evaluate((node, original) => node === original, liveHandle)).toBe(true);
+
+          retrySuccessGate.resolve();
+          await stopped.getByText("Most stopped at judge: 5 of 12 runs", { exact: true }).waitFor();
+          await stopped.getByText(/^Every run the server keeps, except older runs of judge, as of /).waitFor();
+          expect(await textOf(live)).toMatch(/^Every run the server keeps, except older runs of judge, as of /);
+          expect(await live.evaluate((node, original) => node === original, liveHandle)).toBe(true);
+          await refreshButton.scrollIntoViewIfNeeded();
+          await checkPhoneLayout({ stopped, button: refreshButton, live, expectStatusVisible: true });
+
+          // Refresh again at 412px in Ready state with the longest wrapped status line.
+          await page.setViewportSize({ width: 412, height: 915 });
+          await refreshButton.scrollIntoViewIfNeeded();
+          const readyRefreshGate = Promise.withResolvers<void>();
+          pendingStepStats = readyRefreshGate.promise;
+          await refreshButton.click();
+          await stopped.getByText(/^Every run the server keeps, except older runs of judge, as of .* · Refreshing…$/).waitFor();
+          expect(await live.evaluate((node, original) => node === original, liveHandle)).toBe(true);
+          await checkPhoneLayout({ stopped, button: refreshingButton, live, expectStatusVisible: true });
+
+          readyRefreshGate.resolve();
+          await refreshButton.waitFor();
+          expect(await textOf(live)).toMatch(/^Every run the server keeps, except older runs of judge, as of /);
+          expect(await textOf(live)).not.toContain("Refreshing…");
+          expect(await live.evaluate((node, original) => node === original, liveHandle)).toBe(true);
+          await checkPhoneLayout({ stopped, button: refreshButton, live, expectStatusVisible: true });
+        });
+
+        expect(pageErrors).toEqual([]);
+      }),
+    ),
+  );
+}, 60_000);
