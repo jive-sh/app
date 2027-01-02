@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
 import { ConvexServerFault } from "./convex/errors";
 import {
+  addRepositories,
+  decodeRepositoriesReply,
   filterWritableRepositories,
   isMissingPendingGitHostFunction,
   isValidOrganizationSlug,
@@ -43,6 +45,19 @@ describe("pendingGitHostData", () => {
     expect(filterWritableRepositories([writable, readOnly, other], "")).toEqual([writable, other]);
     expect(filterWritableRepositories([writable, readOnly, other], "starter")).toEqual([other]);
     expect(filterWritableRepositories([writable, readOnly, other], "readonly")).toEqual([]);
+  });
+
+  test("reads where the next page starts, and none from the last page", () => {
+    const page = { status: "ok", account: { id: "1", name: "fixture" }, repositories: [BASE_REPO] };
+    expect(decodeRepositoriesReply({ ...page, nextCursor: "c2" })).toEqual({ ...page, status: "ok", maybeNextCursor: Option.some("c2") });
+    expect(decodeRepositoriesReply(page)).toEqual({ ...page, status: "ok", maybeNextCursor: Option.none() });
+  });
+
+  test("adds a page after the loaded repositories, without the ones it repeats", () => {
+    const second: PendingRepository = { ...BASE_REPO, immutableId: "102", name: "second", fullName: "Acme-Org/second" };
+    const renamed: PendingRepository = { ...BASE_REPO, name: "renamed", fullName: "Acme-Org/renamed" };
+    expect(addRepositories([BASE_REPO], [renamed, second, second])).toEqual([BASE_REPO, second]);
+    expect(addRepositories([BASE_REPO], [])).toEqual([BASE_REPO]);
   });
 
   test("selects only unattached pending connections for the active git-host system", () => {

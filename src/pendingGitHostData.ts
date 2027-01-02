@@ -5,6 +5,7 @@ import type { WaitingForConnector } from "./connectorSignIn";
 import { type FunctionArgs, makeFunctionReference } from "./convex/functions";
 import { type LiveRead, useDecodedRead, useLiveQuery, useSessionToken, whenSignedIn } from "./liveQueries";
 import {
+  addRepositories,
   decodePendingConnections,
   decodePendingOptions,
   decodeRepositoriesReply,
@@ -26,6 +27,7 @@ import { server } from "./server";
 import { signedInToken } from "./session";
 
 export {
+  addRepositories,
   filterWritableRepositories,
   getSelectableResources,
   isMissingPendingGitHostFunction,
@@ -40,11 +42,16 @@ export type { GitHostConnectorOption, ListPendingRepositoriesReply, PendingGitHo
 export const pendingGitHostOptionsQuery = api.pendingGitHostConnections.options;
 export const pendingGitHostListQuery = api.pendingGitHostConnections.list;
 
-const listPendingRepositoriesAction = makeFunctionReference<
+type ListRepositoriesArgs = { sessionToken: string; pendingConnectionId: string };
+const listPendingRepositoriesAction = makeFunctionReference<"action", ListRepositoriesArgs, typeof ListRepositoriesReplySchema.Encoded>(
+  "pendingGitHostConnections:listRepositories",
+);
+/** The same list page by page (jive-sh/server#49). Without a cursor it answers the first page. */
+const listPendingRepositoriesPageAction = makeFunctionReference<
   "action",
-  { sessionToken: string; pendingConnectionId: string },
+  ListRepositoriesArgs | (ListRepositoriesArgs & { cursor: string }),
   typeof ListRepositoriesReplySchema.Encoded
->("pendingGitHostConnections:listRepositories");
+>("pendingGitHostConnections:listRepositoriesPage");
 
 const requestWarningQuery = makeFunctionReference<
   "query",
@@ -118,9 +125,25 @@ export function pendingGitHostSignIn({ system, sendsRequested }: { readonly syst
   };
 }
 
-/** Lists repositories accessible through a pending `git-host` connection (`pendingGitHostConnections:listRepositories`). */
-export async function listPendingGitHostRepositories(pendingConnectionId: string): Promise<ListPendingRepositoriesReply> {
-  const sessionToken = await signedInToken();
-  const reply = await server.action(listPendingRepositoriesAction, { sessionToken, pendingConnectionId });
-  return decodeRepositoriesReply(reply);
+/**
+ * Lists a page of the repositories accessible through a pending `git-host` connection, the first one without a cursor
+ * (`pendingGitHostConnections:listRepositoriesPage`). A server without that function answers its one list instead
+ * (`pendingGitHostConnections:listRepositories`), which has no next page.
+ */
+export async function listPendingGitHostRepositories({
+  pendingConnectionId,
+  maybeCursor,
+}: {
+  readonly pendingConnectionId: string;
+  readonly maybeCursor: Option.Option<string>;
+}): Promise<ListPendingRepositoriesReply> {
+  const args: ListRepositoriesArgs = { sessionToken: await signedInToken(), pendingConnectionId };
+  try {
+    const pageArgs = Option.match(maybeCursor, { onNone: () => args, onSome: (cursor) => ({ ...args, cursor }) });
+    return decodeRepositoriesReply(await server.action(listPendingRepositoriesPageAction, pageArgs));
+  } catch (cause) {
+    // Only a server with pages gives a cursor, and the one list would pass for the last page after it.
+    if (Option.isSome(maybeCursor) || !isMissingPendingGitHostFunction(cause)) throw cause;
+  }
+  return decodeRepositoriesReply(await server.action(listPendingRepositoriesAction, args));
 }

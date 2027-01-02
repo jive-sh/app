@@ -7,7 +7,7 @@ import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser } from "./support/browser";
 import { chooseGitHub, fixtureGitHubGroup, publicIndex } from "./support/connectorGroups";
 import { pageTools } from "./support/bundle";
-import { playServers, UNREACHABLE } from "./support/playServers";
+import { lacks, playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 
 const organization = "an-organization-with-a-long-name-that-still-fits-the-selector";
@@ -165,6 +165,7 @@ test.each(widths)(
                       expiresAt: now + 600_000,
                     },
                   ],
+                  "pendingGitHostConnections:listRepositoriesPage": lacks("pendingGitHostConnections:listRepositoriesPage"),
                   "pendingGitHostConnections:listRepositories": {
                     status: "ok",
                     account: { id: "1", name: "test-account" },

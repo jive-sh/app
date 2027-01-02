@@ -30,8 +30,31 @@ test.each(MOBILE_WIDTHS)(
           let awaitingFirstDeploy = true;
           let createdOrgListed = false;
           const signInCalls: Array<unknown> = [];
+          const pageCalls: Array<unknown> = [];
           const createCalls: Array<unknown> = [];
           let pollCount = 0;
+
+          const starterRepository = {
+            owner: "acme-org",
+            name: "starter-repo",
+            fullName: "acme-org/starter-repo",
+            immutableId: "501",
+            ownerImmutableId: "601",
+            ownerType: "organization",
+            visibility: "private",
+            defaultBranch: "main",
+            url: "https://github.com/acme-org/starter-repo",
+            canPush: true,
+          };
+          const readonlyRepository = {
+            ...starterRepository,
+            name: "readonly-repo",
+            fullName: "acme-org/readonly-repo",
+            immutableId: "502",
+            visibility: "public",
+            url: "https://github.com/acme-org/readonly-repo",
+            canPush: false,
+          };
 
           const organizationsList = () => [
             {
@@ -195,36 +218,14 @@ test.each(MOBILE_WIDTHS)(
                             pollAfterMs: 30,
                           },
                         };
-                  case "pendingGitHostConnections:listRepositories":
+                  case "pendingGitHostConnections:listRepositoriesPage":
+                    pageCalls.push(args);
                     return {
                       status: "ok",
                       account: { id: "77", name: "alex-github" },
-                      repositories: [
-                        {
-                          owner: "acme-org",
-                          name: "starter-repo",
-                          fullName: "acme-org/starter-repo",
-                          immutableId: "501",
-                          ownerImmutableId: "601",
-                          ownerType: "organization",
-                          visibility: "private",
-                          defaultBranch: "main",
-                          url: "https://github.com/acme-org/starter-repo",
-                          canPush: true,
-                        },
-                        {
-                          owner: "acme-org",
-                          name: "readonly-repo",
-                          fullName: "acme-org/readonly-repo",
-                          immutableId: "502",
-                          ownerImmutableId: "601",
-                          ownerType: "organization",
-                          visibility: "public",
-                          defaultBranch: "main",
-                          url: "https://github.com/acme-org/readonly-repo",
-                          canPush: false,
-                        },
-                      ],
+                      ...(args.cursor === "page-2"
+                        ? { repositories: [starterRepository, readonlyRepository] }
+                        : { repositories: [readonlyRepository], nextCursor: "page-2" }),
                     };
                   case "billing:mine":
                     return { required: false, managed: { status: "comingSoon" } };
@@ -346,8 +347,15 @@ test.each(MOBILE_WIDTHS)(
             expect(signInCalls).toEqual([
               { sessionToken: "teams-settings-e2e-token", system: "github", requested: [{ provider: "git-host", resourceType: "repository" }] },
             ]);
+            await page.getByText("You can’t push to any of the repositories loaded so far. Load more to keep looking.", { exact: true }).waitFor();
+            await expectNoOverflow("New org step 2 with more to load");
+            const loadMore = page.getByRole("button", { name: "Load more repositories", exact: true });
+            await loadMore.click();
             await page.getByText("acme-org/starter-repo", { exact: true }).waitFor();
+            expect(await loadMore.count()).toBe(0);
             expect(await page.getByText("acme-org/readonly-repo", { exact: true }).count()).toBe(0);
+            const asked = { sessionToken: "teams-settings-e2e-token", pendingConnectionId: "pending-conn-9" };
+            expect(pageCalls).toEqual([asked, { ...asked, cursor: "page-2" }]);
             await expectNoOverflow("New org step 2");
 
             await page.getByRole("button", { name: "acme-org/starter-repo, private", exact: true }).click();

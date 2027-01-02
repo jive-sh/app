@@ -1,10 +1,11 @@
-import { Array as Arr, Option } from "effect";
-import { useMemo, useState } from "react";
+import { Array as Arr, Option, Result } from "effect";
+import { useMemo, useRef, useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { getShownBilling } from "../billingTexts";
 import { defaultCheckedResourceKeys, getRequestedResources, getRequiredResourcesText, type ConnectorResourcePermission } from "../connectorResources";
 import { hasData } from "../liveQueries";
 import {
+  addRepositories,
   filterWritableRepositories,
   getSelectableResources,
   isMissingPendingGitHostFunction,
@@ -18,6 +19,7 @@ import {
   usePendingGitHostOptions,
   usePendingGitHostRequestWarning,
   type GitHostConnectorOption,
+  type ListPendingRepositoriesReply,
   type PendingRepository,
 } from "../pendingGitHostData";
 import { formatFailure, formatProblem, userError } from "../problem";
@@ -39,27 +41,52 @@ const HOSTINGS: ReadonlyArray<{ readonly option: Hosting; readonly label: string
   { option: "selfHosted", label: "Self-hosted" },
 ];
 
-type RepoFlowStep =
-  | { readonly status: "gitHost"; readonly signingIn: boolean }
-  | { readonly status: "loadingRepos"; readonly pendingConnectionId: string; readonly maybeAccountName: Option.Option<string> }
-  | {
-      readonly status: "chooseRepo";
-      readonly pendingConnectionId: string;
-      readonly accountName: string;
-      readonly repositories: ReadonlyArray<PendingRepository>;
-    }
-  | {
-      readonly status: "details";
-      readonly pendingConnectionId: string;
-      readonly accountName: string;
-      readonly repositories: ReadonlyArray<PendingRepository>;
-      readonly repository: PendingRepository;
-    };
+interface LoadingReposStep {
+  readonly status: "loadingRepos";
+  readonly pendingConnectionId: string;
+  readonly maybeAccountName: Option.Option<string>;
+  readonly maybeProblem: Option.Option<string>;
+}
+/** The repositories loaded so far, and where the next page starts: none once every page is loaded. */
+interface LoadedRepositories {
+  readonly pendingConnectionId: string;
+  readonly accountName: string;
+  readonly repositories: ReadonlyArray<PendingRepository>;
+  readonly maybeNextCursor: Option.Option<string>;
+}
+interface ChooseRepoStep extends LoadedRepositories {
+  readonly status: "chooseRepo";
+  readonly loadingMore: boolean;
+  /** Why the next page didn't load. */
+  readonly maybeProblem: Option.Option<string>;
+}
+interface DetailsStep extends LoadedRepositories {
+  readonly status: "details";
+  readonly repository: PendingRepository;
+}
+type RepoFlowStep = { readonly status: "gitHost"; readonly signingIn: boolean } | LoadingReposStep | ChooseRepoStep | DetailsStep;
+
+type RepositoriesPage = Extract<ListPendingRepositoriesReply, { status: "ok" }>;
+
+/** A page of repositories, or the problem to show in its place. */
+const loadPage = async ({
+  whatFailed,
+  ...page
+}: Parameters<typeof listPendingGitHostRepositories>[0] & { readonly whatFailed: string }): Promise<Result.Result<RepositoriesPage, string>> => {
+  try {
+    const reply = await listPendingGitHostRepositories(page);
+    if (reply.status === "ok") return Result.succeed(reply);
+    const why = reply.reason.trim() === "" ? "Jive’s server couldn’t list repositories for that account." : reply.reason;
+    return Result.fail(userError(whatFailed, why, "Retry or connect a different account."));
+  } catch (cause) {
+    return Result.fail(formatFailure(cause, whatFailed));
+  }
+};
 
 /**
  * "+ New": creates an organization backed by a git repository.
  * 1. Connects a `git-host` account: reuses an existing unattached pending connection, or lists the permissions and runs the shared connector sign-in flow.
- * 2. Lists writable repositories (`canPush: true`) so the person selects their target repository.
+ * 2. Lists writable repositories (`canPush: true`), a page at a time, so the person selects their target repository.
  * 3. Configures Organization name (auto-suggested from `<owner>-<repo>`) and `Convex Hosting` (`Managed` / `Self-hosted`), then creates the organization.
  *
  * When connected to a pre-`0.74.0` `@jive-sh/server` deployment without `pendingGitHostConnections:*`, falls back cleanly to the direct Name + `Convex Hosting` form.
@@ -141,6 +168,8 @@ function RepoBackedNewOrganizationForm({
   const [adminKey, setAdminKey] = useState("");
   const [creating, setCreating] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
+  /** The step whose next page was last asked for. */
+  const askedMoreFrom = useRef<RepoFlowStep>(step);
 
   useHoldRestart("form", creating || step.status !== "gitHost" || step.signingIn || [name, url, adminKey].some((text) => text !== ""));
 
@@ -160,36 +189,52 @@ function RepoBackedNewOrganizationForm({
     () => (unattached.length === 1 ? Arr.head(unattached) : Option.none()),
   );
 
+  /** Goes from one step to the next, unless the person has gone elsewhere meanwhile. */
+  const moveOn = (from: RepoFlowStep, to: RepoFlowStep) => setStep((current) => (current === from ? to : current));
+
   const loadRepositories = async (pendingConnectionId: string, maybeAccountName: Option.Option<string>) => {
+    const loading: LoadingReposStep = { status: "loadingRepos", pendingConnectionId, maybeAccountName, maybeProblem: Option.none() };
     setProblem(Option.none());
-    setStep({ status: "loadingRepos", pendingConnectionId, maybeAccountName });
-    try {
-      const reply = await listPendingGitHostRepositories(pendingConnectionId);
-      if (reply.status === "refused") {
-        setProblem(
-          Option.some(
-            userError(
-              "Couldn’t load repositories.",
-              reply.reason.trim() === "" ? "Jive’s server couldn’t list repositories for that account." : reply.reason,
-              "Retry or connect a different account.",
-            ),
-          ),
-        );
-        return;
-      }
-      setRepoFilter("");
-      setStep({
-        status: "chooseRepo",
-        pendingConnectionId,
-        accountName: reply.account.name,
-        repositories: reply.repositories,
-      });
-    } catch (cause) {
-      setProblem(Option.some(formatFailure(cause, "Couldn’t load repositories.")));
+    setRepoFilter("");
+    setStep(loading);
+    const page = await loadPage({ pendingConnectionId, maybeCursor: Option.none(), whatFailed: "Couldn’t load repositories." });
+    if (Result.isFailure(page)) {
+      moveOn(loading, { ...loading, maybeProblem: Option.some(page.failure) });
+      return;
     }
+    moveOn(loading, {
+      status: "chooseRepo",
+      pendingConnectionId,
+      accountName: page.success.account.name,
+      repositories: page.success.repositories,
+      maybeNextCursor: page.success.maybeNextCursor,
+      loadingMore: false,
+      maybeProblem: Option.none(),
+    });
   };
 
-  const chooseRepository = (state: Extract<RepoFlowStep, { status: "chooseRepo" }>, repository: PendingRepository) => {
+  const loadMoreRepositories = async (state: ChooseRepoStep) => {
+    // A second tap can come before the button is gone.
+    if (askedMoreFrom.current === state) return;
+    askedMoreFrom.current = state;
+    const loading: ChooseRepoStep = { ...state, loadingMore: true, maybeProblem: Option.none() };
+    setProblem(Option.none());
+    moveOn(state, loading);
+    const { pendingConnectionId, maybeNextCursor } = state;
+    const page = await loadPage({ pendingConnectionId, maybeCursor: maybeNextCursor, whatFailed: "Couldn’t load more repositories." });
+    if (Result.isFailure(page)) {
+      moveOn(loading, { ...loading, loadingMore: false, maybeProblem: Option.some(page.failure) });
+      return;
+    }
+    moveOn(loading, {
+      ...loading,
+      repositories: addRepositories(loading.repositories, page.success.repositories),
+      maybeNextCursor: page.success.maybeNextCursor,
+      loadingMore: false,
+    });
+  };
+
+  const chooseRepository = (state: ChooseRepoStep, repository: PendingRepository) => {
     setProblem(Option.none());
     if (!nameEdited) {
       setName(suggestOrganizationName(repository.owner, repository.name));
@@ -199,11 +244,12 @@ function RepoBackedNewOrganizationForm({
       pendingConnectionId: state.pendingConnectionId,
       accountName: state.accountName,
       repositories: state.repositories,
+      maybeNextCursor: state.maybeNextCursor,
       repository,
     });
   };
 
-  const submit = async (state: Extract<RepoFlowStep, { status: "details" }>) => {
+  const submit = async (state: DetailsStep) => {
     setCreating(true);
     setProblem(Option.none());
     try {
@@ -336,19 +382,16 @@ function RepoBackedNewOrganizationForm({
     return (
       <YStack role="group" aria-label="New organization" px="4" py="3" gap="3">
         <RowName>2. Select a repository</RowName>
-        {Option.isNone(maybeProblem) ? (
-          <XStack items="center" gap="2">
-            <Spinner color="color" />
-            <Dim fontSize={14}>
-              {Option.match(step.maybeAccountName, {
-                onNone: () => "Loading writable repositories…",
-                onSome: (accountName) => `Loading writable repositories for ${accountName}…`,
-              })}
-            </Dim>
-          </XStack>
+        {Option.isNone(step.maybeProblem) ? (
+          <LoadingLine>
+            {Option.match(step.maybeAccountName, {
+              onNone: () => "Loading writable repositories…",
+              onSome: (accountName) => `Loading writable repositories for ${accountName}…`,
+            })}
+          </LoadingLine>
         ) : (
           <>
-            <RowProblem maybeProblem={maybeProblem} />
+            <RowProblem maybeProblem={step.maybeProblem} />
             <Actions>
               <SmallButton
                 emphasis="primary"
@@ -377,6 +420,7 @@ function RepoBackedNewOrganizationForm({
   if (step.status === "chooseRepo") {
     const allWritable = step.repositories.filter((repo) => repo.canPush);
     const matching = filterWritableRepositories(step.repositories, repoFilter);
+    const hasMore = Option.isSome(step.maybeNextCursor);
     return (
       <YStack role="group" aria-label="New organization">
         <Row>
@@ -391,7 +435,11 @@ function RepoBackedNewOrganizationForm({
             Change account
           </RowAction>
         </Row>
-        {allWritable.length === 0 ? (
+        {allWritable.length === 0 && hasMore ? (
+          <Row>
+            <Dim fontSize={14}>You can’t push to any of the repositories loaded so far. Load more to keep looking.</Dim>
+          </Row>
+        ) : allWritable.length === 0 ? (
           <Row gap="3">
             <Dim fontSize={14}>No writable repositories were found for this account. Create an empty repository on GitHub, then refresh.</Dim>
             <Actions>
@@ -428,7 +476,11 @@ function RepoBackedNewOrganizationForm({
             <YStack role="list" aria-label="Repositories" mt="3" borderTopWidth={1} borderColor="line-color">
               {matching.length === 0 ? (
                 <Row>
-                  <Dim fontSize={14}>No writable repositories match that filter.</Dim>
+                  <Dim fontSize={14}>
+                    {hasMore
+                      ? "None of the writable repositories loaded so far match that filter. Load more to keep looking."
+                      : "No writable repositories match that filter."}
+                  </Dim>
                 </Row>
               ) : (
                 matching.map((repo) => (
@@ -457,6 +509,15 @@ function RepoBackedNewOrganizationForm({
             </YStack>
           </>
         )}
+        {hasMore && (
+          <MoreRepositories
+            loading={step.loadingMore}
+            maybeProblem={step.maybeProblem}
+            onLoad={() => {
+              loadMoreRepositories(step);
+            }}
+          />
+        )}
         <RowProblem maybeProblem={maybeProblem} />
       </YStack>
     );
@@ -478,6 +539,9 @@ function RepoBackedNewOrganizationForm({
               pendingConnectionId: step.pendingConnectionId,
               accountName: step.accountName,
               repositories: step.repositories,
+              maybeNextCursor: step.maybeNextCursor,
+              loadingMore: false,
+              maybeProblem: Option.none(),
             });
           }}
         >
@@ -531,6 +595,41 @@ function RepoBackedNewOrganizationForm({
         ))}
       </YStack>
     </YStack>
+  );
+}
+
+const LoadingLine = ({ children }: { readonly children: string }) => (
+  <XStack items="center" gap="2">
+    <Spinner color="color" />
+    <Dim fontSize={14}>{children}</Dim>
+  </XStack>
+);
+
+/** Ends a list that has another page: what loads it, that it is on its way, or why it didn't load. */
+function MoreRepositories({
+  loading,
+  maybeProblem,
+  onLoad,
+}: {
+  readonly loading: boolean;
+  readonly maybeProblem: Option.Option<string>;
+  readonly onLoad: () => void;
+}) {
+  return (
+    <Row>
+      {loading ? (
+        <LoadingLine>Loading more repositories…</LoadingLine>
+      ) : (
+        <>
+          <RowProblem maybeProblem={maybeProblem} />
+          <Actions>
+            <SmallButton emphasis="secondary" onPress={onLoad}>
+              {Option.isSome(maybeProblem) ? "Retry" : "Load more repositories"}
+            </SmallButton>
+          </Actions>
+        </>
+      )}
+    </Row>
   );
 }
 

@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { ConvexError } from "../convex/functions";
 import { ABSENT } from "../testDoubles/absent";
-import { openApp, opened, resetApp, servers, TOKEN } from "../testDoubles/drawnApp";
-import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
+import { openApp, opened, resetApp, servers, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
+import { nothing, refusing, unanswered, unreachable, walk } from "../testDoubles/walk";
 
 /** The pages under Organizations, except its workflows, drawn whole in each of their states. */
 
@@ -100,6 +100,12 @@ const READONLY_REPO = {
   url: "https://github.com/Acme-Org/Read_Only",
   canPush: false,
 };
+const repositoryNamed = (name: string) => ({ ...WRITABLE_REPO, name, fullName: "Acme-Org/" + name, immutableId: name });
+const REPOSITORIES_PAGE = "pendingGitHostConnections:listRepositoriesPage";
+/** An older server, which has one list of repositories and no pages. */
+const hasNoPages = async () => {
+  throw new Error(`Could not find public function for '${REPOSITORIES_PAGE}'`);
+};
 const WAITING = {
   status: "waiting",
   requestId: "r1",
@@ -158,6 +164,7 @@ describe("a new organization", () => {
   beforeEach(() => {
     servers.answer("organizations:list", []);
     servers.answer("billing:mine", { required: false, managed: { status: "comingSoon" } });
+    servers.reply(REPOSITORIES_PAGE, hasNoPages);
   });
 
   test("shows setup instructions before starting a repository host sign-in with no fields", async () => {
@@ -376,6 +383,204 @@ describe("a new organization", () => {
     await app.settle();
     expect(app.texts()).toContain("✓ Visa •••• 4242");
     await app.close();
+  });
+
+  describe("whose repositories are loaded page by page", () => {
+    const MORE = "Load more repositories";
+    const NONE_MATCH = "No writable repositories match that filter.";
+    const NONE_LOADED_MATCH = "None of the writable repositories loaded so far match that filter. Load more to keep looking.";
+    const STARTER = "Acme-Org/Org_Starter, private";
+    const WEBSITE = "Acme-Org/Website, private";
+    const page = { status: "ok", account: PENDING_CONNECTION.account };
+    const firstAsked = { sessionToken: TOKEN, pendingConnectionId: PENDING_CONNECTION.id };
+    const listedIn = (app: DrawnApp) => app.pressable().filter((name) => name.startsWith("Acme-Org/"));
+    const openRepositories = async () => {
+      const app = await openOrganizations();
+      await app.press("Continue with alex-dev");
+      return app;
+    };
+
+    beforeEach(() => {
+      servers.answer("pendingGitHostConnections:list", [PENDING_CONNECTION]);
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories: [WRITABLE_REPO, READONLY_REPO], nextCursor: "c2" }));
+    });
+
+    test("adds each page after what is shown, without repeats, and keeps the filter", async () => {
+      const app = await openRepositories();
+      expect(listedIn(app)).toEqual([STARTER]);
+      await app.type("Filter repositories", "org_");
+      const repositories = [repositoryNamed("Org_Tools"), WRITABLE_REPO, repositoryNamed("Website")];
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories, nextCursor: "c3" }));
+      await app.press(MORE);
+      expect(app.page()).toContain(`"value":"org_"`);
+      expect(listedIn(app)).toEqual([STARTER, "Acme-Org/Org_Tools, private"]);
+      await app.type("Filter repositories", "");
+      expect(listedIn(app)).toEqual([STARTER, "Acme-Org/Org_Tools, private", WEBSITE]);
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories: [] }));
+      await app.press(MORE);
+      expect(listedIn(app)).toEqual([STARTER, "Acme-Org/Org_Tools, private", WEBSITE]);
+      expect(app.pressable()).not.toContain(MORE);
+      expect(servers.callsOf(REPOSITORIES_PAGE)).toEqual([firstAsked, { ...firstAsked, cursor: "c2" }, { ...firstAsked, cursor: "c3" }]);
+      expect(servers.callsOf("pendingGitHostConnections:listRepositories")).toEqual([]);
+      await app.close();
+    });
+
+    test("says that no repository matches the filter only once every page is loaded", async () => {
+      const app = await openRepositories();
+      await app.type("Filter repositories", "website");
+      expect(app.texts()).toContain(NONE_LOADED_MATCH);
+      expect(app.texts()).not.toContain(NONE_MATCH);
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories: [] }));
+      await app.press(MORE);
+      expect(app.texts()).toContain(NONE_MATCH);
+      expect(app.texts()).not.toContain(NONE_LOADED_MATCH);
+      await app.close();
+    });
+
+    test("says that no repository is writable only once every page is loaded", async () => {
+      const noneLoaded = "You can’t push to any of the repositories loaded so far. Load more to keep looking.";
+      const none = "No writable repositories were found for this account. Create an empty repository on GitHub, then refresh.";
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories: [READONLY_REPO], nextCursor: "c2" }));
+      const app = await openRepositories();
+      expect(app.texts()).toContain(noneLoaded);
+      expect(app.texts()).not.toContain(none);
+      // An empty page isn't the last one while it says where the next starts.
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories: [], nextCursor: "c3" }));
+      await app.press(MORE);
+      expect(app.texts()).toContain(noneLoaded);
+      expect(app.texts()).not.toContain(none);
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories: [] }));
+      await app.press(MORE);
+      expect(app.texts()).toContain(none);
+      expect(app.texts()).not.toContain(noneLoaded);
+      expect(app.pressable()).not.toContain(MORE);
+      await app.close();
+    });
+
+    test("starts again from the first page on Refresh, in place of what was loaded", async () => {
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories: [READONLY_REPO], nextCursor: "c2" }));
+      const app = await openRepositories();
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories: [] }));
+      await app.press(MORE);
+      // The same repository, which the account can push to by now. Kept from before, it would stay out of the list.
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories: [{ ...READONLY_REPO, canPush: true }], nextCursor: "c9" }));
+      await app.press("Refresh");
+      expect(listedIn(app)).toEqual(["Acme-Org/Read_Only, public"]);
+      expect(servers.callsOf(REPOSITORIES_PAGE)).toEqual([firstAsked, { ...firstAsked, cursor: "c2" }, firstAsked]);
+      await app.press(MORE);
+      expect(servers.callsOf(REPOSITORIES_PAGE).slice(-1)).toEqual([{ ...firstAsked, cursor: "c9" }]);
+      await app.close();
+    });
+
+    test.each([
+      {
+        failure: "can't be reached",
+        answer: unreachable,
+        problem: "Couldn’t load more repositories. Couldn’t reach the server. Check your internet connection and try again.",
+      },
+      {
+        failure: "isn't answered",
+        answer: unanswered(REPOSITORIES_PAGE),
+        problem: "Couldn’t load more repositories. Jive’s server didn’t answer in time. Check your internet connection and try again.",
+      },
+      {
+        failure: "is refused",
+        answer: async () => ({ status: "refused", reason: "GitHub didn’t answer." }),
+        problem: "Couldn’t load more repositories. GitHub didn’t answer. Retry or connect a different account.",
+      },
+      {
+        failure: "is asked of a server that no longer has pages",
+        answer: hasNoPages,
+        problem: "Couldn’t load more repositories. The server doesn’t support this feature yet. Update the app or server and try again.",
+      },
+    ])("keeps what is loaded when a later page $failure, and asks for the same one again", async ({ answer, problem }) => {
+      const app = await openRepositories();
+      servers.reply(REPOSITORIES_PAGE, answer);
+      await app.press(MORE);
+      expect(app.texts()).toContain(problem);
+      expect(listedIn(app)).toEqual([STARTER]);
+      expect(app.pressable()).not.toContain(MORE);
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories: [repositoryNamed("Website")] }));
+      await app.press("Retry");
+      expect(app.texts()).not.toContain(problem);
+      expect(listedIn(app)).toEqual([STARTER, WEBSITE]);
+      expect(servers.callsOf(REPOSITORIES_PAGE)).toEqual([firstAsked, { ...firstAsked, cursor: "c2" }, { ...firstAsked, cursor: "c2" }]);
+      expect(servers.callsOf("pendingGitHostConnections:listRepositories")).toEqual([]);
+      await app.close();
+    });
+
+    test("asks once for a page that is pressed twice, and its answer changes nothing once a loaded repository is chosen", async () => {
+      const answer = Promise.withResolvers<unknown>();
+      const nextPage = { ...page, repositories: [repositoryNamed("Website")] };
+      const app = await openRepositories();
+      servers.reply(REPOSITORIES_PAGE, () => answer.promise);
+      await app.pressTwice(MORE);
+      expect(servers.callsOf(REPOSITORIES_PAGE)).toEqual([firstAsked, { ...firstAsked, cursor: "c2" }]);
+      expect(app.texts()).toContain("Loading more repositories…");
+      expect(app.pressable()).not.toContain(MORE);
+      await app.press(STARTER);
+      answer.resolve(nextPage);
+      await app.settle();
+      expect(app.texts()).toContain("3. Organization details");
+      await app.press("Change repository");
+      expect(listedIn(app)).toEqual([STARTER]);
+      servers.reply(REPOSITORIES_PAGE, async () => nextPage);
+      await app.press(MORE);
+      expect(listedIn(app)).toEqual([STARTER, WEBSITE]);
+      await app.close();
+    });
+
+    test.each([
+      { arrives: "arrives", settle: (answer: PromiseWithResolvers<unknown>) => answer.resolve({ ...page, repositories: [repositoryNamed("Website")] }) },
+      { arrives: "fails", settle: (answer: PromiseWithResolvers<unknown>) => answer.reject(new TypeError("Network request failed")) },
+    ])("shows nothing of a page that $arrives after the account was changed", async ({ settle }) => {
+      const answer = Promise.withResolvers<unknown>();
+      const app = await openRepositories();
+      servers.reply(REPOSITORIES_PAGE, () => answer.promise);
+      await app.press(MORE);
+      await app.press("Change account");
+      const shown = app.page();
+      settle(answer);
+      await app.settle();
+      expect(app.page()).toBe(shown);
+      expect(app.pressable()).toContain("Continue with alex-dev");
+      await app.close();
+    });
+
+    test("keeps the loaded pages when going back from the details", async () => {
+      const app = await openRepositories();
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories: [repositoryNamed("Website")], nextCursor: "c3" }));
+      await app.press(MORE);
+      await app.press(WEBSITE);
+      await app.press("Change repository");
+      expect(listedIn(app)).toEqual([STARTER, WEBSITE]);
+      await app.press(MORE);
+      expect(servers.callsOf(REPOSITORIES_PAGE).slice(-1)).toEqual([{ ...firstAsked, cursor: "c3" }]);
+      await app.close();
+    });
+
+    test("shows the one list of a server without pages, with nothing more to load", async () => {
+      servers.reply(REPOSITORIES_PAGE, hasNoPages);
+      servers.reply("pendingGitHostConnections:listRepositories", async () => ({ ...page, repositories: [WRITABLE_REPO, READONLY_REPO] }));
+      const app = await openRepositories();
+      expect(listedIn(app)).toEqual([STARTER]);
+      expect(app.pressable()).not.toContain(MORE);
+      await app.type("Filter repositories", "website");
+      expect(app.texts()).toContain(NONE_MATCH);
+      expect(servers.callsOf("pendingGitHostConnections:listRepositories")).toEqual([firstAsked]);
+      await app.close();
+    });
+
+    test("says why the first page didn't load, without asking for the one list", async () => {
+      servers.reply(REPOSITORIES_PAGE, unreachable);
+      const app = await openRepositories();
+      expect(app.texts()).toContain("Couldn’t load repositories. Couldn’t reach the server. Check your internet connection and try again.");
+      expect(servers.callsOf("pendingGitHostConnections:listRepositories")).toEqual([]);
+      servers.reply(REPOSITORIES_PAGE, async () => ({ ...page, repositories: [WRITABLE_REPO] }));
+      await app.press("Retry");
+      expect(listedIn(app)).toEqual([STARTER]);
+      await app.close();
+    });
   });
 
   test("falls back cleanly to Name + Convex Hosting on pre-0.74.0 servers without pendingGitHostConnections", async () => {

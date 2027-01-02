@@ -43,6 +43,7 @@ const ONLY_ASKS = new Set([
   getFunctionName(api.pendingGitHostConnections.pollSignIn),
   getFunctionName(api.pendingGitHostConnections.startSignIn),
   "pendingGitHostConnections:listRepositories",
+  "pendingGitHostConnections:listRepositoriesPage",
   getFunctionName(api.sessions.renew),
   getFunctionName(api.signInRequests.approveOptions),
   // The billing server's and an organization's own.

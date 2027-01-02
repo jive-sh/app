@@ -99,7 +99,7 @@ export const openSignedIn = Effect.fn(function* (path: string) {
             expiresAt: Date.now() + 600_000,
           },
         ];
-      case "pendingGitHostConnections:listRepositories":
+      case "pendingGitHostConnections:listRepositoriesPage":
         return {
           status: "ok",
           account: { id: "1", name: username },

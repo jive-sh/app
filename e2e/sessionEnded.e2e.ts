@@ -6,7 +6,7 @@ import { ABSENT } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { chooseGitHub, fixtureGitHubGroup, publicIndex, startGitHubSignIn } from "./support/connectorGroups";
 import { setForeground } from "./support/foreground";
-import { playServers, refuse, UNREACHABLE } from "./support/playServers";
+import { lacks, playServers, refuse, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 import { getStored } from "./support/read";
 
@@ -171,6 +171,8 @@ test.each(paths)(
                           ]
                         : [];
                     break;
+                  case "pendingGitHostConnections:listRepositoriesPage":
+                    return lacks(called);
                   case "pendingGitHostConnections:listRepositories":
                     value = {
                       status: "ok",

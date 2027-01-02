@@ -55,12 +55,17 @@ export const PendingRepositorySchema = Schema.Struct({
   canPush: Schema.Boolean,
 });
 
+/** `nextCursor` is where the next page starts. The last page has none, and neither has the one list of an older server. */
 export const ListRepositoriesReplySchema = Schema.Union([
-  Schema.Struct({
-    status: Schema.Literal("ok"),
-    account: Schema.Struct({ id: Schema.String, name: Schema.String }),
-    repositories: Schema.Array(PendingRepositorySchema),
-  }),
+  pipe(
+    Schema.Struct({
+      status: Schema.Literal("ok"),
+      account: Schema.Struct({ id: Schema.String, name: Schema.String }),
+      repositories: Schema.Array(PendingRepositorySchema),
+      maybeNextCursor: Schema.OptionFromOptionalKey(Schema.String),
+    }),
+    Schema.encodeKeys({ maybeNextCursor: "nextCursor" }),
+  ),
   Schema.Struct({
     status: Schema.Literal("refused"),
     reason: Schema.String,
@@ -128,6 +133,17 @@ export function suggestOrganizationName(owner: string, repo: string): string {
 export function filterWritableRepositories(repositories: ReadonlyArray<PendingRepository>, query: string): ReadonlyArray<PendingRepository> {
   const normalized = query.trim().toLowerCase();
   return repositories.filter((repo) => repo.canPush && (normalized === "" || repo.fullName.toLowerCase().includes(normalized)));
+}
+
+/** Adds a page after the repositories already loaded, which stay as they are, without the ones it repeats. */
+export function addRepositories(loaded: ReadonlyArray<PendingRepository>, page: ReadonlyArray<PendingRepository>): ReadonlyArray<PendingRepository> {
+  const known = new Set(loaded.map(({ immutableId }) => immutableId));
+  const added = page.filter(({ immutableId }) => {
+    const isNew = !known.has(immutableId);
+    known.add(immutableId);
+    return isNew;
+  });
+  return [...loaded, ...added];
 }
 
 /** Validates whether an organization name matches the server's 3-64 lowercase slug format. */
