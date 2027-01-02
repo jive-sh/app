@@ -257,12 +257,13 @@ export function resolvePasskeyProviderGate(input: {
   }
 }
 
-function nativeDisabledDetail(platform: Exclude<PasskeyPlatform, "web">): string {
+/** Where a person turns Jive on by hand. iOS 18 moved the setting. */
+export function nativeDisabledDetail(platform: Exclude<PasskeyPlatform, "web">): string {
   switch (platform) {
     case "android":
       return "Turn on Jive under Passwords, passkeys & accounts, then return here.";
     case "ios":
-      return "Turn on Jive under Settings › General › AutoFill & Passwords, then return here.";
+      return "Turn on Jive under Settings › General › AutoFill & Passwords (on iOS 17, Settings › Passwords › Password Options), then return here.";
     case "macos":
       return "Turn on Jive under System Settings › General › AutoFill & Passwords, then return here.";
     case "other":

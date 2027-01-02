@@ -310,6 +310,12 @@ describe("Expo Config Plugin: withPasskeyProvider (iOS/macOS)", () => {
     }
   });
 
+  test("asks for no newer iOS than Expo's own module, or Expo would leave the passkey module out of the app", () => {
+    for (const podspec of ["modules/passkey-provider/ios/JivePasskeyProvider.podspec", "node_modules/expo-modules-core/ExpoModulesCore.podspec"]) {
+      expect(fs.readFileSync(podspec, "utf8")).toContain(":ios => '16.4'");
+    }
+  });
+
   test("writes valid Info.plist, entitlements, and all Swift extension files to ios/", () => {
     const scratch = createScratchDir("ios-files");
     try {

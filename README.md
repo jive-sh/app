@@ -145,10 +145,15 @@ passkey sheets across mobile browsers, desktop Mac browsers, and apps.
     for `JiveCredentialProviderService` and launches `Settings.ACTION_CREDENTIAL_PROVIDER` (`package:sh.jive.app`),
     falling back to `Settings.ACTION_SETTINGS` if unavailable.
   - **iOS 17+ / macOS 14+:** `JivePasskeyProviderModule` checks `ASCredentialIdentityStore.shared.state().isEnabled`
-    and opens Settings (`UIApplication.openSettingsURLString` on iOS, `x-apple.systempreferences:com.apple.Passwords-Settings.extension`
-    on macOS/Mac Catalyst).
-  - `ConnectorPasskeySetup` re-checks enablement automatically on app foreground (`onForeground`) and keeps the
-    connector's 2FA deep link and verification button gated until Step 1 passes.
+    and opens the system's AutoFill provider settings with `ASSettingsHelper.openCredentialProviderAppSettings()` (iOS,
+    iPadOS and Mac Catalyst 17.0, macOS 14.0). When they don't open, the page says where the setting is and opens nothing
+    else, since Jive's own page in Settings is not where a provider is turned on.
+  - **iOS 16.4 to 16.x:** no app but Apple's can provide passkeys, so the module answers `supported: false`, keeps no
+    organization key, and the step says that the device doesn't support it. `JivePasskeyProvider.podspec` asks for iOS 16.4, the app's own minimum (Expo's
+    default), because Expo leaves a pod that asks for a newer iOS out of the app.
+  - Opening the settings never counts as turning Jive on. `ConnectorPasskeySetup` re-checks enablement automatically on
+    app foreground (`onForeground`) and keeps the connector's 2FA deep link and verification button gated until Step 1
+    passes.
 - **Session readiness reporting & reactive web Step 1 gate (`0.75.0+` OTA on runtime `0.11.0+`):**
   - On native runtimes with `isProviderEnabled` (`0.11.0+`), `src/passkeyProvider/reporter.ts` reports `"enabled"` (`true`)
     or `"disabled"` (`false`) via `sessions:reportPasskeyProvider` on sign-in (`keepSession`), mount, foreground return

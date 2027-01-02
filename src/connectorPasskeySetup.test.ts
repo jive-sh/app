@@ -417,7 +417,10 @@ describe("the step before", () => {
     });
     for (const { platform, says } of [
       { platform: "android", says: "Turn on Jive under Passwords, passkeys & accounts, then return here." },
-      { platform: "ios", says: "Turn on Jive under Settings › General › AutoFill & Passwords, then return here." },
+      {
+        platform: "ios",
+        says: "Turn on Jive under Settings › General › AutoFill & Passwords (on iOS 17, Settings › Passwords › Password Options), then return here.",
+      },
       { platform: "macos", says: "Turn on Jive under System Settings › General › AutoFill & Passwords, then return here." },
       { platform: "other", says: "Turn on Jive under Passwords & Passkeys settings, then return here." },
     ] as const) {

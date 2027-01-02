@@ -3668,7 +3668,7 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
                       text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
                         "Required first"
                     text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                      "Turn on Jive under Settings › General › AutoFill & Passwords, then return here."
+                      "Turn on Jive under Settings › General › AutoFill & Passwords (on iOS 17, Settings › Passwords › Password Options), then return here."
                     x {"flexWrap":"wrap","gap":"2"}
                       button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                         text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -3731,7 +3731,7 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 -                      text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                        "Required first"
 -                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
--                      "Turn on Jive under Settings › General › AutoFill & Passwords, then return here."
+-                      "Turn on Jive under Settings › General › AutoFill & Passwords (on iOS 17, Settings › Passwords › Password Options), then return here."
 -                    x {"flexWrap":"wrap","gap":"2"}
 -                      button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 -                        text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}

@@ -1130,6 +1130,83 @@ describe("a connector's passkey", () => {
     await app.close();
   });
 
+  describe.each([
+    {
+      name: "iOS",
+      OS: "ios",
+      turnOn: "Turn on Jive under Settings › General › AutoFill & Passwords (on iOS 17, Settings › Passwords › Password Options), then return here.",
+    },
+    { name: "macOS", OS: "macos", turnOn: "Turn on Jive under System Settings › General › AutoFill & Passwords, then return here." },
+  ])("on $name", ({ OS, turnOn }) => {
+    const OFF = ["Open Passkey Settings", "Check again"];
+    const SETTINGS_PROBLEM = "Couldn’t open passkey settings. Your device couldn’t open that settings screen directly. " + turnOn;
+    const openSetup = async (module: object): Promise<DrawnApp> => {
+      install(module);
+      const app = await openConnectors();
+      platform.OS = OS;
+      await app.press(OPEN);
+      await app.press("Finish setup");
+      return app;
+    };
+    const comeBack = async (app: DrawnApp) => {
+      await returnToApp();
+      await app.settle();
+    };
+
+    test("asks for no settings when the provider is already on", async () => {
+      provider.isEnabled = async () => true;
+      const app = await openSetup(current);
+      expect(offered(app)).toEqual([OPEN_SITE]);
+      await app.close();
+    });
+
+    test("goes by what the system says on return, not by its settings having opened", async () => {
+      let settingsOpened = 0;
+      provider.opensSettings = async () => {
+        settingsOpened++;
+        return true;
+      };
+      const app = await openSetup(current);
+      await app.press("Open Passkey Settings");
+      expect(settingsOpened).toBe(1);
+      expect(offered(app)).toEqual(OFF);
+      // Cancelled: the person comes back with the provider still off.
+      await comeBack(app);
+      expect(offered(app)).toEqual(OFF);
+      expect(app.texts()).toContain(turnOn);
+      expect(reported()).toEqual([{ sessionToken: TOKEN, enabled: false }]);
+      await app.press("Open Passkey Settings");
+      provider.isEnabled = async () => true;
+      await comeBack(app);
+      expect(offered(app)).toEqual([OPEN_SITE]);
+      expect(opened).toEqual([]);
+      await app.close();
+    });
+
+    test("says where the setting is when it can't be opened, and keeps the step", async () => {
+      provider.opensSettings = async () => false;
+      const app = await openSetup(current);
+      await app.press("Open Passkey Settings");
+      expect(opened).toEqual([]);
+      expect(app.texts()).toContain(SETTINGS_PROBLEM);
+      expect(offered(app)).toEqual(OFF);
+      provider.isEnabled = async () => true;
+      await comeBack(app);
+      expect(app.texts()).not.toContain(SETTINGS_PROBLEM);
+      expect(offered(app)).toEqual([OPEN_SITE]);
+      await app.close();
+    });
+
+    test("says where the setting is on a build that can't open it", async () => {
+      const app = await openSetup(base);
+      await app.press("Open Settings");
+      expect(opened).toEqual([]);
+      expect(app.texts()).toContain(SETTINGS_PROBLEM);
+      expect(offered(app)).toEqual([ENABLED, "Open Settings"]);
+      await app.close();
+    });
+  });
+
   test("is registered on the website once one of the account's devices is ready", async () => {
     const app = await openConnectors();
     platform.OS = "web";
