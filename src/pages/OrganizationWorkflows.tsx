@@ -54,7 +54,8 @@ import { WorkflowDiagram, type DiagramPanel, type TappedElement, type WorkflowCo
 import { OVER_DIAGRAM, useEndFullscreen, useEndFullscreenWithPage, useFullscreenDiagram } from "../workflowDiagram/fullscreen";
 import { FullscreenPending } from "../workflowDiagram/FullscreenPending";
 import { AddConnector, CommitLink } from "./AddConnector";
-import { CommentSheet, elementWords, type CommentDrafts } from "./CommentSheet";
+import { CommentSheet, type CommentDrafts } from "./CommentSheet";
+import { elementWords } from "./elementWords";
 import { OrganizationSpendingLimit } from "./OrganizationSpendingLimit";
 import { OrganizationWorkflowPause } from "./OrganizationWorkflowPause";
 import { UNKNOWN } from "./deviceTexts";
@@ -516,7 +517,7 @@ function OpenWorkflow({
       workflow={name}
       version={commentVersionOf(focus.version)}
       element={element}
-      label={elementWords(element)}
+      label={elementWords(element, focus.version === "current" ? maybeRunningGraph : maybeProposedGraph)}
       maybeFocusComment={focus.maybeComment}
       placement={placement}
       drafts={drafts}
@@ -897,7 +898,7 @@ function SubWorkflowAtStep({
         workflow={child}
         version={commentVersionOf(focus.version)}
         element={element}
-        label={elementWords(element)}
+        label={elementWords(element, Option.some(graph))}
         maybeFocusComment={focus.maybeComment}
         placement={isFullscreen ? "over" : wide ? "side" : "sheet"}
         drafts={drafts}
