@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Option } from "effect";
 import { notifications, resetPhone } from "../testDoubles/phone";
 
-/** When this phone's push token leaves Expo: only once the person let the app notify. */
+/** When this phone's push token leaves Expo, only once the person let the app notify, and the channel its pushes need. */
 
 const extra: { eas: { projectId: unknown } } = { eas: { projectId: "fixture" } };
 await mock.module("expo-constants", () => ({ default: { expoConfig: { extra } } }));
@@ -25,6 +25,15 @@ describe("a phone", () => {
 
   test("gives none when the person refused", async () => {
     expect([await asked(phone), await kept(phone)]).toEqual([Option.none(), Option.none()]);
+  });
+
+  test("that couldn't make the channel for sign-in requests keeps its token, and makes the channel the next time it is asked", async () => {
+    Object.assign(notifications, { granted: true, makesChannels: false });
+    expect(await kept(phone)).toEqual(Option.some(notifications.token));
+    expect([...notifications.channels]).toEqual([]);
+    notifications.makesChannels = true;
+    expect(await kept(phone)).toEqual(Option.some(notifications.token));
+    expect([...notifications.channels]).toEqual(["sign-in-requests"]);
   });
 
   test("whose build names no project fails, and never reads as a refusal", async () => {

@@ -61,12 +61,15 @@ await mock.module("react-native", () => ({
   Linking: { openURL: async () => {} },
 }));
 
-/** Whether the phone may show notifications, and the push token it then has. */
-export const notifications = { granted: false, token: "ExponentPushToken[fixture]" };
+/** Whether the phone may show notifications, the push token it then has, and the channels it made or couldn't make. */
+export const notifications = { granted: false, token: "ExponentPushToken[fixture]", makesChannels: true, channels: new Set<string>() };
 await mock.module("expo-notifications", () => ({
   AndroidImportance: { MAX: 7 },
   setNotificationHandler() {},
-  setNotificationChannelAsync: async () => {},
+  setNotificationChannelAsync: async (name: string) => {
+    if (!notifications.makesChannels) throw new Error("The phone couldn't make the channel");
+    notifications.channels.add(name);
+  },
   requestPermissionsAsync: async () => ({ granted: notifications.granted }),
   getPermissionsAsync: async () => ({ granted: notifications.granted }),
   getExpoPushTokenAsync: async () => ({ data: notifications.token }),
@@ -157,6 +160,7 @@ export function resetPhone(): void {
   refusedWrites.clear();
   files.clear();
   fileSystem.deletes = true;
-  notifications.granted = false;
+  Object.assign(notifications, { granted: false, makesChannels: true });
+  notifications.channels.clear();
   Object.assign(passkeyPrompts, answered);
 }
