@@ -67,15 +67,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
     isAppShown: isShown,
   });
   /** The part of the diagram that shows on the screen, from its top. None while nothing is laid out. */
-  const getVisibleRange = () => {
-    const maybePage = Option.flatMap(maybeViewport, ({ area }) => area.getElement());
-    return Option.flatMap(Option.all({ page: maybePage, diagram: frame.getElement() }), (views) => {
-      const page = views.page.getBoundingClientRect();
-      const bounds = views.diagram.getBoundingClientRect();
-      if (page.height === 0 || bounds.height === 0) return Option.none();
-      return Option.some({ top: page.top - bounds.top, bottom: page.bottom - bounds.top });
-    });
-  };
+  const getVisibleRange = () => Option.flatMap(maybeViewport, ({ getVisiblePart }) => getVisiblePart(frame));
   // Expo's nested WebView takes every touch that starts inside it. Leave the page a strip for vertical swipes.
   return (
     <View ref={frame.attach} style={Option.match(maybeExpandedHeight, { onNone: () => ({ paddingHorizontal: 16 }), onSome: (height) => ({ height }) })}>

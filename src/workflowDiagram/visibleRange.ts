@@ -26,6 +26,7 @@ export function createVisibleRange({
   readonly measure: () => Promise<typeof VisiblePart.Type>;
 }) {
   let isSettled = startsSettled;
+  let maybeSettledFullscreen = startsSettled ? Option.some(readLayout().isFullscreen) : Option.none<boolean>();
   let hasResized = false;
   /** How often fullscreen was entered or left. */
   let switches = 0;
@@ -34,10 +35,17 @@ export function createVisibleRange({
     if (isSettled) return;
     const { isFullscreen, maybeExpandedHeight, windowHeight, contentHeight } = readLayout();
     if (isFullscreen !== Option.isSome(maybeExpandedHeight)) return;
-    // The window may already have had the height it keeps, which each side rounds to whole pixels. Then nothing resizes it.
-    const height = Option.getOrElse(maybeExpandedHeight, () => contentHeight);
-    if (!hasResized && Math.abs(windowHeight - height) > 1) return;
+    if (!Option.contains(maybeSettledFullscreen, isFullscreen)) {
+      // A width change alone can fire resize before the window takes its new height.
+      // Fullscreen matches expandedHeight; on the page, matchContents grows the window to at least contentHeight.
+      const isHeightReady = Option.match(maybeExpandedHeight, {
+        onSome: (expanded) => Math.abs(windowHeight - expanded) <= 1,
+        onNone: () => windowHeight >= contentHeight - 1 && (hasResized || Math.abs(windowHeight - contentHeight) <= 1),
+      });
+      if (!isHeightReady) return;
+    }
     isSettled = true;
+    maybeSettledFullscreen = Option.some(isFullscreen);
     for (const goOn of waiting.splice(0)) goOn();
   };
   const getVisibleRange = async (): Promise<typeof VisiblePart.Type> => {

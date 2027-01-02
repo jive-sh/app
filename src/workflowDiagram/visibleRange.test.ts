@@ -123,3 +123,36 @@ test("a measure that fullscreen overtakes is taken again there, and every questi
   expect([await bottomOf(overtaken), await bottomOf(waiting)]).toEqual([[847], [847]]);
   expect(measured).toEqual([2263, 847, 847]);
 });
+
+test("a width-only resize before fullscreen takes its height does not measure early", async () => {
+  const { measured, ask, switchTo, hear, resize } = play(onPage);
+  switchTo(true);
+  const answer = ask();
+  await hear(Option.some(846.9), 847);
+  await resize(2263);
+  expect(measured).toEqual([]);
+  await resize(847);
+  expect(await bottomOf(answer)).toEqual([847]);
+  expect(measured).toEqual([847]);
+});
+
+test("intermediate width and minHeight resizes after leaving fullscreen do not measure before contents fit", async () => {
+  const { measured, ask, switchTo, hear, resize } = play(filling);
+  switchTo(false);
+  const answer = ask();
+  await hear(Option.none(), 2262);
+  await resize(847);
+  await resize(458);
+  expect(measured).toEqual([]);
+  await resize(2263);
+  expect(await bottomOf(answer)).toEqual([2263]);
+  expect(measured).toEqual([2263]);
+});
+
+test("leaving again before the app hears of fullscreen settles immediately even on a short workflow", async () => {
+  const { ask, switchTo } = play({ isFullscreen: false, maybeExpandedHeight: Option.none(), windowHeight: 458, contentHeight: 300 });
+  switchTo(true);
+  const answer = ask();
+  switchTo(false);
+  expect(await bottomOf(answer)).toEqual([458]);
+});

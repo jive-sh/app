@@ -17,6 +17,7 @@ import { useAppearance, type Scheme } from "../theme";
 import { ErrorText, Text } from "../theme/components";
 import { drawSome } from "../theme/drawSome";
 import { ScrollView, YStack } from "../theme/tamagui";
+import { beginScrollRestore, NO_SCROLL_RESTORE, saveScrollBeforeFullscreen, settleScrollRestore, visiblePartIn } from "./fullscreenScroll";
 import { createPageOverlay, PageOverlayContext, PageOverlayOutlet, type PageOverlay } from "./OverPage";
 import { UpdateRequiredPage } from "./UpdateRequiredPage";
 import type { Content } from "../theme/content";
@@ -44,7 +45,7 @@ interface FullscreenDiagram {
   readonly address: string;
 }
 interface PageViewport {
-  readonly area: PageFrame;
+  readonly getVisiblePart: (frame: PageFrame) => Option.Option<{ readonly top: number; readonly bottom: number }>;
   readonly maybeFullscreen: Option.Option<FullscreenDiagram>;
   readonly height: number;
   readonly setFullscreen: (maybeDiagram: Option.Option<FullscreenDiagram>) => void;
@@ -139,9 +140,11 @@ export function PageUnder({
   const [maybeFullscreen, setFullscreen] = useState(Option.none<FullscreenDiagram>());
   // In the app the page makes room for the diagram. A browser draws it above a page that stays as it was.
   const maybeFilling = Platform.OS === "web" ? Option.none() : maybeFullscreen;
+  const filling = useRef(maybeFilling);
+  filling.current = maybeFilling;
   const isFilled = Option.isSome(maybeFilling);
   const [height, setHeight] = useState(0);
-  const maybePreviousOffset = useRef(Option.none<number>());
+  const scrollRestore = useRef(NO_SCROLL_RESTORE);
   const scrollTo = useCallback(
     (y: number) => {
       const maybeScroller = scroller.getElement();
@@ -149,12 +152,38 @@ export function PageUnder({
     },
     [scroller],
   );
+  const getContent = useCallback(
+    () =>
+      pipe(
+        scroller.getElement(),
+        Option.flatMap((drawn) => Option.fromNullishOr(drawn.getInnerViewRef())),
+      ),
+    [scroller],
+  );
+  const getVisiblePart = useCallback(
+    (frame: PageFrame) =>
+      Option.flatMap(Option.all({ page: area.getElement(), diagram: frame.getElement() }), ({ page, diagram }) =>
+        visiblePartIn({
+          page: page.getBoundingClientRect(),
+          diagram: diagram.getBoundingClientRect(),
+          maybeContent: Option.map(getContent(), (content) => content.getBoundingClientRect()),
+          isFillingDiagram: Option.exists(filling.current, (shown) => shown.frame === frame),
+          scrollRestore: Option.isSome(filling.current) ? NO_SCROLL_RESTORE : scrollRestore.current,
+        }),
+      ),
+    [area, getContent],
+  );
   const resizePage = (nextHeight: number) => {
     setHeight(nextHeight);
     // Android scrolls the focused WebView into view when the header returns. Restore after that layout.
-    if (!isFilled && Option.isSome(maybePreviousOffset.current)) {
-      scrollTo(maybePreviousOffset.current.value);
-      maybePreviousOffset.current = Option.none();
+    if (!isFilled) {
+      const from = Option.match(Option.all({ page: area.getElement(), content: getContent() }), {
+        onNone: () => offset.current,
+        onSome: ({ page, content }) => page.getBoundingClientRect().top - content.getBoundingClientRect().top,
+      });
+      const { next, maybeTarget } = beginScrollRestore(scrollRestore.current, from);
+      scrollRestore.current = next;
+      if (Option.isSome(maybeTarget)) scrollTo(maybeTarget.value);
     }
   };
   // Keep the same WebView and its gesture state in the page while it fills the scroll area.
@@ -163,15 +192,12 @@ export function PageUnder({
     // The header has just made room. Measured before the next frame, so the diagram is never laid out at the height from before.
     const maybeArea = area.getElement();
     if (Option.isSome(maybeArea)) setHeight(maybeArea.value.getBoundingClientRect().height);
-    const maybeContent = pipe(
-      scroller.getElement(),
-      Option.flatMap((drawn) => Option.fromNullishOr(drawn.getInnerViewRef())),
-    );
+    const maybeContent = getContent();
     const maybeFrame = maybeFilling.value.frame.getElement();
     if (Option.isNone(maybeContent) || Option.isNone(maybeFrame)) return;
-    if (Option.isNone(maybePreviousOffset.current)) maybePreviousOffset.current = Option.some(offset.current);
+    scrollRestore.current = saveScrollBeforeFullscreen(scrollRestore.current, offset.current);
     scrollTo(maybeFrame.value.getBoundingClientRect().top - maybeContent.value.getBoundingClientRect().top);
-  }, [maybeFilling, height, area, scroller, scrollTo]);
+  }, [maybeFilling, height, area, getContent, scrollTo]);
 
   // Android otherwise aligns the entire WebView with the top of the page when a zoom button takes focus.
   // Keep native focus scrolling for assistive navigation and whenever an input is in use.
@@ -221,9 +247,16 @@ export function PageUnder({
           scrollEventThrottle={16}
           onScroll={({ nativeEvent }) => {
             offset.current = nativeEvent.contentOffset.y;
+            if (!isFilled) {
+              scrollRestore.current = settleScrollRestore(scrollRestore.current, {
+                offset: nativeEvent.contentOffset.y,
+                contentHeight: nativeEvent.contentSize.height,
+                viewportHeight: nativeEvent.layoutMeasurement.height,
+              });
+            }
           }}
         >
-          <PageViewportContext.Provider value={Option.some({ area, maybeFullscreen, height, setFullscreen })}>
+          <PageViewportContext.Provider value={Option.some({ getVisiblePart, maybeFullscreen, height, setFullscreen })}>
             <RevealContext.Provider value={reveal}>
               <YStack grow={1} shrink={0}>
                 {drawSome(maybeSessionProblem, (problem) => (
