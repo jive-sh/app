@@ -681,6 +681,52 @@ describe("one workflow", () => {
     await walk(app, [[name, nothing]]);
   });
 
+  const titledDraft = (title: string) => graph([{ ...DRAFT, activity: { title, description: "", effects: [] } }]);
+  const elsewhere = (ref: string, title: string) => ({ ...proposal(ref, title), workflow: "elsewhere" });
+
+  test.each([
+    { name: "a proposal gives a different title", proposed: titledDraft("Write a shorter reply"), heading: "Step: Write a shorter reply" },
+    { name: "a proposal gives no title", proposed: graph([DRAFT]), heading: "Step: Draft reply" },
+    { name: "a proposal removes the step", proposed: graph([{ id: "other", kind: "code", endStates: ["done"] }]), heading: "Step: Draft reply" },
+  ])("on an uninstalled workflow's Today (main) view, comments take step titles from main when $name", async ({ proposed, heading }) => {
+    const main = titledDraft("Write the reply");
+    servers.answer("proposals:list", [elsewhere("pull/2", "Shorter replies"), elsewhere("main", "Main")]);
+    servers.answerWith("proposals:get", ({ ref }) => ({
+      ...elsewhere(String(ref), ref === "main" ? "Main" : "Shorter replies"),
+      graph: ref === "main" ? main : proposed,
+    }));
+    const app = await openAt("&workflow=elsewhere&version=main&element=step%3AdraftReply");
+    expect(app.texts()).toContain("Step: Write the reply");
+    expect(app.texts()).not.toContain(heading);
+    expect(app.tree()).toContain(`"aria-label":"Comments on Step: Write the reply"`);
+
+    await app.press("Close comments");
+    await app.press("Proposed");
+    await app.tell("diagram", "onElement", { workflow: "elsewhere", key: "step:draftReply" });
+    expect(app.texts()).toContain(heading);
+    expect(app.texts()).not.toContain("Step: Write the reply");
+    expect(app.tree()).toContain(`"aria-label":"Comments on ${heading}"`);
+
+    await app.press("Close comments");
+    await app.press("Today (main)");
+    await app.tell("diagram", "onElement", { workflow: "elsewhere", key: "step:draftReply" });
+    expect(app.texts()).toContain("Step: Write the reply");
+    expect(app.texts()).not.toContain(heading);
+    await app.close();
+  });
+
+  test("on an uninstalled workflow with only main, comments take step titles from main", async () => {
+    const main = titledDraft("Write the reply");
+    servers.answer("proposals:list", [elsewhere("main", "Main")]);
+    servers.answer("proposals:get", { ...elsewhere("main", "Main"), graph: main });
+    const app = await openAt("&workflow=elsewhere");
+    await app.tell("diagram", "onElement", { workflow: "elsewhere", key: "step:draftReply" });
+    expect(app.texts()).toContain("Step: Write the reply");
+    expect(app.texts()).not.toContain("Step: Draft reply");
+    expect(app.tree()).toContain(`"aria-label":"Comments on Step: Write the reply"`);
+    await app.close();
+  });
+
   test.each([
     { name: "loading", answer: () => {} },
     { name: "a version that is gone", answer: () => servers.answer("workflowView:workflow", ABSENT) },
