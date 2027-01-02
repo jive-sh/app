@@ -1,6 +1,6 @@
 import { Array as Arr, Option, pipe } from "effect";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { Platform, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, Platform, useWindowDimensions } from "react-native";
 import * as Linking from "expo-linking";
 import { api } from "@jive-sh/server-client";
 import { retentionOf, workflowRetentionOf, type WorkflowGraph } from "@jive-sh/workflow-platform";
@@ -64,6 +64,7 @@ import {
   endedText,
   fileWritesText,
   getStopReasonsText,
+  keptRunsStatusText,
   keptRunsText,
   limitText,
   medianText,
@@ -1488,7 +1489,21 @@ function TaskTotal({ totals }: { readonly totals: TaskTotals }) {
   );
 }
 
-/** Both run summaries use the same live stats from the installed graph's steps. */
+/**
+ * Says each change of a text to iOS's screen reader, which has no live regions, as a live region does on the website and
+ * Android: a text that appears, or goes, is read with the page and isn't said.
+ */
+function useAnnouncedOnIos(maybeText: Option.Option<string>) {
+  const text = Option.getOrElse(maybeText, () => "");
+  const shown = useRef(text);
+  useEffect(() => {
+    const previous = shown.current;
+    shown.current = text;
+    if (Platform.OS === "ios" && previous !== "" && text !== "" && previous !== text) AccessibilityInfo.announceForAccessibility(text);
+  }, [text]);
+}
+
+/** Both run summaries use one read of the installed graph's steps. */
 function WorkflowRunFigures({
   organization,
   workflow,
@@ -1500,6 +1515,11 @@ function WorkflowRunFigures({
 }) {
   const steps = graph.steps.map(({ id }) => id);
   const { read: stats, isReading, readAgain } = useStepRunStats(organization, { workflow, maybeSteps: Option.some(steps) });
+  // A live region on the website and Android. iOS has none, so it is told each change itself.
+  const maybeStatus = Option.map(dataOf(stats), ({ steps: figures, readAt }) =>
+    keptRunsStatusText({ partlyCounted: partlyCountedSteps(figures), readAt, now: Date.now(), isReading }),
+  );
+  useAnnouncedOnIos(maybeStatus);
   /** Both sections show one read, which is read again only when this is pressed. */
   const refresh = (
     <SmallButton emphasis="secondary" disabled={isReading} onPress={readAgain}>
@@ -1518,7 +1538,6 @@ function WorkflowRunFigures({
       );
     if (stats._tag === "Loading") return <Spinner color="color" self="flex-start" />;
     const stops = whereRunsStopped({ steps, lines: graph.lines, stats: stats.data.steps });
-    const keptRuns = keptRunsText({ partlyCounted: partlyCountedSteps(stats.data.steps), readAt: stats.data.readAt, now: Date.now() });
     return (
       <>
         <Value>{mostStoppedText({ maybeMost: getMostStopped(stops), anyRuns: stops.some(({ runs }) => runs > 0) })}</Value>
@@ -1534,7 +1553,7 @@ function WorkflowRunFigures({
             ))}
           </YStack>
         ))}
-        <Dim>{keptRuns}</Dim>
+        <Dim aria-live="polite">{Option.getOrElse(maybeStatus, () => "")}</Dim>
         {refresh}
       </>
     );

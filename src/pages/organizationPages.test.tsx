@@ -870,6 +870,12 @@ describe("Billing", () => {
   test.each([
     { name: "complete month without projected cost", billing: MANAGED_SUMMARY(COMPLETE), payer: { kind: "jive" }, expects: "Limits per tier" },
     {
+      name: "a storage line with the UTC day it was measured on",
+      billing: MANAGED_SUMMARY({ ...COMPLETE, lines: [...LINES, { label: "Database storage", unit: "GB", value: 2, measuredOn: Date.UTC(2026, 10, 14) }] }),
+      payer: { kind: "jive" },
+      expects: "Measured Nov 14",
+    },
+    {
       name: "usage temporarily unavailable",
       billing: MANAGED_SUMMARY({ status: "unavailable" }),
       payer: { kind: "account", username: "cedar", you: false },

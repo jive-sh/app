@@ -19,17 +19,46 @@ test.each([
   {
     name: "everything known",
     line: { value: 41_000, included: 25_000_000, projectedValue: 1_271_000, projectedCost: 0 },
-    texts: { used: "41,000", maybeIncluded: Option.some("Included 25,000,000"), maybeProjected: Option.some("Projected 1,271,000 · $0.00") },
+    texts: {
+      used: "41,000",
+      maybeIncluded: Option.some("Included 25,000,000"),
+      maybeProjected: Option.some("Projected 1,271,000 · $0.00"),
+      maybeMeasured: Option.none(),
+    },
   },
-  { name: "nothing reported is unknown, never 0", line: {}, texts: { used: "unknown", maybeIncluded: Option.none(), maybeProjected: Option.none() } },
+  {
+    name: "nothing reported is unknown, never 0",
+    line: {},
+    texts: { used: "unknown", maybeIncluded: Option.none(), maybeProjected: Option.none(), maybeMeasured: Option.none() },
+  },
   {
     name: "a cost without a projected value",
     line: { value: 1, projectedCost: 12.5 },
-    texts: { used: "1", maybeIncluded: Option.none(), maybeProjected: Option.some("Projected $12.50") },
+    texts: { used: "1", maybeIncluded: Option.none(), maybeProjected: Option.some("Projected $12.50"), maybeMeasured: Option.none() },
   },
-  { name: "none used", line: { value: 0 }, texts: { used: "0", maybeIncluded: Option.none(), maybeProjected: Option.none() } },
+  { name: "none used", line: { value: 0 }, texts: { used: "0", maybeIncluded: Option.none(), maybeProjected: Option.none(), maybeMeasured: Option.none() } },
 ])("a line of the month, $name", ({ line, texts }) => {
   expect(billingLineTexts({ label: "Function calls", unit: "calls", ...line })).toEqual(texts);
+});
+
+test("a storage line says the UTC day it was measured on, which is the same day in Pacific time", () => {
+  // A day the server counts in UTC, sent as its first instant: 4 PM on Dec 29 in Pacific time.
+  const measuredOn = Date.UTC(2026, 11, 30);
+  const line = { label: "Database storage", unit: "GB", value: 2, measuredOn };
+  const maybeZone = Option.fromUndefinedOr(process.env["TZ"]);
+  process.env["TZ"] = "America/Los_Angeles";
+  try {
+    expect(new Date(measuredOn).toLocaleDateString("en-US", { month: "short", day: "numeric" })).toBe("Dec 29");
+    expect(billingLineTexts(line)).toEqual({
+      used: "2 GB",
+      maybeIncluded: Option.none(),
+      maybeProjected: Option.none(),
+      maybeMeasured: Option.some("Measured Dec 30"),
+    });
+  } finally {
+    if (Option.isSome(maybeZone)) process.env["TZ"] = maybeZone.value;
+    else delete process.env["TZ"];
+  }
 });
 
 test("a line that is money says its projection once", () => {
@@ -37,6 +66,7 @@ test("a line that is money says its projection once", () => {
     used: "$1.25",
     maybeIncluded: Option.none(),
     maybeProjected: Option.some("Projected $38.75"),
+    maybeMeasured: Option.none(),
   });
 });
 

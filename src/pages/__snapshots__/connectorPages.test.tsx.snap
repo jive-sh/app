@@ -164,16 +164,16 @@ exports[`the connectors are listed once each, with every account and its status,
 `;
 
 exports[`the connectors are listed once each, with every account and its status, and what isn't installed: its other account 1`] = `
-"@ 11
+"@ 6
+-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
 +          x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+              "GitHub"
-+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+            "/"
-@ 17
+@ 8
+-              "‹ Connectors"
++              "‹ GitHub"
+@ 12
 -            "GitHub"
 +            "github:two"
-@ 19
+@ 14
 -          y {"borderBottomWidth":1,"borderColor":"line-color"}
 -            x {"aria-label":"first, Connected","cursor":"pointer","gap":"3","items":"flex-start","onPress":"ƒ","px":"4","py":"3","role":"button","tabIndex":0}
 -              y {"flex":1,"gap":"1-5","minW":0}
@@ -229,7 +229,7 @@ exports[`the connectors are listed once each, with every account and its status,
 +              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                "Permissions"
 +              y {"gap":"2"}
-@ 33
+@ 28
 -                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 -                    "Permissions"
 -                  y {"gap":"2"}
@@ -260,12 +260,12 @@ exports[`the connectors are listed once each, with every account and its status,
 `;
 
 exports[`the connectors are listed once each, with every account and its status, and what isn't installed: back to connector detail 1`] = `
-"@ 11
+"@ 6
 -          x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "GitHub"
--          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--            "/"
++          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+@ 8
+-              "‹ GitHub"
++              "‹ Connectors"
 @ 12
 -            "github:two"
 +            "GitHub"
@@ -503,21 +503,17 @@ exports[`the connectors are listed once each, with every account and its status,
 -          x {"aria-label":"Open Jira (jira), Not connected","cursor":"pointer","gap":"3","items":"center","minH":52,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
 -            text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text"}
 -              "Jira (jira)"
-+        x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-+          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-@ 8
+-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -              "Not connected ›"
 -        y {"borderBottomWidth":1,"borderColor":"line-color"}
 -          x {"aria-label":"Open Jira (jira2), Not connected","cursor":"pointer","gap":"3","items":"center","minH":52,"onPress":"ƒ","px":"4","role":"button","tabIndex":0}
 -            text {"color":"color","flex":1,"fontFamily":"body","fontSize":16,"fontWeight":"text"}
 -              "Jira (jira2)"
-+              "‹ Connectors"
-+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+            "/"
++        x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
 +          x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-@ 13
+@ 8
 -              "Not connected ›"
-+              "GitHub"
++              "‹ GitHub"
 +          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 +            "/"
 +          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
@@ -552,12 +548,12 @@ exports[`the connectors are listed once each, with every account and its status,
 `;
 
 exports[`the connectors are listed once each, with every account and its status, and what isn't installed: one of the same name 1`] = `
-"@ 11
+"@ 6
 -          x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "GitHub"
--          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--            "/"
++          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+@ 8
+-              "‹ GitHub"
++              "‹ Connectors"
 @ 12
 -            "github:two"
 -        y
@@ -855,13 +851,13 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 `;
 
 exports[`a connector's resources are granted by what is ticked, once the connector says what that allows: new connection, none ticked 1`] = `
-"@ 11
+"@ 6
+-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
 +          x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+              "GitHub"
-+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+            "/"
-@ 17
+@ 8
+-              "‹ Connectors"
++              "‹ GitHub"
+@ 12
 -            "GitHub"
 -        y {"gap":"3","px":"4","py":"3"}
 -          text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -953,14 +949,14 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 `;
 
 exports[`a connector's resources are granted by what is ticked, once the connector says what that allows: one ticked, its warning not read yet 1`] = `
-"@ 49
+"@ 44
 -                    checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","checked":false,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"2-5","items":"flex-start","justify":"flex-start","maxW":"100%","onCheckedChange":"ƒ","p":"3","rounded":"radius-control","size":false,"w":"100%"}
 -                      x {"bg":"transparent","borderColor":"border-color","borderWidth":2,"h":18,"items":"center","justify":"center","mt":"0-5","opacity":1,"rounded":"radius-small","shrink":0,"w":18}
 +                    checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderColor":"primary-background","borderWidth":"border-width","checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"2-5","items":"flex-start","justify":"flex-start","maxW":"100%","onCheckedChange":"ƒ","p":"3","rounded":"radius-control","size":false,"w":"100%"}
 +                      x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":18,"items":"center","justify":"center","mt":"0-5","opacity":1,"rounded":"radius-small","shrink":0,"w":18}
 +                        text {"color":"primary-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                          "✓"
-@ 79
+@ 74
 +                  y {"borderColor":"border-color","borderStyle":"dashed","borderWidth":"border-width","gap":"1","p":"3","rounded":"radius-control"}
 +                    text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
 +                      "GitHub will grant"
@@ -968,25 +964,25 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 `;
 
 exports[`a connector's resources are granted by what is ticked, once the connector says what that allows: its warning can't be read 1`] = `
-"@ 82
+"@ 77
 -                    spinner {"color":"color","self":"flex-start"}
 +                    text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +                      "Couldn’t load requested permissions. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`a connector's resources are granted by what is ticked, once the connector says what that allows: its warning 1`] = `
-"@ 82
+"@ 77
 -                    text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 -                      "Couldn’t load requested permissions. Couldn’t reach the server. Check your internet connection and try again."
 +                    text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                      "It can read and write repositories."
-@ 85
+@ 80
 -                    button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                    button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}"
 `;
 
 exports[`a connector's resources are granted by what is ticked, once the connector says what that allows: both ticked 1`] = `
-"@ 68
+"@ 63
 -                    checkbox {"aria-disabled":false,"aria-label":"Sites","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","checked":false,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"2-5","items":"flex-start","justify":"flex-start","maxW":"100%","onCheckedChange":"ƒ","p":"3","rounded":"radius-control","size":false,"w":"100%"}
 -                      x {"bg":"transparent","borderColor":"border-color","borderWidth":2,"h":18,"items":"center","justify":"center","mt":"0-5","opacity":1,"rounded":"radius-small","shrink":0,"w":18}
 +                    checkbox {"aria-disabled":false,"aria-label":"Sites","bg":"transparent","borderColor":"primary-background","borderWidth":"border-width","checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"2-5","items":"flex-start","justify":"flex-start","maxW":"100%","onCheckedChange":"ƒ","p":"3","rounded":"radius-control","size":false,"w":"100%"}
@@ -996,7 +992,7 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 `;
 
 exports[`a connector's resources are granted by what is ticked, once the connector says what that allows: one unticked 1`] = `
-"@ 68
+"@ 63
 -                    checkbox {"aria-disabled":false,"aria-label":"Sites","bg":"transparent","borderColor":"primary-background","borderWidth":"border-width","checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"2-5","items":"flex-start","justify":"flex-start","maxW":"100%","onCheckedChange":"ƒ","p":"3","rounded":"radius-control","size":false,"w":"100%"}
 -                      x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":18,"items":"center","justify":"center","mt":"0-5","opacity":1,"rounded":"radius-small","shrink":0,"w":18}
 -                        text {"color":"primary-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
@@ -1006,14 +1002,14 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 `;
 
 exports[`a connector's resources are granted by what is ticked, once the connector says what that allows: signing in 1`] = `
-"@ 21
+"@ 16
 -              "Step 2 of 4"
 +              "Step 3 of 4"
-@ 24
+@ 19
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 27
+@ 22
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 39
+@ 34
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -1028,13 +1024,13 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 +                  text {"aria-label":"Edit Permissions","color":"color","cursor":"pointer","fontFamily":"body","fontSize":12,"fontWeight":"text","onPress":"ƒ","role":"button","tabIndex":0,"textDecorationLine":"underline"}
 +                    "Edit"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 55
+@ 50
 -                  "2"
 +                  "3"
-@ 58
+@ 53
 -                  "Choose permissions"
 +                  "Copy sign-in code"
-@ 60
+@ 55
 -                  y {"gap":"2"}
 -                    text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong"}
 -                      "git-host"
@@ -1076,14 +1072,14 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 +                  y {"borderColor":"border-color","borderStyle":"dashed","borderWidth":"border-width","items":"center","p":"3","rounded":"radius-control"}
 +                    text {"color":"color","fontFamily":"mono","fontSize":22,"fontWeight":"text","letterSpacing":3}
 +                      "ABCD-1234"
-@ 64
+@ 59
 -                    button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                    button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-@ 66
+@ 61
 +                        "Copy code"
 +                    button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                      text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-@ 76
+@ 71
 -                  "3"
 -              y {"flex":1,"gap":"1-5","minW":0}
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
@@ -1094,14 +1090,14 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 `;
 
 exports[`a connector's resources are granted by what is ticked, once the connector says what that allows: given up 1`] = `
-"@ 21
+"@ 16
 -              "Step 3 of 4"
 +              "Step 2 of 4"
-@ 24
+@ 19
 -              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 26
+@ 21
 +              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 39
+@ 34
 -              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 -                  "✓"
@@ -1116,13 +1112,13 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 -                  text {"aria-label":"Edit Permissions","color":"color","cursor":"pointer","fontFamily":"body","fontSize":12,"fontWeight":"text","onPress":"ƒ","role":"button","tabIndex":0,"textDecorationLine":"underline"}
 -                    "Edit"
 -            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 41
+@ 36
 -                  "3"
 +                  "2"
-@ 44
+@ 39
 -                  "Copy sign-in code"
 +                  "Choose permissions"
-@ 46
+@ 41
 -                  y {"borderColor":"border-color","borderStyle":"dashed","borderWidth":"border-width","items":"center","p":"3","rounded":"radius-control"}
 -                    text {"color":"color","fontFamily":"mono","fontSize":22,"fontWeight":"text","letterSpacing":3}
 -                      "ABCD-1234"
@@ -1164,14 +1160,14 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 +                      "GitHub will grant"
 +                    text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                      "It can read and write repositories."
-@ 85
+@ 80
 -                    button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                    button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-@ 87
+@ 82
 -                        "Copy code"
 -                    button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 -                      text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-@ 94
+@ 89
 +                  "3"
 +              y {"flex":1,"gap":"1-5","minW":0}
 +                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
@@ -1182,20 +1178,20 @@ exports[`a connector's resources are granted by what is ticked, once the connect
 `;
 
 exports[`a connector's resources are granted by what is ticked, once the connector says what that allows: none ticked again 1`] = `
-"@ 49
+"@ 44
 -                    checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderColor":"primary-background","borderWidth":"border-width","checked":true,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"2-5","items":"flex-start","justify":"flex-start","maxW":"100%","onCheckedChange":"ƒ","p":"3","rounded":"radius-control","size":false,"w":"100%"}
 -                      x {"bg":"primary-background","borderColor":"primary-background","borderWidth":2,"h":18,"items":"center","justify":"center","mt":"0-5","opacity":1,"rounded":"radius-small","shrink":0,"w":18}
 -                        text {"color":"primary-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 -                          "✓"
 +                    checkbox {"aria-disabled":false,"aria-label":"Repositories","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","checked":false,"cursor":"pointer","disabled":false,"flexDirection":"row","gap":"2-5","items":"flex-start","justify":"flex-start","maxW":"100%","onCheckedChange":"ƒ","p":"3","rounded":"radius-control","size":false,"w":"100%"}
 +                      x {"bg":"transparent","borderColor":"border-color","borderWidth":2,"h":18,"items":"center","justify":"center","mt":"0-5","opacity":1,"rounded":"radius-small","shrink":0,"w":18}
-@ 77
+@ 72
 -                  y {"borderColor":"border-color","borderStyle":"dashed","borderWidth":"border-width","gap":"1","p":"3","rounded":"radius-control"}
 -                    text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
 -                      "GitHub will grant"
 -                    text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 -                      "It can read and write repositories."
-@ 78
+@ 73
 -                    button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                    button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}"
 `;
@@ -1260,16 +1256,16 @@ exports[`a connector's resources say what a new sign-in stops, and show what the
 `;
 
 exports[`a connector's resources say what a new sign-in stops, and show what the account reaches: the account 1`] = `
-"@ 11
+"@ 6
+-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
 +          x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+              "GitHub"
-+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+            "/"
-@ 17
+@ 8
+-              "‹ Connectors"
++              "‹ GitHub"
+@ 12
 -            "GitHub"
 +            "first"
-@ 19
+@ 14
 -          y {"borderBottomWidth":1,"borderColor":"line-color"}
 -            x {"aria-label":"first, Connected","cursor":"pointer","gap":"3","items":"flex-start","onPress":"ƒ","px":"4","py":"3","role":"button","tabIndex":0}
 -              y {"flex":1,"gap":"1-5","minW":0}
@@ -1295,7 +1291,7 @@ exports[`a connector's resources say what a new sign-in stops, and show what the
 +              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                "Permissions"
 +              y {"gap":"2"}
-@ 31
+@ 26
 -                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 -                    "Permissions"
 -                  y {"gap":"2"}
@@ -1333,7 +1329,7 @@ exports[`a connector's resources say what a new sign-in stops, and show what the
 +              "Connected resources"
 +            y {"borderBottomWidth":1,"borderColor":"line-color","px":"4","py":"1-5"}
 +              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-@ 48
+@ 43
 -          y {"px":"4","py":"3"}
 -            button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 -              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
@@ -1348,16 +1344,16 @@ exports[`a connector's resources say what a new sign-in stops, and show what the
 `;
 
 exports[`a connector's resources say what a new sign-in stops, and show what the account reaches: one of its two ticked 1`] = `
-"@ 16
+"@ 11
 +          x {"aria-label":"Back to first","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
 +            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 +              "first"
 +          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 +            "/"
-@ 22
+@ 17
 -            "first"
 +            "Edit"
-@ 24
+@ 19
 -          y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
 -            x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
 -              x {"flexWrap":"wrap","gap":"1-5","items":"center"}
@@ -1377,7 +1373,7 @@ exports[`a connector's resources say what a new sign-in stops, and show what the
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
 +              y {"flex":1,"gap":"1-5","minW":0}
-@ 39
+@ 34
 -                  "Device code"
 -            y {"gap":"1"}
 -              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
@@ -1494,16 +1490,16 @@ exports[`a connector's resources say what a new sign-in stops, and show what the
 `;
 
 exports[`a connector's resources say what a new sign-in stops, and show what the account reaches: signed in to another account 1`] = `
-"@ 16
+"@ 11
 -          x {"aria-label":"Back to first","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
 -            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -              "first"
 -          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -            "/"
-@ 17
+@ 12
 -            "Edit"
 +            "second"
-@ 19
+@ 14
 -          x {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","items":"center","justify":"space-between","px":"4","py":"3"}
 -            text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 -              "Step 2 of 4"
@@ -1605,7 +1601,7 @@ exports[`a connector's resources say what a new sign-in stops, and show what the
 +              x {"flexWrap":"wrap","gap":"1-5","items":"center"}
 +                text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                  "Connection type:"
-@ 25
+@ 20
 -                  "Approve at GitHub"
 +                  "Device code"
 +            y {"gap":"1"}
@@ -1633,14 +1629,9 @@ exports[`a connector's resources of an account an older server lists are what it
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "GitHub"
+              "‹ GitHub"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
@@ -1686,14 +1677,9 @@ exports[`a connector's resources can't be ticked by a member, who signs in to no
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "GitHub"
+              "‹ GitHub"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
@@ -1835,13 +1821,13 @@ exports[`a connector without resources to choose signs in for an account at once
 `;
 
 exports[`a connector without resources to choose signs in for an account at once, and shows it: new connection 1`] = `
-"@ 11
+"@ 6
+-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
 +          x {"aria-label":"Back to Jira","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+              "Jira"
-+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+            "/"
-@ 17
+@ 8
+-              "‹ Connectors"
++              "‹ Jira"
+@ 12
 -            "Jira"
 -        y {"gap":"3","px":"4","py":"3"}
 -          text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -1894,18 +1880,18 @@ exports[`a connector without resources to choose signs in for an account at once
 `;
 
 exports[`a connector without resources to choose signs in for an account at once, and shows it: refused 1`] = `
-"@ 45
+"@ 40
 +                  text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +                    "Jira sign-in was denied. Access wasn’t approved on Jira. Select Connect Jira and approve the request to connect.""
 `;
 
 exports[`a connector without resources to choose signs in for an account at once, and shows it: given up 1`] = `
-"@ 11
+"@ 6
 -          x {"aria-label":"Back to Jira","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "Jira"
--          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--            "/"
++          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+@ 8
+-              "‹ Jira"
++              "‹ Connectors"
 @ 12
 -            "New"
 -        y
@@ -1961,13 +1947,13 @@ exports[`a connector without resources to choose signs in for an account at once
 `;
 
 exports[`a connector without resources to choose signs in for an account at once, and shows it: signed in 1`] = `
-"@ 11
+"@ 6
+-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
 +          x {"aria-label":"Back to Jira","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+              "Jira"
-+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+            "/"
-@ 17
+@ 8
+-              "‹ Connectors"
++              "‹ Jira"
+@ 12
 -            "Jira"
 -        y {"gap":"3","px":"4","py":"3"}
 -          text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -1999,7 +1985,7 @@ exports[`a connector without resources to choose signs in for an account at once
 `;
 
 exports[`a connector without resources to choose signs in for an account at once, and shows it: its sign-in expired 1`] = `
-"@ 26
+"@ 21
 +              text {"bg":"not-trusted-background","color":"not-trusted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong","px":"1-5","rounded":"radius-small","self":"flex-start"}
 +                "⚠ Sign-in expired""
 `;
@@ -2030,14 +2016,9 @@ exports[`an account is disconnected only once that is confirmed: the account 1`]
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "GitHub"
+              "‹ GitHub"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
@@ -2088,44 +2069,44 @@ exports[`an account is disconnected only once that is confirmed: the account 1`]
 `;
 
 exports[`an account is disconnected only once that is confirmed: asked first 1`] = `
-"@ 56
+"@ 51
 -            button {"aria-label":"Disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 +            button {"aria-label":"Confirm disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
-@ 59
+@ 54
 +            button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 +              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
 +                "Cancel""
 `;
 
 exports[`an account is disconnected only once that is confirmed: kept 1`] = `
-"@ 56
+"@ 51
 -            button {"aria-label":"Confirm disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 +            button {"aria-label":"Disconnect GitHub","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
-@ 59
+@ 54
 -            button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
 -              text {"color":"color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
 -                "Cancel""
 `;
 
 exports[`an account is disconnected only once that is confirmed: refused 1`] = `
-"@ 53
+"@ 48
 +            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +              "Couldn’t disconnect this account. Only organization owners can disconnect a connector account. Ask an organization owner to disconnect this account.""
 `;
 
 exports[`an account is disconnected only once that is confirmed: out of reach 1`] = `
-"@ 54
+"@ 49
 -              "Couldn’t disconnect this account. Only organization owners can disconnect a connector account. Ask an organization owner to disconnect this account."
 +              "Couldn’t disconnect this account. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`an account is disconnected only once that is confirmed: disconnected 1`] = `
-"@ 11
+"@ 6
 -          x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "GitHub"
--          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--            "/"
++          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+@ 8
+-              "‹ GitHub"
++              "‹ Connectors"
 @ 12
 -            "first"
 +            "GitHub"
@@ -2215,14 +2196,9 @@ exports[`an account takes over a repository, which its server may refuse: the ac
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "GitHub"
+              "‹ GitHub"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
@@ -2273,12 +2249,12 @@ exports[`an account takes over a repository, which its server may refuse: the ac
 `;
 
 exports[`an account takes over a repository, which its server may refuse: the other repositories 1`] = `
-"@ 46
+"@ 41
 -                y {"borderColor":"border-color","borderWidth":"border-width","rounded":"radius-control"}
 -                  x {"aria-disabled":false,"aria-expanded":false,"aria-label":"Use this account for","cursor":"pointer","gap":"2","items":"center","justify":"space-between","minH":42,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
 +                y {"borderColor":"primary-background","borderWidth":"border-width","rounded":"radius-control"}
 +                  x {"aria-disabled":false,"aria-expanded":true,"aria-label":"Use this account for","cursor":"pointer","gap":"2","items":"center","justify":"space-between","minH":42,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
-@ 51
+@ 46
 -                      "▾"
 +                      "▴"
 +                  y {"aria-label":"Use this account for options","role":"list"}
@@ -2293,15 +2269,15 @@ exports[`an account takes over a repository, which its server may refuse: the ot
 `;
 
 exports[`an account takes over a repository, which its server may refuse: one chosen 1`] = `
-"@ 46
+"@ 41
 -                y {"borderColor":"primary-background","borderWidth":"border-width","rounded":"radius-control"}
 -                  x {"aria-disabled":false,"aria-expanded":true,"aria-label":"Use this account for","cursor":"pointer","gap":"2","items":"center","justify":"space-between","minH":42,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
 +                y {"borderColor":"border-color","borderWidth":"border-width","rounded":"radius-control"}
 +                  x {"aria-disabled":false,"aria-expanded":false,"aria-label":"Use this account for","cursor":"pointer","gap":"2","items":"center","justify":"space-between","minH":42,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
-@ 49
+@ 44
 -                      "Choose a repository"
 +                      "studio/infra"
-@ 51
+@ 46
 -                      "▴"
 -                  y {"aria-label":"Use this account for options","role":"list"}
 -                    x {"aria-label":"studio/infra","aria-pressed":false,"borderColor":"line-color","borderTopWidth":1,"cursor":"pointer","gap":"2","items":"center","minH":42,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
@@ -2320,22 +2296,22 @@ exports[`an account takes over a repository, which its server may refuse: one ch
 `;
 
 exports[`an account takes over a repository, which its server may refuse: not changed 1`] = `
-"@ 56
+"@ 51
 +              text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +                "Couldn’t reassign this repository. This organization’s server couldn’t reassign the repository to that account. Verify the account is still connected and try again.""
 `;
 
 exports[`an account takes over a repository, which its server may refuse: out of reach 1`] = `
-"@ 57
+"@ 52
 -                "Couldn’t reassign this repository. This organization’s server couldn’t reassign the repository to that account. Verify the account is still connected and try again."
 +                "Couldn’t reassign this repository. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`an account takes over a repository, which its server may refuse: changed 1`] = `
-"@ 49
+"@ 44
 -                      "studio/infra"
 +                      "Choose a repository"
-@ 52
+@ 47
 -              x {"flexWrap":"wrap","gap":"2"}
 -                button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 -                  text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -2431,16 +2407,16 @@ exports[`an account is joined by another, beside it: the detail view 1`] = `
 `;
 
 exports[`an account is joined by another, beside it: another one asked for 1`] = `
-"@ 11
+"@ 6
+-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
 +          x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-+            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+              "GitHub"
-+          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+            "/"
-@ 17
+@ 8
+-              "‹ Connectors"
++              "‹ GitHub"
+@ 12
 -            "GitHub"
 +            "New"
-@ 19
+@ 14
 -          y {"borderBottomWidth":1,"borderColor":"line-color"}
 -            x {"aria-label":"first, Connected","cursor":"pointer","gap":"3","items":"flex-start","onPress":"ƒ","px":"4","py":"3","role":"button","tabIndex":0}
 +          x {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","items":"center","justify":"space-between","px":"4","py":"3"}
@@ -2456,7 +2432,7 @@ exports[`an account is joined by another, beside it: another one asked for 1`] =
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
-@ 33
+@ 28
 -                x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
 -                  x {"flexWrap":"wrap","gap":"1-5","items":"center"}
 -                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
@@ -2497,7 +2473,7 @@ exports[`an account is joined by another, beside it: another one asked for 1`] =
 +              x {"aria-hidden":true,"bg":"primary-background","h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"primary-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "2"
-@ 43
+@ 38
 -                x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
 -                  x {"flexWrap":"wrap","gap":"1-5","items":"center"}
 -                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
@@ -2515,7 +2491,7 @@ exports[`an account is joined by another, beside it: another one asked for 1`] =
 +                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
 +                  "Choose permissions"
 +                y {"gap":"2-5"}
-@ 47
+@ 42
 -                    y {"gap":"1"}
 -                      text {"color":"muted-color","fontFamily":"mono","fontSize":12,"fontWeight":"strong"}
 -                        "git-host"
@@ -2588,12 +2564,12 @@ exports[`an account is joined by another, beside it: another one asked for 1`] =
 `;
 
 exports[`an account is joined by another, beside it: cancelled back to detail 1`] = `
-"@ 11
+"@ 6
 -          x {"aria-label":"Back to GitHub","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "GitHub"
--          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--            "/"
++          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
+@ 8
+-              "‹ GitHub"
++              "‹ Connectors"
 @ 12
 -            "New"
 +            "GitHub"
@@ -2854,14 +2830,9 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -2964,14 +2935,14 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: still off 1`] = `""`;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: on 1`] = `
-"@ 26
+"@ 21
 -              "Step 4 of 6"
 +              "Step 5 of 6"
-@ 31
+@ 26
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 66
+@ 61
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -2982,7 +2953,7 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                    "Verified on this device"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 78
+@ 73
 -                  "4"
 -              y {"flex":1,"gap":"1-5","minW":0}
 -                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
@@ -3007,10 +2978,10 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
-@ 80
+@ 75
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
-@ 82
+@ 77
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                  "Click Add Security Key and choose Jive (studio)"
 +                y {"gap":"2"}
@@ -3026,14 +2997,14 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: the registry's page opened 1`] = `
-"@ 26
+"@ 21
 -              "Step 5 of 6"
 +              "Step 6 of 6"
-@ 32
+@ 27
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 76
+@ 71
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -3048,24 +3019,24 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 +                  text {"aria-label":"Edit Passkey added","color":"color","cursor":"pointer","fontFamily":"body","fontSize":12,"fontWeight":"text","onPress":"ƒ","role":"button","tabIndex":0,"textDecorationLine":"underline"}
 +                    "Edit"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 92
+@ 87
 -                  "5"
 +                  "6"
-@ 95
+@ 90
 -                  "Add passkey in Registry 2FA settings"
 +                  "Verify passkey"
-@ 97
+@ 92
 -                  text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                    "Click Add Security Key and choose Jive (studio)"
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                    "Confirm the passkey is registered on Registry."
-@ 100
+@ 95
 -                    button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
 +                    button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-@ 102
+@ 97
 -                        "Open Registry 2FA settings"
 +                        "I've added the key"
-@ 106
+@ 101
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
@@ -3078,32 +3049,32 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: not added yet 1`] = `
-"@ 106
+"@ 101
 +                  text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +                    "Couldn’t verify the passkey. No passkey found for registry.example.org yet. Add the passkey in the 2FA settings above, then tap “I've added the key” again.""
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: refused without a reason 1`] = `
-"@ 107
+"@ 102
 -                    "Couldn’t verify the passkey. No passkey found for registry.example.org yet. Add the passkey in the 2FA settings above, then tap “I've added the key” again."
 +                    "Couldn’t verify the passkey. This organization’s server didn’t find a registered passkey for this account yet. Add the passkey in the 2FA settings above, then tap “I've added the key” again.""
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: out of reach 1`] = `
-"@ 107
+"@ 102
 -                    "Couldn’t verify the passkey. This organization’s server didn’t find a registered passkey for this account yet. Add the passkey in the 2FA settings above, then tap “I've added the key” again."
 +                    "Couldn’t verify the passkey. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: the registry's page can't be opened 1`] = `
-"@ 26
+"@ 21
 -              "Step 6 of 6"
 +              "Step 5 of 6"
-@ 32
+@ 27
 -              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 33
+@ 28
 +              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 76
+@ 71
 -              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 -                  "✓"
@@ -3118,24 +3089,24 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 -                  text {"aria-label":"Edit Passkey added","color":"color","cursor":"pointer","fontFamily":"body","fontSize":12,"fontWeight":"text","onPress":"ƒ","role":"button","tabIndex":0,"textDecorationLine":"underline"}
 -                    "Edit"
 -            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 78
+@ 73
 -                  "6"
 +                  "5"
-@ 81
+@ 76
 -                  "Verify passkey"
 +                  "Add passkey in Registry 2FA settings"
-@ 83
+@ 78
 -                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 -                    "Confirm the passkey is registered on Registry."
 +                  text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 +                    "Click Add Security Key and choose Jive (studio)"
-@ 86
+@ 81
 -                    button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                    button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
-@ 88
+@ 83
 -                        "I've added the key"
 +                        "Open Registry 2FA settings"
-@ 93
+@ 88
 -                    "Couldn’t verify the passkey. Couldn’t reach the server. Check your internet connection and try again."
 +                    "Couldn’t open Open Registry 2FA settings. Your device couldn’t open the 2FA page in Firefox. Make sure Firefox is installed and enabled, then try again."
 +            x {"gap":"2-5","items":"flex-start","opacity":0.56}
@@ -3150,16 +3121,16 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 `;
 
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: registered 1`] = `
-"@ 16
+"@ 11
 -          x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
 -            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -              "bot"
 -          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -            "/"
-@ 17
+@ 12
 -            "Edit"
 +            "bot"
-@ 19
+@ 14
 -          x {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","items":"center","justify":"space-between","px":"4","py":"3"}
 -            text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 -              "Step 5 of 6"
@@ -3240,7 +3211,7 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 +              x {"flexWrap":"wrap","gap":"1-5","items":"center"}
 +                text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                  "Connection type:"
-@ 25
+@ 20
 -                  "Verify passkey"
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                  "Confirm the passkey is registered on Registry."
@@ -3265,14 +3236,9 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -3375,28 +3341,28 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: its store page opened 1`] = `""`;
 
 exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: an old one installed 1`] = `
-"@ 76
+"@ 71
 -                        "Install Firefox"
 +                        "Update Firefox"
-@ 79
+@ 74
 +                    text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                      "Installed 142.0 · Needs 143+""
 `;
 
 exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: turned off 1`] = `
-"@ 76
+"@ 71
 -                        "Update Firefox"
 +                        "Turn on Firefox"
-@ 79
+@ 74
 -                    text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                      "Installed 142.0 · Needs 143+""
 `;
 
 exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: the phone can't say 1`] = `
-"@ 76
+"@ 71
 -                        "Turn on Firefox"
 +                        "Check Firefox"
-@ 78
+@ 73
 -                        "Required first"
 +                        "Couldn’t check"
 +                    text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
@@ -3404,14 +3370,14 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 `;
 
 exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: ready 1`] = `
-"@ 26
+"@ 21
 -              "Step 4 of 6"
 +              "Step 5 of 6"
-@ 31
+@ 26
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 66
+@ 61
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -3422,7 +3388,7 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                    "Verified on this device"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 78
+@ 73
 -                  "4"
 -              y {"flex":1,"gap":"1-5","minW":0}
 -                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
@@ -3451,10 +3417,10 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
-@ 80
+@ 75
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
-@ 82
+@ 77
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                  "Click Add Security Key and choose Jive (studio)"
 +                y {"gap":"2"}
@@ -3470,14 +3436,14 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 `;
 
 exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: the registry's page opened in it 1`] = `
-"@ 26
+"@ 21
 -              "Step 5 of 6"
 +              "Step 6 of 6"
-@ 32
+@ 27
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 76
+@ 71
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -3492,24 +3458,24 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 +                  text {"aria-label":"Edit Passkey added","color":"color","cursor":"pointer","fontFamily":"body","fontSize":12,"fontWeight":"text","onPress":"ƒ","role":"button","tabIndex":0,"textDecorationLine":"underline"}
 +                    "Edit"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 92
+@ 87
 -                  "5"
 +                  "6"
-@ 95
+@ 90
 -                  "Add passkey in Registry 2FA settings"
 +                  "Verify passkey"
-@ 97
+@ 92
 -                  text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                    "Click Add Security Key and choose Jive (studio)"
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                    "Confirm the passkey is registered on Registry."
-@ 100
+@ 95
 -                    button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
 +                    button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-@ 102
+@ 97
 -                        "Open Registry 2FA settings"
 +                        "I've added the key"
-@ 106
+@ 101
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
@@ -3522,23 +3488,23 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 `;
 
 exports[`a connector's passkey opens on Android only in Firefox, once it is installed and new enough: uninstalled meanwhile 1`] = `
-"@ 26
+"@ 21
 -              "Step 6 of 6"
 +              "Step 4 of 6"
-@ 31
+@ 26
 -              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
 -              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 32
+@ 27
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
 +              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 66
+@ 61
 -              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 -                  "✓"
 +              x {"aria-hidden":true,"bg":"primary-background","h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"primary-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "4"
-@ 70
+@ 65
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 -                  "Jive passkey provider enabled"
 -                x {"flexWrap":"wrap","gap":"1-5","items":"center"}
@@ -3565,17 +3531,17 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 +                      button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                        text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
 +                          "Back to view"
-@ 105
+@ 100
 -            x {"gap":"2-5","items":"flex-start","opacity":1}
 -              x {"aria-hidden":true,"bg":"primary-background","h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"primary-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 +              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
-@ 110
+@ 105
 -                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
 +                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-@ 112
+@ 107
 -                y {"gap":"2"}
 -                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 -                    "Confirm the passkey is registered on Registry."
@@ -3596,14 +3562,9 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -3702,14 +3663,14 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 `;
 
 exports[`a connector's passkey waits for the provider to be turned on, and then opens the registry's page: iOS: iOS, turned on 1`] = `
-"@ 26
+"@ 21
 -              "Step 4 of 6"
 +              "Step 5 of 6"
-@ 31
+@ 26
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 66
+@ 61
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -3720,7 +3681,7 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                    "Verified on this device"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 78
+@ 73
 -                  "4"
 -              y {"flex":1,"gap":"1-5","minW":0}
 -                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
@@ -3745,10 +3706,10 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
-@ 80
+@ 75
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
-@ 82
+@ 77
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                  "Click Add Security Key and choose Jive (studio)"
 +                y {"gap":"2"}
@@ -3764,14 +3725,14 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 `;
 
 exports[`a connector's passkey waits for the provider to be turned on, and then opens the registry's page: iOS: iOS, the page opened 1`] = `
-"@ 26
+"@ 21
 -              "Step 5 of 6"
 +              "Step 6 of 6"
-@ 32
+@ 27
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 76
+@ 71
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -3786,24 +3747,24 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 +                  text {"aria-label":"Edit Passkey added","color":"color","cursor":"pointer","fontFamily":"body","fontSize":12,"fontWeight":"text","onPress":"ƒ","role":"button","tabIndex":0,"textDecorationLine":"underline"}
 +                    "Edit"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 92
+@ 87
 -                  "5"
 +                  "6"
-@ 95
+@ 90
 -                  "Add passkey in Registry 2FA settings"
 +                  "Verify passkey"
-@ 97
+@ 92
 -                  text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                    "Click Add Security Key and choose Jive (studio)"
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                    "Confirm the passkey is registered on Registry."
-@ 100
+@ 95
 -                    button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
 +                    button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-@ 102
+@ 97
 -                        "Open Registry 2FA settings"
 +                        "I've added the key"
-@ 106
+@ 101
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
@@ -3821,14 +3782,9 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -3927,14 +3883,14 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 `;
 
 exports[`a connector's passkey waits for the provider to be turned on, and then opens the registry's page: macOS: macOS, turned on 1`] = `
-"@ 26
+"@ 21
 -              "Step 4 of 6"
 +              "Step 5 of 6"
-@ 31
+@ 26
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 66
+@ 61
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -3945,7 +3901,7 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                    "Verified on this device"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 78
+@ 73
 -                  "4"
 -              y {"flex":1,"gap":"1-5","minW":0}
 -                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
@@ -3970,10 +3926,10 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
-@ 80
+@ 75
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
-@ 82
+@ 77
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                  "Click Add Security Key and choose Jive (studio)"
 +                y {"gap":"2"}
@@ -3989,14 +3945,14 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 `;
 
 exports[`a connector's passkey waits for the provider to be turned on, and then opens the registry's page: macOS: macOS, the page opened 1`] = `
-"@ 26
+"@ 21
 -              "Step 5 of 6"
 +              "Step 6 of 6"
-@ 32
+@ 27
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 76
+@ 71
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -4011,24 +3967,24 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 +                  text {"aria-label":"Edit Passkey added","color":"color","cursor":"pointer","fontFamily":"body","fontSize":12,"fontWeight":"text","onPress":"ƒ","role":"button","tabIndex":0,"textDecorationLine":"underline"}
 +                    "Edit"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 92
+@ 87
 -                  "5"
 +                  "6"
-@ 95
+@ 90
 -                  "Add passkey in Registry 2FA settings"
 +                  "Verify passkey"
-@ 97
+@ 92
 -                  text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                    "Click Add Security Key and choose Jive (studio)"
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                    "Confirm the passkey is registered on Registry."
-@ 100
+@ 95
 -                    button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
 +                    button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-@ 102
+@ 97
 -                        "Open Registry 2FA settings"
 +                        "I've added the key"
-@ 106
+@ 101
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
@@ -4046,14 +4002,9 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -4152,14 +4103,14 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 `;
 
 exports[`a connector's passkey waits for the provider to be turned on, and then opens the registry's page: another system: another system, turned on 1`] = `
-"@ 26
+"@ 21
 -              "Step 4 of 6"
 +              "Step 5 of 6"
-@ 31
+@ 26
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 66
+@ 61
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -4170,7 +4121,7 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                    "Verified on this device"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 78
+@ 73
 -                  "4"
 -              y {"flex":1,"gap":"1-5","minW":0}
 -                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
@@ -4195,10 +4146,10 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
-@ 80
+@ 75
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
-@ 82
+@ 77
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                  "Click Add Security Key and choose Jive (studio)"
 +                y {"gap":"2"}
@@ -4214,14 +4165,14 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 `;
 
 exports[`a connector's passkey waits for the provider to be turned on, and then opens the registry's page: another system: another system, the page opened 1`] = `
-"@ 26
+"@ 21
 -              "Step 5 of 6"
 +              "Step 6 of 6"
-@ 32
+@ 27
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 76
+@ 71
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -4236,24 +4187,24 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 +                  text {"aria-label":"Edit Passkey added","color":"color","cursor":"pointer","fontFamily":"body","fontSize":12,"fontWeight":"text","onPress":"ƒ","role":"button","tabIndex":0,"textDecorationLine":"underline"}
 +                    "Edit"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 92
+@ 87
 -                  "5"
 +                  "6"
-@ 95
+@ 90
 -                  "Add passkey in Registry 2FA settings"
 +                  "Verify passkey"
-@ 97
+@ 92
 -                  text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                    "Click Add Security Key and choose Jive (studio)"
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                    "Confirm the passkey is registered on Registry."
-@ 100
+@ 95
 -                    button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"link","rounded":"radius-control","size":false}
 +                    button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-@ 102
+@ 97
 -                        "Open Registry 2FA settings"
 +                        "I've added the key"
-@ 106
+@ 101
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
@@ -4271,14 +4222,9 @@ exports[`a connector's passkey can't be registered from a phone too old for it b
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -4374,14 +4320,14 @@ exports[`a connector's passkey can't be registered from a phone too old for it b
 `;
 
 exports[`a connector's passkey can't be registered from a phone too old for it before the person says another device is ready: another device is ready 1`] = `
-"@ 26
+"@ 21
 -              "Step 4 of 6"
 +              "Step 5 of 6"
-@ 31
+@ 26
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 66
+@ 61
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -4392,7 +4338,7 @@ exports[`a connector's passkey can't be registered from a phone too old for it b
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                    "Verified on this device"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 78
+@ 73
 -                  "4"
 -              y {"flex":1,"gap":"1-5","minW":0}
 -                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
@@ -4414,10 +4360,10 @@ exports[`a connector's passkey can't be registered from a phone too old for it b
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
-@ 80
+@ 75
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
-@ 82
+@ 77
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                  "Click Add Security Key and choose Jive (studio)"
 +                y {"gap":"2"}
@@ -4438,14 +4384,9 @@ exports[`a connector's passkey goes by the person's word on a build that can't t
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -4546,20 +4487,20 @@ exports[`a connector's passkey goes by the person's word on a build that can't t
 exports[`a connector's passkey goes by the person's word on a build that can't tell: the app's settings opened 1`] = `""`;
 
 exports[`a connector's passkey goes by the person's word on a build that can't tell: they can't be opened 1`] = `
-"@ 89
+"@ 84
 +                  text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +                    "Couldn’t open passkey settings. Your device couldn’t open that settings screen directly. Open your device’s Settings app and enable Jive under Passwords & Passkeys.""
 `;
 
 exports[`a connector's passkey goes by the person's word on a build that can't tell: the person says so 1`] = `
-"@ 26
+"@ 21
 -              "Step 4 of 6"
 +              "Step 5 of 6"
-@ 31
+@ 26
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 66
+@ 61
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -4570,7 +4511,7 @@ exports[`a connector's passkey goes by the person's word on a build that can't t
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                    "Verified on this device"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 78
+@ 73
 -                  "4"
 -              y {"flex":1,"gap":"1-5","minW":0}
 -                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
@@ -4597,10 +4538,10 @@ exports[`a connector's passkey goes by the person's word on a build that can't t
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
-@ 80
+@ 75
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
-@ 82
+@ 77
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                  "Click Add Security Key and choose Jive (studio)"
 +                y {"gap":"2"}
@@ -4621,14 +4562,9 @@ exports[`a connector's passkey is registered on the website once one of the acco
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -4721,23 +4657,23 @@ exports[`a connector's passkey is registered on the website once one of the acco
 `;
 
 exports[`a connector's passkey is registered on the website once one of the account's devices is ready: no device 1`] = `
-"@ 76
+"@ 71
 -                        "Checking…"
 +                        "Required first"
-@ 78
+@ 73
 -                      "Checking whether Jive is enabled as a passkey provider on your devices…"
 +                      "Install and open the Jive app on a signed-in device, then enable Jive as a passkey provider in its system settings. This step unlocks automatically once enabled.""
 `;
 
 exports[`a connector's passkey is registered on the website once one of the account's devices is ready: one without a name 1`] = `
-"@ 26
+"@ 21
 -              "Step 4 of 6"
 +              "Step 5 of 6"
-@ 31
+@ 26
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 66
+@ 61
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -4748,7 +4684,7 @@ exports[`a connector's passkey is registered on the website once one of the acco
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                    "Passkey provider ready on your device"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 78
+@ 73
 -                  "4"
 -              y {"flex":1,"gap":"1-5","minW":0}
 -                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
@@ -4767,10 +4703,10 @@ exports[`a connector's passkey is registered on the website once one of the acco
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
-@ 80
+@ 75
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
-@ 82
+@ 77
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                  "Click Add Security Key and choose Jive (studio)"
 +                y {"gap":"2"}
@@ -4787,32 +4723,32 @@ exports[`a connector's passkey is registered on the website once one of the acco
 `;
 
 exports[`a connector's passkey is registered on the website once one of the account's devices is ready: one with its system's name 1`] = `
-"@ 74
+"@ 69
 -                    "Passkey provider ready on your device"
 +                    "Passkey provider ready on Android"
-@ 86
+@ 81
 -                    "Pick Jive on your device, or choose “Use a phone or tablet” and scan the QR code from a computer."
 +                    "Pick Jive on Android, or choose “Use a phone or tablet” and scan the QR code from a computer.""
 `;
 
 exports[`a connector's passkey is registered on the website once one of the account's devices is ready: one with a name 1`] = `
-"@ 74
+"@ 69
 -                    "Passkey provider ready on Android"
 +                    "Passkey provider ready on Pocket phone"
-@ 86
+@ 81
 -                    "Pick Jive on Android, or choose “Use a phone or tablet” and scan the QR code from a computer."
 +                    "Pick Jive on Pocket phone, or choose “Use a phone or tablet” and scan the QR code from a computer.""
 `;
 
 exports[`a connector's passkey is registered on the website once one of the account's devices is ready: a server that can't tell 1`] = `
-"@ 26
+"@ 21
 -              "Step 5 of 6"
 +              "Step 4 of 6"
-@ 31
+@ 26
 -              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 33
+@ 28
 +              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 66
+@ 61
 -              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 -                  "✓"
@@ -4823,10 +4759,10 @@ exports[`a connector's passkey is registered on the website once one of the acco
 -                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                    "Passkey provider ready on Pocket phone"
 -            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 68
+@ 63
 -                  "5"
 +                  "4"
-@ 71
+@ 66
 +                  "Enable Jive as passkey provider"
 +                y {"gap":"2-5"}
 +                  y {"gap":"1-5"}
@@ -4848,7 +4784,7 @@ exports[`a connector's passkey is registered on the website once one of the acco
 +                  "5"
 +              y {"flex":1,"gap":"1-5","minW":0}
 +                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-@ 93
+@ 88
 -                y {"gap":"2"}
 -                  text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                    "Click Add Security Key and choose Jive (studio)"
@@ -4865,14 +4801,14 @@ exports[`a connector's passkey is registered on the website once one of the acco
 `;
 
 exports[`a connector's passkey is registered on the website once one of the account's devices is ready: the person says so 1`] = `
-"@ 26
+"@ 21
 -              "Step 4 of 6"
 +              "Step 5 of 6"
-@ 31
+@ 26
 +              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
-@ 34
+@ 29
 -              x {"bg":"line-color","h":3,"rounded":2,"w":20}
-@ 66
+@ 61
 +              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 +                  "✓"
@@ -4883,7 +4819,7 @@ exports[`a connector's passkey is registered on the website once one of the acco
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 +                    "Verified on this device"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
-@ 78
+@ 73
 -                  "4"
 -              y {"flex":1,"gap":"1-5","minW":0}
 -                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
@@ -4905,10 +4841,10 @@ exports[`a connector's passkey is registered on the website once one of the acco
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
-@ 80
+@ 75
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
 +                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
-@ 82
+@ 77
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                  "Click Add Security Key and choose Jive (studio)"
 +                y {"gap":"2"}
@@ -4928,14 +4864,9 @@ exports[`a connector's passkey is only shown to a member, who is asked nothing: 
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
@@ -4977,14 +4908,9 @@ exports[`a connector's passkey is done already: done 1`] = `
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
@@ -5019,14 +4945,9 @@ exports[`a connector's passkey never links to what isn't its own site: another s
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -5124,14 +5045,9 @@ exports[`a connector's passkey never links to what isn't its own site: no addres
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -5229,14 +5145,9 @@ exports[`a connector's passkey never links to what isn't its own site: no signer
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -5334,14 +5245,9 @@ exports[`a connector's passkey shows each step it knows: both 1`] = `
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -5467,16 +5373,16 @@ exports[`a connector's passkey shows each step it knows: both 1`] = `
 `;
 
 exports[`a connector's passkey shows each step it knows: the second done 1`] = `
-"@ 16
+"@ 11
 -          x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
 -            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -              "bot"
 -          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -            "/"
-@ 17
+@ 12
 -            "Edit"
 +            "bot"
-@ 19
+@ 14
 -          x {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","items":"center","justify":"space-between","px":"4","py":"3"}
 -            text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 -              "Step 8 of 9"
@@ -5588,7 +5494,7 @@ exports[`a connector's passkey shows each step it knows: the second done 1`] = `
 +              x {"flexWrap":"wrap","gap":"1-5","items":"center"}
 +                text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                  "Connection type:"
-@ 25
+@ 20
 -                  "Verify passkey"
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                  "Confirm the passkey is registered on Registry."
@@ -5613,14 +5519,9 @@ exports[`a connector's passkey is marked on a server older than the steps: to do
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
       y {"aria-label":"Organization studio","role":"group"}
         x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
           x {"aria-label":"Back to Registry","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Registry"
+              "‹ Registry"
           text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
             "/"
           x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
@@ -5718,22 +5619,22 @@ exports[`a connector's passkey is marked on a server older than the steps: to do
 `;
 
 exports[`a connector's passkey is marked on a server older than the steps: refused 1`] = `
-"@ 106
+"@ 101
 +                  text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
 +                    "Couldn’t verify the passkey. Only organization owners can do that. Ask an organization owner to make this change.""
 `;
 
 exports[`a connector's passkey is marked on a server older than the steps: done 1`] = `
-"@ 16
+"@ 11
 -          x {"aria-label":"Back to bot","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
 -            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -              "bot"
 -          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -            "/"
-@ 17
+@ 12
 -            "Edit"
 +            "bot"
-@ 19
+@ 14
 -          x {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","items":"center","justify":"space-between","px":"4","py":"3"}
 -            text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
 -              "Step 6 of 6"
@@ -5795,7 +5696,7 @@ exports[`a connector's passkey is marked on a server older than the steps: done 
 +              x {"flexWrap":"wrap","gap":"1-5","items":"center"}
 +                text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 +                  "Connection type:"
-@ 25
+@ 20
 -                  "Passkey added"
 -                x {"flexWrap":"wrap","gap":"1-5","items":"center"}
 -                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}

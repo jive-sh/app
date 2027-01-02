@@ -477,7 +477,7 @@ function LegacyMonth({ usage }: { readonly usage: MeasuredUsage }) {
 }
 
 function Line({ line }: { readonly line: BillingLine }) {
-  const { used, maybeIncluded, maybeProjected } = billingLineTexts(line);
+  const { used, maybeMeasured, maybeIncluded, maybeProjected } = billingLineTexts(line);
   return (
     <DenseRow role="group" aria-label={line.label}>
       <XStack gap="3">
@@ -488,6 +488,11 @@ function Line({ line }: { readonly line: BillingLine }) {
           {used}
         </Text>
       </XStack>
+      {drawSome(maybeMeasured, (measured) => (
+        <Dim fontSize={14} text="right">
+          {measured}
+        </Dim>
+      ))}
       {drawSome(maybeIncluded, (included) => (
         <Dim fontSize={14} text="right">
           {included}
