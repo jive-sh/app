@@ -451,6 +451,26 @@ The workflow page, its live readings and the Android check each run against a se
 to `.e2e/public-review/`, `.e2e/workflow-page/` and `.e2e/workflow-fullscreen/`. The shared pipeline includes them in `build-output` on
 deploying runs.
 
+### Signing in on a preview
+
+Once a pull request’s preview is deployed, its deploy job runs `e2e/signIn.preview.ts` against it
+([how](https://github.com/jive-sh/jive-abstract-app-expo#tests-of-a-deployed-preview)), and the pull request’s check fails when it does.
+Nothing is stood in for: headless Chromium opens the preview’s own address, creates an account with a software passkey, reloads, finds the
+passkey in Keychain, logs out, signs in again with the same passkey and opens Organizations.
+
+- **A preview that talks to production’s server** can’t be signed in to ([Deploying](#deploying)), so the test is skipped, and the job’s
+  log says why. A preview whose `/preview-client.json` can’t be read fails.
+- **Production** is never written to. Accounts are made over HTTP, and every HTTP request the page makes to production’s server is dropped. The
+  test fails if the page makes one or opens a live connection there.
+- **When it fails**, the log has the step, the text the page showed, the servers it spoke to and its uncaught errors. The pipeline keeps no
+  files of a deploy job. By hand, the test also saves a screenshot of each step to `.e2e/preview/`:
+
+```sh
+JIVE_PREVIEW_URL=https://jive-sh--pr-<number>-<commit>.expo.app/ bun run test:browser ./e2e/signIn.preview.ts
+```
+
+Each run leaves one account on the preview’s server.
+
 ## Devices
 
 Each phone and browser says which device its session is on (`src/deviceCheckIn`): `POST /device-check-in` on the server's
@@ -501,7 +521,8 @@ A pull request from a branch of this repository gets its own copy of the website
 When `@jive-sh/server` has a pull request from a branch of the same name, the preview talks to that one’s own server, where anyone can
 create an account with a passkey of that preview’s address. Open the server’s first: an app built before its server is published talks to
 production, as one with no such branch does, and nobody can sign in there, because a passkey for `jive.sh` works only on `jive.sh`. The
-preview’s `/preview-client.json` says which it is.
+preview’s `/preview-client.json` says which it is. To move such a preview to the server’s, push another commit: running the same one’s
+pipeline again keeps its deployment. Each preview with a server of its own is [signed in to](#signing-in-on-a-preview) before its check passes.
 
 The workflow diagram uses Expo’s own DOM WebView on Android. Runtime 0.13.0 derives organization sessions in the native passkey provider. The APK
 offers only passkeys a website accepts and asks for a fingerprint, a face or the screen lock before it uses one. It also

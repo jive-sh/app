@@ -23,6 +23,25 @@ export const inBrowser = <A>(label: string, call: () => Promise<A>) =>
     catch: (cause) => `${label}: ${cause instanceof Error ? Option.getOrElse(Option.fromUndefinedOr(cause.stack), () => cause.message) : String(cause)}`,
   });
 
+/** Gives a page a software passkey provider, which makes and uses passkeys without a prompt. */
+export const addAuthenticator = Effect.fn(function* (page: Page) {
+  const devtools = yield* inBrowser("open DevTools", () => page.context().newCDPSession(page));
+  const { authenticatorId } = yield* inBrowser("add a virtual authenticator", async () => {
+    await devtools.send("WebAuthn.enable");
+    return await devtools.send("WebAuthn.addVirtualAuthenticator", {
+      options: {
+        protocol: "ctap2",
+        transport: "internal",
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    });
+  });
+  return { devtools, id: authenticatorId };
+});
+
 export const openWebsiteInBrowser = Effect.fn(function* (input: {
   readonly origin: string;
   readonly productionServerUrl: string;
@@ -80,26 +99,13 @@ export const openWebsiteInBrowser = Effect.fn(function* (input: {
         { production: input.productionServerUrl, local: input.localServerUrl },
       ),
     );
-  const devtools = yield* inBrowser("open DevTools", () => context.newCDPSession(page));
-  const { authenticatorId } = yield* inBrowser("add a virtual authenticator", async () => {
-    await devtools.send("WebAuthn.enable");
-    return await devtools.send("WebAuthn.addVirtualAuthenticator", {
-      options: {
-        protocol: "ctap2",
-        transport: "internal",
-        hasResidentKey: true,
-        hasUserVerification: true,
-        isUserVerified: true,
-        automaticPresenceSimulation: true,
-      },
-    });
-  });
+  const authenticator = yield* addAuthenticator(page);
   return {
     page,
     pageErrors,
-    authenticator: { devtools, id: authenticatorId },
+    authenticator,
     async copyPasskeyTo(target) {
-      const { credentials } = await devtools.send("WebAuthn.getCredentials", { authenticatorId });
+      const { credentials } = await authenticator.devtools.send("WebAuthn.getCredentials", { authenticatorId: authenticator.id });
       if (credentials.length !== 1) throw new Error("Expected one test passkey");
       await target.authenticator.devtools.send("WebAuthn.addCredential", {
         authenticatorId: target.authenticator.id,
