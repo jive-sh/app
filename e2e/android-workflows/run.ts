@@ -1118,10 +1118,27 @@ async function checkConnectorAccount(appearance: Appearance) {
   };
 
   await awaitPage({ ready: (xml) => shows(xml, "⚠ Setup incomplete (4 of 5)") && shows(xml, "Finish setup"), step: wait, name: "Setup incomplete view" });
-  await shot("setup-unfinished");
+  const unfinished = await shot("setup-unfinished");
+  if (
+    !shows(unfinished, "Back to GitHub") ||
+    !shows(unfinished, SETUP_ACCOUNT) ||
+    shows(unfinished, "Back to Connectors") ||
+    shows(unfinished, "‹ Connectors")
+  ) {
+    throw new Error("Account breadcrumb should show ‹ GitHub / " + SETUP_ACCOUNT + " without ‹ Connectors");
+  }
 
   await tap("Finish setup");
-  await awaitPage({ ready: (xml) => shows(xml, "Step 5 of 5"), step: wait, name: "Finish setup flat stepper" });
+  const editXml = await awaitPage({ ready: (xml) => shows(xml, "Step 5 of 5"), step: wait, name: "Finish setup flat stepper" });
+  if (
+    !shows(editXml, "Back to GitHub") ||
+    !shows(editXml, "Back to " + SETUP_ACCOUNT) ||
+    !shows(editXml, "Edit") ||
+    shows(editXml, "Back to Connectors") ||
+    shows(editXml, "‹ Connectors")
+  ) {
+    throw new Error("Finish setup breadcrumb should show ‹ GitHub / " + SETUP_ACCOUNT + " / Edit without ‹ Connectors");
+  }
   await tap("Edit Permissions");
   await scrollBy(-900);
 
@@ -1150,7 +1167,11 @@ async function checkConnectorAccount(appearance: Appearance) {
   await scrollBy(-900);
   const complete = await shot("setup-complete");
   if (shows(complete, "Add SSH keys") || shows(complete, "⚠ Setup incomplete")) throw new Error("Finishing the last step didn't return to the completed view");
+  if (!shows(complete, "Back to GitHub") || !shows(complete, SETUP_ACCOUNT) || shows(complete, "Back to Connectors") || shows(complete, "‹ Connectors")) {
+    throw new Error("Completed account breadcrumb should show ‹ GitHub / " + SETUP_ACCOUNT + " without ‹ Connectors");
+  }
   // The next launch reopens the page this one ends on, and the check starts from the list.
+  await tap("Back to GitHub");
   await tap("Back to Connectors");
   const row = "Open GitHub " + SETUP_ACCOUNT;
   const list = await awaitPage({ ready: (xml) => shows(xml, row), step: wait, name: "the list of connectors again" });

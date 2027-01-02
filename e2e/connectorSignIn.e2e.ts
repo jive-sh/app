@@ -247,6 +247,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           await client.mutation(approve, { mount: "gitHostGithub" });
           await page.getByText("LEGACY-2222", { exact: true }).waitFor({ state: "detached" });
           await page.getByText("legacy-github", { exact: true }).waitFor();
+          await page.getByRole("link", { name: "Back to GitHub (gitHostGithub)", exact: true }).click();
           await back();
 
           await openConnector("GitHub (github)", "Not connected");
@@ -292,6 +293,7 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
           await button("Connect").click();
           await button("Continue").click();
           await signIn({ mount: "github", boxes: ["Repositories"], button: "Continue", code: "GHUB-1111" });
+          await page.getByRole("link", { name: "Back to GitHub", exact: true }).click();
           await back();
           await openConnector("jira", "Not installed");
           if (scenario === "install-blocked") {
@@ -318,6 +320,8 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await page.getByText("No accounts connected.", { exact: true }).waitFor();
         expect(await page.getByRole("checkbox").count()).toBe(0);
         await button("Connect").click();
+        await page.getByRole("link", { name: "Back to GitHub", exact: true }).waitFor();
+        expect(await page.getByRole("link", { name: "Back to Connectors", exact: true }).count()).toBe(0);
         await page.getByRole("radio", { name: "Personal account", exact: true }).waitFor();
         await page.getByText("Use your personal account.", { exact: true }).waitFor();
         await page.getByRole("radio", { name: "Jive GitHub App", exact: true }).click();
@@ -356,6 +360,9 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await page.getByText("Pages sites: site:write", { exact: true }).waitFor();
         expect(await page.getByRole("checkbox").count()).toBe(0);
         await button("Edit").waitFor();
+        await page.getByRole("link", { name: "Back to GitHub", exact: true }).waitFor();
+        expect(await page.getByRole("link", { name: "Back to Connectors", exact: true }).count()).toBe(0);
+        await page.getByRole("link", { name: "Back to GitHub", exact: true }).click();
         await back();
         await button("Open GitHub fixture-org-bot, Connected").waitFor();
       });
@@ -373,7 +380,9 @@ const visitConnectors = (scenario: "member" | "add" | "sign-in" | "install-block
         await page.getByText("Zones: zone:write", { exact: true }).waitFor();
         expect(await page.getByRole("checkbox").count()).toBe(0);
         await button("Edit").click();
+        await page.getByRole("link", { name: "Back to Cloudflare", exact: true }).waitFor();
         await page.getByRole("link", { name: "Back to fixture-cloudflare", exact: true }).waitFor();
+        expect(await page.getByRole("link", { name: "Back to Connectors", exact: true }).count()).toBe(0);
         for (const name of ["Zones", "DNS records"]) expect(await box(name).isChecked()).toBe(true);
         await expectUnchecked(["Servers", "Deployments", "Buckets"]);
         expect(await page.getByText("New token replaces the current one", { exact: true }).count()).toBe(0);

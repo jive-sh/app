@@ -245,9 +245,14 @@ describe("flat progressive stepper (New flow)", () => {
     await app.press("Open npm, Not connected");
     await app.press("Connect");
 
-    // Breadcrumb is npm / New, Step 1 pre-completed ✓, active step is Step 2 of 6
+    // Breadcrumb is ‹ npm / New (no "Connectors /"), Step 1 pre-completed ✓, active step is Step 2 of 6
     const texts = app.texts();
-    expect(texts).toContain("New");
+    const newBreadcrumb = texts.slice(0, texts.indexOf("Step 2 of 6"));
+    expect(newBreadcrumb).not.toContain("‹ Connectors");
+    expect(newBreadcrumb).toContain("‹ npm");
+    expect(newBreadcrumb).toContain("New");
+    expect(app.pressable()).toContain("Back to npm");
+    expect(app.pressable()).not.toContain("Back to Connectors");
     expect(texts).not.toContain("New connection");
     expect(texts).toContain("Step 2 of 6");
     expect(texts).toContain("Connection type");
@@ -273,11 +278,14 @@ describe("flat progressive stepper (New flow)", () => {
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Packages"[^}]*"checked":true/);
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Organizations"[^}]*"checked":false/);
 
-    // Continue -> completes sign-in -> stays on "New" breadcrumb -> passkey-provider auto-completes ✓ -> Step 5 of 6 active!
+    // Continue -> completes sign-in -> stays on "‹ npm / New" breadcrumb -> passkey-provider auto-completes ✓ -> Step 5 of 6 active!
     await app.press("Continue");
     const afterSignIn = app.texts();
     const breadcrumb = afterSignIn.slice(0, afterSignIn.indexOf("Step 5 of 6"));
+    expect(breadcrumb).not.toContain("‹ Connectors");
+    expect(breadcrumb).toContain("‹ npm");
     expect(breadcrumb).toContain("New");
+    expect(breadcrumb).not.toContain("account.ozyman42");
     expect(breadcrumb).not.toContain("Edit");
     expect(afterSignIn).toContain("Step 5 of 6");
     expect(afterSignIn).toContain("Signed in at npmjs.com");
@@ -290,11 +298,16 @@ describe("flat progressive stepper (New flow)", () => {
     // Tapping Open npm 2FA settings opens URL and advances to Step 6 of 6 (Verify passkey)
     await app.press("Open npm 2FA settings");
     expect(opened).toContain("org.mozilla.firefox: https://www.npmjs.com/settings/ozyman42/tfa");
-    expect(app.texts()).toContain("Step 6 of 6");
-    expect(app.texts()).toContain("New");
+    const verifyTexts = app.texts();
+    const verifyBreadcrumb = verifyTexts.slice(0, verifyTexts.indexOf("Step 6 of 6"));
+    expect(verifyBreadcrumb).not.toContain("‹ Connectors");
+    expect(verifyBreadcrumb).toContain("‹ npm");
+    expect(verifyBreadcrumb).toContain("New");
+    expect(verifyBreadcrumb).not.toContain("account.ozyman42");
+    expect(verifyTexts).toContain("Step 6 of 6");
     expect(app.pressable()).toContain("I've added the key");
 
-    // Finishing verification navigates to View (npm / account.ozyman42)
+    // Finishing verification navigates to View (‹ npm / account.ozyman42)
     servers.reply("connectors:completeSetupStep", async () => {
       listed([
         {
@@ -317,7 +330,11 @@ describe("flat progressive stepper (New flow)", () => {
       return { status: "completed" };
     });
     await app.press("I've added the key");
+    expect(app.texts()).not.toContain("‹ Connectors");
+    expect(app.texts()).toContain("‹ npm");
     expect(app.texts()).toContain("account.ozyman42");
+    expect(app.pressable()).toContain("Back to npm");
+    expect(app.pressable()).not.toContain("Back to Connectors");
     expect(app.pressable()).toContain("Edit");
     expect(app.pressable()).not.toContain("Finish setup");
     await app.close();
@@ -353,7 +370,12 @@ describe("flat progressive stepper (New flow)", () => {
     await app.press("Connect");
 
     // Step 1 of 5 with Personal account selected by default
-    expect(app.texts()).toContain("Step 1 of 5");
+    const step1Texts = app.texts();
+    const step1Breadcrumb = step1Texts.slice(0, step1Texts.indexOf("Step 1 of 5"));
+    expect(step1Breadcrumb).not.toContain("‹ Connectors");
+    expect(step1Breadcrumb).toContain("‹ GitHub");
+    expect(step1Breadcrumb).toContain("New");
+    expect(step1Texts).toContain("Step 1 of 5");
     expect(app.texts()).toContain("Choose connection type");
     expect(app.texts()).toContain("Set up SSH keys (1-click)");
 
@@ -374,15 +396,22 @@ describe("flat progressive stepper (New flow)", () => {
     expect(app.texts()).toContain("release");
     expect(app.texts().filter((text) => text === "Repositories")).toHaveLength(1);
 
-    // Continue -> completes sign-in -> stays on GitHub / New -> Step 5 of 5 (SSH key automated + manual fallback)
+    // Continue -> completes sign-in -> stays on ‹ GitHub / New -> Step 5 of 5 (SSH key automated + manual fallback)
     await app.press("Continue");
-    expect(app.texts()).toContain("New");
-    expect(app.texts()).toContain("Step 5 of 5");
+    const step5Texts = app.texts();
+    const step5Breadcrumb = step5Texts.slice(0, step5Texts.indexOf("Step 5 of 5"));
+    expect(step5Breadcrumb).not.toContain("‹ Connectors");
+    expect(step5Breadcrumb).toContain("‹ GitHub");
+    expect(step5Breadcrumb).toContain("New");
+    expect(step5Breadcrumb).not.toContain("personal.ozyman42");
+    expect(step5Texts).toContain("Step 5 of 5");
     expect(app.pressable()).toContain("Set up SSH keys automatically");
     expect(app.pressable()).toContain("Add manually instead ▾");
 
-    // Finish later navigates to View (GitHub / personal.ozyman42)
+    // Finish later navigates to View (‹ GitHub / personal.ozyman42)
     await app.press("Finish later");
+    expect(app.texts()).not.toContain("‹ Connectors");
+    expect(app.texts()).toContain("‹ GitHub");
     expect(app.texts()).toContain("personal.ozyman42");
     expect(app.texts()).toContain("⚠ Setup incomplete (4 of 5)");
     expect(app.pressable()).toContain("Finish setup");
@@ -418,7 +447,11 @@ describe("read-only View screen and canonical Edit / Finish setup routing", () =
     await app.press("Open npm ozyman42, Setup incomplete");
 
     const texts = app.texts();
+    expect(texts).not.toContain("‹ Connectors");
+    expect(texts).toContain("‹ npm");
     expect(texts).toContain("account.ozyman42");
+    expect(app.pressable()).toContain("Back to npm");
+    expect(app.pressable()).not.toContain("Back to Connectors");
     expect(texts).toContain("⚠ Setup incomplete (3 of 6)");
     expect(texts).toContain("Finish setup");
     expect(texts).toContain("Used by");
@@ -431,19 +464,37 @@ describe("read-only View screen and canonical Edit / Finish setup routing", () =
     expect(app.pressable()).toContain("Finish setup");
     expect(app.pressable()).toContain("Disconnect npm");
 
-    // Tapping Finish setup navigates to npm / account.ozyman42 / Edit focused directly at Step 5 of 6!
+    // Tapping Finish setup navigates to ‹ npm / account.ozyman42 / Edit focused directly at Step 5 of 6!
     await app.press("Finish setup");
-    expect(app.texts()).toContain("account.ozyman42");
-    expect(app.texts()).toContain("Edit");
-    expect(app.texts()).toContain("Step 5 of 6");
-    expect(app.texts()).toContain("Add passkey in npm 2FA settings");
+    const editTexts = app.texts();
+    const editBreadcrumb = editTexts.slice(0, editTexts.indexOf("Step 5 of 6"));
+    expect(editBreadcrumb).not.toContain("‹ Connectors");
+    expect(editBreadcrumb).toContain("‹ npm");
+    expect(editBreadcrumb).toContain("account.ozyman42");
+    expect(editBreadcrumb).toContain("Edit");
+    expect(app.pressable()).toContain("Back to npm");
+    expect(app.pressable()).toContain("Back to account.ozyman42");
+    expect(app.pressable()).not.toContain("Back to Connectors");
+    expect(editTexts).toContain("Step 5 of 6");
+    expect(editTexts).toContain("Add passkey in npm 2FA settings");
     expect(app.pressable()).toContain("Edit Permissions");
     expect(app.pressable()).toContain("Back to view");
 
-    // Back to view returns to View screen
+    // Account segment in breadcrumb returns to Account view
+    await app.press("Back to account.ozyman42");
+    expect(app.pressable()).toContain("Finish setup");
+    expect(app.pressable()).not.toContain("Edit");
+
+    // Back to view returns to View screen, then ‹ npm returns to connector detail and ‹ Connectors returns to list
+    await app.press("Finish setup");
     await app.press("Back to view");
     expect(app.pressable()).toContain("Finish setup");
     expect(app.pressable()).not.toContain("Edit");
+    await app.press("Back to npm");
+    expect(app.texts()).toContain("‹ Connectors");
+    expect(app.pressable()).toContain("+ Add connection");
+    await app.press("Back to Connectors");
+    expect(app.pressable()).toContain("Open npm");
     await app.close();
   });
 
@@ -470,12 +521,25 @@ describe("read-only View screen and canonical Edit / Finish setup routing", () =
 
     const app = await openConnectors();
     await app.press("Open npm ozyman42, Connected");
+    expect(app.texts()).not.toContain("‹ Connectors");
+    expect(app.texts()).toContain("‹ npm");
     expect(app.texts()).toContain("account.ozyman42");
     expect(app.pressable()).toContain("Edit");
     expect(app.pressable()).not.toContain("Finish setup");
     expect(app.texts().some((text) => text.includes("Setup incomplete"))).toBe(false);
     expect(app.texts()).toContain("Used by");
     expect(app.pressable()).toContain("Disconnect npm");
+
+    await app.press("Edit");
+    expect(app.texts()).not.toContain("‹ Connectors");
+    expect(app.texts()).toContain("‹ npm");
+    expect(app.texts()).toContain("account.ozyman42");
+    expect(app.texts()).toContain("Edit");
+    await app.press("Back to account.ozyman42");
+    expect(app.pressable()).toContain("Edit");
+    await app.press("Back to npm");
+    expect(app.texts()).toContain("‹ Connectors");
+    expect(app.pressable()).toContain("+ Add connection");
     await app.close();
   });
 
