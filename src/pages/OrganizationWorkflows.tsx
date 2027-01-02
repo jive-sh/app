@@ -517,7 +517,7 @@ function OpenWorkflow({
       workflow={name}
       version={commentVersionOf(focus.version)}
       element={element}
-      label={elementWords(element, focus.version === "current" ? maybeRunningGraph : maybeProposedGraph)}
+      label={elementWords(element, isCurrent ? maybeRunningGraph : maybeProposedGraph)}
       maybeFocusComment={focus.maybeComment}
       placement={placement}
       drafts={drafts}
