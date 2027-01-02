@@ -67,9 +67,12 @@ export type PasskeyProviderGate =
 export interface PasskeyProviderStepView {
   readonly title: "Enable Jive as a passkey provider";
   readonly ready: boolean;
+  /** True only when the OS or Jive's server verified the passkey provider; false for manual confirmation. */
+  readonly verified: boolean;
   readonly checking: boolean;
-  readonly statusLabel: "✓ Enabled" | "Checking…" | "Required first";
+  readonly statusLabel: "✓ Enabled" | "Confirmed manually" | "Checking…" | "Required first";
   readonly maybeDetail: Option.Option<string>;
+  readonly maybeSummary: Option.Option<string>;
   readonly maybeSettingsLabel: Option.Option<"Open Passkey Settings" | "Open Settings">;
   readonly showRecheck: boolean;
   readonly maybeConfirmLabel: Option.Option<"I've enabled it">;
@@ -278,9 +281,10 @@ const PLAIN = {
   showRecheck: false,
   maybeConfirmLabel: Option.none(),
 } as const;
-const CHECKING = { ...PLAIN, ready: false, checking: true, statusLabel: "Checking…" } as const;
-const REQUIRED = { ...PLAIN, ready: false, checking: false, statusLabel: "Required first" } as const;
-const ENABLED = { ...PLAIN, ready: true, checking: false, statusLabel: "✓ Enabled" } as const;
+const CHECKING = { ...PLAIN, ready: false, verified: false, checking: true, statusLabel: "Checking…", maybeSummary: Option.none() } as const;
+const REQUIRED = { ...PLAIN, ready: false, verified: false, checking: false, statusLabel: "Required first", maybeSummary: Option.none() } as const;
+const ENABLED = { ...PLAIN, ready: true, verified: true, checking: false, statusLabel: "✓ Enabled" } as const;
+const MANUAL_CONFIRMED = { ...PLAIN, ready: true, verified: false, checking: false, statusLabel: "Confirmed manually" } as const;
 
 export function passkeyProviderStepView(gate: PasskeyProviderGate): PasskeyProviderStepView {
   switch (gate.kind) {
@@ -290,9 +294,11 @@ export function passkeyProviderStepView(gate: PasskeyProviderGate): PasskeyProvi
         maybeDetail: Option.some(`Checking whether Jive is enabled as a passkey provider on ${gate.scope === "account" ? "your devices" : "this device"}…`),
       };
     case "enabled":
-      return { ...ENABLED, maybeDetail: Option.none() };
-    case "web-ready":
-      return { ...ENABLED, maybeDetail: Option.some(`Passkey provider ready on ${Option.getOrElse(gate.maybeDeviceName, () => "your device")}`) };
+      return { ...ENABLED, maybeDetail: Option.none(), maybeSummary: Option.some("Verified on this device") };
+    case "web-ready": {
+      const summary = `Passkey provider ready on ${Option.getOrElse(gate.maybeDeviceName, () => "your device")}`;
+      return { ...ENABLED, maybeDetail: Option.some(summary), maybeSummary: Option.some(summary) };
+    }
     case "web-blocked":
       return {
         ...REQUIRED,
@@ -308,7 +314,10 @@ export function passkeyProviderStepView(gate: PasskeyProviderGate): PasskeyProvi
         maybeSettingsLabel: gate.canOpenSettings ? Option.some("Open Passkey Settings") : Option.none(),
       };
     case "unsupported-os":
-      if (gate.confirmed) return { ...ENABLED, maybeDetail: Option.none() };
+      if (gate.confirmed) {
+        const summary = "Confirmed on another device (not verified here)";
+        return { ...MANUAL_CONFIRMED, maybeDetail: Option.some(summary), maybeSummary: Option.some(summary) };
+      }
       return {
         ...REQUIRED,
         maybeConfirmLabel: Option.some("I've enabled it"),
@@ -317,7 +326,10 @@ export function passkeyProviderStepView(gate: PasskeyProviderGate): PasskeyProvi
         ),
       };
     case "manual":
-      if (gate.confirmed) return { ...ENABLED, maybeDetail: Option.none() };
+      if (gate.confirmed) {
+        const summary = gate.platform === "web" ? "Confirmed manually (device status unavailable)" : "Confirmed manually (not verified on this device)";
+        return { ...MANUAL_CONFIRMED, maybeDetail: Option.some(summary), maybeSummary: Option.some(summary) };
+      }
       return {
         ...REQUIRED,
         maybeConfirmLabel: Option.some("I've enabled it"),
@@ -409,6 +421,93 @@ export interface PasskeySetupView {
   readonly confirmLabel: "I've added the key";
 }
 
+const passkeySettingsPageTitle = (connectorName: string): string => {
+  const trimmedName = connectorName.trim();
+  return trimmedName === "" ? "2FA settings" : `${trimmedName} 2FA settings`;
+};
+
+/**
+ * Plain-language recovery message when the 2FA page couldn’t open because Android’s Firefox browser wasn’t ready at
+ * launch. Returns `None` when `browser` is `Ready`.
+ */
+export function passkeyPageUnavailableError({
+  connectorName,
+  browser,
+}: {
+  readonly connectorName: string;
+  readonly browser: OutsidePageBrowser;
+}): Option.Option<string> {
+  const whatFailed = `Couldn’t open ${passkeySettingsPageTitle(connectorName)}.`;
+  return pipe(
+    Match.value(browser),
+    Match.tag("Ready", () => Option.none<string>()),
+    Match.tag("FirefoxMissing", () =>
+      Option.some(
+        userError(
+          whatFailed,
+          "Firefox isn’t installed on this device, and Jive needs Firefox to show your passkeys on Android.",
+          "Install Firefox from Play Store, return here, and try again.",
+        ),
+      ),
+    ),
+    Match.tag("FirefoxTurnedOff", () =>
+      Option.some(
+        userError(
+          whatFailed,
+          "Firefox is turned off on this device, so Android couldn’t open the 2FA page in it.",
+          "Enable Firefox in Play Store or your device’s Apps settings, return here, and try again.",
+        ),
+      ),
+    ),
+    Match.tag("FirefoxTooOld", ({ version, minimumMajorVersion }) =>
+      Option.some(
+        userError(
+          whatFailed,
+          `Firefox ${version} is too old to show Jive’s passkeys (needs ${minimumMajorVersion}+).`,
+          "Update Firefox from Play Store, return here, and try again.",
+        ),
+      ),
+    ),
+    Match.tag("FirefoxUnchecked", () =>
+      Option.some(
+        userError(
+          whatFailed,
+          "Couldn’t check whether Firefox is installed and ready on this device.",
+          "Open Play Store to install or update Firefox, return here, and try again.",
+        ),
+      ),
+    ),
+    Match.exhaustive,
+  );
+}
+
+/**
+ * Plain-language recovery message when launching the 2FA page throws. Matches the browser each platform actually uses:
+ * Firefox on Android, Safari on iOS, and the system browser elsewhere.
+ */
+export function passkeyPageLaunchError({
+  connectorName,
+  platform,
+  needsFirefox,
+}: {
+  readonly connectorName: string;
+  readonly platform: PasskeyPlatform;
+  readonly needsFirefox: boolean;
+}): string {
+  const whatFailed = `Couldn’t open ${passkeySettingsPageTitle(connectorName)}.`;
+  if (needsFirefox) {
+    return userError(whatFailed, "Your device couldn’t open the 2FA page in Firefox.", "Make sure Firefox is installed and enabled, then try again.");
+  }
+  if (platform === "ios") {
+    return userError(
+      whatFailed,
+      "Safari couldn’t open the 2FA page on this device.",
+      "Check that Safari isn’t restricted in Screen Time settings, then try again.",
+    );
+  }
+  return userError(whatFailed, "Your device couldn’t open the 2FA page in a browser.", "Check your browser settings and try again.");
+}
+
 /**
  * What `ConnectorPasskeySetup` shows an owner while the step is to do, driven strictly by `connectorName`, `passkeySetup`,
  * `providerGate` and `firefoxGate`.
@@ -426,13 +525,12 @@ export function passkeySetupView({
 }): PasskeySetupView {
   const maybeFirefoxStep = firefoxStepView(firefoxGate);
   const prerequisite = passkeyProviderStepView(providerGate);
-  const trimmedName = connectorName.trim();
   return {
     maybeFirefoxStep,
     prerequisite,
     actionsUnlocked: prerequisite.ready && Option.match(maybeFirefoxStep, { onNone: () => true, onSome: (step) => step.ready }),
     maybeSetupUrl: getPasskeySetupUrl(passkeySetup),
-    openLabel: trimmedName === "" ? "Open 2FA settings" : `Open ${trimmedName} 2FA settings`,
+    openLabel: `Open ${passkeySettingsPageTitle(connectorName)}`,
     maybeInstructions: getText(Option.some(passkeySetup.instructions)),
     maybeCrossDeviceHint:
       providerGate.kind === "web-ready"

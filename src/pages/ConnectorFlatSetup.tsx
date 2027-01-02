@@ -497,7 +497,7 @@ export function ConnectorFlatSetup({
           onSome: (account) => ({ text: accountCanonicalLabel(account), mono: true }),
         });
       case "passkey-provider":
-        return { text: passkeyGate.ready ? passkeyGate.summary : "Verified on this device", mono: false };
+        return { text: Option.getOrElse(passkeyGate.maybeSummary, () => "Completed"), mono: false };
       case "passkey-register":
         return { text: "Security key settings opened", mono: false };
       case "passkey-verify":
@@ -847,6 +847,15 @@ export function ConnectorFlatSetup({
             cancelLabel={postSignInCancelLabel}
             onOpened={() => {
               setOpenedRegisterStepIds((before) => new Set(before).add(step.id));
+              setEditedStepId(Option.none());
+            }}
+            onNotOpened={() => {
+              setOpenedRegisterStepIds((before) => {
+                if (!before.has(step.id)) return before;
+                const next = new Set(before);
+                next.delete(step.id);
+                return next;
+              });
               setEditedStepId(Option.none());
             }}
             onCancel={leavePostSignIn}

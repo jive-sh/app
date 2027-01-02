@@ -1221,6 +1221,33 @@ describe("Billing", () => {
     await app.close();
   });
 
+  test.each([
+    {
+      name: "waiting for the first sample",
+      billing: MANAGED_SUMMARY({ status: "loading" }, { status: "pending" }),
+      payer: { kind: "jive" },
+      expects: ["Waiting for the first usage sample from Convex. Usage is checked hourly and appears once Convex returns a sample."],
+    },
+    {
+      name: "temporarily unavailable",
+      billing: MANAGED_SUMMARY({ status: "unavailable" }),
+      payer: { kind: "account", username: "cedar", you: false },
+      expects: [
+        "Temporarily unavailable",
+        "Convex did not return usage metrics for this deployment. Usage is checked hourly and appears once Convex returns a sample.",
+      ],
+    },
+  ])("describes hourly usage checks without a five-minute promise when $name", async ({ billing, payer, expects }) => {
+    servers.answer("billing:organization", billing);
+    servers.answer("billing:payer", payer);
+    const app = await openOrganizations();
+    await app.press("Billing");
+    const texts = app.texts();
+    for (const expected of expects) expect(texts).toContain(expected);
+    expect(texts.join("\n")).not.toMatch(/5 minutes|five minutes/i);
+    await app.close();
+  });
+
   test("shows actionable error copy with Retry and never bare Failed", async () => {
     servers.fail("billing:organization", new TypeError("Network request failed"));
     const app = await openOrganizations();

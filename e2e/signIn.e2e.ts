@@ -714,6 +714,13 @@ test(
     yield* inBrowser("show usage as unavailable before a measured sample arrives", () =>
       organizationCard(MANAGED).getByText("Temporarily unavailable", { exact: true }).waitFor(),
     );
+    const unavailableUsage = yield* inBrowser("read the unavailable usage message", () =>
+      textOf(organizationCard(MANAGED).getByRole("group", { name: "Current usage", exact: true })),
+    );
+    expect(unavailableUsage).toContain(
+      "Convex did not return usage metrics for this deployment. Usage is checked hourly and appears once Convex returns a sample.",
+    );
+    expect(unavailableUsage).not.toMatch(/5 minutes|five minutes/i);
     yield* publishUsage({
       name: MANAGED,
       usage: {

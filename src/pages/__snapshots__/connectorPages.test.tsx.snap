@@ -3108,7 +3108,7 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 +                        "Open Registry 2FA settings"
 @ 88
 -                    "Couldn’t verify the passkey. Couldn’t reach the server. Check your internet connection and try again."
-+                    "Couldn’t open Open Registry 2FA settings. Your device couldn’t open the 2FA page in Firefox. Make sure Firefox is installed and enabled, then try again."
++                    "Couldn’t open Registry 2FA settings. Your device couldn’t open the 2FA page in Firefox. Make sure Firefox is installed and enabled, then try again."
 +            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 +              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
@@ -3200,7 +3200,7 @@ exports[`a connector's passkey is registered once the phone's provider is on, an
 -                      text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
 -                        "Back to view"
 -                  text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--                    "Couldn’t open Open Registry 2FA settings. Your device couldn’t open the 2FA page in Firefox. Make sure Firefox is installed and enabled, then try again."
+-                    "Couldn’t open Registry 2FA settings. Your device couldn’t open the 2FA page in Firefox. Make sure Firefox is installed and enabled, then try again."
 -            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 -              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 -                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
@@ -3495,7 +3495,7 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 -              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
 -              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
 @ 27
-+              x {"bg":"trusted-color","h":3,"rounded":2,"w":20}
++              x {"bg":"line-color","h":3,"rounded":2,"w":20}
 +              x {"bg":"line-color","h":3,"rounded":2,"w":20}
 @ 61
 -              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
@@ -3510,6 +3510,10 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 -                x {"flexWrap":"wrap","gap":"1-5","items":"center"}
 -                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                    "Verified on this device"
+-            x {"gap":"2-5","items":"flex-start","opacity":1}
+-              x {"aria-hidden":true,"bg":"trusted-color","borderColor":"trusted-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
+-                text {"color":"background","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
+-                  "✓"
 +                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
 +                  "Enable Jive as passkey provider"
 +                y {"gap":"2-5"}
@@ -3531,17 +3535,34 @@ exports[`a connector's passkey opens on Android only in Firefox, once it is inst
 +                      button {"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 +                        text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
 +                          "Back to view"
-@ 100
--            x {"gap":"2-5","items":"flex-start","opacity":1}
--              x {"aria-hidden":true,"bg":"primary-background","h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
--                text {"color":"primary-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
++                  text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
++                    "Couldn’t open Registry 2FA settings. Firefox isn’t installed on this device, and Jive needs Firefox to show your passkeys on Android. Install Firefox from Play Store, return here, and try again."
 +            x {"gap":"2-5","items":"flex-start","opacity":0.56}
 +              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
 +                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
-@ 105
++                  "5"
+@ 94
+-                  "Passkey added"
+-                x {"flexWrap":"wrap","gap":"1-5","items":"center"}
+-                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+-                    "Security key settings opened"
+-                  text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
+-                    "·"
+-                  text {"aria-label":"Edit Passkey added","color":"color","cursor":"pointer","fontFamily":"body","fontSize":12,"fontWeight":"text","onPress":"ƒ","role":"button","tabIndex":0,"textDecorationLine":"underline"}
+-                    "Edit"
+-            x {"gap":"2-5","items":"flex-start","opacity":1}
+-              x {"aria-hidden":true,"bg":"primary-background","h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
+-                text {"color":"primary-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
++                  "Add passkey in Registry 2FA settings"
++                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
++                  "Click Add Security Key and choose Jive (studio)"
++            x {"gap":"2-5","items":"flex-start","opacity":0.56}
++              x {"aria-hidden":true,"borderColor":"border-color","borderWidth":1,"h":22,"items":"center","justify":"center","rounded":11,"shrink":0,"w":22}
++                text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"strong"}
+@ 102
 -                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
 +                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-@ 107
+@ 104
 -                y {"gap":"2"}
 -                  text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
 -                    "Confirm the passkey is registered on Registry."
@@ -4336,7 +4357,7 @@ exports[`a connector's passkey can't be registered from a phone too old for it b
 +                  "Jive passkey provider enabled"
 +                x {"flexWrap":"wrap","gap":"1-5","items":"center"}
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
-+                    "Verified on this device"
++                    "Confirmed on another device (not verified here)"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
 @ 73
 -                  "4"
@@ -4509,7 +4530,7 @@ exports[`a connector's passkey goes by the person's word on a build that can't t
 +                  "Jive passkey provider enabled"
 +                x {"flexWrap":"wrap","gap":"1-5","items":"center"}
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
-+                    "Verified on this device"
++                    "Confirmed manually (not verified on this device)"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
 @ 73
 -                  "4"
@@ -4817,7 +4838,7 @@ exports[`a connector's passkey is registered on the website once one of the acco
 +                  "Jive passkey provider enabled"
 +                x {"flexWrap":"wrap","gap":"1-5","items":"center"}
 +                  text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
-+                    "Verified on this device"
++                    "Confirmed manually (device status unavailable)"
 +            x {"gap":"2-5","items":"flex-start","opacity":1}
 @ 73
 -                  "4"

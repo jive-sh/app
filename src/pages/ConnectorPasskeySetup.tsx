@@ -8,6 +8,8 @@ import {
   getAndroidInstallUrl,
   interpretPasskeyVerifyReply,
   nativeDisabledDetail,
+  passkeyPageLaunchError,
+  passkeyPageUnavailableError,
   passkeyProviderStepView,
   passkeySetupView,
   resolvePasskeyProviderGate,
@@ -75,7 +77,7 @@ export interface PasskeyProviderGateState {
   readonly providerGate: PasskeyProviderGate;
   readonly firefoxGate: FirefoxGate;
   readonly ready: boolean;
-  readonly summary: string;
+  readonly maybeSummary: Option.Option<string>;
   readonly maybeInstallUrl: Option.Option<string>;
   readonly checkingProvider: boolean;
   readonly maybeProblem: Option.Option<string>;
@@ -83,7 +85,8 @@ export interface PasskeyProviderGateState {
   readonly refreshProviderStatus: () => Promise<void>;
   readonly confirmManual: () => void;
   readonly openPlayStore: () => void;
-  readonly takeNewestBrowser: (check: () => Promise<OutsidePageBrowser>) => Promise<void>;
+  readonly takeNewestBrowser: (check: () => Promise<OutsidePageBrowser>) => Promise<OutsidePageBrowser>;
+  readonly setBrowserProblem: (maybeError: Option.Option<string>) => void;
 }
 
 /**
@@ -104,6 +107,7 @@ export function usePasskeyProviderGate({ enabled }: { readonly enabled: boolean 
   const [checkingProvider, setCheckingProvider] = useState(false);
   const [maybeInstallUrl, setInstallUrl] = useState(Option.none<string>());
   const [maybeProblem, setProblem] = useState(Option.none<string>());
+  const [maybeBrowserProblem, setBrowserProblem] = useState(Option.none<string>());
   const checkSeq = useRef(0);
   const dropChecks = useCallback(() => {
     checkSeq.current++;
@@ -134,10 +138,14 @@ export function usePasskeyProviderGate({ enabled }: { readonly enabled: boolean 
   const maybeFirefoxStep = firefoxStepView(firefoxGate);
   const ready = prerequisite.ready && Option.match(maybeFirefoxStep, { onNone: () => true, onSome: (step) => step.ready });
 
-  const takeNewestBrowser = useCallback(async (check: () => Promise<OutsidePageBrowser>) => {
+  const takeNewestBrowser = useCallback(async (check: () => Promise<OutsidePageBrowser>): Promise<OutsidePageBrowser> => {
     const seq = ++browserSeq.current;
     const next = await check();
-    if (seq === browserSeq.current) setBrowser(Option.some(next));
+    if (seq === browserSeq.current) {
+      setBrowser(Option.some(next));
+      if (next._tag === "Ready") setBrowserProblem(Option.none());
+    }
+    return next;
   }, []);
   const refreshBrowser = useCallback(() => takeNewestBrowser(() => inAppBrowser.getBrowser()), [takeNewestBrowser]);
   const dropBrowserChecks = useCallback(() => {
@@ -230,24 +238,20 @@ export function usePasskeyProviderGate({ enabled }: { readonly enabled: boolean 
     setProblem(Option.none());
   };
 
-  const summary =
-    providerGate.kind === "web-ready"
-      ? `Passkey provider ready on ${Option.getOrElse(providerGate.maybeDeviceName, () => "your device")}`
-      : "Verified on this device";
-
   return {
     providerGate,
     firefoxGate,
     ready,
-    summary,
+    maybeSummary: prerequisite.maybeSummary,
     maybeInstallUrl,
     checkingProvider,
-    maybeProblem,
+    maybeProblem: Option.orElse(maybeProblem, () => maybeBrowserProblem),
     openSettings,
     refreshProviderStatus,
     confirmManual,
     openPlayStore,
     takeNewestBrowser,
+    setBrowserProblem,
   };
 }
 
@@ -266,7 +270,7 @@ export function PasskeyProviderStep({
   const maybePendingFirefox = Option.filter(maybeFirefoxStep, (firefox) => !firefox.ready);
   const { maybeSettingsLabel, maybeConfirmLabel, showRecheck } = prerequisite;
   const hasPrerequisiteActions = showRecheck || [maybeSettingsLabel, gate.maybeInstallUrl, maybeConfirmLabel].some(Option.isSome);
-  const StatusLabel = prerequisite.ready ? TrustedLabel : Dim;
+  const StatusLabel = prerequisite.verified ? TrustedLabel : Dim;
 
   return (
     <YStack gap="2-5">
@@ -353,6 +357,7 @@ export function PasskeyRegisterStep({
   maybeFallbackDescription,
   cancelLabel,
   onOpened,
+  onNotOpened,
   onCancel,
 }: {
   readonly connectorName: string;
@@ -361,29 +366,34 @@ export function PasskeyRegisterStep({
   readonly maybeFallbackDescription: Option.Option<string>;
   readonly cancelLabel: string;
   readonly onOpened: () => void;
+  readonly onNotOpened: () => void;
   readonly onCancel: () => void;
 }) {
   const [maybeProblem, setProblem] = useState(Option.none<string>());
+  const opening = useRef(false);
   const view = passkeySetupView({ connectorName, passkeySetup, providerGate: gate.providerGate, firefoxGate: gate.firefoxGate });
   const maybeInstructions = Option.orElse(view.maybeInstructions, () => maybeFallbackDescription);
 
-  const openFirefoxPage = async (href: string) => {
+  const openOutsidePage = async (href: string) => {
+    if (opening.current) return;
+    opening.current = true;
     try {
-      await gate.takeNewestBrowser(() => inAppBrowser.openOutsidePage(href));
+      const browser = await gate.takeNewestBrowser(() => inAppBrowser.openOutsidePage(href));
+      const maybeUnavailable = passkeyPageUnavailableError({ connectorName, browser });
+      if (Option.isSome(maybeUnavailable)) {
+        setProblem(maybeUnavailable);
+        gate.setBrowserProblem(maybeUnavailable);
+        onNotOpened();
+        return;
+      }
+      setProblem(Option.none());
+      gate.setBrowserProblem(Option.none());
+      onOpened();
     } catch {
-      setProblem(
-        Option.some(
-          userError(
-            `Couldn’t open ${view.openLabel}.`,
-            "Your device couldn’t open the 2FA page in Firefox.",
-            "Make sure Firefox is installed and enabled, then try again.",
-          ),
-        ),
-      );
-      return;
+      setProblem(Option.some(passkeyPageLaunchError({ connectorName, platform: currentPlatform(), needsFirefox: inAppBrowser.needsFirefox })));
+    } finally {
+      opening.current = false;
     }
-    setProblem(Option.none());
-    onOpened();
   };
 
   const openPage = (href: string) => {
@@ -399,7 +409,7 @@ export function PasskeyRegisterStep({
         emphasis="primary"
         role="link"
         onPress={() => {
-          openFirefoxPage(href).catch(ignore);
+          openOutsidePage(href).catch(ignore);
         }}
       >
         {view.openLabel}
