@@ -1,9 +1,10 @@
-import { Array as Arr, Option, pipe, Schema } from "effect";
+import { Array as Arr, Option, pipe } from "effect";
 import { dataOf, hasData } from "../liveQueries";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Linking } from "react-native";
 import { withoutRestart } from "../appUpdate";
 import { connectorKinds } from "../connectorKinds";
+import { connectorPackagePrefix, useConnectorRecords } from "../connectorPackages";
 import { useConnectorIndex, type Connector } from "../organizationConnectorsData";
 import { addDependency, useDependencyAdditions, type DependencyCommit, type InstallAvailability } from "../organizationDependenciesData";
 import { formatFailure, userError } from "../problem";
@@ -15,9 +16,39 @@ import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { ConnectionTypeChoice, ConnectorSignIn } from "./ConnectorConnection";
 import { ChoiceField } from "./ConnectorField";
 
-const connectorPrefix = (kind: string) => `jive-connector-${kind}-`;
+/** A connector of the chosen kind, as the page offers it. */
+interface OfferedConnector {
+  readonly id: string;
+  readonly packageName: string;
+  readonly label: string;
+  /** None until the organization's server runs it. */
+  readonly maybeConnector: Option.Option<Connector>;
+  /** npm's newest version, shown for one to install. The organization's server resolves and pins the version at commit time. */
+  readonly maybeVersion: Option.Option<string>;
+}
 
-/** An indexed connector goes straight to sign-in if installed, or through a commit and deployment first. */
+/** Every installed connector of a kind. Two for one system, each mounted under its own name, are told apart by those names. */
+const installedOffers = (connectors: ReadonlyArray<Connector>): ReadonlyArray<OfferedConnector> =>
+  connectors.map((connector) => {
+    const { mount, system } = connector;
+    return {
+      id: mount,
+      packageName: connectorPackagePrefix + system,
+      label: connectors.some((other) => other.mount !== mount && other.system === system) ? `${system} (${mount})` : system,
+      maybeConnector: Option.some(connector),
+      maybeVersion: Option.none(),
+    };
+  });
+
+/** What to say when npm didn't tell what some of the connectors provide, so one of them may be missing from the list. */
+function getUnreadText({ unread, listed }: { readonly unread: ReadonlyArray<string>; readonly listed: number }): string {
+  const recoveryAction = "Check your internet connection, then go back and try again.";
+  return unread.length === listed
+    ? userError("Couldn’t check which connectors you can install.", "npm didn’t return their details.", recoveryAction)
+    : userError("Couldn’t check every connector you can install.", `npm didn’t return the details of ${unread.join(", ")}.`, recoveryAction);
+}
+
+/** An installed connector goes straight to sign-in, and a published one through a commit and deployment first. */
 export function AddConnector({
   organization,
   groups,
@@ -36,7 +67,7 @@ export function AddConnector({
   readonly availability: InstallAvailability;
 }) {
   const [kind, setKind] = useState(initialKind);
-  const [maybeChosenPackage, setChosenPackage] = useState(Option.none<string>());
+  const [maybeChosenId, setChosenId] = useState(Option.none<string>());
   const [maybeMethod, setMethod] = useState(Option.none<string>());
   const [adding, setAdding] = useState(false);
   const submitting = useRef(false);
@@ -49,42 +80,52 @@ export function AddConnector({
     Arr.findFirst(groups, (group) => group.kind === kind),
     { onNone: () => [], onSome: ({ connectors }) => connectors },
   );
-  const prefix = connectorPrefix(kind);
-  const offered = Option.getOrElse(dataOf(packages), () => [])
-    .flatMap(({ name }) => {
-      if (!name.startsWith(prefix) || name.length === prefix.length) return [];
-      const label = name.slice(prefix.length);
-      return [{ name, label, maybeConnector: Arr.findFirst(installed, ({ system }) => system === label) }];
-    })
-    .sort((a, b) => a.label.localeCompare(b.label));
-  const maybeName = Option.orElse(
+  // A system installed only for other kinds isn't offered here: the organization has its connector already.
+  const installedSystems = new Set(groups.flatMap(({ connectors }) => connectors.map(({ system }) => system)));
+  const published = Option.getOrElse(dataOf(packages), () => []).flatMap(({ name }) => {
+    const system = name.slice(connectorPackagePrefix.length);
+    return name.startsWith(connectorPackagePrefix) && system !== "" && !installedSystems.has(system) ? [{ name, system }] : [];
+  });
+  const records = useConnectorRecords(published.map(({ name }) => name));
+  const reads = published.map((item) => ({ ...item, maybeRecord: Option.fromUndefinedOr(records.get(item.name)) }));
+  const loading = packages._tag === "Loading" || reads.some(({ maybeRecord }) => Option.isNone(maybeRecord));
+  const unread = reads.flatMap(({ system, maybeRecord }) => (Option.exists(maybeRecord, ({ _tag }) => _tag === "Unread") ? [system] : []));
+  const publishedOffers = reads.flatMap(({ name, system, maybeRecord }): ReadonlyArray<OfferedConnector> => {
+    if (Option.isNone(maybeRecord) || maybeRecord.value._tag !== "Read") return [];
+    const { version, kinds: provided } = maybeRecord.value;
+    return provided.includes(kind) ? [{ id: name, packageName: name, label: system, maybeConnector: Option.none(), maybeVersion: Option.some(version) }] : [];
+  });
+  const offered = [...installedOffers(installed), ...publishedOffers].sort((a, b) => a.label.localeCompare(b.label));
+  const maybeWanted = Option.orElse(
     Option.map(maybeCommitted, (commit) => commit.package),
-    () => maybeChosenPackage,
+    () => maybeChosenId,
   );
-  const maybeChosen = Option.orElse(
-    Arr.findFirst(offered, ({ name }) => Option.contains(maybeName, name)),
-    () => (offered.length === 1 ? Arr.head(offered) : Option.none()),
-  );
+  // An installed connector is chosen without waiting for npm, and what npm then adds to the list doesn't interrupt its sign-in.
+  const maybeChosen = Option.firstSomeOf([
+    Arr.findFirst(offered, ({ id, packageName }) => Option.contains(maybeWanted, id) || Option.contains(maybeWanted, packageName)),
+    installed.length === 1 ? Arr.findFirst(offered, ({ maybeConnector }) => Option.isSome(maybeConnector)) : Option.none(),
+    !loading && offered.length === 1 ? Arr.head(offered) : Option.none(),
+  ]);
   const additions = useDependencyAdditions({
     organization,
     enabled: availability.available && Option.exists(maybeChosen, ({ maybeConnector }) => Option.isNone(maybeConnector)),
   });
   const maybeAddition = pipe(
     maybeChosen,
-    Option.flatMap(({ name }) => Option.flatMap(dataOf(additions), (newest) => Option.fromUndefinedOr(newest.get(name)))),
+    Option.flatMap(({ packageName }) => Option.flatMap(dataOf(additions), (newest) => Option.fromUndefinedOr(newest.get(packageName)))),
   );
   // A commit can arrive before the subscription update. Keep its receipt until the corresponding row arrives.
   const maybeAwaited = Option.filter(maybeCommitted, ({ commit }) => !Option.exists(maybeAddition, (addition) => addition.commit === commit));
   const maybeCommit: Option.Option<DependencyCommit> = Option.orElse(maybeAwaited, () => maybeAddition);
   const deployed = Option.isNone(maybeAwaited) && Option.exists(maybeAddition, (addition) => addition.deployed);
 
-  const add = async ({ name, label }: { readonly name: string; readonly label: string }) => {
+  const add = async ({ packageName, label }: OfferedConnector) => {
     if (submitting.current || !availability.available) return;
     submitting.current = true;
     setAdding(true);
     setProblem(Option.none());
     try {
-      const commit = await withoutRestart("save", () => addDependency({ organization, name }));
+      const commit = await withoutRestart("save", () => addDependency({ organization, name: packageName }));
       setReceipt(Option.some({ label, commit }));
     } catch (cause) {
       setProblem(Option.some(formatFailure(cause, "Couldn’t install this connector.")));
@@ -110,20 +151,24 @@ export function AddConnector({
         onChoose={(next) => {
           setKind(next);
           setMethod(Option.none());
-          setChosenPackage(Option.none());
+          setChosenId(Option.none());
           setProblem(Option.none());
         }}
       />
       <ChoiceField
         name="Connector"
         value={Option.match(maybeChosen, {
-          onNone: () => (packages._tag === "Loading" ? "Loading…" : offered.length === 0 ? "None yet" : "Choose a connector"),
+          onNone: () => {
+            if (loading) return "Loading…";
+            if (offered.length > 0) return "Choose a connector";
+            return packages._tag === "Failed" || unread.length > 0 ? "Unavailable" : "None yet";
+          },
           onSome: ({ label }) => label,
         })}
-        options={adding ? [] : offered.map(({ name, label }) => ({ key: name, label }))}
-        maybeSelected={Option.map(maybeChosen, ({ name }) => name)}
+        options={adding ? [] : offered.map(({ id, label }) => ({ key: id, label }))}
+        maybeSelected={Option.map(maybeChosen, ({ id }) => id)}
         onChoose={(next) => {
-          setChosenPackage(Option.some(next));
+          setChosenId(Option.some(next));
           setMethod(Option.none());
           setProblem(Option.none());
         }}
@@ -131,6 +176,11 @@ export function AddConnector({
       {packages._tag === "Failed" && (
         <ErrorText mt="0" text="left">
           {formatFailure(packages.error, "Couldn’t load available connectors.")}
+        </ErrorText>
+      )}
+      {!loading && unread.length > 0 && (
+        <ErrorText mt="0" text="left">
+          {getUnreadText({ unread, listed: published.length })}
         </ErrorText>
       )}
     </>
@@ -219,9 +269,15 @@ export function AddConnector({
   return (
     <YStack px="4" py="3" gap="3">
       {fields}
-      {drawSome(maybeChosen, ({ name }) => (
-        <ConnectorVersion key={name} name={name} />
-      ))}
+      {drawSome(
+        Option.flatMap(maybeChosen, ({ maybeVersion }) => maybeVersion),
+        (version) => (
+          <YStack gap="1">
+            <Dim>Version</Dim>
+            <Value>{version}</Value>
+          </YStack>
+        ),
+      )}
       <Actions>
         {drawSome(maybeChosen, (chosen) => {
           const install = (disabled: boolean) => (
@@ -248,43 +304,6 @@ export function AddConnector({
         </ErrorText>
       )}
       <RowProblem maybeProblem={maybeProblem} />
-    </YStack>
-  );
-}
-
-const RegistryEntry = Schema.Struct({ version: Schema.String });
-/** None when the registry doesn't say. The server can still resolve the version when the owner adds the package. */
-async function getLatestVersion(name: string, signal: AbortSignal): Promise<Option.Option<string>> {
-  try {
-    const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}/latest`, { signal });
-    if (!response.ok) return Option.none();
-    return Option.map(Schema.decodeUnknownOption(RegistryEntry)(await response.json()), ({ version }) => version);
-  } catch {
-    return Option.none();
-  }
-}
-
-/** The registry preview is informational. The organization's server resolves and pins the version at commit time. */
-function ConnectorVersion({ name }: { readonly name: string }) {
-  const [version, setVersion] = useState("Loading…");
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15_000);
-    let active = true;
-    getLatestVersion(name, controller.signal).then((maybeVersion) => {
-      clearTimeout(timer);
-      if (active) setVersion(Option.getOrElse(maybeVersion, () => "Unavailable"));
-    });
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [name]);
-  return (
-    <YStack gap="1">
-      <Dim>Version</Dim>
-      <Value>{version}</Value>
     </YStack>
   );
 }

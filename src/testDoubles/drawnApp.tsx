@@ -308,11 +308,15 @@ await mock.module("../convex/signedInServers/signedInServer", () => ({
 
 /** The addresses the app fetched. Each answers that all is well unless `sites` says otherwise, and nothing leaves this process. */
 export const fetched: Array<string> = [];
-export const sites = new Map<string, () => Response>();
+export const sites = new Map<string, () => Response | Promise<Response>>();
+/** The addresses whose request the app cancelled. */
+export const cancelled: Array<string> = [];
 Object.assign(globalThis, {
-  fetch: async (address: unknown) => {
+  fetch: async (address: unknown, ...options: ReadonlyArray<RequestInit>) => {
     fetched.push(String(address));
-    return Option.getOrElse(Option.fromUndefinedOr(sites.get(String(address))), () => () => new Response("{}"))();
+    const maybeSignal = Option.flatMap(Option.fromUndefinedOr(options[0]), (init) => Option.fromNullishOr(init.signal));
+    if (Option.isSome(maybeSignal)) maybeSignal.value.addEventListener("abort", () => cancelled.push(String(address)));
+    return await Option.getOrElse(Option.fromUndefinedOr(sites.get(String(address))), () => () => new Response("{}"))();
   },
 });
 
@@ -465,6 +469,7 @@ export async function resetApp(): Promise<void> {
   opened.length = 0;
   diagramCalls.length = 0;
   fetched.length = 0;
+  cancelled.length = 0;
   sites.clear();
   platform.OS = "android";
   links.canOpen = true;

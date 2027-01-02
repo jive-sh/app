@@ -6150,7 +6150,7 @@ exports[`adding a workflow adds a connector it needs first: the connector 1`] = 
             text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "Version"
             text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Unavailable"
+              "0.5.0"
           x {"flexWrap":"wrap","gap":"2"}
             button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
               text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -6189,7 +6189,7 @@ exports[`adding a workflow adds a connector it needs first: installed 1`] = `
 +            text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 +              "◌ Deploying"
 @ 77
--              "Unavailable"
+-              "0.5.0"
 +              "1.0.0"
 +          y {"gap":"1"}
 +            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}

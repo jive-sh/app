@@ -5,6 +5,7 @@ import { withoutRestart } from "../appUpdate";
 import { accountStatusLabel } from "../connectorAccountStatus";
 import { accountCanonicalLabel, accountSetupSummary, applyCompletedSetupSteps } from "../connectorFlatSetup";
 import { connectorKinds } from "../connectorKinds";
+import { connectorPackagePrefix } from "../connectorPackages";
 import { enabledResourceGroups, formatResourcePermissionsLine, resourceKey } from "../connectorResources";
 import { accountSignIn, connectionTypeLabel } from "../connectorSignIn";
 import { dataOf, hasData, type LiveRead } from "../liveQueries";
@@ -61,7 +62,6 @@ interface ConnectorEntry {
   readonly maybeConnector: Option.Option<Connector>;
 }
 
-const connectorPackagePrefix = "jive-connector-";
 const packageEntryId = (name: string) => `package:${name}`;
 
 const getError = <T,>(read: LiveRead<T>): Option.Option<Error> => (read._tag === "Failed" ? Option.some(read.error) : Option.none());

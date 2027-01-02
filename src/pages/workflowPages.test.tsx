@@ -1,7 +1,20 @@
 import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Option } from "effect";
 import { ABSENT } from "../testDoubles/absent";
-import { arrival, diagramCalls, openApp, opened, resetApp, returnToApp, screen, servers } from "../testDoubles/drawnApp";
+import {
+  arrival,
+  cancelled,
+  diagramCalls,
+  fetched,
+  openApp,
+  opened,
+  resetApp,
+  returnToApp,
+  screen,
+  servers,
+  sites,
+  type DrawnApp,
+} from "../testDoubles/drawnApp";
 import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
 
 /** An organization's Workflows tab, drawn whole in each of its states. The diagram is a box that keeps what it is given. */
@@ -552,14 +565,34 @@ describe("adding a workflow", () => {
     workflows: [{ name: "triage", resources: [resource("source", "git-host", true), resource("board", "task-board", false)] }],
   };
 
-  beforeEach(() => {
+  const indexed = (name: string, kind: unknown) => ({ name, kind, firstSeenAt: 1, npmUrl: "https://example.com" });
+  /** Jive's public package index, with these connectors. */
+  const indexConnectors = (...systems: ReadonlyArray<string>) => {
     servers.answerWith("packageIndex:list", ({ kind }) =>
       kind === "workflow"
-        ? [{ name: PACKAGE, kind, firstSeenAt: 1, npmUrl: "https://example.com" }]
+        ? [indexed(PACKAGE, kind)]
         : kind === "connector"
-          ? [{ name: "jive-connector-task-board-jira", kind, firstSeenAt: 1, npmUrl: "https://example.com" }]
-          : [{ name: "jive-resource-provider-task-board", kind, firstSeenAt: 1, npmUrl: "https://example.com" }],
+          ? systems.map((system) => indexed("jive-connector-" + system, kind))
+          : ["git-host", "object-store", "static-site-host", "task-board"].map((provided) => indexed("jive-resource-provider-" + provided, kind)),
     );
+  };
+  const npmPage = (system: string) => `https://registry.npmjs.org/jive-connector-${system}/latest`;
+  const release = (...dependencies: ReadonlyArray<string>) =>
+    Response.json({ version: "0.5.0", dependencies: Object.fromEntries(dependencies.map((name) => [name, "1.0.0"])) });
+  /** Has npm answer for a connector with what its newest version depends on. */
+  const publish = (system: string, ...dependencies: ReadonlyArray<string>) => {
+    sites.set(npmPage(system), () => release(...dependencies));
+  };
+  /** Has the request for a connector's npm record fail. */
+  const cutOff = (system: string) => {
+    sites.set(npmPage(system), () => {
+      throw new TypeError("Network request failed");
+    });
+  };
+
+  beforeEach(() => {
+    indexConnectors("jira");
+    publish("jira", "effect", "jive-resource-provider-task-board");
     servers.answer("organizations:workflowCatalog", { canManage: true, packages: [READY] });
     servers.reply("dependencies:installAvailability", async () => ({ available: true }));
     servers.answer("dependencies:additions", { status: "read", additions: [] });
@@ -601,8 +634,44 @@ describe("adding a workflow", () => {
     ]);
   });
 
+  const JIRA_COMMIT = { ...COMMIT, package: "jive-connector-jira" };
+  const JIRA_DEPLOYED = { status: "read", additions: [{ ...JIRA_COMMIT, kind: "connector", addedBy: "amber", addedAt: NOW, deployed: true }] };
+  const BOARDS = { provider: "task-board", resourceType: "board" };
+  const JIRA = {
+    mount: "jira",
+    system: "jira",
+    name: "Jira",
+    connectHosts: ["app"],
+    connect: GITHUB.connect,
+    resourceTypes: ["board"],
+    offers: [{ ...BOARDS, label: "Boards", description: "", permissions: [] }],
+    connections: [],
+  };
+  /** Has the organization's server run these connectors for task boards, beside GitHub for git hosts. */
+  const installTaskBoards = (...connectors: ReadonlyArray<object>) => {
+    servers.answer("connectors:groups", { ...GROUPS, categories: [...GROUPS.categories, { kind: "task-board", name: "Task board", connectors }] });
+  };
+  const openAddConnector = async () => {
+    const app = await openSetup();
+    await app.pressLast("Workflow");
+    await app.press("Triage");
+    await app.press("Add task board connector");
+    return app;
+  };
+  /** Opens the list of connectors, answers which of these it has, and closes it. */
+  const choicesAmong = async (app: DrawnApp, labels: ReadonlyArray<string>) => {
+    await app.press("Connector");
+    const pressable = app.pressable();
+    await app.press("Connector");
+    return labels.filter((label) => pressable.includes(label));
+  };
+  /** Every request for a connector's npm record, in order. */
+  const npmReads = () => fetched.filter((address) => address.startsWith("https://registry.npmjs.org/"));
+  const NOTHING_CHECKED =
+    "Couldn’t check which connectors you can install. npm didn’t return their details. Check your internet connection, then go back and try again.";
+
   test("adds a connector it needs first", async () => {
-    servers.reply("dependencies:add", async () => ({ status: "committed", ...COMMIT, package: "jive-connector-task-board-jira" }));
+    servers.reply("dependencies:add", async () => ({ status: "committed", ...JIRA_COMMIT }));
     const app = await openSetup();
     await app.pressLast("Workflow");
     await app.press("Triage");
@@ -613,15 +682,165 @@ describe("adding a workflow", () => {
       [
         "starting",
         async () => {
-          servers.answer("dependencies:additions", {
-            status: "read",
-            additions: [{ ...COMMIT, package: "jive-connector-task-board-jira", kind: "connector", addedBy: "amber", addedAt: NOW, deployed: true }],
-          });
+          servers.answer("dependencies:additions", JIRA_DEPLOYED);
           await app.settle();
         },
       ],
       ["back", () => app.press("Back to Triage")],
     ]);
+  });
+
+  test("signs in to a connector it installed", async () => {
+    servers.reply("dependencies:add", async () => ({ status: "committed", ...JIRA_COMMIT }));
+    servers.reply("connectors:startSignIn", async () => ({ status: "completed", step: { kind: "done", connectionId: "jira:1" } }));
+    const app = await openAddConnector();
+    await app.press("+ Install connector");
+    expect(servers.callsOf("dependencies:add")).toEqual([{ package: "jive-connector-jira" }]);
+    servers.answer("dependencies:additions", JIRA_DEPLOYED);
+    installTaskBoards(JIRA);
+    await app.settle();
+    await app.press("Connect jira");
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "jira", inputs: {}, requested: [BOARDS] }]);
+    // Signed in, the page is back at the workflow.
+    expect(app.pressable()).not.toContain("Back to Triage");
+    await app.close();
+  });
+
+  test("goes straight to sign-in for a connector the organization has, in the index or not, without asking npm", async () => {
+    installTaskBoards(JIRA);
+    const app = await openAddConnector();
+    expect(app.pressable()).toContain("Connect jira");
+    indexConnectors();
+    await app.settle();
+    expect(app.pressable()).toContain("Connect jira");
+    expect(npmReads()).toEqual([]);
+    await app.close();
+  });
+
+  test("keeps a sign-in open while npm's answers arrive", async () => {
+    const answer = Promise.withResolvers<Response>();
+    sites.set(npmPage("linear"), () => answer.promise);
+    indexConnectors("linear");
+    installTaskBoards(JIRA);
+    servers.reply("connectors:startSignIn", async () => ({
+      status: "waiting",
+      requestId: "r1",
+      step: {
+        kind: "device-code",
+        verificationUrl: "https://example.com/device",
+        userCode: "ABCD-1234",
+        expiresAt: NOW + 10 * MINUTE,
+        pollAfterMs: 5 * MINUTE,
+      },
+    }));
+    const app = await openAddConnector();
+    await app.press("Connect jira");
+    answer.resolve(release("jive-resource-provider-task-board"));
+    await app.settle();
+    expect(app.texts()).toContain("ABCD-1234");
+    await app.close();
+  });
+
+  test("tells two installed connectors for one system apart", async () => {
+    servers.reply("connectors:startSignIn", async () => ({ status: "completed", step: { kind: "done", connectionId: "taskBoardJira:1" } }));
+    installTaskBoards(JIRA, { ...JIRA, mount: "taskBoardJira" });
+    const app = await openAddConnector();
+    expect(app.texts()).toContain("Choose a connector");
+    await app.press("Connector");
+    await app.press("jira (taskBoardJira)");
+    await app.press("Connect jira");
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "taskBoardJira", inputs: {}, requested: [BOARDS] }]);
+    await app.close();
+  });
+
+  test("offers a connector for every kind it provides, and for no other, reading npm once for each package", async () => {
+    const systems = ["cloudflare", "github", "jira", "maple", "task-board-jira"];
+    indexConnectors(...systems);
+    publish("cloudflare", "effect", "jive-resource-provider-object-store", "jive-resource-provider-static-site-host");
+    publish("maple", "jive-resource-provider-observability");
+    // The retired layout, a package for one kind and system.
+    publish("task-board-jira", "jive-abstract-connector", "jive-abstract-connector-task-board");
+    const app = await openAddConnector();
+    const offeredFor = async (kind: string) => {
+      await app.press("Kind");
+      await app.press(kind);
+      return await choicesAmong(app, systems);
+    };
+    expect(await choicesAmong(app, systems)).toEqual(["jira"]);
+    expect(await offeredFor("object-store")).toEqual(["cloudflare"]);
+    expect(await offeredFor("static-site-host")).toEqual(["cloudflare"]);
+    expect(await offeredFor("git-host")).toEqual(["github"]);
+    expect(app.pressable()).toContain("Connect github");
+    expect(await offeredFor("task-board")).toEqual(["jira"]);
+    expect(npmReads()).toEqual(["cloudflare", "jira", "maple", "task-board-jira"].map(npmPage));
+    await app.close();
+  });
+
+  test("doesn't offer to install what the organization has for another kind, or what left npm", async () => {
+    indexConnectors("github", "jira");
+    publish("github", "jive-resource-provider-git-host", "jive-resource-provider-task-board");
+    sites.set(npmPage("jira"), () => new Response('"Not Found"', { status: 404 }));
+    const app = await openAddConnector();
+    expect(app.texts()).toContain("None yet");
+    expect(app.texts()).not.toContain(NOTHING_CHECKED);
+    expect(npmReads()).toEqual([npmPage("jira")]);
+    await app.close();
+  });
+
+  test("reads as loading until npm answered for every connector, and cancels what it still waits for when left", async () => {
+    const answer = Promise.withResolvers<Response>();
+    sites.set(npmPage("linear"), () => answer.promise);
+    sites.set(npmPage("maple"), () => Promise.withResolvers<Response>().promise);
+    indexConnectors("jira", "linear");
+    const app = await openAddConnector();
+    expect(app.texts()).toContain("Loading…");
+    expect(app.pressable()).not.toContain("+ Install connector");
+    expect(await choicesAmong(app, ["jira", "linear"])).toEqual(["jira"]);
+    answer.resolve(release("jive-resource-provider-task-board"));
+    await app.settle();
+    expect(app.texts()).toContain("Choose a connector");
+    expect(await choicesAmong(app, ["jira", "linear"])).toEqual(["jira", "linear"]);
+    indexConnectors("jira", "linear", "maple");
+    await app.settle();
+    expect(npmReads()).toEqual(["jira", "linear", "maple"].map(npmPage));
+    expect(cancelled).not.toContain(npmPage("maple"));
+    await app.press("Back to Triage");
+    expect(cancelled).toContain(npmPage("maple"));
+    await app.close();
+  });
+
+  test("says that npm is out of reach, and still offers what the organization has", async () => {
+    indexConnectors("linear", "maple");
+    cutOff("linear");
+    cutOff("maple");
+    const app = await openAddConnector();
+    expect(app.texts()).toContain("Unavailable");
+    expect(app.texts()).not.toContain("None yet");
+    expect(app.texts()).toContain(NOTHING_CHECKED);
+    installTaskBoards(JIRA);
+    await app.settle();
+    expect(app.pressable()).toContain("Connect jira");
+    expect(app.texts()).toContain(NOTHING_CHECKED);
+    await app.close();
+  });
+
+  test("names the connector npm said nothing readable about, and still offers the others", async () => {
+    indexConnectors("jira", "linear");
+    sites.set(npmPage("linear"), () => new Response("{}", { status: 503 }));
+    const app = await openAddConnector();
+    expect(app.pressable()).toContain("+ Install connector");
+    expect(app.texts()).toContain(
+      "Couldn’t check every connector you can install. npm didn’t return the details of linear. Check your internet connection, then go back and try again.",
+    );
+    await app.close();
+  });
+
+  test("doesn't say there is none when the list of connectors can't be read", async () => {
+    servers.answerWith("packageIndex:list", ({ kind }) => (kind === "workflow" ? [indexed(PACKAGE, kind)] : new TypeError("Network request failed")));
+    const app = await openAddConnector();
+    expect(app.texts()).toContain("Unavailable");
+    expect(app.texts()).not.toContain("None yet");
+    await app.close();
   });
 
   test("says why nothing can be added", async () => {
