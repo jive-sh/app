@@ -241,6 +241,7 @@ function RepoBackedNewOrganizationForm({
             name={option.name}
             declaration={option.connect}
             requested={option.resourcePermissions.map(({ provider, resourceType }) => ({ provider, resourceType }))}
+            ready
             maybeInitialInputs={Option.none()}
             fields={<></>}
             cancelLabel="Back"

@@ -5,16 +5,20 @@ import { Linking } from "react-native";
 import { withoutRestart } from "../appUpdate";
 import { connectorKinds } from "../connectorKinds";
 import { connectorPackagePrefix, getOfferedSystem, useConnectorRecords } from "../connectorPackages";
-import { useConnectorIndex, type Connector } from "../organizationConnectorsData";
+import { defaultCheckedResourceKeys, getRequestedResources, getUnmetNeedsTexts, withWorkflowNeeds, type WorkflowNeed } from "../connectorResources";
+import type { SignInOption } from "../connectorSignIn";
+import { useConnectorIndex, useConnectorRequestWarning, type Connector } from "../organizationConnectorsData";
 import { addDependency, useDependencyAdditions, type DependencyCommit, type InstallAvailability } from "../organizationDependenciesData";
 import { formatFailure, userError } from "../problem";
 import type { Organization } from "../session";
-import { Actions, ErrorText, SmallButton, Value } from "../theme/components";
+import { Actions, ErrorText, NotTrustedLabel, SmallButton, Value } from "../theme/components";
+import type { Content } from "../theme/content";
 import { drawSome, RowProblem } from "../theme/drawSome";
 import { Dim, RowName } from "../theme/rows";
 import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { ConnectionTypeChoice, ConnectorSignIn } from "./ConnectorConnection";
 import { ChoiceField } from "./ConnectorField";
+import { ConnectorPermissions } from "./ConnectorPermissions";
 
 /** A connector of the chosen kind, as the page offers it. */
 interface OfferedConnector {
@@ -48,11 +52,78 @@ function getUnreadText({ unread, listed }: { readonly unread: ReadonlyArray<stri
     : userError("Couldn’t check every connector you can install.", `npm didn’t return the details of ${unread.join(", ")}.`, recoveryAction);
 }
 
+/** No account is being replaced here, so none of its resource types is marked as one it has. */
+const NONE_ENABLED: ReadonlySet<string> = new Set();
+
+/** An installed connector's sign-in, which asks for the checked resource types. Those something needs start checked, as on the Connectors tab. */
+function InstalledConnectorSignIn({
+  organization,
+  connector,
+  declaration,
+  needs,
+  fields,
+  cancelLabel,
+  onCancel,
+  onConnected,
+}: {
+  readonly organization: Pick<Organization, "name" | "convexServer">;
+  readonly connector: Connector;
+  readonly declaration: SignInOption;
+  readonly needs: ReadonlyArray<WorkflowNeed>;
+  readonly fields: Content;
+  readonly cancelLabel: string;
+  readonly onCancel: () => void;
+  readonly onConnected: (connectionId: string) => void;
+}) {
+  const resourcePermissions = withWorkflowNeeds({ resourcePermissions: connector.resourcePermissions, needs });
+  // A connector mounted without resource selection lists no resource permissions, and its sign-in asks for none.
+  const selectsResources = resourcePermissions.length > 0;
+  const [checked, setChecked] = useState<ReadonlySet<string>>(() => defaultCheckedResourceKeys(resourcePermissions));
+  const maybeRequested = getRequestedResources({ resourcePermissions, checked });
+  const warning = useConnectorRequestWarning({ organization, mount: connector.mount, maybeMethod: declaration.maybeMethod, maybeRequested });
+  return (
+    <ConnectorSignIn
+      key={declaration.id}
+      maybeMethod={declaration.maybeMethod}
+      organization={organization}
+      mount={connector.mount}
+      name={connector.system}
+      declaration={declaration}
+      requested={Option.getOrElse(maybeRequested, () => [])}
+      ready={!selectsResources || (Option.isSome(maybeRequested) && hasData(warning))}
+      maybeInitialInputs={Option.none()}
+      startAtOnce={false}
+      fields={
+        <>
+          {fields}
+          {selectsResources && <Dim>Permissions</Dim>}
+          <ConnectorPermissions
+            resourcePermissions={resourcePermissions}
+            checked={checked}
+            enabledKeys={NONE_ENABLED}
+            disabled={false}
+            onChange={setChecked}
+            maybeGrant={Option.map(maybeRequested, () => ({ title: `${connector.name} will grant`, warning, maybeDropped: Option.none() }))}
+          />
+          {getUnmetNeedsTexts({ resourcePermissions, needs, checked }).map((text) => (
+            <NotTrustedLabel key={text} fontSize={13}>{`⚠ ${text}`}</NotTrustedLabel>
+          ))}
+        </>
+      }
+      cancelLabel={cancelLabel}
+      onProgress={() => {}}
+      onCancel={onCancel}
+      onConnected={onConnected}
+    />
+  );
+}
+
 /** An installed connector goes straight to sign-in, and a published one through a commit and deployment first. */
 export function AddConnector({
   organization,
   groups,
   initialKind,
+  needs,
   cancelLabel,
   onConnected,
   onCancel,
@@ -61,6 +132,8 @@ export function AddConnector({
   readonly organization: Pick<Organization, "name" | "convexServer">;
   readonly groups: ReadonlyArray<{ readonly kind: string; readonly connectors: ReadonlyArray<Connector> }>;
   readonly initialKind: string;
+  /** What the workflow being set up needs of its connectors, whichever kind is chosen. */
+  readonly needs: ReadonlyArray<WorkflowNeed>;
   readonly onConnected: (kind: string, connectionId: string) => void;
   readonly cancelLabel: string;
   readonly onCancel: () => void;
@@ -198,30 +271,24 @@ export function AddConnector({
   const maybeInstalled = Option.flatMap(maybeChosen, ({ maybeConnector }) => maybeConnector);
   if (Option.isSome(maybeInstalled)) {
     const connector = maybeInstalled.value;
-    // A connector mounted without resource selection lists no resource permissions, and its sign-in asks for none.
     const options = connector.connectOptions;
     const maybeSelected = Option.orElse(
       Arr.findFirst(options, ({ id }) => Option.contains(maybeMethod, id)),
       () => Arr.head(options),
     );
-    const selectsResources = connector.resourcePermissions.length > 0;
-    const requested = connector.resourcePermissions.filter(({ provider }) => provider === kind);
+    const servesKind = connector.resourcePermissions.length === 0 || connector.resourcePermissions.some(({ provider }) => provider === kind);
     return (
       <YStack px="4" py="3" gap="3">
         {Option.match(
-          Option.filter(maybeSelected, () => !selectsResources || requested.length > 0),
+          Option.filter(maybeSelected, () => servesKind),
           {
             onSome: (declaration) => (
-              <ConnectorSignIn
-                key={JSON.stringify([connector.mount, declaration.id])}
-                maybeMethod={declaration.maybeMethod}
+              <InstalledConnectorSignIn
+                key={connector.mount}
                 organization={organization}
-                mount={connector.mount}
-                name={connector.system}
+                connector={connector}
                 declaration={declaration}
-                requested={requested}
-                maybeInitialInputs={Option.none()}
-                startAtOnce={false}
+                needs={needs}
                 fields={
                   <>
                     {fields}
@@ -229,7 +296,6 @@ export function AddConnector({
                   </>
                 }
                 cancelLabel={cancelLabel}
-                onProgress={() => {}}
                 onCancel={onCancel}
                 onConnected={(connectionId) => onConnected(kind, connectionId)}
               />

@@ -556,13 +556,13 @@ describe("one workflow", () => {
 
 describe("adding a workflow", () => {
   const PACKAGE = "jive-agentic-workflow-triage";
-  const resource = (name: string, provider: string, connectorPresent: boolean) => ({ name, provider, type: "repository", connectorPresent, binding: ABSENT });
+  const resource = (name: string, provider: string, type: string, connectorPresent: boolean) => ({ name, provider, type, connectorPresent, binding: ABSENT });
   const READY = {
     name: PACKAGE,
     npmUrl: "https://example.com",
     status: "ready",
     version: "1.0.0",
-    workflows: [{ name: "triage", resources: [resource("source", "git-host", true), resource("board", "task-board", false)] }],
+    workflows: [{ name: "triage", resources: [resource("source", "git-host", "repository", true), resource("board", "task-board", "board", false)] }],
   };
 
   const indexed = (name: string, kind: unknown) => ({ name, kind, firstSeenAt: 1, npmUrl: "https://example.com" });
@@ -596,6 +596,7 @@ describe("adding a workflow", () => {
     servers.answer("organizations:workflowCatalog", { canManage: true, packages: [READY] });
     servers.reply("dependencies:installAvailability", async () => ({ available: true }));
     servers.answer("dependencies:additions", { status: "read", additions: [] });
+    servers.answer("connectors:request", { warning: "It can read and write boards." });
   });
   const COMMIT = { package: PACKAGE, version: "1.0.0", commit: "0123456789abcdef0123456789abcdef01234567", repository: "studio/infra" };
   const openSetup = async () => {
@@ -703,6 +704,67 @@ describe("adding a workflow", () => {
     expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "jira", inputs: {}, requested: [BOARDS] }]);
     // Signed in, the page is back at the workflow.
     expect(app.pressable()).not.toContain("Back to Triage");
+    await app.close();
+  });
+
+  test("lists the connector's permissions first, with what the workflow needs checked, and asks for exactly what stays checked", async () => {
+    const COMMENTS_TYPE = { provider: "task-board", resourceType: "comment" };
+    const boards = {
+      ...BOARDS,
+      label: "Boards",
+      description: "",
+      permissions: ["write:board"],
+      permissionCapabilities: { "write:board": ["Move cards on a board"] },
+      neededBy: { workflows: ["nightly"], repositories: [] },
+    };
+    const comments = { ...COMMENTS_TYPE, label: "Comments", description: "", permissions: ["write:comment"], neededBy: { workflows: [], repositories: [] } };
+    installTaskBoards({ ...JIRA, offers: [boards, comments] });
+    servers.forget("connectors:request");
+    servers.reply("connectors:startSignIn", async () => ({ status: "completed", step: { kind: "done", connectionId: "jira:1" } }));
+    const app = await openAddConnector();
+    // Until the warning is read, nobody can sign in past it.
+    expect(app.texts()).toContain("Connect jira");
+    expect(app.pressable()).not.toContain("Connect jira");
+    servers.answer("connectors:request", { warning: "It can read and write boards." });
+    await app.settle();
+    const texts = app.texts();
+    const start = texts.indexOf("Permissions");
+    expect(texts.slice(start, texts.indexOf("Back to Triage") + 1)).toEqual([
+      "Permissions",
+      "✓",
+      "Boards",
+      "write:board",
+      "•",
+      "Move cards on a board",
+      "Needed by",
+      "Workflows",
+      "•",
+      "triage",
+      "•",
+      "nightly",
+      "Comments",
+      "write:comment",
+      "Jira will grant",
+      "It can read and write boards.",
+      "Connect jira",
+      "Back to Triage",
+    ]);
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Boards"[^}]*"checked":true/);
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Comments"[^}]*"checked":false/);
+    expect(app.pressable()).toContain("Connect jira");
+
+    const unmet = "⚠ Boards won’t work for triage, because they aren’t checked.";
+    expect(texts).not.toContain(unmet);
+    await app.tick("Boards");
+    expect(app.texts()).toContain(unmet);
+    expect(app.pressable()).not.toContain("Connect jira");
+    await app.tick("Comments");
+    expect(app.texts()).toContain(unmet);
+    await app.press("Connect jira");
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "jira", inputs: {}, requested: [COMMENTS_TYPE] }]);
+    const warnings = servers.asked.filter(({ name }) => name === "connectors:request").map(({ args }) => args);
+    expect(warnings).toContainEqual({ mount: "jira", requested: [BOARDS] });
+    expect(warnings).toContainEqual({ mount: "jira", requested: [COMMENTS_TYPE] });
     await app.close();
   });
 

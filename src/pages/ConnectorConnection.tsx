@@ -42,6 +42,8 @@ interface ConnectorSignInBaseProps {
   readonly declaration: ConnectorConnectDeclaration;
   /** The resource types the new credential is asked for, which the connection then has. */
   readonly requested: ReadonlyArray<RequestedResource>;
+  /** Whether the sign-in may start: false while what it asks for isn't chosen, or what that grants isn't shown. */
+  readonly ready: boolean;
   /** What the page shows above the sign-in's own fields. */
   readonly fields: Content;
   readonly onConnected: (connectionId: string) => void;
@@ -179,6 +181,7 @@ export function ConnectorSignInWithDriver({
   name,
   declaration,
   requested,
+  ready,
   fields,
   cancelLabel,
   onConnected,
@@ -291,7 +294,7 @@ export function ConnectorSignInWithDriver({
     }
   };
   const startWhenShown = useEffectEvent(() => {
-    if (startAtOnce && (declaration.inputs.length === 0 || Option.isSome(maybeInitialInputs))) connect();
+    if (startAtOnce && ready && (declaration.inputs.length === 0 || Option.isSome(maybeInitialInputs))) connect();
   });
   useEffect(() => {
     startWhenShown();
@@ -395,6 +398,7 @@ export function ConnectorSignInWithDriver({
       <Actions>
         <SmallButton
           emphasis="primary"
+          {...(ready ? {} : { disabled: true })}
           onPress={() => {
             connect();
           }}

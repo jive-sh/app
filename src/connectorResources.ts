@@ -105,6 +105,10 @@ export function getRequestedResources({ resourcePermissions, checked }: CheckedR
   return requested.length === 0 ? Option.none() : Option.some(requested.map(({ provider, resourceType }) => ({ provider, resourceType })));
 }
 
+/** "A", "A and B" or "A, B and C", none for no names. */
+const joinNames = (names: ReadonlyArray<string>): Option.Option<string> =>
+  Option.map(Arr.last(names), (last) => (names.length === 1 ? last : `${names.slice(0, -1).join(", ")} and ${last}`));
+
 interface ReplacedResources {
   readonly enabled: ReadonlyArray<EnabledResource>;
   readonly requested: ReadonlyArray<RequestedResource>;
@@ -116,10 +120,7 @@ interface ReplacedResources {
 export function getDroppedResourcesText({ enabled, requested }: ReplacedResources): Option.Option<string> {
   const requestedKeys = new Set(requested.map(resourceKey));
   const dropped = enabled.filter((resource) => !requestedKeys.has(resourceKey(resource))).map(({ label }) => label);
-  return Option.map(Arr.last(dropped), (last) => {
-    const names = dropped.length === 1 ? last : `${dropped.slice(0, -1).join(", ")} and ${last}`;
-    return `${names} stop working, because they aren’t checked.`;
-  });
+  return Option.map(joinNames(dropped), (names) => `${names} stop working, because they aren’t checked.`);
 }
 
 const trimNonEmpty = (items: ReadonlyArray<string>): ReadonlyArray<string> => items.map((label) => label.trim()).filter((label) => label !== "");
@@ -149,6 +150,40 @@ export const hasNeededBy = (needed: ResolvedNeededBy): boolean => needed.workflo
 /** Resource keys that should start pre-checked on a new connection (those with at least one `Needed by` or `Needed for` entry). */
 export function defaultCheckedResourceKeys(resourcePermissions: ReadonlyArray<ConnectorResourcePermission>): ReadonlySet<string> {
   return new Set(resourcePermissions.filter((resource) => hasNeededBy(resourceNeededBy(resource))).map(resourceKey));
+}
+
+/** A resource type a workflow being set up declares. `provided` when an account the organization connected already has it. */
+export type WorkflowNeed = RequestedResource & { readonly workflow: string; readonly provided: boolean };
+
+interface NeededResources {
+  readonly resourcePermissions: ReadonlyArray<ConnectorResourcePermission>;
+  readonly needs: ReadonlyArray<WorkflowNeed>;
+}
+/** The resource types with the workflows being set up named among what needs each: the organization's server knows only the installed ones. */
+export function withWorkflowNeeds({ resourcePermissions, needs }: NeededResources): ReadonlyArray<ConnectorResourcePermission> {
+  return resourcePermissions.map((resource) => {
+    const workflows = needs.filter((need) => resourceKey(need) === resourceKey(resource)).map(({ workflow }) => workflow);
+    const withWorkflows = (labels: ReadonlyArray<string>) => [...new Set([...workflows, ...labels])];
+    return Option.match(resource.maybeNeededBy, {
+      onNone: () => ({ ...resource, neededFor: withWorkflows(resource.neededFor) }),
+      onSome: (neededBy) => ({ ...resource, maybeNeededBy: Option.some({ ...neededBy, workflows: withWorkflows(neededBy.workflows) }) }),
+    });
+  });
+}
+
+/**
+ * What the workflows being set up can't use after this sign-in, one line for each unchecked resource type that no connected
+ * account provides: "Boards won’t work for triage, because they aren’t checked."
+ */
+export function getUnmetNeedsTexts({ resourcePermissions, needs, checked }: NeededResources & CheckedResources): ReadonlyArray<string> {
+  return resourcePermissions
+    .filter((resource) => !checked.has(resourceKey(resource)))
+    .flatMap((resource) => {
+      const workflows = needs.filter((need) => !need.provided && resourceKey(need) === resourceKey(resource)).map(({ workflow }) => workflow);
+      return Option.toArray(
+        Option.map(joinNames([...new Set(workflows)]), (names) => `${resource.label} won’t work for ${names}, because they aren’t checked.`),
+      );
+    });
 }
 
 /** Human-readable `Needed for: <labels>` sub-line for a resource permission, or none when nothing requires it. */

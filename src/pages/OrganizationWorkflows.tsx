@@ -58,7 +58,7 @@ import { OrganizationSpendingLimit } from "./OrganizationSpendingLimit";
 import { OrganizationWorkflowPause } from "./OrganizationWorkflowPause";
 import { UNKNOWN } from "./deviceTexts";
 import { inPlace, WorkflowErrorBoundary, WORKFLOWS_PROBLEM } from "./WorkflowErrorBoundary";
-import { WorkflowSetup, type OfferedPackage } from "./WorkflowSetup";
+import { WorkflowSetup, type NeededConnector, type OfferedPackage } from "./WorkflowSetup";
 import { WorkflowAgentQueues } from "./WorkflowAgentQueues";
 import {
   endedText,
@@ -121,7 +121,7 @@ export function OrganizationWorkflows({
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   /** The connector being added for a workflow that needs it. */
-  const [maybeConnector, setConnector] = useState(Option.none<{ readonly kind: string; readonly workflowLabel: string }>());
+  const [maybeConnector, setConnector] = useState(Option.none<NeededConnector>());
   const maybeGroups = dataOf(useOrganizationConnectorGroups({ organization, enabled: true }));
   const canConnect = canConnectIn(maybeGroups);
   const canAdd = ORGANIZATION_DEPENDENCY_ADD_ENABLED && canConnect;
@@ -232,7 +232,7 @@ export function OrganizationWorkflows({
           availability={availability}
         />
       </YStack>
-      {drawSome(maybeConnector, ({ kind, workflowLabel }) =>
+      {drawSome(maybeConnector, ({ kind, workflowLabel, needs }) =>
         Option.match(
           Option.filter(maybeGroups, () => canConnect),
           {
@@ -241,6 +241,7 @@ export function OrganizationWorkflows({
                 organization={organization}
                 groups={categories}
                 initialKind={kind}
+                needs={needs}
                 availability={availability}
                 cancelLabel={"Back to " + workflowLabel}
                 onCancel={back}

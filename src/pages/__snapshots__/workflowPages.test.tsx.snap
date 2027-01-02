@@ -5901,7 +5901,7 @@ exports[`adding a workflow shows what it needs, commits it and says when it runs
 +                    " "
 +                    text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 +                      "· "
-+                      "Repository"
++                      "Board"
 +                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","mt":"2"}
 +                  "—"
 @ 59
@@ -5976,7 +5976,7 @@ exports[`adding a workflow shows what it needs, commits it and says when it runs
 -                    " "
 -                    text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                      "· "
--                      "Repository"
+-                      "Board"
 -                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","mt":"2"}
 -                  "—"
 -            x {"flexWrap":"wrap","gap":"2"}
@@ -6115,7 +6115,7 @@ exports[`adding a workflow adds a connector it needs first: the connector 1`] = 
                     " "
                     text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                       "· "
-                      "Repository"
+                      "Board"
                 text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text","mt":"2"}
                   "—"
             x {"flexWrap":"wrap","gap":"2"}

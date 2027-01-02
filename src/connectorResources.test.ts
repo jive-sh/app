@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
 import {
   capabilitiesForPermission,
@@ -9,12 +9,15 @@ import {
   formatResourcePermissionsLine,
   getDroppedResourcesText,
   getRequestedResources,
+  getUnmetNeedsTexts,
   hasNeededBy,
   providerResourceGroups,
   resourceKey,
   resourceNeededBy,
+  withWorkflowNeeds,
   type ConnectorResourcePermission,
   type ResourceNeededBy,
+  type WorkflowNeed,
 } from "./connectorResources";
 
 const resourcePermission = (
@@ -146,5 +149,35 @@ test("pre-check only permissions with non-empty neededFor or neededBy and format
     workflows: [],
     repositories: [],
     legacy: ["Organization repo", "Workflow CI"],
+  });
+});
+
+describe("what a workflow being set up needs", () => {
+  const need = (one: ConnectorResourcePermission, workflow: string, provided = false): WorkflowNeed => ({
+    provider: one.provider,
+    resourceType: one.resourceType,
+    workflow,
+    provided,
+  });
+  const sites = resourcePermission("static-site-host", "site", "Sites", [], [], {}, Option.some({ workflows: ["nightly"], repositories: ["studio/site"] }));
+
+  test("is named beside what the server names, once each, and starts checked", () => {
+    const needs = [need(sites, "triage"), need(sites, "triage"), need(sites, "nightly"), need(repositories, "triage")];
+    const listed = withWorkflowNeeds({ resourcePermissions: [repositories, organizations, sites], needs });
+    expect(listed.map(resourceNeededBy)).toEqual([
+      { workflows: [], repositories: [], legacy: ["triage", "Organization repo", "Workflow CI"] },
+      { workflows: [], repositories: [], legacy: [] },
+      { workflows: ["triage", "nightly"], repositories: ["studio/site"], legacy: [] },
+    ]);
+    expect([...defaultCheckedResourceKeys(listed)]).toEqual(["git-host/repository", "static-site-host/site"]);
+    expect(withWorkflowNeeds({ resourcePermissions, needs: [] })).toEqual(resourcePermissions);
+  });
+
+  test("says what won’t work once unchecked, unless a connected account provides it", () => {
+    const needs = [need(repositories, "triage"), need(repositories, "nightly"), need(organizations, "triage", true)];
+    expect(getUnmetNeedsTexts({ resourcePermissions, needs, checked: keys(repositories) })).toEqual([]);
+    expect(getUnmetNeedsTexts({ resourcePermissions, needs, checked: keys(pages) })).toEqual([
+      "Repositories won’t work for triage and nightly, because they aren’t checked.",
+    ]);
   });
 });
