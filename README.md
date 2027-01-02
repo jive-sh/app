@@ -447,16 +447,20 @@ checks that it reopens on that workflow in light mode with gesture navigation an
 In dark mode it also leaves Jive and returns from the page and from fullscreen, holding the session check open to confirm
 the diagram stays drawn where it was. It then reopens Jive after Android ends its process, and after a newer update is
 published: it fails when Jive restarts into that on the return that downloads it or after another short absence, or doesn't
-after 5 minutes away. `dark-reopen.json` records which of these kept the process, the document and the drawing.
+after 5 minutes away. Nothing waits for those minutes: the check moves Android's clock on by them, since Jive measures an
+absence by it, has Android freeze Jive and ends its connections, as a real absence does, and sets the clock back afterwards.
+So `logcat.txt` is 5 minutes ahead there. `dark-reopen.json` records which of these kept the process, the document and the drawing.
 It also drops every connection and holds the answers back, takes the phone offline and reconnects it, and
 opens Jive with every server silent after Android ended it. `dark-kept.json` records whether the workflow stayed drawn
 in each.
 In light mode it expands the workflow with the model tooltip open, types a comment with Android's keyboard up, and opens a
 sub-workflow and comes back, all without leaving fullscreen. It then taps a step on the page itself. The comments must be at
 the bottom of the screen, and the page must stay where it was while typing, after **Back** and after **Close**.
-Last, in both modes, it opens a connected account with a setup step to do and a permission whose **Needed for** takes two
-lines, and fails when a row's text leaves the row or runs over another. It then verifies the step and checks that **Setup**
-closes to one line. It ends by removing the account's row while a finger holds it, and fails when the next tap does nothing.
+Last, in both modes, it captures the Connectors list (`light-connectors-list.png`, `dark-connectors-list.png`) with two
+accounts that share a display name and connection type and have distinct canonical IDs, confirming each row shows its
+disambiguating canonical ID and holds its text. It then opens the setup-incomplete account (checking its canonical ID
+breadcrumb), checks that each permission row holds its text, verifies the remaining SSH key step so setup completes, and
+ends by removing the account's row while a finger holds it, failing when the next tap does nothing.
 The Apple passkey job checks which credentials the extension offers and verifies the CryptoKit derivation on macOS.
 The Android job runs the Kotlin tests against the same test vector as Swift and JavaScript, then runs
 `e2e/android-workflows/passkeys.ts`, which makes Jive the emulator's passkey

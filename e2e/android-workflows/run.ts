@@ -1,7 +1,17 @@
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { LONG_ABSENCE_MS } from "../../src/appUpdate/appUpdate";
 import { bundle } from "../support/bundle";
-import { PERMISSION_ROWS, SETUP_ACCOUNT, setupAccountGroups, VERIFY_SSH_KEYS } from "../support/connectorSetup";
+import {
+  CONNECTION_TYPE,
+  PERMISSION_ROWS,
+  SECOND_ACCOUNT_ID,
+  SECOND_ACCOUNT_ROW,
+  SETUP_ACCOUNT,
+  SETUP_ACCOUNT_ID,
+  SETUP_ACCOUNT_ROW,
+  setupAccountGroups,
+  VERIFY_SSH_KEYS,
+} from "../support/connectorSetup";
 import { log, logError } from "../support/log";
 import { rowTextProblems, type Bounds } from "../support/rowText";
 import { createAdbClient } from "./adb";
@@ -866,6 +876,27 @@ const endInBackground = async () => {
   if (Option.isSome(await getProcessId())) throw new Error("Android did not end Jive in the background");
 };
 
+/** Stops the app's process where it is, as Android does with one that stays in the background. Opening the app lets it go on. */
+const freezeInBackground = async () => {
+  const isFrozen = async () => (await shell("dumpsys", "activity", "settings")).split("\n").some((line) => line.trimEnd().endsWith(" " + app));
+  const freezeBy = Date.now() + 30000;
+  while (!(await isFrozen()) && Date.now() < freezeBy) {
+    await shell("am", "freeze", app);
+    await Bun.sleep(500);
+  }
+  if (!(await isFrozen())) throw new Error("Android did not freeze Jive in the background");
+};
+
+/** Android's current wall-clock time in milliseconds, rounded up to the next second so advancing by an absence never falls short. */
+const getClock = async () => {
+  const raw = (await shell("date", "+%s")).trim();
+  if (!/^\d+$/.test(raw)) throw new Error("Could not read Android's clock: " + raw);
+  return (Number(raw) + 1) * 1000;
+};
+
+/** Sets Android's clock, which takes no root: its shell holds `SET_TIME`. */
+const setClock = (time: number) => shell("cmd", "alarm", "set-time", String(time));
+
 /** Leaves Jive and reopens it: from the background, after Android ended its process, and with an update after a short and a long absence. */
 async function checkReopen(appearance: Appearance) {
   const results: object[] = [];
@@ -970,18 +1001,34 @@ async function checkReopen(appearance: Appearance) {
     throw new Error("A downloaded update restarted Jive in front of the person using it: " + JSON.stringify(waited));
   }
 
+  // Jive measures an absence by Android's clock, so the clock moves on and nothing waits.
   await leaveJive();
-  await Bun.sleep(LONG_ABSENCE_MS);
-  // The screen can have gone off meanwhile, and Jive isn't at the front behind a dark one.
-  await shell("input", "keyevent", "KEYCODE_WAKEUP");
-  await shell("wm", "dismiss-keyguard");
-  startedAt = Date.now();
-  await launch();
-  await awaitOta();
-  await requireDiagram({ ready: drawsInFrame, failure: "The workflow did not reopen after an update" });
-  const restarted = await record("update", updated, startedAt);
-  if (!restarted.sameProcess) throw new Error("Android ended Jive during the long absence, so a fresh start ran the update and no restart was tested");
-  await reopensHere("update");
+  const autoTime = (await shell("settings", "get", "global", "auto_time")).trim();
+  let failed = true;
+  try {
+    // Keep network or emulator time sync from snapping the clock back before Jive returns.
+    await shell("settings", "put", "global", "auto_time", "0");
+    await setClock((await getClock()) + LONG_ABSENCE_MS);
+    // The rest of a long absence: Android freezes Jive within minutes, and its connections end meanwhile.
+    await freezeInBackground();
+    fixture.dropConnections();
+    startedAt = Date.now();
+    await launch();
+    await awaitOta();
+    await requireDiagram({ ready: drawsInFrame, failure: "The workflow did not reopen after an update" });
+    const restarted = await record("update", updated, startedAt);
+    if (!restarted.sameProcess) throw new Error("Android ended Jive during the long absence, so a fresh start ran the update and no restart was tested");
+    await reopensHere("update");
+    failed = false;
+  } finally {
+    const restore = async () => {
+      await setClock(Date.now());
+      if (autoTime === "0" || autoTime === "1") await shell("settings", "put", "global", "auto_time", autoTime);
+      else await shell("settings", "delete", "global", "auto_time");
+    };
+    if (failed) await restore().catch((error: unknown) => logError("Could not restore Android's clock:", error));
+    else await restore();
+  }
 }
 
 const spinning = (xml: string) => /class="android\.widget\.ProgressBar"/.test(xml);
@@ -1098,22 +1145,13 @@ async function checkKept(appearance: Appearance) {
 const ROW_MARGIN = 8;
 
 /**
- * Opens a connected account that has a setup step to do and a permission whose "Needed for" takes two lines, and checks
- * that every row holds its own text. Then it verifies the step, which closes Setup to one line. It ends by removing the
- * account's row under a held finger, and checks that the next tap works.
+ * Captures the Connectors list with two namesake accounts disambiguated by canonical ID and checks that each row holds
+ * its text. Then opens the setup-incomplete account (whose breadcrumb shows its canonical ID), checks that every
+ * permission row holds its text, and verifies the step so setup completes. Ends by removing the account's row under a
+ * held finger, and checks that the next tap works.
  */
 async function checkConnectorAccount(appearance: Appearance) {
   const shot = (name: string) => capture(appearance + "-account-" + name);
-  fixture.configure(appearance);
-  fixture.answer("connectors:groups", setupAccountGroups("jive-sh"));
-  fixture.answer("connectors:request", { warning: "Read and update repositories." });
-  fixture.answer("connectors:completeSetupStep", { status: "completed" });
-  fixture.answer("packageIndex:list", []);
-  await shell("am", "force-stop", app);
-  await launch();
-  await tap("Connectors");
-  await tap("Open GitHub " + SETUP_ACCOUNT);
-
   /** Moves the page by a part of the screen's height, a positive one toward its end. */
   const scrollBy = async (pixels: number) => {
     await shell("input", "swipe", "448", String(1200 + pixels / 2), "448", String(1200 - pixels / 2), "600");
@@ -1138,36 +1176,66 @@ async function checkConnectorAccount(appearance: Appearance) {
     throw new Error("The account's page never showed " + name);
   };
   const wait = () => Bun.sleep(400);
-  const requireRows = async ({ xml, names }: { readonly xml: string; readonly names: ReadonlyArray<string> }) => {
+  const requireRows = async ({ xml, names, file }: { readonly xml: string; readonly names: ReadonlyArray<string>; readonly file: string }) => {
     const rows = shownRows(xml, names);
-    await keep(`${appearance}-account-${need(Arr.head(names), "a row's name").toLowerCase().replaceAll(" ", "-")}-rows.json`, rows);
+    await keep(file, rows);
     const missing = names.filter((name) => !rows.some((row) => row.name === name)).map((name) => name + " isn't there");
     const problems = [...missing, ...rowTextProblems({ rows, margin: ROW_MARGIN })];
     if (problems.length > 0) throw new Error("Rows don't hold their text in " + appearance + ": " + problems.join("; "));
     return rows;
   };
 
+  fixture.configure(appearance);
+  fixture.answer("connectors:groups", setupAccountGroups("jive-sh"));
+  fixture.answer("connectors:request", { warning: "Read and update repositories." });
+  fixture.answer("connectors:completeSetupStep", { status: "completed" });
+  fixture.answer("packageIndex:list", []);
+  await shell("am", "force-stop", app);
+  await launch();
+  await tap("Connectors");
+  await awaitPage({ ready: (xml) => shows(xml, SETUP_ACCOUNT_ROW) && shows(xml, SECOND_ACCOUNT_ROW), step: wait, name: "the Connectors list" });
+  const connectorsList = await capture(appearance + "-connectors-list");
+  const connectorRows = await requireRows({
+    xml: connectorsList,
+    names: [SETUP_ACCOUNT_ROW, SECOND_ACCOUNT_ROW],
+    file: `${appearance}-connectors-list-rows.json`,
+  });
+  for (const expected of [
+    { row: SETUP_ACCOUNT_ROW, id: SETUP_ACCOUNT_ID, status: "Setup incomplete ›" },
+    { row: SECOND_ACCOUNT_ROW, id: SECOND_ACCOUNT_ID, status: "Connected ›" },
+  ]) {
+    const texts = need(
+      Arr.findFirst(connectorRows, ({ name }) => name === expected.row),
+      expected.row,
+    ).texts.map(({ text }) => text);
+    const missingText = [SETUP_ACCOUNT, `· ${CONNECTION_TYPE}`, `· ${expected.id}`, expected.status].filter((label) => !texts.includes(label));
+    if (missingText.length > 0) {
+      throw new Error(`Connectors list row "${expected.row}" in ${appearance} missed ${missingText.join(", ")}: ${JSON.stringify(texts)}`);
+    }
+  }
+  await tap(SETUP_ACCOUNT_ROW);
+
   await awaitPage({ ready: (xml) => shows(xml, "⚠ Setup incomplete (4 of 5)") && shows(xml, "Finish setup"), step: wait, name: "Setup incomplete view" });
   const unfinished = await shot("setup-unfinished");
   if (
     !shows(unfinished, "Back to GitHub") ||
-    !shows(unfinished, SETUP_ACCOUNT) ||
+    !shows(unfinished, SETUP_ACCOUNT_ID) ||
     shows(unfinished, "Back to Connectors") ||
     shows(unfinished, "‹ Connectors")
   ) {
-    throw new Error("Account breadcrumb should show ‹ GitHub / " + SETUP_ACCOUNT + " without ‹ Connectors");
+    throw new Error("Account breadcrumb should show ‹ GitHub / " + SETUP_ACCOUNT_ID + " without ‹ Connectors");
   }
 
   await tap("Finish setup");
   const editXml = await awaitPage({ ready: (xml) => shows(xml, "Step 5 of 5"), step: wait, name: "Finish setup flat stepper" });
   if (
     !shows(editXml, "Back to GitHub") ||
-    !shows(editXml, "Back to " + SETUP_ACCOUNT) ||
+    !shows(editXml, "Back to " + SETUP_ACCOUNT_ID) ||
     !shows(editXml, "Edit") ||
     shows(editXml, "Back to Connectors") ||
     shows(editXml, "‹ Connectors")
   ) {
-    throw new Error("Finish setup breadcrumb should show ‹ GitHub / " + SETUP_ACCOUNT + " / Edit without ‹ Connectors");
+    throw new Error("Finish setup breadcrumb should show ‹ GitHub / " + SETUP_ACCOUNT_ID + " / Edit without ‹ Connectors");
   }
   await tap("Edit Permissions");
   await scrollBy(-900);
@@ -1184,7 +1252,11 @@ async function checkConnectorAccount(appearance: Appearance) {
   };
   for (const rowName of PERMISSION_ROWS) {
     await awaitPage({ ready: (xml) => showsWholeRow(xml, rowName), step: () => scrollBy(300), name: `the whole ${rowName} permission row` });
-    await requireRows({ xml: await shot(`permissions-${rowName.toLowerCase().replaceAll(" ", "-")}`), names: [rowName] });
+    await requireRows({
+      xml: await shot(`permissions-${rowName.toLowerCase().replaceAll(" ", "-")}`),
+      names: [rowName],
+      file: `${appearance}-account-${rowName.toLowerCase().replaceAll(" ", "-")}-rows.json`,
+    });
   }
 
   await awaitPage({ ready: (xml) => shows(xml, "Cancel"), step: () => scrollBy(300), name: "Cancel" });
@@ -1197,25 +1269,24 @@ async function checkConnectorAccount(appearance: Appearance) {
   await scrollBy(-900);
   const complete = await shot("setup-complete");
   if (shows(complete, "Add SSH keys") || shows(complete, "⚠ Setup incomplete")) throw new Error("Finishing the last step didn't return to the completed view");
-  if (!shows(complete, "Back to GitHub") || !shows(complete, SETUP_ACCOUNT) || shows(complete, "Back to Connectors") || shows(complete, "‹ Connectors")) {
-    throw new Error("Completed account breadcrumb should show ‹ GitHub / " + SETUP_ACCOUNT + " without ‹ Connectors");
+  if (!shows(complete, "Back to GitHub") || !shows(complete, SETUP_ACCOUNT_ID) || shows(complete, "Back to Connectors") || shows(complete, "‹ Connectors")) {
+    throw new Error("Completed account breadcrumb should show ‹ GitHub / " + SETUP_ACCOUNT_ID + " without ‹ Connectors");
   }
   // The next launch reopens the page this one ends on, and the check starts from the list.
   await tap("Back to GitHub");
   await tap("Back to Connectors");
-  const row = "Open GitHub " + SETUP_ACCOUNT;
-  const list = await awaitPage({ ready: (xml) => shows(xml, row), step: wait, name: "the list of connectors again" });
+  const list = await awaitPage({ ready: (xml) => shows(xml, SETUP_ACCOUNT_ROW), step: wait, name: "the list of connectors again" });
 
   // React Native 0.88.0 ignores the tap after a touch whose view was removed under the finger (`patches/`). The account
   // goes from the server's answer while its row is held, and the one tap after that must open the list of organizations.
-  const { x, y } = need(centerOf(list, row), "the account's row");
+  const { x, y } = need(centerOf(list, SETUP_ACCOUNT_ROW), "the account's row");
   await shell("input", "motionevent", "DOWN", String(x), String(y));
   fixture.answer("connectors:groups", { canConnect: false, categories: [] });
   fixture.dropConnections();
   await Bun.sleep(4000);
   const held = await shot("row-removed");
   await shell("input", "motionevent", "UP", String(x), String(y));
-  if (shows(held, row)) throw new Error("The account's row stayed under the finger, so no touch ended on a removed view");
+  if (shows(held, SETUP_ACCOUNT_ROW)) throw new Error("The account's row stayed under the finger, so no touch ended on a removed view");
   await tap("jive-sh");
   await awaitPage({ ready: (xml) => shows(xml, "+ New"), step: wait, name: "the organizations after one tap" });
   await shell("am", "force-stop", app);
