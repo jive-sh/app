@@ -34,7 +34,6 @@ import { AccountStatusPill } from "./AccountStatusPill";
 import { CommitLink } from "./AddConnector";
 import { ChoiceField } from "./ConnectorField";
 import { ConnectorFlatSetup } from "./ConnectorFlatSetup";
-import { NpmTrustedPublishing } from "./NpmTrustedPublishing";
 import type { OrganizationTabProps } from "./organizationTabs";
 
 export type ConnectorSubView =
@@ -707,15 +706,14 @@ function AccountView({ onEdit, onDisconnect, ...props }: AccountProps & { readon
   );
 }
 
-/** Connected resources, repository usage / reassignment, and npm trusted publishing for one account. */
+/** Connected resources and repository usage / reassignment for one account. */
 function AccountBindings({ onOpenWorkflow, organization, catalog, connector, account }: AccountProps) {
   const { connectionId } = account;
-  const npmTrust = catalog.canConnect && organization.name === "jive-sh" && connector.system === "npm";
   const maybeReassign: Option.Option<Reassign> = catalog.canConnect
     ? Option.some((repositoryId: string) => reassignRepositoryAccount({ organization, mount: connector.mount, connectionId, repositoryId }))
     : Option.none();
   const usedBy = usageItems(connector, account);
-  const bindings = (
+  return (
     <>
       {drawSome(
         Option.filter(account.maybeResources, (resources) => resources.length > 0),
@@ -740,13 +738,6 @@ function AccountBindings({ onOpenWorkflow, organization, catalog, connector, acc
         </YStack>
       )}
     </>
-  );
-  return npmTrust ? (
-    <NpmTrustedPublishing organization={organization} connectionId={connectionId}>
-      {bindings}
-    </NpmTrustedPublishing>
-  ) : (
-    bindings
   );
 }
 

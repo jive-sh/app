@@ -13,7 +13,6 @@ const NOW = Date.UTC(2026, 10, 30, 12, 0);
 const MINUTE = 60_000;
 
 const STUDIO = { name: "studio", codeRepositories: [], convexServer: { hosting: "managed", url: "https://studio.convex.cloud" } };
-const PUBLISHER = { ...STUDIO, name: "jive-sh" };
 
 const REPOSITORIES = {
   provider: "git-host",
@@ -757,62 +756,6 @@ describe("an account", () => {
     expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Sites"[^}]*"checked":false/);
     await app.press("Cancel");
     expect(app.pressable()).toContain("+ Add connection");
-    await app.close();
-  });
-});
-
-describe("npm's trusted publishing", () => {
-  const PACKAGES = {
-    "npm:one": [
-      { packageName: "jive-connector-npm", repository: "jive-sh/jive-connector-npm", workflowFile: "pipeline.yml", environment: "latest", verified: true },
-      {
-        packageName: "jive-connector-github",
-        repository: "jive-sh/jive-connector-github",
-        workflowFile: "pipeline.yml",
-        environment: "latest",
-        verified: false,
-      },
-    ],
-    "npm:two": [{ packageName: "of-another-account", repository: "jive-sh/other", workflowFile: "pipeline.yml", environment: "latest", verified: true }],
-  };
-  const NPM = { ...GITHUB, mount: "npm", system: "npm", name: "npm", offers: [], connections: [account("npm:one", "publisher", { enabled: [] })] };
-
-  test("shows each package of the shown account, and which npm has verified", async () => {
-    servers.answer("organizations:list", [PUBLISHER]);
-    listed([NPM]);
-    servers.answer("npmTrust:list", PACKAGES);
-    const app = await openConnectors();
-    await walk(app, [
-      ["the packages", () => app.press("Open npm publisher, Connected")],
-      [
-        "none for this account",
-        async () => {
-          servers.answer("npmTrust:list", { "npm:two": PACKAGES["npm:two"] });
-          await app.settle();
-        },
-      ],
-      [
-        "out of reach",
-        async () => {
-          servers.fail("npmTrust:list", new TypeError("Network request failed"));
-          await app.settle();
-        },
-      ],
-    ]);
-  });
-
-  test.each([
-    { name: "of another organization", organization: STUDIO, connector: NPM, more: {}, open: "Open npm publisher, Connected" },
-    { name: "for a member", organization: PUBLISHER, connector: NPM, more: { canConnect: false }, open: "Open npm publisher, Connected" },
-    { name: "of another system", organization: PUBLISHER, connector: { ...NPM, system: "other" }, more: {}, open: "Open npm publisher, Connected" },
-  ])("is neither read nor shown $name", async ({ organization, connector, more, open }) => {
-    servers.answer("organizations:list", [organization]);
-    listed([connector], more);
-    servers.answer("npmTrust:list", PACKAGES);
-    const app = await openConnectors();
-    await app.press(open);
-    expect(app.texts()).not.toContain("Trusted publishing");
-    expect(servers.asked.some(({ name }) => name === "npmTrust:list")).toBe(false);
     await app.close();
   });
 });
