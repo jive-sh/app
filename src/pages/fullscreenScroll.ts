@@ -13,9 +13,7 @@ export interface VerticalBounds {
  * - `restoring`: `scrollTo(y)` was called from `from`, waiting for the scroll view to move.
  */
 export type ScrollRestore =
-  | { readonly kind: "none" }
-  | { readonly kind: "saved"; readonly y: number }
-  | { readonly kind: "restoring"; readonly y: number; readonly from: number };
+  { readonly kind: "none" } | { readonly kind: "saved"; readonly y: number } | { readonly kind: "restoring"; readonly y: number; readonly from: number };
 
 export const NO_SCROLL_RESTORE: ScrollRestore = { kind: "none" };
 

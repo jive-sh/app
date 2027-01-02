@@ -75,7 +75,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
         ref={diagram}
         {...data}
         onFullscreenChange={async (open) => setFullscreen(open ? Option.some({ frame, address: props.address }) : Option.none())}
-        getVisibleRange={async () => writeVisiblePart(getVisibleRange())}
+        getVisibleRange={() => Promise.resolve(getVisibleRange()).then(writeVisiblePart)}
         onPan={async (delta) => receive(delta)}
         getOrgSessionToken={() =>
           Option.match(maybeServer, {

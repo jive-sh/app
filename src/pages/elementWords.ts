@@ -12,7 +12,7 @@ const stepWords = (id: string, maybeGraph: Option.Option<WorkflowGraph>): string
   pipe(
     maybeGraph,
     Option.flatMap(({ steps }) => Arr.findFirst(steps, (step) => step.id === id)),
-    Option.flatMap(({ activity }) => Option.fromUndefinedOr(activity)),
+    Option.flatMap((step) => Option.fromUndefinedOr(step.activity)),
     Option.match({ onNone: () => wordsOf(id), onSome: ({ title }) => title }),
   );
 

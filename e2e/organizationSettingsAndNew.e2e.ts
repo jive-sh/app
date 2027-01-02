@@ -101,7 +101,7 @@ test.each(MOBILE_WIDTHS)(
                       ],
                     };
                   case "teams:listMemberships":
-                    return { teams: [], memberships: [], canManage: false };
+                    return { teams: [], memberships: [], callerTeams: [], canManage: false };
                   case "keys:sshPublicKey":
                     return { publicKey: SSH_PUBLIC_KEY };
                   case "packageIndex:list":
