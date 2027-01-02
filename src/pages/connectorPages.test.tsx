@@ -1454,6 +1454,132 @@ describe("a connector's passkey", () => {
     expect(app.pressable()).toContain("Edit");
     await app.close();
   });
+
+  test("never reports manual confirmation as verified on this device, and keeps Firefox-blocked manual confirmation distinct", async () => {
+    provider.supported = false;
+    install(current);
+    firefox.maybeVersion = Option.none();
+    const app = await openConnectors();
+    await app.press(OPEN);
+    await app.press("Finish setup");
+    await app.press(ENABLED);
+    expect(app.texts()).toContain("Install Firefox");
+    expect(app.texts()).toContain("Confirmed manually");
+    expect(app.texts()).toContain("Confirmed on another device (not verified here)");
+    expect(app.texts()).not.toContain("✓ Enabled");
+    expect(app.texts()).not.toContain("Verified on this device");
+
+    firefox.maybeVersion = Option.some("143.0.1");
+    await returnToApp();
+    await app.settle();
+    expect(app.texts()).toContain("Step 5 of 6");
+    expect(app.texts()).toContain("Confirmed on another device (not verified here)");
+    expect(app.texts()).not.toContain("Verified on this device");
+    await app.close();
+  });
+
+  test.each([
+    {
+      name: "missing",
+      breakFirefox: () => {
+        firefox.maybeVersion = Option.none();
+      },
+      expectedProblem:
+        "Couldn’t open Registry 2FA settings. Firefox isn’t installed on this device, and Jive needs Firefox to show your passkeys on Android. Install Firefox from Play Store, return here, and try again.",
+    },
+    {
+      name: "turned off",
+      breakFirefox: () => {
+        firefox.opensTabs = false;
+      },
+      expectedProblem:
+        "Couldn’t open Registry 2FA settings. Firefox is turned off on this device, so Android couldn’t open the 2FA page in it. Enable Firefox in Play Store or your device’s Apps settings, return here, and try again.",
+    },
+    {
+      name: "too old",
+      breakFirefox: () => {
+        firefox.maybeVersion = Option.some("142.0");
+      },
+      expectedProblem:
+        "Couldn’t open Registry 2FA settings. Firefox 142.0 is too old to show Jive’s passkeys (needs 143+). Update Firefox from Play Store, return here, and try again.",
+    },
+    {
+      name: "unchecked",
+      breakFirefox: () => {
+        firefox.checkFails = true;
+      },
+      expectedProblem:
+        "Couldn’t open Registry 2FA settings. Couldn’t check whether Firefox is installed and ready on this device. Open Play Store to install or update Firefox, return here, and try again.",
+    },
+  ])("leaves registration incomplete when Firefox is $name at launch, then records opening once on retry", async ({ breakFirefox, expectedProblem }) => {
+    provider.isEnabled = async () => true;
+    install(current);
+    const app = await openConnectors();
+    await app.press(OPEN);
+    await app.press("Finish setup");
+    expect(app.texts()).toContain("Step 5 of 6");
+    expect(offered(app)).toEqual([OPEN_SITE]);
+
+    breakFirefox();
+    await app.press(OPEN_SITE);
+
+    expect(opened).toEqual([]);
+    expect(app.texts()).toContain("Step 4 of 6");
+    expect(app.texts()).toContain(expectedProblem);
+    expect(app.texts()).not.toContain("Security key settings opened");
+    expect(app.texts()).not.toContain("Passkey added");
+    expect(app.pressable()).toContain("Open Play Store");
+    expect(app.pressable()).not.toContain(ADDED);
+
+    Object.assign(firefox, { maybeVersion: Option.some("143.0.1"), opensTabs: true, checkFails: false });
+    await returnToApp();
+    await app.settle();
+
+    expect(app.texts()).toContain("Step 5 of 6");
+    expect(app.texts()).not.toContain(expectedProblem);
+    expect(app.texts()).not.toContain("Security key settings opened");
+    expect(offered(app)).toEqual([OPEN_SITE]);
+
+    await app.pressTwice(OPEN_SITE);
+
+    expect(opened).toEqual([IN_FIREFOX]);
+    expect(app.texts()).toContain("Step 6 of 6");
+    expect(app.texts()).toContain("Security key settings opened");
+    expect(offered(app)).toEqual([ADDED]);
+    await app.close();
+  });
+
+  test("gives iOS users Safari recovery instructions without mentioning Firefox, and records opening once on retry", async () => {
+    provider.isEnabled = async () => true;
+    install(current);
+    const app = await openConnectors();
+    platform.OS = "ios";
+    await app.press(OPEN);
+    await app.press("Finish setup");
+    expect(app.texts()).toContain("Step 5 of 6");
+
+    links.canOpen = false;
+    await app.press(OPEN_SITE);
+
+    expect(opened).toEqual([]);
+    expect(app.texts()).toContain("Step 5 of 6");
+    expect(app.texts()).not.toContain("Security key settings opened");
+    expect(app.texts()).toContain(
+      "Couldn’t open Registry 2FA settings. Safari couldn’t open the 2FA page on this device. Check that Safari isn’t restricted in Screen Time settings, then try again.",
+    );
+    expect(app.texts().join(" ").toLowerCase()).not.toContain("firefox");
+    expect(offered(app)).toEqual([OPEN_SITE]);
+
+    links.canOpen = true;
+    await app.press(OPEN_SITE);
+
+    expect(opened).toEqual(["in the app: " + SITE]);
+    expect(app.texts()).toContain("Step 6 of 6");
+    expect(app.texts()).toContain("Security key settings opened");
+    expect(app.texts().join(" ").toLowerCase()).not.toContain("firefox");
+    expect(offered(app)).toEqual([ADDED]);
+    await app.close();
+  });
 });
 
 describe("a connector's organization SSH key", () => {

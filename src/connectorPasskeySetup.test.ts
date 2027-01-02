@@ -11,6 +11,8 @@ import {
   getReadyDeviceName,
   interpretPasskeyVerifyReply,
   markPasskeyVerifiedRef,
+  passkeyPageLaunchError,
+  passkeyPageUnavailableError,
   passkeyProviderStepView,
   passkeySetupView,
   passkeyStepText,
@@ -204,8 +206,9 @@ describe("a person who says that the key is added", () => {
 const NO_FIREFOX = { kind: "not-needed" } as const;
 /** A step with nothing to press. */
 const PLAIN = { title: "Enable Jive as a passkey provider", maybeSettingsLabel: Option.none(), showRecheck: false, maybeConfirmLabel: Option.none() } as const;
-const ENABLED = { ...PLAIN, ready: true, checking: false, statusLabel: "✓ Enabled" } as const;
-const REQUIRED = { ...PLAIN, ready: false, checking: false, statusLabel: "Required first" } as const;
+const ENABLED = { ...PLAIN, ready: true, verified: true, checking: false, statusLabel: "✓ Enabled" } as const;
+const MANUAL_CONFIRMED = { ...PLAIN, ready: true, verified: false, checking: false, statusLabel: "Confirmed manually" } as const;
+const REQUIRED = { ...PLAIN, ready: false, verified: false, checking: false, statusLabel: "Required first", maybeSummary: Option.none() } as const;
 
 describe("the setup card", () => {
   const GITHUB = {
@@ -255,7 +258,7 @@ describe("the setup card", () => {
     expect(passkeySetupView({ connectorName: "GitHub", passkeySetup: GITHUB, providerGate: { kind: "enabled" }, firefoxGate: NO_FIREFOX })).toEqual({
       ...CARD,
       actionsUnlocked: true,
-      prerequisite: { ...ENABLED, maybeDetail: Option.none() },
+      prerequisite: { ...ENABLED, maybeDetail: Option.none(), maybeSummary: Option.some("Verified on this device") },
     });
     expect(
       passkeySetupView({
@@ -267,7 +270,11 @@ describe("the setup card", () => {
     ).toEqual({
       ...CARD,
       actionsUnlocked: true,
-      prerequisite: { ...ENABLED, maybeDetail: Option.some("Passkey provider ready on Pocket phone") },
+      prerequisite: {
+        ...ENABLED,
+        maybeDetail: Option.some("Passkey provider ready on Pocket phone"),
+        maybeSummary: Option.some("Passkey provider ready on Pocket phone"),
+      },
       maybeCrossDeviceHint: Option.some("Pick Jive on Pocket phone, or choose “Use a phone or tablet” and scan the QR code from a computer."),
     });
   });
@@ -305,7 +312,7 @@ describe("the setup card", () => {
       ...CARD,
       actionsUnlocked: true,
       maybeFirefoxStep: firefoxStepView(ready),
-      prerequisite: { ...ENABLED, maybeDetail: Option.none() },
+      prerequisite: { ...ENABLED, maybeDetail: Option.none(), maybeSummary: Option.some("Verified on this device") },
     });
     expect(passkeySetupView({ ...android, providerGate: { kind: "disabled", platform: "android", canOpenSettings: true }, firefoxGate: ready })).toMatchObject({
       actionsUnlocked: false,
@@ -434,8 +441,14 @@ describe("the step before", () => {
   });
 
   test("waits for the phone's answer, and is done once the provider is on", () => {
-    expect(stepOf({ ...PHONE, status: "checking" })).toMatchObject({ ready: false, checking: true, statusLabel: "Checking…" });
-    expect(stepOf({ ...PHONE, status: "enabled" })).toMatchObject({ ready: true, checking: false, statusLabel: "✓ Enabled" });
+    expect(stepOf({ ...PHONE, status: "checking" })).toMatchObject({ ready: false, verified: false, checking: true, statusLabel: "Checking…" });
+    expect(stepOf({ ...PHONE, status: "enabled" })).toMatchObject({
+      ready: true,
+      verified: true,
+      checking: false,
+      statusLabel: "✓ Enabled",
+      maybeSummary: Option.some("Verified on this device"),
+    });
   });
 
   test("waits on the website for the account's devices, whatever the person says", () => {
@@ -444,9 +457,11 @@ describe("the step before", () => {
     expect(passkeyProviderStepView(loading)).toEqual({
       ...PLAIN,
       ready: false,
+      verified: false,
       checking: true,
       statusLabel: "Checking…",
       maybeDetail: Option.some("Checking whether Jive is enabled as a passkey provider on your devices…"),
+      maybeSummary: Option.none(),
     });
     const blocked = resolvePasskeyProviderGate({ ...WEB, manuallyConfirmed: true, webProviders: { status: "live", devices: [] } });
     expect(blocked).toEqual({ kind: "web-blocked" });
@@ -461,32 +476,59 @@ describe("the step before", () => {
   test("is done on the website once a device is ready, with its name if it has one", () => {
     const named = resolvePasskeyProviderGate({ ...WEB, webProviders: { status: "live", devices: [{ name: "Pocket phone", osName: "Android" }] } });
     expect(named).toEqual({ kind: "web-ready", maybeDeviceName: Option.some("Pocket phone") });
-    expect(passkeyProviderStepView(named)).toEqual({ ...ENABLED, maybeDetail: Option.some("Passkey provider ready on Pocket phone") });
+    expect(passkeyProviderStepView(named)).toEqual({
+      ...ENABLED,
+      maybeDetail: Option.some("Passkey provider ready on Pocket phone"),
+      maybeSummary: Option.some("Passkey provider ready on Pocket phone"),
+    });
     const unnamed = resolvePasskeyProviderGate({ ...WEB, webProviders: { status: "live", devices: [{}] } });
     expect(unnamed).toEqual({ kind: "web-ready", maybeDeviceName: Option.none() });
     expect(passkeyProviderStepView(unnamed)).toMatchObject({
       ready: true,
+      verified: true,
       statusLabel: "✓ Enabled",
       maybeDetail: Option.some("Passkey provider ready on your device"),
+      maybeSummary: Option.some("Passkey provider ready on your device"),
     });
   });
 
-  test("takes the person's word where nothing else can tell", () => {
+  test("distinguishes manual confirmation from OS-verified enablement where nothing else can tell", () => {
     const unknown = { ...WEB, webProviders: { status: "unavailable" } } as const;
     expect(stepOf(unknown)).toEqual({
       ...REQUIRED,
       maybeDetail: Option.some("Make sure the Jive app is installed and enabled as a passkey provider on your device."),
       maybeConfirmLabel: Option.some("I've enabled it"),
     });
-    expect(stepOf({ ...unknown, manuallyConfirmed: true })).toMatchObject({ ready: true, statusLabel: "✓ Enabled" });
+    expect(stepOf({ ...unknown, manuallyConfirmed: true })).toEqual({
+      ...MANUAL_CONFIRMED,
+      maybeDetail: Option.some("Confirmed manually (device status unavailable)"),
+      maybeSummary: Option.some("Confirmed manually (device status unavailable)"),
+    });
     expect(stepOf({ ...PHONE, canCheckProviderStatus: false, status: "unavailable" })).toMatchObject({
       ready: false,
+      verified: false,
       maybeSettingsLabel: Option.some("Open Settings"),
       maybeConfirmLabel: Option.some("I've enabled it"),
+      maybeSummary: Option.none(),
+    });
+    expect(stepOf({ ...PHONE, canCheckProviderStatus: false, status: "unavailable", manuallyConfirmed: true })).toEqual({
+      ...MANUAL_CONFIRMED,
+      maybeDetail: Option.some("Confirmed manually (not verified on this device)"),
+      maybeSummary: Option.some("Confirmed manually (not verified on this device)"),
+    });
+    expect(stepOf({ ...PHONE, status: "unavailable", manuallyConfirmed: true })).toEqual({
+      ...MANUAL_CONFIRMED,
+      maybeDetail: Option.some("Confirmed manually (not verified on this device)"),
+      maybeSummary: Option.some("Confirmed manually (not verified on this device)"),
     });
     const tooOld = stepOf({ ...PHONE, status: "unsupported-os" });
-    expect(tooOld).toMatchObject({ ready: false, maybeSettingsLabel: Option.none(), maybeConfirmLabel: Option.some("I've enabled it") });
+    expect(tooOld).toMatchObject({ ready: false, verified: false, maybeSettingsLabel: Option.none(), maybeConfirmLabel: Option.some("I've enabled it") });
     expect(Option.getOrThrow(tooOld.maybeDetail)).toContain("Android 14+");
+    expect(stepOf({ ...PHONE, status: "unsupported-os", manuallyConfirmed: true })).toEqual({
+      ...MANUAL_CONFIRMED,
+      maybeDetail: Option.some("Confirmed on another device (not verified here)"),
+      maybeSummary: Option.some("Confirmed on another device (not verified here)"),
+    });
   });
 
   test("knows the account's devices from the server, and takes an ended session for no answer", () => {
@@ -506,6 +548,59 @@ describe("the step before", () => {
     expect(getReadyDeviceName([{ osName: "Android" }, { name: "Desk phone" }])).toEqual(Option.some("Android"));
     expect(getReadyDeviceName([{}])).toEqual(Option.none());
     expect(getReadyDeviceName([])).toEqual(Option.none());
+  });
+});
+
+describe("2FA page launch recovery copy", () => {
+  test("returns none when the browser is ready", () => {
+    expect(passkeyPageUnavailableError({ connectorName: "Registry", browser: OutsidePageBrowser.Ready() })).toEqual(Option.none());
+  });
+
+  test.each([
+    {
+      name: "Firefox missing",
+      connectorName: "Registry",
+      browser: OutsidePageBrowser.FirefoxMissing(),
+      expected:
+        "Couldn’t open Registry 2FA settings. Firefox isn’t installed on this device, and Jive needs Firefox to show your passkeys on Android. Install Firefox from Play Store, return here, and try again.",
+    },
+    {
+      name: "Firefox turned off",
+      connectorName: "Registry",
+      browser: OutsidePageBrowser.FirefoxTurnedOff(),
+      expected:
+        "Couldn’t open Registry 2FA settings. Firefox is turned off on this device, so Android couldn’t open the 2FA page in it. Enable Firefox in Play Store or your device’s Apps settings, return here, and try again.",
+    },
+    {
+      name: "Firefox too old",
+      connectorName: "Registry",
+      browser: OutsidePageBrowser.FirefoxTooOld({ version: "142.0", minimumMajorVersion: 143 }),
+      expected:
+        "Couldn’t open Registry 2FA settings. Firefox 142.0 is too old to show Jive’s passkeys (needs 143+). Update Firefox from Play Store, return here, and try again.",
+    },
+    {
+      name: "Firefox unchecked",
+      connectorName: "   ",
+      browser: OutsidePageBrowser.FirefoxUnchecked(),
+      expected:
+        "Couldn’t open 2FA settings. Couldn’t check whether Firefox is installed and ready on this device. Open Play Store to install or update Firefox, return here, and try again.",
+    },
+  ])("explains how to recover when $name at launch", ({ connectorName, browser, expected }) => {
+    expect(passkeyPageUnavailableError({ connectorName, browser })).toEqual(Option.some(expected));
+  });
+
+  test("gives platform-appropriate recovery instructions when launching the page throws", () => {
+    expect(passkeyPageLaunchError({ connectorName: "Registry", platform: "android", needsFirefox: true })).toBe(
+      "Couldn’t open Registry 2FA settings. Your device couldn’t open the 2FA page in Firefox. Make sure Firefox is installed and enabled, then try again.",
+    );
+    const iosError = passkeyPageLaunchError({ connectorName: "Registry", platform: "ios", needsFirefox: false });
+    expect(iosError).toBe(
+      "Couldn’t open Registry 2FA settings. Safari couldn’t open the 2FA page on this device. Check that Safari isn’t restricted in Screen Time settings, then try again.",
+    );
+    expect(iosError.toLowerCase()).not.toContain("firefox");
+    const macError = passkeyPageLaunchError({ connectorName: " ", platform: "macos", needsFirefox: false });
+    expect(macError).toBe("Couldn’t open 2FA settings. Your device couldn’t open the 2FA page in a browser. Check your browser settings and try again.");
+    expect(macError.toLowerCase()).not.toContain("firefox");
   });
 });
 
