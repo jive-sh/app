@@ -2,6 +2,7 @@ import { Option } from "effect";
 import * as Linking from "expo-linking";
 import { useCallback, useEffect, useState } from "react";
 import { withoutRestart } from "../appUpdate/holds";
+import { ignore } from "../ignore";
 import { useSessionToken } from "../liveQueries";
 import type { Account } from "../session";
 import { readForSession, runForSession } from "../sessionState";
@@ -33,7 +34,7 @@ export function usePlace({ username, createdAt }: Account): Option.Option<Curren
           token,
           run: () => saveLastPlace(encodeLastPlace({ account: { username, createdAt }, place })),
         }),
-      ).catch(() => {});
+      ).catch(ignore);
     },
     [maybeToken, username, createdAt],
   );
@@ -62,7 +63,8 @@ export function usePlace({ username, createdAt }: Account): Option.Option<Curren
           if (!restoring) return;
           const place = restoreLastPlace({ account: { username, createdAt }, maybeSaved });
           setOpen(Option.some({ token, place, restored: true }));
-        });
+        })
+        .catch(ignore);
     }
     return () => {
       restoring = false;

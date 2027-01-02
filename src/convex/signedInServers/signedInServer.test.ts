@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { Array as Arr, Effect, Fiber, Function, Match, Option, pipe, Schema, Stream } from "effect";
+import { ignore } from "../../ignore";
 import { ABSENT } from "../../testDoubles/absent";
 import { formatFailure } from "../../problem";
 import { CONNECTION_ANSWER_LIMITS } from "../answerLimits";
@@ -124,7 +125,7 @@ function startServer() {
     },
   });
   opened.push(() => {
-    server.stop(true);
+    server.stop(true).catch(ignore);
   });
   /** Turns down the token it holds, as a server does whose clock is ahead. Convex then pauses until it has another. */
   const turnDownToken = () => {
@@ -541,7 +542,7 @@ test("organization clients send sessionToken in query, mutation, and action args
     },
   });
   opened.push(() => {
-    server.stop(true);
+    server.stop(true).catch(ignore);
   });
 
   const derivedToken = "jive_org_derived_test_token";

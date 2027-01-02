@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from "bun:test";
 import { api } from "@jive-sh/server-client";
 import { Effect, Option, Queue, Stream } from "effect";
 import { files, fileSystem } from "../testDoubles/phone";
-import { playJiveServer } from "../testDoubles/jiveServer";
+import { playJiveServer } from "../testDoubles/test/jiveServer";
 import { ConvexError, makeFunctionReference } from "./functions";
 import { LiveRead } from "./liveRead";
 import { Answer, type LiveServer } from "./liveServer";

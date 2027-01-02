@@ -1,10 +1,12 @@
-import { Option } from "effect";
+import { Effect, Option } from "effect";
 import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
 import { useEffect, useState } from "react";
 import { AppState, Linking } from "react-native";
 import { finishedChecks } from "../appUpdate/finishedChecks";
 import { isAppActive } from "../foreground";
+import { ignore } from "../ignore";
+import { readJson } from "../readJson";
 import { createTimer } from "../timer";
 import { createBuildUpdater, type BuildSource, type RequiredBuild } from "./buildUpdater";
 import type { BuildUpdate } from "./interface";
@@ -20,9 +22,8 @@ const SETTLE_MS = 1500;
 const source: BuildSource = {
   maybeRunningRuntime: Option.fromNullishOr(Updates.runtimeVersion),
   async readInstallLinks() {
-    const response = await fetch(INSTALL_LINKS_URL, { cache: "no-store" });
-    if (!response.ok) throw new Error(`${INSTALL_LINKS_URL} answered ${response.status}`);
-    return response.json();
+    const { status, maybeBody } = await Effect.runPromise(readJson({ url: INSTALL_LINKS_URL, cache: "no-store" }));
+    return Option.getOrThrowWith(maybeBody, () => new Error(`${INSTALL_LINKS_URL} answered ${status}`));
   },
   getOpenedBuildId: async () => Option.fromNullOr(await SecureStore.getItemAsync(OPENED_KEY)),
   saveOpenedBuildId: (buildId) => SecureStore.setItemAsync(OPENED_KEY, buildId),
@@ -44,7 +45,7 @@ export function useBuildUpdate(): BuildUpdate {
     const settling = createTimer();
     const cameToFront = () =>
       settling.start(() => {
-        updater.check();
+        updater.check().catch(ignore);
       }, SETTLE_MS);
     if (isAppActive()) cameToFront();
     const listening = AppState.addEventListener("change", (next) => {
@@ -64,7 +65,7 @@ export function useBuildUpdate(): BuildUpdate {
     runtimeVersion: build.runtimeVersion,
     maybeDownloadProblem,
     download: () => {
-      updater.download(build);
+      updater.download(build).catch(ignore);
     },
   };
 }

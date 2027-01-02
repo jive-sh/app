@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
+import { ignore } from "../ignore";
 import { createCheckIns, writeCheckIn, type CheckInBody, type RunningReport } from "./checkIn";
 import type { ThisDevice } from "./interface";
 
@@ -179,13 +180,13 @@ describe("a device's check-in", () => {
       now: () => 0,
     });
     await checkIns.settled();
-    checkIns.signedIn();
+    checkIns.signedIn().catch(ignore);
     const waited = checkIns.settled().then(() => order.push("read"));
     await Bun.sleep(20);
     answer();
     await waited;
     expect(order).toEqual(["answered", "read"]);
-    checkIns.signedIn();
+    checkIns.signedIn().catch(ignore);
     const start = Date.now();
     await checkIns.settled();
     expect(Date.now() - start).toBeGreaterThanOrEqual(2900);

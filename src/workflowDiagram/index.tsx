@@ -6,7 +6,7 @@ import { orgSessionTokenFor } from "../convex";
 import { DiagramSession } from "../convex/diagramClient";
 import { isAppStateShown } from "../foreground";
 
-import { useStableOption } from "../stableOption";
+import { useStableMaybe } from "../stableMaybe";
 import { useAppearance } from "../theme";
 import { drawSome } from "../theme/drawSome";
 import type { WorkflowDiagramProps } from "./interface";
@@ -50,7 +50,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
     onBack: () => Option.match(props.maybePanel, { onNone: () => callDiagram("dismiss"), onSome: ({ close }) => close() }),
   });
   const receive = usePanRelay({
-    maybeGroup: useStableOption(props.maybePanGroup),
+    maybeGroup: useStableMaybe(props.maybePanGroup),
     send: ({ dx, dy }) => callDiagram("pan", dx, dy),
   });
   const data = Schema.encodeSync(WebviewProps)({

@@ -1,8 +1,7 @@
 import { withoutRestart } from "./appUpdate/holds";
+import { ignore } from "./ignore";
 import { Problem } from "./problem";
 import { createTimer } from "./timer";
-
-const ignore = () => {};
 
 const storageStuck = () =>
   new Problem({ why: "Your device’s secure storage didn’t respond.", recoveryAction: "Try again. If that doesn’t work, restart your device." });

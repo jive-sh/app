@@ -1,6 +1,7 @@
 import { SpendingLimit } from "@jive-sh/workflow-platform";
 import { Option } from "effect";
 import { useState } from "react";
+import { ignore } from "../ignore";
 import { setOrganizationSpendingLimit, useOrganizationSpendingLimit } from "../organizationWorkflowView";
 import { formatFailure, userError } from "../problem";
 import type { Organization } from "../session";
@@ -85,7 +86,7 @@ export function OrganizationSpendingLimit({
             emphasis="primary"
             disabled={saving}
             onPress={() => {
-              save(draft);
+              save(draft).catch(ignore);
             }}
           >
             {saving ? "Saving…" : "Save limit"}

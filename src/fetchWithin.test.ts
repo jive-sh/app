@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Option } from "effect";
 import { fetchWithin, NoAnswerInTime } from "./fetchWithin";
+import { ignore } from "./ignore";
 
 /** A request against a server played at `fetch`, as Expo's fetch behaves on Android. */
 
@@ -44,7 +45,7 @@ test("an answer whose body stops halfway fails too, and never passes for a whole
 });
 
 test("a server that gave up on its own answer counts as one that didn't answer", async () => {
-  play(async () => new Response("", { status: 408 }));
+  play(async () => new Response("", { status: 408 })).catch(ignore);
   await expect(ask()).rejects.toBeInstanceOf(NoAnswerInTime);
 });
 
@@ -59,6 +60,6 @@ test("an answer in time comes with its status and whole body, and is not cancell
 test("a request that fails fails with what the phone said", async () => {
   play(async () => {
     throw new TypeError("Network request failed");
-  });
+  }).catch(ignore);
   await expect(ask()).rejects.toThrow("Network request failed");
 });

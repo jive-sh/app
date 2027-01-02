@@ -4,6 +4,7 @@ import { dataOf } from "../liveQueries";
 import { useEffect, useState, type ComponentRef } from "react";
 import { AccessibilityInfo, Platform, useWindowDimensions, View } from "react-native";
 import { useElementRef } from "../elementRef";
+import { ignore } from "../ignore";
 import { postComment, setReaction, TAGGABLE_AGENTS, useWorkflowComments, type CommentVersion, type WorkflowComment } from "../organizationWorkflowView";
 import { formatFailure } from "../problem";
 import { RevealingScrollView } from "../keyboard/RevealingScrollView";
@@ -319,7 +320,7 @@ function Composer({
           emphasis="primary"
           disabled={sending || text.trim() === ""}
           onPress={() => {
-            send();
+            send().catch(ignore);
           }}
         >
           {sending ? "Sending" : "Send"}

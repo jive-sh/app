@@ -1,6 +1,7 @@
 import { Option } from "effect";
 import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
+import { ignore } from "../ignore";
 import { formatProblem } from "../problem";
 import { setUsername, type Account } from "../session";
 import { Text, TextField } from "../theme/components";
@@ -51,7 +52,7 @@ export function UsernameSetting({ account }: { readonly account: Account }) {
           <RowActions>
             <RowAction
               onPress={() => {
-                save(state.typed);
+                save(state.typed).catch(ignore);
               }}
             >
               Save

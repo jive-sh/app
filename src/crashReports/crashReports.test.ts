@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { Option } from "effect";
 import { ABSENT } from "../testDoubles/absent";
-import { playJiveServer, Reply } from "../testDoubles/jiveServer";
+import { playJiveServer, Reply } from "../testDoubles/test/jiveServer";
 import { keystore, resetPhone } from "../testDoubles/phone";
 import packageJson from "../../package.json";
 

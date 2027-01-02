@@ -5,13 +5,14 @@ import { AccessibilityInfo, Keyboard, Platform, requireNativeComponent, StatusBa
 import { useBuildUpdate } from "../appBuildUpdate";
 import { getUpdateText, useAppUpdate } from "../appUpdate";
 import { useElementRef, type ElementRef } from "../elementRef";
+import { ignore } from "../ignore";
 import { topInset } from "../insets/topInset";
 import { KeyboardTopContext, RevealContext } from "../keyboard/context";
 import { coveredBy } from "../keyboard/reveal";
 import { useRevealField } from "../keyboard/useRevealField";
 import { runningVersion, runningVersionText } from "../runningVersion";
 import { SiteHeader } from "../siteHeader";
-import { useStableOption } from "../stableOption";
+import { useStableMaybe } from "../stableMaybe";
 import { useAppearance, type Scheme } from "../theme";
 import { ErrorText, Text } from "../theme/components";
 import { drawSome } from "../theme/drawSome";
@@ -62,7 +63,7 @@ function useKeyboardTop(): Option.Option<number> {
       hidden.remove();
     };
   }, []);
-  return useStableOption(maybeTop);
+  return useStableMaybe(maybeTop);
 }
 
 /**
@@ -180,9 +181,12 @@ export function PageUnder({
       awaitingInitialValue = false;
       setScreenReader(enabled);
     });
-    AccessibilityInfo.isScreenReaderEnabled().then((enabled) => {
-      if (awaitingInitialValue) setScreenReader(enabled);
-    });
+    // Without an answer the page goes on scrolling as it does for a screen reader.
+    AccessibilityInfo.isScreenReaderEnabled()
+      .then((enabled) => {
+        if (awaitingInitialValue) setScreenReader(enabled);
+      })
+      .catch(ignore);
     return () => {
       awaitingInitialValue = false;
       subscription.remove();

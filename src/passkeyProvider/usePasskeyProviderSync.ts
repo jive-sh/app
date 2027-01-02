@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { callsTo, organizationServerAt } from "../convex";
 import { makeFunctionReference } from "../convex/functions";
 import { onForeground } from "../foreground";
+import { ignore } from "../ignore";
 import { useLiveQuery } from "../liveQueries";
 import { isOrganizationRefused } from "../problem";
 import { getOrganizationRole } from "../server";
@@ -28,8 +29,6 @@ const passkeySync = createPasskeyProviderSync({
     ),
   listOrgPasskeys: ({ name, convexUrl: url }) => callsTo(organizationServerAt({ organization: name, url })).query(listPasskeysRef, {}),
 });
-
-const ignore = () => {};
 
 /**
  * Keeps the native OS Passkey Provider's cached org list and `ASCredentialIdentityStore` entries synchronized with
@@ -68,7 +67,7 @@ export function usePasskeyProviderSync(maybeToken: Option.Option<string>): void 
   useEffect(() => {
     if (Option.isNone(maybeToken) || !passkeyProviderBridge.canCheckProviderStatus) return ignore;
     const report = () => {
-      passkeyProviderReporter.checkAndReport(maybeToken.value);
+      passkeyProviderReporter.checkAndReport(maybeToken.value).catch(ignore);
     };
     report();
     return onForeground(report);

@@ -2,6 +2,7 @@ import { Array as Arr, Option, pipe, Predicate, Schema } from "effect";
 import { ORG_SESSION_TOKEN_PREFIX } from "../../src/convex/orgSessionToken";
 import { ABSENT } from "../../src/testDoubles/absent";
 import { readMessage, type Message, type Query } from "./convexMessages";
+import { logWarning } from "./log";
 
 /** What a route of the test answers a function with. */
 const Answer = Schema.Union([
@@ -106,7 +107,7 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
       });
       if (response.ok) return readAnswer(await response.json());
     } catch (cause) {
-      console.warn("The fixture's socket got no answer", cause);
+      logWarning("The fixture's socket got no answer", cause);
     }
     return { status: "error", errorMessage: "Failed to fetch" };
   }
@@ -189,9 +190,12 @@ export function installFixtureSocket({ origin }: { readonly origin: string }): v
     }
 
     private update(query: Query) {
-      this.read(query).then((maybeChange) => {
-        if (Option.isSome(maybeChange)) this.transition({ modifications: [maybeChange.value], change: {}, before: () => {} });
-      });
+      this.read(query)
+        .then((maybeChange) => {
+          if (Option.isSome(maybeChange)) this.transition({ modifications: [maybeChange.value], change: {}, before: () => {} });
+        })
+        // What goes wrong in the page as it hears the answer is an uncaught error there, which the tests look for.
+        .catch(reportError);
     }
 
     refresh() {

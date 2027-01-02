@@ -17,6 +17,7 @@ import {
 } from "../connectorSignIn";
 import { connectorSignIn } from "../organizationConnectorsData";
 import { onForeground } from "../foreground";
+import { ignore } from "../ignore";
 import { inAppBrowser } from "../inAppBrowser";
 import type { Organization } from "../session";
 import { Problem, formatFailure, userError } from "../problem";
@@ -257,12 +258,13 @@ export function ConnectorSignInWithDriver({
         polling = false;
       }
     };
-    const wait = () => next.start(check, Math.max(0, Math.min(request.step.pollAfterMs, request.step.expiresAt - Date.now())));
+    const checkAlone = () => {
+      check().catch(ignore);
+    };
+    const wait = () => next.start(checkAlone, Math.max(0, Math.min(request.step.pollAfterMs, request.step.expiresAt - Date.now())));
     wait();
     const deadline = setTimeout(end, Math.max(0, request.step.expiresAt - Date.now()));
-    const stopForeground = onForeground(() => {
-      check();
-    });
+    const stopForeground = onForeground(checkAlone);
     return () => {
       active = false;
       next.stop();
@@ -294,7 +296,7 @@ export function ConnectorSignInWithDriver({
     }
   };
   const startWhenShown = useEffectEvent(() => {
-    if (startAtOnce && ready && (declaration.inputs.length === 0 || Option.isSome(maybeInitialInputs))) connect();
+    if (startAtOnce && ready && (declaration.inputs.length === 0 || Option.isSome(maybeInitialInputs))) connect().catch(ignore);
   });
   useEffect(() => {
     startWhenShown();
@@ -400,7 +402,7 @@ export function ConnectorSignInWithDriver({
           emphasis="primary"
           {...(ready ? {} : { disabled: true })}
           onPress={() => {
-            connect();
+            connect().catch(ignore);
           }}
         >
           {title}

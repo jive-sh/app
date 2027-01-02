@@ -2,6 +2,7 @@ import { Option, Result } from "effect";
 import { Platform } from "react-native";
 import { deriveOrgMasterKey } from "./convex/orgSessionToken";
 import { deviceCredentials } from "./device";
+import { ignore } from "./ignore";
 import { passkeyProviderBridge } from "./passkeyProvider";
 import { forgetLastPlace } from "./place/storage";
 import { preferenceStorage } from "./preferenceStorage";
@@ -16,8 +17,6 @@ import { createStorageQueue } from "./storageQueue";
 const STORAGE_LIMIT_MS = 5_000;
 /** How often a deletion is tried at once. After that it is tried again when somebody asks, at the next start and at the next sign-in. */
 const DELETION_TRIES = 3;
-
-const ignore = () => {};
 
 /** Something an ended or replaced session left here may still be here. No other session is stored until it is deleted. */
 export class CleanupUnfinished extends Problem {

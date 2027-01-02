@@ -2,7 +2,7 @@ import { Option, pipe } from "effect";
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
 import { useCallback, useEffect, useState } from "react";
-import { useStableOption } from "../stableOption";
+import { useStableMaybe } from "../stableMaybe";
 import type { CurrentVisit, Visit } from "./interface";
 import { getSignInRequestOfNotificationData } from "./parse";
 import { getVisitOfUrl } from "./visitOfUrl";
@@ -15,8 +15,8 @@ import { getVisitOfUrl } from "./visitOfUrl";
  */
 export function useVisit(): CurrentVisit {
   const [maybeVisit, setMaybeVisit] = useState(Option.none<Visit>());
-  const maybeUrl = useStableOption(Option.fromNullOr(Linking.useLinkingURL()));
-  const maybeResponse = useStableOption(Option.fromNullishOr(Notifications.useLastNotificationResponse()));
+  const maybeUrl = useStableMaybe(Option.fromNullOr(Linking.useLinkingURL()));
+  const maybeResponse = useStableMaybe(Option.fromNullishOr(Notifications.useLastNotificationResponse()));
 
   useEffect(() => {
     const maybeOpened = Option.flatMap(maybeUrl, getVisitOfUrl);

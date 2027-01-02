@@ -19,7 +19,7 @@ import { boxOf, getAttribute } from "./support/read";
  * Fixtures answer Jive's other calls. Each connector's page offers its resource types as checkboxes, and a sign-in asks for exactly the checked ones.
  */
 
-const SERVER_DIR = resolve(import.meta.dir, "support/connectorServer");
+const SERVER_DIR = resolve(import.meta.dir, "../test/fixtures/connectorServer");
 const TIMEOUT = 5 * 60 * 1000;
 const organization = "fixture-org";
 const sessionToken = "connector-sign-in-fixture";
@@ -98,7 +98,7 @@ beforeAll(async () => {
     }
     ready.reject(new Error(`convex dev stopped before the functions were ready:\n${printed}`));
   };
-  follow();
+  follow().catch(ready.reject);
   await ready.promise;
   serverUrl = localUrl();
 }, TIMEOUT);

@@ -4,6 +4,7 @@ import { dataOf, hasData, useLiveQuery } from "../liveQueries";
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
+import { ignore } from "../ignore";
 import { approveSignInRequest, refuseSignInRequest, signInApproving } from "../session";
 import { formatFailure, formatProblem } from "../problem";
 import { getTrustOffer } from "../signInRequest/approval";
@@ -109,7 +110,7 @@ export function ApproveSignInRequestPage({
     if (openedFrom !== "notification" || !isAdmin || state.status !== "ready" || isEnded || autoStarted) return;
     setAutoStarted(true);
     // A tap on the notification leaves the machine's trust as it was.
-    approve(state.request, Option.none());
+    approve(state.request, Option.none()).catch(ignore);
   }, [isAdmin, openedFrom, state, isEnded, autoStarted, approve]);
 
   const maybeShown = state.status === "ready" || state.status === "working" ? Option.some(state.request) : Option.none();
@@ -157,7 +158,7 @@ export function ApproveSignInRequestPage({
                     <PageButton
                       emphasis="primary"
                       onPress={() => {
-                        approve(request, maybeTrustedMachineName);
+                        approve(request, maybeTrustedMachineName).catch(ignore);
                       }}
                     >
                       Approve
@@ -167,7 +168,7 @@ export function ApproveSignInRequestPage({
                     <PageButton
                       emphasis="secondary"
                       onPress={() => {
-                        refuse(request);
+                        refuse(request).catch(ignore);
                       }}
                     >
                       Refuse

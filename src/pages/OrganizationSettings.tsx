@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Linking, Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
+import { ignore } from "../ignore";
 import { dataOf } from "../liveQueries";
 import {
   formatRepositorySlug,
@@ -261,7 +262,7 @@ export function OrganizationSettings({ organization, onLeft }: OrganizationTabPr
               emphasis="danger"
               aria-label="Confirm leave organization"
               onPress={() => {
-                leaveOrganization();
+                leaveOrganization().catch(ignore);
               }}
             >
               Leave organization
@@ -280,7 +281,7 @@ export function OrganizationSettings({ organization, onLeft }: OrganizationTabPr
               emphasis="danger"
               aria-label="Confirm remove organization"
               onPress={() => {
-                confirmRemoveOrganization();
+                confirmRemoveOrganization().catch(ignore);
               }}
             >
               Remove organization

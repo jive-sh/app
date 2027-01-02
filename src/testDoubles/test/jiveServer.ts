@@ -1,7 +1,7 @@
 import { afterAll } from "bun:test";
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { Data, Option, pipe, Schema } from "effect";
-import { NoAnswerInTime } from "../fetchWithin";
+import { NoAnswerInTime } from "../../fetchWithin";
 
 /** Jive's own server, played at `fetch`: what each function answers next, and every call it heard. */
 

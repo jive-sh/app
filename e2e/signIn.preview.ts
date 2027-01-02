@@ -5,6 +5,7 @@ import { Effect, Option, Schema, pipe } from "effect";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import { addAuthenticator, inBrowser } from "./support/browser";
+import { log } from "./support/log";
 import { reasonNobodyCanSignIn } from "./support/previewClient";
 
 /**
@@ -20,9 +21,9 @@ const SCREENSHOTS_DIR = resolve(import.meta.dir, "../.e2e/preview");
 const TIMEOUT = 5 * 60 * 1000;
 
 const served = await (await fetch(`${PREVIEW}/preview-client.json`)).text();
-console.log("preview-client.json:", served.slice(0, 500));
+log("preview-client.json:", served.slice(0, 500));
 const maybeReasonToSkip = reasonNobodyCanSignIn(served);
-if (Option.isSome(maybeReasonToSkip)) console.log("Skipping the sign-in test.", maybeReasonToSkip.value);
+if (Option.isSome(maybeReasonToSkip)) log("Skipping the sign-in test.", maybeReasonToSkip.value);
 
 /** The installed client is the released one: only the build of a preview puts its branch's in its place. */
 const PRODUCTION = [convexUrl, convexSiteUrl].map((url) => new URL(url).host);
@@ -49,11 +50,11 @@ const signInOnPreview = Effect.gen(function* () {
     pageErrors.push(error.message);
   });
   yield* Effect.addFinalizer(() =>
-    Effect.sync(() => {
+    Effect.gen(function* () {
       // A blob or data address has no host.
       const spokenTo = [...hosts].filter((host) => host !== "");
-      console.log("hosts the page spoke to:", spokenTo.sort().join(", "));
-      console.log("uncaught errors:", pageErrors.length === 0 ? "none" : pageErrors.join(" | "));
+      yield* Effect.log("hosts the page spoke to:", spokenTo.sort().join(", "));
+      yield* Effect.log("uncaught errors:", pageErrors.length === 0 ? "none" : pageErrors.join(" | "));
     }),
   );
   const authenticator = yield* addAuthenticator(page);
@@ -64,8 +65,8 @@ const signInOnPreview = Effect.gen(function* () {
         .locator("body")
         .innerText({ timeout: 5_000 })
         .catch((cause: unknown) => `nothing that can be read: ${String(cause)}`);
-      console.log("FAILED:", name);
-      console.log("the page says:", shown.slice(0, 1500));
+      log("FAILED:", name);
+      log("the page says:", shown.slice(0, 1500));
     });
   /** The pipeline keeps no file of a deploy job, so these are for a run by hand. */
   const screenshot = (name: string) =>
@@ -83,7 +84,7 @@ const signInOnPreview = Effect.gen(function* () {
       Effect.tapError(() => printPage(name)),
       Effect.ensuring(screenshot(name)),
     );
-    console.log("ok:", name);
+    yield* Effect.log("ok:", name);
   });
 
   const button = (name: string) => page.getByRole("button", { name, exact: true });
@@ -106,7 +107,7 @@ const signInOnPreview = Effect.gen(function* () {
     authenticator.devtools.send("WebAuthn.getCredentials", { authenticatorId: authenticator.id }),
   );
   const madeFor = credentials.flatMap((credential) => Option.toArray(Option.fromUndefinedOr(credential.rpId)));
-  console.log("passkeys made:", credentials.length, "for", madeFor.join());
+  yield* Effect.log("passkeys made:", credentials.length, "for", madeFor.join());
   expect(credentials).toHaveLength(1);
   yield* step("stay signed in after a reload", async () => {
     await page.reload();

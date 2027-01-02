@@ -3,7 +3,7 @@ import { api } from "@jive-sh/server-client";
 import { Effect, Option } from "effect";
 import { formatFailure } from "../problem";
 import { ABSENT } from "../testDoubles/absent";
-import { playJiveServer, Reply } from "../testDoubles/jiveServer";
+import { playJiveServer, Reply } from "../testDoubles/test/jiveServer";
 import { getFirstStep } from "./answerLimits";
 import { CallUnanswered } from "./errors";
 

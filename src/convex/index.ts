@@ -1,5 +1,6 @@
 import { api } from "@jive-sh/server-client";
 import { Effect, Layer, ManagedRuntime, Option, pipe, Schema } from "effect";
+import { ignore } from "../ignore";
 import { isOrganizationRefused, isSessionEnded, Problem } from "../problem";
 import { serverWithoutRenewal } from "../server";
 import type { Organization } from "../session";
@@ -29,8 +30,6 @@ import {
  * The app's one way to Convex. Pages read through `hooks.ts` and call a server's mutations and actions through here;
  * `server.ts` does the same for Jive's own server. Nothing else imports Convex.
  */
-
-const ignore = () => {};
 
 /** The account may no longer read this server, so its token and its copies go, in memory and on the device. */
 function* loseServer(name: string): Effect.fn.Return<void> {

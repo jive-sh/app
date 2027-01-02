@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState, type createRef } from "react";
 import type { ActivityView, DiagramPanGroup } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import type { DiagramSession } from "../convex/diagramClient";
 import { openWebviewDiagramClient } from "../convex/webviewDiagram";
-import { useStableOption } from "../stableOption";
+import { ignore } from "../ignore";
+import { useStableMaybe } from "../stableMaybe";
 import { usePanRelay, type PanDelta } from "./usePanRelay";
 import { DiagramCanvas } from "./DiagramCanvas";
 import type { TappedElement } from "./interface";
@@ -52,11 +53,11 @@ export default function WorkflowDiagramDom({
   const view = useRef(Option.none<ActivityView>());
   const [visibility] = useState(() => createSentVisibility(isAppShown));
   useEffect(() => visibility.set(isAppShown), [visibility, isAppShown]);
-  const maybePanGroup = useStableOption(isPanShared ? Option.some(group) : Option.none());
+  const maybePanGroup = useStableMaybe(isPanShared ? Option.some(group) : Option.none());
   const receive = usePanRelay({
     maybeGroup: maybePanGroup,
     send: (delta) => {
-      onPan(delta);
+      onPan(delta).catch(ignore);
     },
   });
   useDOMImperativeHandle<DOMImperativeFactory>(
@@ -110,10 +111,10 @@ export default function WorkflowDiagramDom({
         maybePanel={Option.none()}
         commentCounts={counts}
         onElement={(tapped) => {
-          onElement(tapped);
+          onElement(tapped).catch(ignore);
         }}
         maybeOnOpenSubWorkflow={Option.some((step: string) => {
-          onOpenSubWorkflow(step);
+          onOpenSubWorkflow(step).catch(ignore);
         })}
         dark={dark}
         maybeConnection={maybeConnection}

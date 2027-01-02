@@ -16,7 +16,7 @@
     "dev": "jive-app-expo dev",
     "start": "expo start --web",
     "test:e2e": "bun run test:browser ./e2e/*.e2e.ts",
-    "test:e2e:remove-servers": "rm -rf .e2e/server e2e/support/connectorServer/.convex e2e/support/connectorServer/.env.local",
+    "test:e2e:remove-servers": "rm -rf .e2e/server test/fixtures/connectorServer/.convex test/fixtures/connectorServer/.env.local",
     "test:browser": "PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers playwright install --only-shell chromium && PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers bun test"
   },
   "dependencies": {

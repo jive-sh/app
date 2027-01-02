@@ -19,8 +19,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import type { DiagramClient } from "../convex/diagramClient";
 import { makeFunctionReference } from "../convex/functions";
 import { useElementRef } from "../elementRef";
+import { ignore } from "../ignore";
 import { WORKFLOW_VIEW_QUERIES } from "../organizationWorkflowView";
-import { useStableOption } from "../stableOption";
+import { useStableMaybe } from "../stableMaybe";
 import { createTimer } from "../timer";
 import { activityServerOf, followActivity } from "./activityRuntime";
 import { FullscreenOverlay } from "./FullscreenOverlay";
@@ -166,7 +167,7 @@ function ActivityDiagram(
   const pie = useElementRef<HTMLDivElement>();
   const { view, commentCounts, dark } = props;
   // A page gives a new Option each time it is drawn. Mounting the diagram again for one would lose its pan and zoom.
-  const maybePanGroup = useStableOption(props.maybePanGroup);
+  const maybePanGroup = useStableMaybe(props.maybePanGroup);
   const renderedCounts = useRef(commentCounts);
   const latest = useRef(props);
   latest.current = props;
@@ -248,7 +249,7 @@ function ActivityDiagram(
     return () => {
       if (Option.isSome(maybeStop)) maybeStop.value();
       inspection.destroy();
-      if (Option.isSome(maybeClient)) maybeClient.value.close();
+      if (Option.isSome(maybeClient)) maybeClient.value.close().catch(ignore);
       mounted.destroy();
       view.current = Option.none();
     };

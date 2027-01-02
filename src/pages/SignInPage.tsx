@@ -2,6 +2,7 @@ import { Option } from "effect";
 import { useCallback, useState } from "react";
 import { Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
+import { ignore } from "../ignore";
 import { formatProblem } from "../problem";
 import { createAccount, signIn } from "../session";
 import { ErrorText, Note, PageButton, PageContent, Panel } from "../theme/components";
@@ -44,7 +45,7 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
           <PageButton
             emphasis="primary"
             onPress={() => {
-              run("Creating passkey", "Couldn’t create your account.", createAccount);
+              run("Creating passkey", "Couldn’t create your account.", createAccount).catch(ignore);
             }}
           >
             Create an account
@@ -52,7 +53,7 @@ export function SignInPage({ onSignedIn }: { readonly onSignedIn: () => Promise<
           <PageButton
             emphasis="secondary"
             onPress={() => {
-              run("Signing in", "Couldn’t sign in.", signIn);
+              run("Signing in", "Couldn’t sign in.", signIn).catch(ignore);
             }}
           >
             Sign in

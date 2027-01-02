@@ -12,6 +12,7 @@ import {
   type SshKeySetup,
 } from "../connectorSshKeySetup";
 import { onForeground } from "../foreground";
+import { ignore } from "../ignore";
 import { inAppBrowser } from "../inAppBrowser";
 import { completeSshKeySetup, pollSshKeySetup, startSshKeySetup } from "../organizationConnectorsData";
 import { formatFailure, Problem, userError } from "../problem";
@@ -158,21 +159,24 @@ function useSshKeyAutomation({
         if (active) finish(reply);
       } catch (cause) {
         if (!active) return;
-        if (automation.status === "waiting" && !(cause instanceof Problem)) next.start(check, automation.step.pollAfterMs);
+        if (automation.status === "waiting" && !(cause instanceof Problem)) next.start(checkAlone, automation.step.pollAfterMs);
         else fail(formatFailure(cause, "Couldn’t set up the SSH keys automatically."));
       } finally {
         polling = false;
       }
     };
+    const checkAlone = () => {
+      check().catch(ignore);
+    };
     if (automation.status === "starting") {
-      check();
+      checkAlone();
       return () => {
         active = false;
       };
     }
-    next.start(check, automation.step.pollAfterMs);
+    next.start(checkAlone, automation.step.pollAfterMs);
     deadline.start(expire, Math.max(0, automation.step.expiresAt - Date.now()));
-    const stopForeground = onForeground(check);
+    const stopForeground = onForeground(checkAlone);
     return () => {
       active = false;
       next.stop();
@@ -288,7 +292,7 @@ export function FlatSshKeyStep(props: FlatSshKeyStepProps) {
           emphasis="primary"
           disabled={Option.isNone(view.maybeSshPublicKey) || verifying}
           onPress={() => {
-            verify();
+            verify().catch(ignore);
           }}
         >
           {verifying ? "Checking…" : view.confirmLabel}

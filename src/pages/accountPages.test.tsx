@@ -4,7 +4,7 @@ import { Option } from "effect";
 import { holds } from "../appUpdate/holds";
 import { ABSENT } from "../testDoubles/absent";
 import { arrival, openApp, resetApp, returnToApp, servers, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
-import { CREATION_OPTIONS } from "../testDoubles/jiveServer";
+import { CREATION_OPTIONS } from "../testDoubles/test/jiveServer";
 import { files, fileSystem, keystore, passkeyPrompts, refusedWrites, slowKeys, slowWrites } from "../testDoubles/phone";
 import { nothing, refusing, unanswered, unreachable, walk } from "../testDoubles/walk";
 

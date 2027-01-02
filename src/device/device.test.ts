@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { Option } from "effect";
 import { orAbsent } from "../testDoubles/absent";
-import { CREATION_OPTIONS } from "../testDoubles/jiveServer";
+import { CREATION_OPTIONS } from "../testDoubles/test/jiveServer";
 import { keystore, passkeyPrompts, resetPhone } from "../testDoubles/phone";
 
 /** Where each platform keeps the session token, and what its passkey prompt gives back. */

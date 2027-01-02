@@ -3,6 +3,7 @@ import { Option } from "effect";
 import { useState } from "react";
 import { useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { useHoldRestart } from "../appUpdate";
+import { ignore } from "../ignore";
 import { addPasskey, askToRemovePasskey, removePasskey, renamePasskey, type Passkey, type PasskeyRemoval } from "../session";
 import { formatFailure, formatProblem } from "../problem";
 import { ErrorText, PageButton, TextField } from "../theme/components";
@@ -96,7 +97,7 @@ export function KeychainPage() {
             <RowAction
               aria-label={`Remove ${name} for good`}
               onPress={() => {
-                change(rest, "Couldn’t remove this passkey.", () => removePasskey(removal));
+                change(rest, "Couldn’t remove this passkey.", () => removePasskey(removal)).catch(ignore);
               }}
             >
               Remove
@@ -121,7 +122,7 @@ export function KeychainPage() {
           <RowActions>
             <RowAction
               onPress={() => {
-                change(rest, "Couldn’t rename this passkey.", () => renamePasskey(typing));
+                change(rest, "Couldn’t rename this passkey.", () => renamePasskey(typing)).catch(ignore);
               }}
             >
               Save
@@ -141,7 +142,7 @@ export function KeychainPage() {
           <RowAction
             aria-label={`Remove ${name}`}
             onPress={() => {
-              ask(passkeyId);
+              ask(passkeyId).catch(ignore);
             }}
           >
             Remove
@@ -171,7 +172,7 @@ export function KeychainPage() {
           <PageButton
             emphasis="primary"
             onPress={() => {
-              change(state, "Couldn’t add a passkey.", addPasskey);
+              change(state, "Couldn’t add a passkey.", addPasskey).catch(ignore);
             }}
           >
             Add a passkey

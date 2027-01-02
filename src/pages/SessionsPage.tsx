@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { hasData, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
+import { ignore } from "../ignore";
 import { phoneApproval } from "../phoneApproval";
 import { forgetDevice, renameDevice, signOutDevice, trustDevice, turnOffSessionAdmin, turnOnSessionAdmin, untrustDevice, type Device } from "../session";
 import { formatFailure, formatProblem } from "../problem";
@@ -61,7 +62,7 @@ export function SessionsPage({ onLogOut }: { readonly onLogOut: () => void }) {
   const rowOf = (device: Device) => {
     const { deviceId } = device;
     const changeRow = (whatFailed: string, action: () => Promise<void>) => {
-      change(deviceId, whatFailed, action);
+      change(deviceId, whatFailed, action).catch(ignore);
     };
     const historyOpen = Option.contains(maybeOpenHistory, deviceId);
     return (

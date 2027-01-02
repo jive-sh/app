@@ -1,6 +1,7 @@
 import { Option } from "effect";
 import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
+import { ignore } from "../ignore";
 import { dataOf } from "../liveQueries";
 import {
   defaultTeamsForNewUser,
@@ -114,7 +115,7 @@ export function OrganizationUsers({ organization, onLeft }: OrganizationTabProps
           <RowAction
             aria-label={`Remove ${username} for good`}
             onPress={() => {
-              change(user, "Couldn’t remove this user.", () => removeOrgUser(user), you);
+              change(user, "Couldn’t remove this user.", () => removeOrgUser(user), you).catch(ignore);
             }}
           >
             Remove
@@ -144,7 +145,7 @@ export function OrganizationUsers({ organization, onLeft }: OrganizationTabProps
             <RowAction
               aria-label={`Save teams for ${username}`}
               onPress={() => {
-                saveTeams(user, editing.teams);
+                saveTeams(user, editing.teams).catch(ignore);
               }}
             >
               Save
@@ -198,7 +199,7 @@ export function OrganizationUsers({ organization, onLeft }: OrganizationTabProps
         <RowAction
           aria-label={`Make ${username} ${labelOf(other)}`}
           onPress={() => {
-            change(user, "Couldn’t update this user’s role.", () => setUserRole({ name, username, role: other }), false);
+            change(user, "Couldn’t update this user’s role.", () => setUserRole({ name, username, role: other }), false).catch(ignore);
           }}
         >{`Make ${labelOf(other).toLowerCase()}`}</RowAction>
         <RowAction aria-label={`Remove ${username}`} onPress={() => setRemoving(Option.some(username))}>
@@ -320,7 +321,7 @@ function AddUser({
           <PageButton
             emphasis="primary"
             onPress={() => {
-              submit();
+              submit().catch(ignore);
             }}
           >
             Add

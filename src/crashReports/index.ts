@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
 import { makeFunctionReference } from "../convex/functions";
 import { Platform } from "react-native";
+import { ignore } from "../ignore";
 import { runningVersion } from "../runningVersion";
 import { server } from "../server";
 import { sessionIsCurrent } from "../sessionState";
@@ -23,7 +24,6 @@ const record = makeFunctionReference<
   },
   boolean
 >("appCrashReports:record");
-const ignore = () => {};
 
 const KeptReport = Schema.fromJsonString(CrashReport);
 const keep = (report: CrashReport): void => SecureStore.setItem(keyOf(report.kind), Schema.encodeSync(KeptReport)(report));
@@ -51,7 +51,7 @@ function queue(kind: CrashReport["kind"], cause: unknown, componentStack = ""): 
 
 export function reportWorkflowRenderError(cause: unknown, componentStack: string): void {
   queue("workflow-render", cause, componentStack);
-  flush();
+  flush().catch(ignore);
 }
 
 type CheckedInPhone = { readonly sessionToken: string; readonly deviceSecret: string };
@@ -61,7 +61,7 @@ let maybeFlushing = Option.none<Promise<void>>();
 export function flushCrashReports(sessionToken: string, deviceSecret: string): void {
   if (!enabled) return;
   maybePhone = Option.some({ sessionToken, deviceSecret });
-  flush();
+  flush().catch(ignore);
 }
 
 function flush(): Promise<void> {

@@ -3,6 +3,7 @@ import { Option } from "effect";
 import { useState } from "react";
 import { useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { useHoldRestart } from "../appUpdate";
+import { ignore } from "../ignore";
 import { readGitIdentity, saveGitIdentity, type GitIdentity } from "../gitIdentity";
 import { formatFailure, formatProblem } from "../problem";
 import type { Account } from "../session";
@@ -136,7 +137,7 @@ function GitIdentitySettings() {
             <RowActions>
               <RowAction
                 onPress={() => {
-                  save(state);
+                  save(state).catch(ignore);
                 }}
               >
                 Save

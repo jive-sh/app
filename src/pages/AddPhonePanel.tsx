@@ -1,5 +1,6 @@
 import { api } from "@jive-sh/server-client";
 import { Option } from "effect";
+import { ignore } from "../ignore";
 import { dataOf, useLiveQuery } from "../liveQueries";
 import { useCallback, useEffect, useState } from "react";
 import { Spinner } from "../theme/tamagui";
@@ -63,7 +64,7 @@ export function AddPhonePanel() {
           <PageButton
             emphasis="secondary"
             onPress={() => {
-              start();
+              start().catch(ignore);
             }}
           >
             Add a phone

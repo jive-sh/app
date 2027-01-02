@@ -34,6 +34,7 @@ import {
   type SignInOption,
   type WaitingForConnector,
 } from "../connectorSignIn";
+import { ignore } from "../ignore";
 import { inAppBrowser } from "../inAppBrowser";
 import { hasData } from "../liveQueries";
 import { connectorSignIn, useConnectorRequestWarning, type Connector, type ConnectorAccount, type ConnectorGroups } from "../organizationConnectorsData";
@@ -344,12 +345,13 @@ export function ConnectorFlatSetup({
         polling = false;
       }
     };
-    const wait = () => next.start(check, Math.max(0, Math.min(request.step.pollAfterMs, request.step.expiresAt - Date.now())));
+    const checkAlone = () => {
+      check().catch(ignore);
+    };
+    const wait = () => next.start(checkAlone, Math.max(0, Math.min(request.step.pollAfterMs, request.step.expiresAt - Date.now())));
     wait();
     const deadline = setTimeout(end, Math.max(0, request.step.expiresAt - Date.now()));
-    const stopForeground = onForeground(() => {
-      check();
-    });
+    const stopForeground = onForeground(checkAlone);
     return () => {
       active = false;
       next.stop();
@@ -401,7 +403,7 @@ export function ConnectorFlatSetup({
     setPermissionsConfirmed(true);
     setEditedStepId(Option.none());
     if (!hasInputsStep) {
-      startSignIn(maybeSignIn.value);
+      startSignIn(maybeSignIn.value).catch(ignore);
     }
   };
 
@@ -419,7 +421,7 @@ export function ConnectorFlatSetup({
     setProblem(Option.none());
     setInputsConfirmed(true);
     setEditedStepId(Option.none());
-    startSignIn(maybeSignIn.value);
+    startSignIn(maybeSignIn.value).catch(ignore);
   };
 
   const cancelSignIn = () => {
@@ -711,7 +713,7 @@ export function ConnectorFlatSetup({
                 <SmallButton
                   emphasis="primary"
                   onPress={() => {
-                    startSignIn(declaration);
+                    startSignIn(declaration).catch(ignore);
                   }}
                 >
                   {replacing ? "Save & reconnect" : `Connect ${connector.name}`}
@@ -784,7 +786,7 @@ export function ConnectorFlatSetup({
                 <SmallButton
                   emphasis="primary"
                   onPress={() => {
-                    startSignIn(declaration);
+                    startSignIn(declaration).catch(ignore);
                   }}
                 >
                   {replacing ? "Save & reconnect" : `Connect ${connector.name}`}
@@ -814,7 +816,7 @@ export function ConnectorFlatSetup({
                 <SmallButton
                   emphasis="primary"
                   onPress={() => {
-                    startSignIn(declaration);
+                    startSignIn(declaration).catch(ignore);
                   }}
                 >
                   {replacing ? "Save & reconnect" : `Connect ${connector.name}`}

@@ -2,6 +2,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign, verify } from "node
 import { resolve } from "node:path";
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { bundle } from "../support/bundle";
+import { log, logError, logWarning } from "../support/log";
 import { createAdbClient } from "./adb";
 import {
   CREDENTIAL_MANAGER_PACKAGE,
@@ -74,7 +75,7 @@ const fixture = startFixture({
       "/passkey-answer",
       async (request: Request) => {
         const answer = readAnswer(await request.json());
-        console.log("The website got", JSON.stringify(answer));
+        log("The website got", JSON.stringify(answer));
         answers.push(answer);
         return Response.json({});
       },
@@ -144,7 +145,7 @@ const capture = async (name: string) => {
 /** Android leaves its prompt out of its own screenshots, so the emulator takes this one of the whole display. */
 const captureDisplay = async (name: string) => {
   const output = await device.textWithTimeout(30, "emu", "screenrecord", "screenshot", resolve(EVIDENCE + name + ".png"));
-  console.log("The emulator's screenshot of", name, output.trim());
+  log("The emulator's screenshot of", name, output.trim());
   await Bun.write(EVIDENCE + name + ".json", JSON.stringify(await onScreen()));
 };
 
@@ -245,7 +246,7 @@ async function waitForPasskey(index: number) {
 }
 
 function check(holds: boolean, what: string): void {
-  console.log(holds ? "ok" : "FAILED", what);
+  log(holds ? "ok" : "FAILED", what);
   if (!holds) throw new Error(what);
 }
 const readClientData = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ origin: Schema.String })));
@@ -318,7 +319,7 @@ async function checkBrowser({ name, packageName }: Browser): Promise<ReadonlyArr
         settleMs: DEFAULT_SHEET_SETTLE_MS,
       });
       if (!focused && !isAnswered(index)) {
-        console.log(`${name}, ${ask}: CredentialSelector did not take focus before dump (${formatWindowFocus(focus)})`);
+        log(`${name}, ${ask}: CredentialSelector did not take focus before dump (${formatWindowFocus(focus)})`);
       }
       await waitFor(waitWhat, look, dismiss);
       await whileSheetIsOpen();
@@ -334,7 +335,7 @@ async function checkBrowser({ name, packageName }: Browser): Promise<ReadonlyArr
       });
       if (result.outcome === "progressed") return index;
       const focusAfter = parseWindowFocus(await shell("dumpsys", "window", "displays").catch(() => ""));
-      console.warn(
+      logWarning(
         `${name}, ${ask}: Android's Credential Manager sheet stalled after ${result.taps} tap(s) on attempt ${attempt}/${maxAttempts} (${formatWindowFocus(focusAfter)}; screen=${JSON.stringify(result.lastShown.map(({ label }) => label))})`,
       );
       if (attempt === maxAttempts) return index;
@@ -549,7 +550,7 @@ async function checkBrowser({ name, packageName }: Browser): Promise<ReadonlyArr
       await run();
     } catch (error) {
       const focus = parseWindowFocus(await shell("dumpsys", "window", "displays").catch(() => ""));
-      console.error(`${name}, ${what} window focus on failure: ${formatWindowFocus(focus)}`);
+      logError(`${name}, ${what} window focus on failure: ${formatWindowFocus(focus)}`);
       failures.push(`${name}, ${what}: ${String(error)}`);
       await capture(`${name}-${what}-failure`);
       await shell("am", "force-stop", CREDENTIAL_MANAGER_PACKAGE).catch(() => "");
@@ -590,7 +591,7 @@ try {
   ];
   const failures: Array<string> = [];
   for (const browser of browsers) {
-    console.log(browser.name, await versionOf(browser.packageName));
+    log(browser.name, await versionOf(browser.packageName));
     failures.push(...(await checkBrowser(browser)));
   }
   if (failures.length > 0) throw new Error(failures.join("\n"));
@@ -598,10 +599,10 @@ try {
   check(signatures === 5 * browsers.length, `Jive signed only for the requests that got a passkey (${signatures})`);
 } catch (error) {
   await device.writeDiagnostics("passkeys-failure");
-  console.error(error);
+  logError(error);
   process.exitCode = 1;
 } finally {
-  await removeScreenLock().catch((error: unknown) => console.error("The PIN stays on the emulator:", error));
+  await removeScreenLock().catch((error: unknown) => logError("The PIN stays on the emulator:", error));
   await device.saveLogcat(EVIDENCE + "logcat.txt");
-  fixture.server.stop(true);
+  fixture.server.stop(true).catch((error: unknown) => logError("The fixture's server didn't stop:", error));
 }
