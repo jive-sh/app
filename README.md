@@ -447,7 +447,9 @@ checks that it reopens on that workflow in light mode with gesture navigation an
 In dark mode it also leaves Jive and returns from the page and from fullscreen, holding the session check open to confirm
 the diagram stays drawn where it was. It then reopens Jive after Android ends its process, and after a newer update is
 published: it fails when Jive restarts into that on the return that downloads it or after another short absence, or doesn't
-after 5 minutes away. `dark-reopen.json` records which of these kept the process, the document and the drawing.
+after 5 minutes away. Nothing waits for those minutes: the check moves Android's clock on by them, since Jive measures an
+absence by it, has Android freeze Jive and ends its connections, as a real absence does, and sets the clock back afterwards.
+So `logcat.txt` is 5 minutes ahead there. `dark-reopen.json` records which of these kept the process, the document and the drawing.
 It also drops every connection and holds the answers back, takes the phone offline and reconnects it, and
 opens Jive with every server silent after Android ended it. `dark-kept.json` records whether the workflow stayed drawn
 in each.

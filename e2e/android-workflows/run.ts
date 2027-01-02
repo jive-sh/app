@@ -876,6 +876,27 @@ const endInBackground = async () => {
   if (Option.isSome(await getProcessId())) throw new Error("Android did not end Jive in the background");
 };
 
+/** Stops the app's process where it is, as Android does with one that stays in the background. Opening the app lets it go on. */
+const freezeInBackground = async () => {
+  const isFrozen = async () => (await shell("dumpsys", "activity", "settings")).split("\n").some((line) => line.trimEnd().endsWith(" " + app));
+  const freezeBy = Date.now() + 30000;
+  while (!(await isFrozen()) && Date.now() < freezeBy) {
+    await shell("am", "freeze", app);
+    await Bun.sleep(500);
+  }
+  if (!(await isFrozen())) throw new Error("Android did not freeze Jive in the background");
+};
+
+/** Android's current wall-clock time in milliseconds, rounded up to the next second so advancing by an absence never falls short. */
+const getClock = async () => {
+  const raw = (await shell("date", "+%s")).trim();
+  if (!/^\d+$/.test(raw)) throw new Error("Could not read Android's clock: " + raw);
+  return (Number(raw) + 1) * 1000;
+};
+
+/** Sets Android's clock, which takes no root: its shell holds `SET_TIME`. */
+const setClock = (time: number) => shell("cmd", "alarm", "set-time", String(time));
+
 /** Leaves Jive and reopens it: from the background, after Android ended its process, and with an update after a short and a long absence. */
 async function checkReopen(appearance: Appearance) {
   const results: object[] = [];
@@ -980,18 +1001,34 @@ async function checkReopen(appearance: Appearance) {
     throw new Error("A downloaded update restarted Jive in front of the person using it: " + JSON.stringify(waited));
   }
 
+  // Jive measures an absence by Android's clock, so the clock moves on and nothing waits.
   await leaveJive();
-  await Bun.sleep(LONG_ABSENCE_MS);
-  // The screen can have gone off meanwhile, and Jive isn't at the front behind a dark one.
-  await shell("input", "keyevent", "KEYCODE_WAKEUP");
-  await shell("wm", "dismiss-keyguard");
-  startedAt = Date.now();
-  await launch();
-  await awaitOta();
-  await requireDiagram({ ready: drawsInFrame, failure: "The workflow did not reopen after an update" });
-  const restarted = await record("update", updated, startedAt);
-  if (!restarted.sameProcess) throw new Error("Android ended Jive during the long absence, so a fresh start ran the update and no restart was tested");
-  await reopensHere("update");
+  const autoTime = (await shell("settings", "get", "global", "auto_time")).trim();
+  let failed = true;
+  try {
+    // Keep network or emulator time sync from snapping the clock back before Jive returns.
+    await shell("settings", "put", "global", "auto_time", "0");
+    await setClock((await getClock()) + LONG_ABSENCE_MS);
+    // The rest of a long absence: Android freezes Jive within minutes, and its connections end meanwhile.
+    await freezeInBackground();
+    fixture.dropConnections();
+    startedAt = Date.now();
+    await launch();
+    await awaitOta();
+    await requireDiagram({ ready: drawsInFrame, failure: "The workflow did not reopen after an update" });
+    const restarted = await record("update", updated, startedAt);
+    if (!restarted.sameProcess) throw new Error("Android ended Jive during the long absence, so a fresh start ran the update and no restart was tested");
+    await reopensHere("update");
+    failed = false;
+  } finally {
+    const restore = async () => {
+      await setClock(Date.now());
+      if (autoTime === "0" || autoTime === "1") await shell("settings", "put", "global", "auto_time", autoTime);
+      else await shell("settings", "delete", "global", "auto_time");
+    };
+    if (failed) await restore().catch((error: unknown) => logError("Could not restore Android's clock:", error));
+    else await restore();
+  }
 }
 
 const spinning = (xml: string) => /class="android\.widget\.ProgressBar"/.test(xml);
