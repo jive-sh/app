@@ -1,9 +1,39 @@
 import { ABSENT } from "../../src/testDoubles/absent";
 
-/** A connected account with both a setup step to do and a long Permissions list, for the website and for Android. Every name is invented. */
+/**
+ * Connected accounts sharing a display name and connection type with distinct canonical IDs, one with a setup step to do
+ * and a long Permissions list, for the website and for Android. Every name is invented.
+ */
 
 export const SETUP_ACCOUNT = "fixture-owner";
+export const SETUP_ACCOUNT_ID = "acct.1";
+export const SECOND_ACCOUNT_ID = "acct.2";
+export const CONNECTION_TYPE = "Device code";
+export const SETUP_ACCOUNT_ROW = `Open GitHub ${SETUP_ACCOUNT}, ${CONNECTION_TYPE}, ${SETUP_ACCOUNT_ID}`;
+export const SECOND_ACCOUNT_ROW = `Open GitHub ${SETUP_ACCOUNT}, ${CONNECTION_TYPE}, ${SECOND_ACCOUNT_ID}`;
 export const VERIFY_SSH_KEYS = "Verify SSH keys";
+
+interface SshKeySetupFixture {
+  readonly _tag: "OrganizationSshKey";
+  readonly step: "sshKey";
+  readonly keyTitle: string;
+  readonly instructions: string;
+  readonly url: string;
+  readonly sshPublicKey: string;
+}
+
+const NO_SETUP: ReadonlyArray<SshKeySetupFixture> = [];
+const NO_USED_BY: ReadonlyArray<string> = [];
+const sshKeySetup = (organization: string): ReadonlyArray<SshKeySetupFixture> => [
+  {
+    _tag: "OrganizationSshKey",
+    step: "sshKey",
+    keyTitle: `Jive - ${organization}`,
+    instructions: `Add ${organization}'s SSH public key to your GitHub account twice — once as an Authentication Key and once as a Signing Key — using the title "Jive - ${organization}" for both.`,
+    url: "https://github.com/settings/ssh/new",
+    sshPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeUpKeyForTestsOnlyNobodyHoldsItsSecret00 jive.sh",
+  },
+];
 
 const permission = (provider: string, resourceType: string, label: string, permissions: ReadonlyArray<string>, neededFor: ReadonlyArray<string>) => ({
   provider,
@@ -42,21 +72,23 @@ export const setupAccountGroups = (organization: string) => ({
           connections: [
             {
               connectionId: "github:1",
+              canonicalId: SETUP_ACCOUNT_ID,
               accountName: SETUP_ACCOUNT,
               resources: ABSENT,
               enabled: PERMISSIONS.filter(({ resourceType }) => resourceType !== "pull-request"),
               usedBy: ["Organization repository"],
               status: { _tag: "SetupIncomplete", missing: ["sshKey"] },
-              setup: [
-                {
-                  _tag: "OrganizationSshKey",
-                  step: "sshKey",
-                  keyTitle: `Jive - ${organization}`,
-                  instructions: `Add ${organization}'s SSH public key to your GitHub account twice — once as an Authentication Key and once as a Signing Key — using the title "Jive - ${organization}" for both.`,
-                  url: "https://github.com/settings/ssh/new",
-                  sshPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeUpKeyForTestsOnlyNobodyHoldsItsSecret00 jive.sh",
-                },
-              ],
+              setup: sshKeySetup(organization),
+            },
+            {
+              connectionId: "github:2",
+              canonicalId: SECOND_ACCOUNT_ID,
+              accountName: SETUP_ACCOUNT,
+              resources: ABSENT,
+              enabled: PERMISSIONS.filter(({ resourceType }) => resourceType === "repository"),
+              usedBy: NO_USED_BY,
+              status: { _tag: "Connected" },
+              setup: NO_SETUP,
             },
           ],
         },

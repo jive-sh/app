@@ -4,7 +4,15 @@ import { Effect, Option } from "effect";
 import { mkdirSync } from "node:fs";
 import type { Page } from "playwright";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
-import { LONGEST_NOTE, PERMISSION_ROWS, SETUP_ACCOUNT, setupAccountGroups, VERIFY_SSH_KEYS } from "./support/connectorSetup";
+import {
+  LONGEST_NOTE,
+  PERMISSION_ROWS,
+  SECOND_ACCOUNT_ROW,
+  SETUP_ACCOUNT_ID,
+  SETUP_ACCOUNT_ROW,
+  setupAccountGroups,
+  VERIFY_SSH_KEYS,
+} from "./support/connectorSetup";
 import { playServers, UNREACHABLE } from "./support/playServers";
 import { rowTextProblems } from "./support/rowText";
 import { serveWebsite } from "./support/website";
@@ -108,11 +116,15 @@ test.each([360, 412].flatMap((width) => (["light", "dark"] as const).map((scheme
             await button("Sign in").waitFor();
             await page.evaluate(() => sessionStorage.setItem("jive.session.token", "connector-setup-fixture"));
             await page.reload();
-            await button(`Open GitHub ${SETUP_ACCOUNT}, Setup incomplete`).click();
+            await button(`${SETUP_ACCOUNT_ROW}, Setup incomplete`).waitFor();
+            await button(`${SECOND_ACCOUNT_ROW}, Connected`).waitFor();
+            await capture("connectors-list");
+            await button(`${SETUP_ACCOUNT_ROW}, Setup incomplete`).click();
             await button("Finish setup").waitFor();
           });
 
           yield* inBrowser("show Finish setup beside the Setup incomplete pill without an Edit button, then open the flat stepper", async () => {
+            expect(await page.getByText(SETUP_ACCOUNT_ID, { exact: true }).count()).toBe(1);
             expect(await page.getByText(PILL, { exact: true }).count()).toBe(1);
             expect(await button("Edit").count()).toBe(0);
             expect(await topOf(PILL)).toBeLessThan(await topOf("Connection type:"));
