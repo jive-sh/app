@@ -362,6 +362,111 @@ describe("feedback", () => {
     await app.close();
   });
 
+  const INDEXED = [
+    { name: "jive-abstract-app-expo", kind: "abstraction" },
+    { name: "jive-abstract-library", kind: "abstraction" },
+    { name: "jive-connector-github", kind: "connector" },
+    { name: "jive-connector-npm", kind: "connector" },
+  ].map((entry) => ({ ...entry, firstSeenAt: 1, npmUrl: "https://example.com" }));
+  const listIndexed = () => servers.answerWith("packageIndex:list", ({ kind }) => INDEXED.filter((entry) => entry.kind === kind));
+  /** What Jive's package index was asked for, in order. */
+  const indexAsked = () => servers.asked.filter(({ name }) => name === "packageIndex:list").map(({ args }) => args);
+
+  describe.each([
+    { tab: "Connectors", section: "connectors", kind: "connector", named: "jive-connector-npm", other: "jive-connector-github" },
+    { tab: "Abstractions", section: "abstractions", kind: "abstraction", named: "jive-abstract-library", other: "jive-abstract-app-expo" },
+  ])("a post's package under $tab", ({ tab, section, kind, named, other }) => {
+    const openSection = async () => {
+      const app = await openFeedback();
+      await app.press(tab);
+      return app;
+    };
+    const listPost = (packageName: string) => servers.answer("feedback:listPosts", page([{ ...POST, section, packageName }]));
+    const sentEdit = { sessionToken: TOKEN, postId: "post1", title: POST.title, body: POST.body };
+
+    test("is chosen from the public ones of its kind", async () => {
+      servers.answer("feedback:listPosts", page([]));
+      servers.reply("feedback:createPost", async () => "post3");
+      listIndexed();
+      const app = await openSection();
+      await app.press("New post");
+      await app.press("Package");
+      expect(app.pressable().filter((name) => name === "None" || name.startsWith("jive-"))).toEqual(["None", other, named]);
+      await app.press(named);
+      await app.type("Title", "Odd");
+      await app.type("Post", "It is");
+      await app.press("Post");
+      expect(servers.callsOf("feedback:createPost")).toEqual([
+        { sessionToken: TOKEN, attemptId: expect.any(String), section, title: "Odd", body: "It is", packageName: named },
+      ]);
+      await app.close();
+    });
+
+    test("is changed and cleared from the same list", async () => {
+      listPost(named);
+      servers.reply("feedback:editPost", async () => ABSENT);
+      listIndexed();
+      const app = await openSection();
+      await app.press("Edit post");
+      await app.press(named);
+      await app.press(other);
+      await app.press("Save");
+      await app.press("Edit post");
+      await app.press(named);
+      await app.press("None");
+      await app.press("Save");
+      expect(servers.callsOf("feedback:editPost")).toEqual([
+        { ...sentEdit, packageName: other },
+        { ...sentEdit, packageName: ABSENT },
+      ]);
+      await app.close();
+    });
+
+    test("is still shown and kept once the list no longer has it", async () => {
+      const gone = named + "-gone";
+      listPost(gone);
+      servers.reply("feedback:editPost", async () => ABSENT);
+      listIndexed();
+      const app = await openSection();
+      await app.press("Edit post");
+      expect(app.pressable()).toContain(gone);
+      await app.type("Title", "Faster");
+      await app.press("Save");
+      expect(servers.callsOf("feedback:editPost")).toEqual([{ ...sentEdit, title: "Faster" }]);
+      await app.close();
+    });
+
+    test("is typed while the list can't be loaded", async () => {
+      servers.answer("feedback:listPosts", page([]));
+      servers.reply("feedback:createPost", async () => "post3");
+      servers.fail("packageIndex:list", new TypeError("Network request failed"));
+      const app = await openSection();
+      await app.press("New post");
+      await app.type("Package", named);
+      await app.type("Title", "Odd");
+      await app.type("Post", "It is");
+      await app.press("Post");
+      expect(indexAsked()).toContainEqual({ kind });
+      expect(servers.callsOf("feedback:createPost")).toMatchObject([{ section, packageName: named }]);
+      await app.close();
+    });
+  });
+
+  test("a platform post names no package, and the index is asked only for the section on screen", async () => {
+    servers.answer("feedback:listPosts", page([]));
+    listIndexed();
+    const app = await openFeedback();
+    await app.press("New post");
+    expect(app.page()).not.toContain(`"aria-label":"Package"`);
+    await app.pressLast("Workflows");
+    expect(indexAsked()).toEqual([]);
+    await app.press("Connectors");
+    expect(indexAsked()).toEqual([{ kind: "connector" }]);
+    await app.press("Abstractions");
+    expect(indexAsked()).toEqual([{ kind: "connector" }, { kind: "abstraction" }]);
+    await app.close();
+  });
+
   describe("more pages", () => {
     const posts = (from: number, count: number) =>
       Array.from({ length: count }, (_, index) => ({ ...THEIRS, postId: `p${from + index}`, title: `Post ${from + index}` }));

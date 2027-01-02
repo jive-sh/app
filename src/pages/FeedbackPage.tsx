@@ -2,7 +2,7 @@ import { api } from "@jive-sh/server-client";
 import { Option, pipe, Schema } from "effect";
 import { useState } from "react";
 import { useFeedbackComments, useFeedbackPosts, type FeedbackComment, type FeedbackPages, type FeedbackPost } from "../feedbackPages";
-import { hasData, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
+import { hasData, type LiveRead, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { formatFailure } from "../problem";
 import { server, signedInToken } from "../session";
 import { ErrorText } from "../theme/components";
@@ -39,11 +39,16 @@ export function FeedbackPage({ section }: { readonly section: FeedbackCategory }
   const [writing, setWriting] = useState(false);
   const maybeToken = useSessionToken();
   const workflows = useLiveQuery(api.workflows.list, section === "workflows" ? whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken })) : "skip");
+  const indexed = useLiveQuery(
+    api.packageIndex.list,
+    section === "connectors" ? { kind: "connector" } : section === "abstractions" ? { kind: "abstraction" } : "skip",
+  );
+  const packages: LiveRead<ReadonlyArray<{ readonly name: string }>> = section === "workflows" ? workflows : indexed;
   const packageField =
     section === "platform"
       ? PackageField.Absent()
-      : hasData(workflows)
-        ? PackageField.Chosen({ names: workflows.data.map(({ name }) => name) })
+      : hasData(packages)
+        ? PackageField.Chosen({ names: packages.data.map(({ name }) => name) })
         : PackageField.Typed();
 
   const post = async ({ title, text, packageChange, attemptId }: FeedbackDraft) => {

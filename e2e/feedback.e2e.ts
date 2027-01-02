@@ -11,6 +11,11 @@ import { getAttribute } from "./support/read";
 
 const now = Date.now();
 const workflow = "jive-agentic-workflow-skill-refinement";
+/** The sections whose posts name a package of Jive's public index, and two of the packages it has for each. */
+const indexedSections = [
+  { tab: "Connectors", section: "connectors", kind: "connector", named: "jive-connector-npm", other: "jive-connector-github" },
+  { tab: "Abstractions", section: "abstractions", kind: "abstraction", named: "jive-abstract-library", other: "jive-abstract-app-expo" },
+];
 const first = {
   postId: "first",
   section: "platform",
@@ -136,6 +141,13 @@ test.each(matrix)(
                     break;
                   case "workflows:list":
                     value = [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }];
+                    break;
+                  case "packageIndex:list":
+                    value = indexedSections
+                      .filter(({ kind }) => kind === args.kind)
+                      .flatMap(({ kind, named, other }) =>
+                        [other, named].map((name) => ({ name, kind, firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + name })),
+                      );
                     break;
                   case "feedback:listPosts": {
                     if (args.section === "connectors" && connectorOffline) return UNREACHABLE;
@@ -321,6 +333,7 @@ test.each(matrix)(
               await row.getByRole("button", { name: "Confirm delete post", exact: true }).click();
               await row.waitFor({ state: "detached" });
               await page.getByRole("button", { name: "New post", exact: true }).click();
+              expect(await page.getByLabel("Package", { exact: true }).count()).toBe(0);
               const title = "  A new post  ";
               const body = "  Text from the composer\nSecond line  ";
               await page.getByRole("textbox", { name: "Title", exact: true }).fill(title);
@@ -349,6 +362,28 @@ test.each(matrix)(
               await own.getByRole("button", { name: "Save", exact: true }).click();
               await own.getByText(workflow, { exact: true }).waitFor({ state: "detached" });
               expect(packageEdits).toEqual([[], [], [ABSENT]]);
+              for (const { tab, section, named, other } of indexedSections) {
+                await feedback.getByRole("tab", { name: tab, exact: true }).click();
+                await page.getByRole("button", { name: "New post" }).click();
+                await packageTab.click();
+                await page.getByRole("button", { name: named, exact: true }).click();
+                await page.getByRole("textbox", { name: "Title", exact: true }).fill("Package discussion");
+                await page.getByRole("textbox", { name: "Post", exact: true }).fill("Discuss this package");
+                await page.getByRole("button", { name: "Post", exact: true }).click();
+                await own.getByText(named, { exact: true }).waitFor();
+                expect(posts.filter(({ postId }) => postId === "created-" + section)).toMatchObject([{ packageName: named }]);
+                await own.getByRole("button", { name: "Edit post", exact: true }).click();
+                await packageTab.click();
+                await page.getByRole("button", { name: other, exact: true }).click();
+                await own.getByRole("button", { name: "Save", exact: true }).click();
+                await own.getByText(other, { exact: true }).waitFor();
+                await own.getByRole("button", { name: "Edit post", exact: true }).click();
+                await packageTab.click();
+                await page.getByRole("button", { name: "None", exact: true }).click();
+                await own.getByRole("button", { name: "Save", exact: true }).click();
+                await own.getByText(other, { exact: true }).waitFor({ state: "detached" });
+              }
+              expect(packageEdits.slice(3)).toEqual(indexedSections.flatMap(({ other }) => [[other], [ABSENT]]));
               expect(mutations).toEqual([
                 "feedback:votePost",
                 "feedback:votePost",
@@ -363,6 +398,7 @@ test.each(matrix)(
                 "feedback:createPost",
                 "feedback:editPost",
                 "feedback:editPost",
+                ...indexedSections.flatMap(() => ["feedback:createPost", "feedback:editPost", "feedback:editPost"]),
               ]);
             });
           }
