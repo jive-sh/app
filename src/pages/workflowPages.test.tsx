@@ -706,6 +706,29 @@ describe("adding a workflow", () => {
     await app.close();
   });
 
+  test("offers another connector after installing one", async () => {
+    servers.reply("dependencies:add", async () => ({ status: "committed", ...JIRA_COMMIT }));
+    indexConnectors("jira", "linear");
+    publish("linear", "jive-resource-provider-task-board");
+    const app = await openAddConnector();
+    await app.press("Connector");
+    await app.press("jira");
+    await app.press("+ Install connector");
+    servers.answer("dependencies:additions", JIRA_DEPLOYED);
+    installTaskBoards(JIRA);
+    await app.settle();
+    expect(app.pressable()).toContain("Connect jira");
+    await app.press("Connector");
+    await app.press("linear");
+    expect(app.pressable()).not.toContain("Connect jira");
+    servers.reply("dependencies:add", async () => ({ status: "committed", ...COMMIT, package: "jive-connector-linear" }));
+    await app.press("+ Install connector");
+    expect(servers.callsOf("dependencies:add")).toEqual([{ package: "jive-connector-jira" }, { package: "jive-connector-linear" }]);
+    expect(app.texts()).toContain("linear");
+    expect(app.texts()).toContain("◌ Deploying");
+    await app.close();
+  });
+
   test("goes straight to sign-in for a connector the organization has, in the index or not, without asking npm", async () => {
     installTaskBoards(JIRA);
     const app = await openAddConnector();

@@ -96,10 +96,7 @@ export function AddConnector({
     return provided.includes(kind) ? [{ id: name, packageName: name, label: system, maybeConnector: Option.none(), maybeVersion: Option.some(version) }] : [];
   });
   const offered = [...installedOffers(installed), ...publishedOffers].sort((a, b) => a.label.localeCompare(b.label));
-  const maybeWanted = Option.orElse(
-    Option.map(maybeCommitted, (commit) => commit.package),
-    () => maybeChosenId,
-  );
+  const maybeWanted = Option.orElse(maybeChosenId, () => Option.map(maybeCommitted, (commit) => commit.package));
   // An installed connector is chosen without waiting for npm, and what npm then adds to the list doesn't interrupt its sign-in.
   const maybeChosen = Option.firstSomeOf([
     Arr.findFirst(offered, ({ id, packageName }) => Option.contains(maybeWanted, id) || Option.contains(maybeWanted, packageName)),
@@ -114,8 +111,13 @@ export function AddConnector({
     maybeChosen,
     Option.flatMap(({ packageName }) => Option.flatMap(dataOf(additions), (newest) => Option.fromUndefinedOr(newest.get(packageName)))),
   );
-  // A commit can arrive before the subscription update. Keep its receipt until the corresponding row arrives.
-  const maybeAwaited = Option.filter(maybeCommitted, ({ commit }) => !Option.exists(maybeAddition, (addition) => addition.commit === commit));
+  // A commit can arrive before the subscription update. Keep its receipt until the corresponding row arrives, or another connector is chosen.
+  const maybeAwaited = Option.filter(
+    maybeCommitted,
+    (committed) =>
+      !Option.exists(maybeChosen, ({ packageName }) => packageName !== committed.package) &&
+      !Option.exists(maybeAddition, (addition) => addition.commit === committed.commit),
+  );
   const maybeCommit: Option.Option<DependencyCommit> = Option.orElse(maybeAwaited, () => maybeAddition);
   const deployed = Option.isNone(maybeAwaited) && Option.exists(maybeAddition, (addition) => addition.deployed);
 
@@ -245,9 +247,9 @@ export function AddConnector({
 
   if (Option.isSome(maybeCommit)) {
     const commit = maybeCommit.value;
-    const label = Option.match(maybeReceipt, {
-      onNone: () => Option.match(maybeChosen, { onNone: () => "", onSome: (chosen) => chosen.label }),
-      onSome: (receipt) => receipt.label,
+    const label = Option.match(maybeChosen, {
+      onNone: () => Option.match(maybeReceipt, { onNone: () => "", onSome: (receipt) => receipt.label }),
+      onSome: (chosen) => chosen.label,
     });
     return (
       <YStack px="4" py="3" gap="3">
