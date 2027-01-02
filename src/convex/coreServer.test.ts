@@ -89,6 +89,24 @@ test("what may have happened is never said to have failed, and says what to do f
   );
 });
 
+test("a preference that wasn't answered reads apart from one that was refused or couldn't be sent, and is sent again only when asked", async () => {
+  jive.reply("accounts:setPreferences", never);
+  const core = createCoreEffects({ runMs: 10, actionMs: 10 });
+  const save = (theme: "slate" | "paper") => Effect.runPromise(core.mutation(api.accounts.setPreferences, { sessionToken, theme }, { skipQueue: true }));
+  expect(await problemOf(save("slate"))).toBe(
+    "Jive’s server didn’t confirm this in time. It may still have gone through. If this page doesn’t show your choice, choose it again.",
+  );
+  await Bun.sleep(50);
+  expect(jive.callsOf("accounts:setPreferences")).toEqual([{ sessionToken, theme: "slate" }]);
+  jive.reply("accounts:setPreferences", () => Reply.Refuses({ reason: "Not now." }));
+  expect(await problemOf(save("slate"))).toBe("Couldn’t do this. Jive’s server couldn’t complete that request. Try again in a moment.");
+  jive.reply("accounts:setPreferences", () => Reply.Unreachable());
+  expect(await problemOf(save("slate"))).toBe("Couldn’t do this. Couldn’t reach Jive’s server. Check your internet connection and try again.");
+  jive.answer("accounts:setPreferences", { theme: "paper" });
+  expect(await save("paper")).toEqual({ theme: "paper" });
+  expect(jive.callsOf("accounts:setPreferences").map(({ theme }) => theme)).toEqual(["slate", "slate", "slate", "paper"]);
+});
+
 test("the error names no session", async () => {
   jive.reply("sessions:signOut", never);
   jive.reply("feedback:createPost", never);

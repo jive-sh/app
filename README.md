@@ -12,7 +12,7 @@ through its published client, `@jive-sh/server-client`, whose `convexUrl` is the
 | The home page | Signed out, Create an account or Sign in with a `jive.sh` passkey. Signed in, **Account**, **Organizations** and **Community** are the main tabs. Account contains **Sessions**, **Keychain**, **Preferences** and **Profile**. Organizations has a selector and **Connectors**, **Workflows**, **Billing**, **Teams** and **Settings**. The website stores the page in its address. Reopening the app returns you to your last page in the same session, including the selected organization and workflow. A link or notification opens its own destination. |
 | `/`, Account › Sessions | The current device appears first. Each row has its name, its live session's start time when there is one, and **Online now** or **Last seen**. Computer trust, keys, Rename and History remain in the row. The current device always has **Log out**. Its **Session admin** switch asks for a passkey when turned on. Session admins can log out or forget another device. Forget asks for confirmation and removes the device from the list. |
 | `/keychain`, Account › Keychain | Lists the account’s passkeys from `keychain:list`, with each name and the dates it was added and last used. You can rename any passkey. If you have more than one, **Remove** shows which devices will sign out and asks you to confirm with another passkey. **Add a passkey** asks for an existing passkey before creating one on this device. |
-| `/preferences`, Account › Preferences | **Username**, what the account is shown as; **Tab style**, Flat (the default: the open tab is bold with a bar under it) or Boxed (ozy-app's: each tab a box, the open one filled and bold), and **Appearance**, System, Light or Dark; System follows the browser's or phone's setting; and one of six themes (Ink, Slate, Paper, Terminal, Bloom, Bold), each shown as a live swatch of a strip, a row and a button. A theme is one Tamagui theme per scheme and one font (`tamagui.config.ts`), from its palette, radius, weights, face and border (`src/theme/palettes.ts`), whose test holds every text at 4.5:1 and every chosen thing apart from an unchosen one by lightness. All are saved to the account (`accounts:setPreferences`) and apply at once. |
+| `/preferences`, Account › Preferences | **Username**, what the account is shown as; **Tab style**, Flat (the default: the open tab is bold with a bar under it) or Boxed (ozy-app's: each tab a box, the open one filled and bold), and **Appearance**, System, Light or Dark; System follows the browser's or phone's setting; and one of six themes (Ink, Slate, Paper, Terminal, Bloom, Bold), each shown as a live swatch of a strip, a row and a button. A theme is one Tamagui theme per scheme and one font (`tamagui.config.ts`), from its palette, radius, weights, face and border (`src/theme/palettes.ts`), whose test holds every text at 4.5:1 and every chosen thing apart from an unchosen one by lightness. All are saved to the account (`accounts:setPreferences`) and apply at once. A choice that can't be saved, or whose save isn't answered within 30 seconds, goes back to the last one the server confirmed, and the page says which of the two happened. |
 | `/review/skill-refinement`, anyone | A workflow design to review, signed in or not: today's skill refinement and the proposed one, drawn by `@jive-sh/workflow-platform`'s renderer from their graphs (`src/reviews`), with **Today**, **Proposed** and, 1000 px wide or more, **Side by side**. What the proposal adds, removes and changes is tagged NEW, REMOVED and CHANGED with an outline of its own. Hover over a connection to trace it. Click or tap a path to keep it highlighted. Tap empty space to clear the highlight. Drag either diagram to pan both, or zoom each independently. Tapping an element names it at the foot of the screen with **Comment**, which opens its comments on jive-sh's Workflows tab (sign-in needed there), where each comment goes to the comment-answering workflow. Website only. |
 | `/login` | The login page: the same screen as `/`; once signed in, the address becomes `/`. Any other page's address stays. |
 | `/community`, Community › Workflows | Public workflow packages from the Jive server, sorted by package name. Each row opens npm and has a separate Repository link when available. |
@@ -367,7 +367,10 @@ from what Convex allows itself (`src/convex/answerLimits.ts`). The call fails wi
 session. A mutation or an action may still have happened, so its message says that and what to do next.
 After you add a call that changes nothing a person would look for, add it to `ONLY_ASKS` there.
 
-Three calls can be sent again without looking first, also after a connection that failed:
+The live connection to Jive's own server carries only queries, since Convex's client would keep an unanswered mutation and
+send it once it is back online.
+
+Four calls can be sent again without looking first, also after a connection that failed:
 
 - **Creating an account** (`src/signUp.ts`). The challenge and the new passkey's response are kept in memory, never stored
   or logged, and **Create an account** sends them again instead of making a second passkey. They are dropped when the server
@@ -377,6 +380,9 @@ Three calls can be sent again without looking first, also after a connection tha
 - **A feedback post or comment** (`src/pages/FeedbackComposer.tsx`). Each draft has an id, sent as `attemptId`, by which the
   server posts it once. The server remembers an id for an hour. A changed text or package gets another id, and so does the
   next draft.
+- **A preference** (`src/accountPreferences.ts`). Saving the same choice twice changes nothing. The choice is shown over the
+  server's answer and never kept in its saved copy. A session makes one save at a time, and what is chosen meanwhile goes
+  together in the next, each with 30 seconds of its own. What still waits when the session ends is never sent.
 
 A server checks membership on each read, so a copy never stands in for a check.
 

@@ -67,6 +67,7 @@ const FIRST_STEPS = new Map([
   [getFunctionName(api.auth.signIn), "Sign in again. If a program was waiting for this sign-in, look there first."],
   [getFunctionName(api.feedback.createComment), POST_AGAIN],
   [getFunctionName(api.feedback.createPost), POST_AGAIN],
+  [getFunctionName(api.accounts.setPreferences), "If this page doesn’t show your choice, choose it again."],
   ["dependencies:add", "Look for its commit in the organization’s repository before you try again."],
 ]);
 

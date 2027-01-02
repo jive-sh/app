@@ -1,7 +1,7 @@
 import { convexUrl } from "@jive-sh/server-client";
 import { ConvexHttpClient } from "convex/browser";
 import { ConvexReactClient } from "convex/react";
-import { Effect, Option, pipe } from "effect";
+import { Effect, Option } from "effect";
 import { fetchWithin, NoAnswerInTime } from "../fetchWithin";
 import { ANSWER_LIMITS, getFirstStep, SIGN_UP, type AnswerLimits } from "./answerLimits";
 import { CallUnanswered, classifyConvexError, type ConvexCallError } from "./errors";
@@ -13,6 +13,7 @@ import { clientAnswers, type LiveServer } from "./liveServer";
  * no token of its own and stays open with the app. Every call goes through Effect so failures are typed `ConvexCallError`s.
  */
 
+/** Only for queries. It would keep an unanswered mutation and send it once connected again, when the person may have chosen anew. */
 const live = new ConvexReactClient(convexUrl);
 
 export const JIVE = "jive";
@@ -73,24 +74,3 @@ export const coreCalls = {
   action: <Action extends FunctionReference<"action">>(action: Action, args: FunctionArgs<Action>): Promise<FunctionReturnType<Action>> =>
     Effect.runPromise(coreEffects.action(action, args)),
 };
-
-/** Runs a mutation, and until it is answered shows `change` in every reader of `query`. */
-export const mutateShowing = <Mutation extends FunctionReference<"mutation">, Query extends FunctionReference<"query">>(input: {
-  readonly mutation: Mutation;
-  readonly args: FunctionArgs<Mutation>;
-  readonly query: Query;
-  readonly queryArgs: FunctionArgs<Query>;
-  readonly change: (shown: FunctionReturnType<Query>) => FunctionReturnType<Query>;
-}): Promise<FunctionReturnType<Mutation>> =>
-  Effect.runPromise(
-    runCoreCall(() =>
-      live.mutation<FunctionReference<"mutation">>(input.mutation, input.args, {
-        optimisticUpdate(store) {
-          pipe(
-            Option.fromUndefinedOr(store.getQuery<FunctionReference<"query">>(input.query, input.queryArgs)),
-            Option.map((shown: FunctionReturnType<Query>) => store.setQuery<FunctionReference<"query">>(input.query, input.queryArgs, input.change(shown))),
-          );
-        },
-      }),
-    ),
-  );

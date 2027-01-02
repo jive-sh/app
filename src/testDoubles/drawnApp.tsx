@@ -306,8 +306,6 @@ await mock.module("../convex/coreServer", () => ({
   JIVE: "jive",
   coreServer: servers.follow("jive"),
   coreCalls: { query: servers.read, mutation: servers.call, action: servers.call },
-  mutateShowing: ({ mutation, args }: { readonly mutation: Parameters<typeof getFunctionName>[0]; readonly args: Readonly<Record<string, unknown>> }) =>
-    servers.call(mutation, args),
 }));
 await mock.module("../convex/signedInServers/signedInServer", () => ({
   makeSignedInServer: ({ name }: { readonly name: string }) =>

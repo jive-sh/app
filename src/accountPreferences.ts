@@ -1,21 +1,22 @@
 import { api } from "@jive-sh/server-client";
-import { Option, pipe } from "effect";
+import { Equal, Option, pipe } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { mutateShowing } from "./convex/coreServer";
 import type { FunctionReturnType } from "./convex/functions";
 import { dataOf, useLiveQuery, whenSignedIn } from "./liveQueries";
 import { preferenceStorage, withLegacyMigration } from "./preferenceStorage";
-import { DEFAULT_PREFERENCES, readPreferences, withDefaults, type PreferenceChange, type Preferences, type StoredPreferences } from "./preferences";
+import { readPreferences, withDefaults, type PreferenceChange, type Preferences, type StoredPreferences } from "./preferences";
 import { formatFailure, isSessionEnded } from "./problem";
 import { server } from "./server";
 import type { Session } from "./session";
-import { endSession, sessionIsCurrent } from "./sessionState";
+import { sessionIsCurrent } from "./sessionState";
 import { useStableOption } from "./stableOption";
 
 const ignore = () => {};
 let migrating = Promise.resolve();
 
-const readAnswer = (answer: FunctionReturnType<typeof api.accounts.preferences>): StoredPreferences => ({
+type Answer = FunctionReturnType<typeof api.accounts.preferences>;
+
+const readAnswer = (answer: Answer): StoredPreferences => ({
   maybeAppearance: Option.fromUndefinedOr(answer.appearance),
   maybeTheme: Option.fromUndefinedOr(answer.theme),
   maybeTabStyle: Option.fromUndefinedOr(answer.tabStyle),
@@ -47,19 +48,30 @@ function migrateOnce(read: () => Promise<void>): Promise<void> {
 interface Confirmed {
   readonly token: string;
   readonly owner: string;
-  readonly saved: StoredPreferences;
+  readonly answer: Answer;
 }
-/** The changes a session is still saving. */
-interface Pending {
+
+/** One choice, shown over the server's answer while it is being saved, and once saved until the next answer. */
+interface Choice {
   readonly token: string;
-  readonly count: number;
+  readonly change: PreferenceChange;
+  readonly isSaved: boolean;
 }
-const countFor = (maybePending: Option.Option<Pending>, token: string) =>
-  pipe(
-    maybePending,
-    Option.filter((pending) => pending.token === token),
-    Option.match({ onNone: () => 0, onSome: ({ count }) => count }),
-  );
+/** The last choice of each preference. */
+const lastOf = (choices: ReadonlyArray<Choice>) => choices.reduce<Answer>((last, { change }) => ({ ...last, ...change }), {});
+
+/** Beside the other mutations, so a stuck save holds up no other change, such as signing out. `Saves` keeps the saves in order. */
+const AT_ONCE = { skipQueue: true };
+
+/** A session's saves. One is made at a time, and what is chosen meanwhile goes together in the next, so no earlier choice lands on a later one. */
+interface Saves {
+  readonly token: string;
+  isSaving: boolean;
+  sent: ReadonlyArray<Choice>;
+  waiting: ReadonlyArray<Choice>;
+  /** Whether the server's answer already held what was sent. One after it may hold what another device chose since. */
+  wasAnswered: boolean;
+}
 
 export interface AccountPreferences {
   /** False while a signed-in account's own preferences aren't known. */
@@ -77,62 +89,98 @@ export function useAccountPreferences(maybeSession: Option.Option<Session>): Acc
     whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken })),
   );
   const maybeAnswer = useStableOption(dataOf(query));
-  const maybeSaved = useMemo(() => Option.map(maybeAnswer, readAnswer), [maybeAnswer]);
   const [maybeConfirmed, setConfirmed] = useState(Option.none<Confirmed>());
   const [maybeUnsaved, setUnsaved] = useState(Option.none<{ readonly token: string; readonly message: string }>());
-  const [maybePending, setPending] = useState(Option.none<Pending>());
-  const hasPendingWrites = Option.exists(maybeToken, (token) => countFor(maybePending, token) > 0);
+  const [chosen, setChosen] = useState<ReadonlyArray<Choice>>([]);
+  const maybeSaves = useRef(Option.none<Saves>());
+  /** The session that is open now, for a save that ends after another was opened. */
+  const maybeOpen = useRef(maybeToken);
+  maybeOpen.current = maybeToken;
   /** The session and account whose older preferences were already looked for. */
   const migrated = useRef("");
 
   useEffect(() => {
-    if (Option.isNone(maybeToken) || Option.isNone(maybeOwner) || Option.isNone(maybeSaved) || hasPendingWrites) return;
+    if (Option.isNone(maybeToken) || Option.isNone(maybeOwner) || Option.isNone(maybeAnswer)) return;
     const token = maybeToken.value;
     const owner = maybeOwner.value;
-    const saved = maybeSaved.value;
-    setConfirmed(Option.some({ token, owner, saved }));
+    const answer = maybeAnswer.value;
+    setConfirmed(Option.some({ token, owner, answer }));
     const migrating = JSON.stringify([token, owner]);
     if (migrated.current !== migrating) {
       migrated.current = migrating;
       migrateOnce(async () => {
-        if (await sessionIsCurrent(token)) await carryOver(token, saved);
+        if (await sessionIsCurrent(token)) await carryOver(token, readAnswer(answer));
       }).catch((cause) => {
         if (!isSessionEnded(cause)) setUnsaved(Option.some({ token, message: formatFailure(cause, "Couldn’t carry over your saved preferences.") }));
       });
     }
-  }, [maybeToken, maybeOwner, maybeSaved, hasPendingWrites]);
+  }, [maybeToken, maybeOwner, maybeAnswer]);
 
-  const choose = useMemo(
-    () =>
-      Option.match(maybeToken, {
-        onNone: () => ignore,
-        onSome: (token) => (change: PreferenceChange) => {
-          setUnsaved(Option.none());
-          setPending((maybeCurrent) => Option.some({ token, count: countFor(maybeCurrent, token) + 1 }));
-          const input = { sessionToken: token };
-          mutateShowing({
-            mutation: api.accounts.setPreferences,
-            args: { ...input, ...change },
-            query: api.accounts.preferences,
-            queryArgs: input,
-            change: (shown) => ({ ...shown, ...change }),
-          })
-            .catch((cause) => {
-              if (isSessionEnded(cause)) endSession(token);
-              else setUnsaved(Option.some({ token, message: formatFailure(cause, "Couldn’t save your preferences.") }));
-            })
-            .finally(() => setPending(Option.map((pending) => (pending.token === token ? { token, count: pending.count - 1 } : pending))));
-        },
-      }),
-    [maybeToken],
-  );
+  useEffect(() => {
+    if (Option.isNone(maybeAnswer)) return;
+    const answer = maybeAnswer.value;
+    if (Option.isSome(maybeSaves.current)) {
+      const saves = maybeSaves.current.value;
+      if (Equal.equals({ ...answer, ...lastOf(saves.sent) }, answer)) saves.wasAnswered = true;
+    }
+    setChosen((choices) => choices.filter(({ isSaved }) => !isSaved));
+  }, [maybeAnswer]);
+
+  const choose = useMemo(() => {
+    const isOpen = (token: string) => Option.contains(maybeOpen.current, token);
+    const saveWaiting = async (saves: Saves) => {
+      const { token } = saves;
+      saves.isSaving = true;
+      while (saves.waiting.length > 0 && isOpen(token)) {
+        const sent = saves.waiting;
+        saves.sent = sent;
+        saves.waiting = [];
+        saves.wasAnswered = false;
+        // The live answer may come after the save's own, so a saved choice stays shown until then.
+        const staysShown = await server.mutation(api.accounts.setPreferences, { sessionToken: token, ...lastOf(sent) }, AT_ONCE).then(
+          () => !saves.wasAnswered,
+          (cause) => {
+            if (isOpen(token) && !isSessionEnded(cause)) setUnsaved(Option.some({ token, message: formatFailure(cause, "Couldn’t save your preferences.") }));
+            return false;
+          },
+        );
+        setChosen((choices) =>
+          choices.flatMap((choice) => {
+            if (!sent.includes(choice)) return [choice];
+            return staysShown ? [{ ...choice, isSaved: true }] : [];
+          }),
+        );
+      }
+      // What still waits is never sent: its session isn't open any more, and the next may have chosen anew for the same account.
+      const dropped = saves.waiting;
+      saves.waiting = [];
+      saves.isSaving = false;
+      setChosen((choices) => choices.filter((choice) => !dropped.includes(choice)));
+    };
+    return Option.match(maybeToken, {
+      onNone: () => ignore,
+      onSome: (token) => (change: PreferenceChange) => {
+        const choice: Choice = { token, change, isSaved: false };
+        const saves = pipe(
+          maybeSaves.current,
+          Option.filter((kept) => kept.token === token),
+          Option.getOrElse((): Saves => ({ token, isSaving: false, sent: [], waiting: [], wasAnswered: false })),
+        );
+        maybeSaves.current = Option.some(saves);
+        saves.waiting = [...saves.waiting, choice];
+        setUnsaved(Option.none());
+        setChosen((choices) => [...choices, choice]);
+        if (!saves.isSaving) saveWaiting(saves);
+      },
+    });
+  }, [maybeToken]);
 
   const maybePrevious = pipe(
     maybeConfirmed,
     Option.filter(({ token, owner }) => Option.contains(maybeToken, token) && Option.contains(maybeOwner, owner)),
-    Option.map(({ saved }) => saved),
+    Option.map(({ answer }) => answer),
   );
-  const maybeShown = Option.orElse(maybeSaved, () => maybePrevious);
+  const maybeShown = Option.orElse(maybeAnswer, () => maybePrevious);
   const maybeProblem = useStableOption(
     pipe(
       maybeUnsaved,
@@ -143,9 +191,13 @@ export function useAccountPreferences(maybeSession: Option.Option<Session>): Acc
       ),
     ),
   );
+  const shown: Answer = {
+    ...Option.getOrElse(maybeShown, () => ({})),
+    ...lastOf(chosen.filter(({ token }) => Option.contains(maybeToken, token))),
+  };
   return {
     ready: Option.isNone(maybeToken) || Option.isSome(maybeShown) || query._tag === "Failed",
-    values: Option.match(maybeShown, { onNone: () => DEFAULT_PREFERENCES, onSome: (saved) => withDefaults(readPreferences(saved)) }),
+    values: withDefaults(readPreferences(readAnswer(shown))),
     maybeProblem,
     choose,
   };

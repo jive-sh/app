@@ -386,6 +386,177 @@ describe("Preferences", () => {
     expect(servers.callsOf("accounts:setPreferences")).toEqual([{ sessionToken: TOKEN, appearance: "light" }]);
   });
 
+  /** Replies to the next save with what `reply` comes to, once the test lets it. */
+  const holdSave = (reply: () => Promise<unknown>) => {
+    const held = Promise.withResolvers<void>();
+    servers.reply("accounts:setPreferences", async () => {
+      await held.promise;
+      return await reply();
+    });
+    return held;
+  };
+  const MAYBE_SAVED = "Jive’s server didn’t confirm this in time. It may still have gone through. If this page doesn’t show your choice, choose it again.";
+  const openPreferences = async () => {
+    const app = await openApp();
+    await app.press("Preferences");
+    return app;
+  };
+  /** The server's live answer, as it is pushed to an open app. */
+  const push = async (app: DrawnApp, preferences: object) => {
+    servers.answer("accounts:preferences", preferences);
+    await app.settle();
+  };
+
+  test("a choice shows at once, and stays shown until the server's own answer replaces it", async () => {
+    servers.answer("accounts:preferences", { appearance: "dark" });
+    const save = holdSave(async () => ({ appearance: "light" }));
+    const app = await openPreferences();
+    await app.press("Light");
+    expect(app.texts()).toContain("✓ Light");
+    save.resolve();
+    await app.settle();
+    expect(app.texts()).toContain("✓ Light");
+    await push(app, { appearance: "light" });
+    expect(app.texts()).toContain("✓ Light");
+    await push(app, { appearance: "system" });
+    expect(app.texts()).toContain("✓ System");
+    await app.close();
+  });
+
+  const unsaved = [
+    {
+      how: "is refused",
+      reply: refusing("Not now."),
+      says: "Couldn’t save your preferences. The server couldn’t complete that request. Try again in a moment.",
+    },
+    {
+      how: "can't be sent offline",
+      reply: unreachable,
+      says: "Couldn’t save your preferences. Couldn’t reach the server. Check your internet connection and try again.",
+    },
+    { how: "isn't answered", reply: unanswered("accounts:setPreferences"), says: MAYBE_SAVED },
+  ];
+  test.each(unsaved)("a choice whose save $how goes back to the last confirmed one, says so, and can be made again", async ({ reply, says }) => {
+    servers.answer("accounts:preferences", { appearance: "dark", theme: "slate" });
+    const save = holdSave(reply);
+    const app = await openPreferences();
+    await app.press("Light");
+    expect(app.texts()).toContain("✓ Light");
+    save.resolve();
+    await app.settle();
+    expect(app.texts()).toContain("✓ Dark");
+    expect(app.texts()).toContain("✓ Slate");
+    expect(app.texts()).toContain(says);
+
+    servers.reply("accounts:setPreferences", async () => ({}));
+    await app.press("Light");
+    expect(app.texts()).toContain("✓ Light");
+    expect(app.texts()).not.toContain(says);
+    const sent = { sessionToken: TOKEN, appearance: "light" };
+    expect(servers.callsOf("accounts:setPreferences")).toEqual([sent, sent]);
+    await app.close();
+  });
+
+  test("a save without an answer that had arrived shows once the app is connected again", async () => {
+    servers.answer("accounts:preferences", { appearance: "dark" });
+    servers.reply("accounts:setPreferences", unanswered("accounts:setPreferences"));
+    const app = await openPreferences();
+    await app.press("Light");
+    expect(app.texts()).toContain("✓ Dark");
+    await push(app, { appearance: "light" });
+    expect(app.texts()).toContain("✓ Light");
+    expect(servers.callsOf("accounts:setPreferences")).toHaveLength(1);
+    await app.close();
+  });
+
+  test("an unanswered save that arrives after the next choice doesn't show over it", async () => {
+    servers.answer("accounts:preferences", { appearance: "dark" });
+    servers.reply("accounts:setPreferences", unanswered("accounts:setPreferences"));
+    const app = await openPreferences();
+    await app.press("Light");
+    const retry = holdSave(async () => ({}));
+    await app.press("System");
+    await push(app, { appearance: "light" });
+    expect(app.texts()).toContain("✓ System");
+    retry.resolve();
+    await app.settle();
+    expect(app.texts()).toContain("✓ System");
+    await push(app, { appearance: "system" });
+    expect(app.texts()).toContain("✓ System");
+    await app.close();
+  });
+
+  const firstSaves = [
+    { outcome: "is answered", reply: async () => ({}) },
+    { outcome: "isn't answered", reply: unanswered("accounts:setPreferences") },
+  ];
+  test.each(firstSaves)("choices made while a save is under way go together after it $outcome, each as it was last chosen", async ({ reply }) => {
+    servers.answer("accounts:preferences", { appearance: "dark", tabStyle: "flat" });
+    const first = holdSave(reply);
+    const app = await openPreferences();
+    for (const name of ["Light", "Boxed", "Dark", "System"]) await app.press(name);
+    expect(servers.callsOf("accounts:setPreferences")).toEqual([{ sessionToken: TOKEN, appearance: "light" }]);
+    await push(app, { appearance: "light", tabStyle: "flat" });
+    expect(app.texts()).toContain("✓ System");
+    expect(app.texts()).toContain("✓ Boxed");
+
+    const second = holdSave(async () => ({}));
+    first.resolve();
+    await app.settle();
+    expect(servers.callsOf("accounts:setPreferences").slice(1)).toEqual([{ sessionToken: TOKEN, tabStyle: "boxed", appearance: "system" }]);
+    expect(app.texts()).toContain("✓ System");
+    expect(app.texts()).toContain("✓ Boxed");
+    second.resolve();
+    await app.settle();
+    expect(app.texts()).toContain("✓ System");
+    expect(app.texts()).toContain("✓ Boxed");
+    await app.close();
+  });
+
+  test("a late answer to a save doesn't hide what another device chose since", async () => {
+    servers.answer("accounts:preferences", { appearance: "dark" });
+    const save = holdSave(async () => ({}));
+    const app = await openPreferences();
+    await app.press("Light");
+    await push(app, { appearance: "light" });
+    await push(app, { appearance: "system" });
+    save.resolve();
+    await app.settle();
+    expect(app.texts()).toContain("✓ System");
+    await app.close();
+  });
+
+  test.each(firstSaves)("an earlier session's save that $outcome only later changes nothing for the next one", async ({ reply }) => {
+    servers.answerWith("accounts:preferences", ({ sessionToken }) => (sessionToken === TOKEN ? { appearance: "dark" } : { appearance: "system" }));
+    servers.reply("sessions:signOut", async () => ABSENT);
+    servers.reply("auth:signInOptions", async () => ({ options: { challenge: "c1" } }));
+    servers.reply("auth:signIn", async () => ({ sessionToken: "opened", expiresAt: NOW + DAY, username: "amber-river-stone" }));
+    const earlier = holdSave(reply);
+    const app = await openPreferences();
+    await app.press("Light");
+    await app.press("Bloom");
+    await app.press("Sessions");
+    await app.press("Log out");
+    await app.press("Sign in");
+    await app.press("Preferences");
+    for (const shown of ["✓ System", "✓ Ink", "✓ Flat"]) expect(app.texts()).toContain(shown);
+
+    const next = holdSave(async () => ({}));
+    await app.press("Boxed");
+    earlier.resolve();
+    await app.settle();
+    for (const shown of ["✓ System", "✓ Ink", "✓ Boxed"]) expect(app.texts()).toContain(shown);
+    expect(app.texts()).not.toContain(MAYBE_SAVED);
+    next.resolve();
+    await app.settle();
+    expect(app.texts()).toContain("✓ Boxed");
+    expect(servers.callsOf("accounts:setPreferences")).toEqual([
+      { sessionToken: TOKEN, appearance: "light" },
+      { sessionToken: "opened", tabStyle: "boxed" },
+    ]);
+    await app.close();
+  });
+
   test("a choice the server refuses because the session ended signs the app out", async () => {
     servers.reply("accounts:setPreferences", refusing("The session token opens no live session. Sign in again."));
     const app = await openApp();
