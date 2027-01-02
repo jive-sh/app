@@ -1,6 +1,5 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { activityOfGraph, finishedActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
-import type { StepStatsResult } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { expect, test } from "bun:test";
 import { Effect, Option, Schema } from "effect";
 import { mkdirSync } from "node:fs";
@@ -10,7 +9,7 @@ import { ABSENT, orAbsent } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { checkOutcomes, checkEntry, checkLinkedPanes, checkTapKeepsPanes, clickInDiagram, dragUp, panTo, viewportOf } from "./support/activityCanvas";
 import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
-import type { StepRunStats } from "../src/workflowRuns";
+import { JUDGE_STATS, NO_SPEND, NO_STATS, stepRunsAt, type StepStats } from "./support/stepAnswers";
 import { memberModels, withAgentModels } from "./support/workflowModels";
 import { fail, playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
@@ -147,63 +146,14 @@ const versionOf = (args: unknown): string => {
   const { version } = readVersion(args);
   return version.kind === "current" ? version.kind : version.ref;
 };
-/** Two runs of Judge, the newest still running; the page lists every workflow's newest runs across its steps. */
-const stepRunsAt = (now: number) => [
-  {
-    task: "task-2",
-    call: 1,
-    status: "running",
-    startedAt: now - 2 * 60_000,
-    spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 },
-    transcripts: [],
-  },
-  {
-    task: "task-1",
-    call: 1,
-    status: "ended",
-    startedAt: now - 9 * 60_000,
-    endedAt: now - 8 * 60_000,
-    endState: "a candidate wins",
-    modelChoice: { model: "claude-opus-5-5", connector: "First account" },
-    spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 },
-    transcripts: [{ name: "judge.log", ref: "fixture/judge" }],
-  },
-];
-type Stats = StepRunStats & StepStatsResult;
-const emptyStats: Stats = {
-  calls: 0,
-  running: 0,
-  failed: 0,
-  tasks: 0,
-  endStates: [],
-  filesWritten: 0,
-  wallSeconds: 0,
-  perTask: { wallSeconds: { median: 0, p90: 0 } },
-  spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 },
-};
-const writtenStats: Stats = {
-  ...emptyStats,
+const writtenStats: StepStats = {
+  ...NO_STATS,
   calls: 1,
   tasks: 1,
   endStates: [{ endState: "written", runs: 1 }],
   filesWritten: 4,
 };
-/** Two running, five went on, two terminal outcomes, one failed and two ended without an end state. */
-const judgeStats: Stats = {
-  ...emptyStats,
-  calls: 12,
-  running: 2,
-  failed: 1,
-  tasks: 9,
-  endStates: [
-    { endState: "a candidate wins", runs: 3 },
-    { endState: "no winner, a round left", runs: 2 },
-    { endState: "no winner in the last round", runs: 2 },
-  ],
-  wallSeconds: 2160,
-  perTask: { wallSeconds: { median: 240, p90: 300 } },
-};
-const refinementStats: Readonly<Record<string, Stats>> = { ab: writtenStats, judge: judgeStats };
+const refinementStats: Readonly<Record<string, StepStats>> = { ab: writtenStats, judge: JUDGE_STATS };
 const counts = {
   lines: [],
   steps: [{ step: "judge", tasks: 2 }],
@@ -480,7 +430,7 @@ test.each(views)(
           });
           const deadline = Date.now() + 90_000;
           const memberToken = deriveOrgSessionToken("workflow-page-fixture", name);
-          const stepRuns = stepRunsAt(Date.now());
+          const stepRuns = stepRunsAt({ now: Date.now(), endState: "a candidate wins", spend: NO_SPEND, transcript: "judge.log" });
           const folder = `.e2e/workflow-page`;
           mkdirSync(folder, { recursive: true });
           const shot = (frame: string) => page.screenshot({ path: `${folder}/${width}-${scheme}-${installed ? "" : "not-installed-"}${frame}.png` });
@@ -810,7 +760,7 @@ test.each(views)(
                     expect(args.since).toBe(0);
                     value = Option.getOrElse(
                       Option.filter(Option.fromUndefinedOr(refinementStats[textArg({ args }, "step")]), () => asked === "skillRefinement"),
-                      () => emptyStats,
+                      () => NO_STATS,
                     );
                     break;
                   case "workflowView:task":

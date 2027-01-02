@@ -8,7 +8,7 @@ export HOME="$PWD/.e2e-home" TMPDIR="$PWD/.e2e/runner-temp"
 (
   cd .e2e/android-workflows/registered
   printf '{"private":true,"type":"module"}\n' > package.json
-  bun add --exact jive-agentic-workflow-comment-answering@0.4.0 @jive-sh/workflow-platform@1.18.1 effect@4.1.7
+  bun add --exact jive-agentic-workflow-comment-answering@0.9.4 @jive-sh/workflow-platform@6.1.0 effect@4.1.7
   bun -e 'import { commentAnswering } from "jive-agentic-workflow-comment-answering/workflows"; await Bun.write("../comment-answering.json", JSON.stringify(commentAnswering.graph));'
 )
 sha256sum .e2e/android-workflows/comment-answering.json
