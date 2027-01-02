@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { withoutRestart } from "../appUpdate/holds";
 import { useSessionToken } from "../liveQueries";
 import type { Account } from "../session";
-import { runForSession } from "../sessionState";
+import { readForSession, runForSession } from "../sessionState";
 import type { CurrentPlace, Place } from "./interface";
 import { encodeLastPlace, getLinkedPlace, restoreLastPlace } from "./lastPlace";
 import { getLastPlace, saveLastPlace } from "./storage";
@@ -55,7 +55,7 @@ export function usePlace({ username, createdAt }: Account): Option.Option<Curren
     const maybeUrl = Option.fromNullishOr(Linking.getLinkingURL());
     if (Option.isSome(maybeUrl)) openLink(maybeUrl.value);
     if (restoring && !isOpen) {
-      runForSession({ token, run: getLastPlace })
+      readForSession({ token, run: getLastPlace })
         .then(Option.flatten)
         .catch(() => Option.none<string>())
         .then((maybeSaved) => {

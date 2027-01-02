@@ -19,6 +19,14 @@ export interface AnswerLimits {
  */
 export const ANSWER_LIMITS: AnswerLimits = { runMs: 30_000, actionMs: 300_000 };
 
+/**
+ * For a call over the open connection to an organization's server or the billing server. Convex answers an action there
+ * however long it runs, which is at most 30 minutes (the same page). The rest of the 35 is for its turn and the network.
+ * Adding a package really takes long: the organization's server waits almost 4 minutes for its pipeline, and does so twice
+ * when the repository changed meanwhile. So no shorter limit tells an action that is stuck from one that is still going.
+ */
+export const CONNECTION_ANSWER_LIMITS: AnswerLimits = { runMs: ANSWER_LIMITS.runMs, actionMs: 35 * 60_000 };
+
 /** Mutations and actions that leave nothing a person would look for, so one that wasn't answered is only asked again. */
 const ONLY_ASKS = new Set([
   getFunctionName(api.auth.addPasskeyOptions),
@@ -37,6 +45,10 @@ const ONLY_ASKS = new Set([
   "pendingGitHostConnections:listRepositories",
   getFunctionName(api.sessions.renew),
   getFunctionName(api.signInRequests.approveOptions),
+  // The billing server's and an organization's own.
+  "billing:manageCard",
+  "billing:setupCard",
+  "dependencies:installAvailability",
 ]);
 
 /**
@@ -54,6 +66,7 @@ const FIRST_STEPS = new Map([
   [getFunctionName(api.auth.signIn), "Sign in again. If a program was waiting for this sign-in, look there first."],
   [getFunctionName(api.feedback.createComment), POST_AGAIN],
   [getFunctionName(api.feedback.createPost), POST_AGAIN],
+  ["dependencies:add", "Look for its commit in the organization’s repository before you try again."],
 ]);
 
 /** What to do about a mutation or an action that wasn't answered in time and may have happened. None when it only asks. */

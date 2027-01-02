@@ -800,8 +800,10 @@ function InstallConnector({
               </Actions>
             )}
             {owner && !availability.available && <Dim>{availability.reason}</Dim>}
+            <RowProblem maybeProblem={maybeProblem} />
           </>
         ),
+        // Its commit answers an install that wasn't confirmed, so that isn't said any more.
         onSome: (commit) => (
           <>
             <Value>{Option.exists(maybeAddition, ({ deployed }) => deployed) ? "Installed" : "Deploying"}</Value>
@@ -809,7 +811,6 @@ function InstallConnector({
           </>
         ),
       })}
-      <RowProblem maybeProblem={maybeProblem} />
     </YStack>
   );
 }

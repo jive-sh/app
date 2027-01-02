@@ -1,4 +1,5 @@
 import { Effect, Layer, Option } from "effect";
+import { CONNECTION_ANSWER_LIMITS } from "../answerLimits";
 import { ServerAccess, serverNameOf, SignedInServers, type ServerAddress, type IServerAccess, type ISignedInServers, type SignedInServer } from "./interface";
 import { makeSignedInServer } from "./signedInServer";
 
@@ -35,6 +36,7 @@ class SignedInServersImpl implements ISignedInServers {
               requestToken: () => this.access.requestBillingToken(),
               refused: () => this.access.refused(name),
             },
+      limits: CONNECTION_ANSWER_LIMITS,
     });
     this.known.set(name, { url, server });
     return server;

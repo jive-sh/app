@@ -27,6 +27,8 @@ export interface SessionState {
    * not the stored session's any more, and then `run` doesn't run. `run` has as long as one storage call.
    */
   runForSession<A>(input: { readonly token: string; readonly run: () => Promise<A> }): Promise<Option.Option<A>>;
+  /** The same for a `run` that only reads. One that is never answered holds off no restart and no later call. */
+  readForSession<A>(input: { readonly token: string; readonly run: () => Promise<A> }): Promise<Option.Option<A>>;
   forgetCachesIfSignedOut(): Promise<void>;
   /** Hears once the session's token is deleted, and nothing when it couldn't be. */
   onSessionEnded(listener: () => void): () => void;
@@ -73,6 +75,7 @@ export function createSessionState({ limitMs }: { readonly limitMs: number }): S
         if (await isStored(token)) await write(() => deviceCredentials.storeSessionExpiry(expiresAt));
       }),
     runForSession: ({ token, run }) => change(async () => ((await isStored(token)) ? Option.some(await write(run)) : Option.none())),
+    readForSession: ({ token, run }) => change(async () => ((await isStored(token)) ? Option.some(await read(run)) : Option.none())),
     forgetCachesIfSignedOut: () =>
       change(async () => {
         if (Option.isSome(await getStoredToken())) return;
@@ -98,6 +101,7 @@ export const {
   sessionIsCurrent,
   writeSessionExpiry,
   runForSession,
+  readForSession,
   forgetCachesIfSignedOut,
   onSessionEnded,
   onSessionChanged,

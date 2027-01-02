@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { CONNECTION_ANSWER_LIMITS } from "./answerLimits";
 import { DiagramClient, type DiagramSession } from "./diagramClient";
 import { AccessTokenUnreachable, NoSession } from "./errors";
 import { makeSignedInServer } from "./signedInServers/signedInServer";
@@ -31,6 +32,7 @@ export function openWebviewDiagramClient({
           return session.sessionToken;
         },
       },
+      limits: CONNECTION_ANSWER_LIMITS,
     }),
   );
   return new DiagramClient({

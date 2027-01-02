@@ -5,7 +5,7 @@ import { ConvexError } from "../convex/functions";
 import { keystore } from "../testDoubles/phone";
 import { ABSENT } from "../testDoubles/absent";
 import { arrival, firefox, links, openApp, opened, platform, resetApp, returnToApp, servers, sites, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
-import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
+import { nothing, refusing, unanswered, unreachable, walk } from "../testDoubles/walk";
 
 /** An organization's Connectors tab, drawn whole in each of its states. */
 
@@ -216,6 +216,27 @@ describe("one that isn't installed", () => {
     const app = await openConnectors();
     await walk(app, [[name, () => app.press("Open gitea, Not installed")]]);
     expect(servers.callsOf("dependencies:add")).toEqual([]);
+  });
+
+  test("says an install wasn't confirmed, until its commit shows that it happened", async () => {
+    const UNCONFIRMED =
+      "Jive’s server didn’t confirm this in time. It may still have gone through. Look for its commit in the organization’s repository before you try again.";
+    listed([GITHUB]);
+    servers.reply("dependencies:installAvailability", async () => ({ available: true }));
+    servers.reply("dependencies:add", unanswered("dependencies:add"));
+    const app = await openConnectors();
+    await app.press("Open gitea, Not installed");
+    await app.press("+ Install connector");
+    expect(app.texts()).toContain(UNCONFIRMED);
+    const added = { package: "jive-connector-gitea", version: "1.0.0", commit: "0123456789abcdef0123456789abcdef01234567", repository: "studio/infra" };
+    servers.answer("dependencies:additions", {
+      status: "read",
+      additions: [{ ...added, kind: "connector", addedBy: "amber", addedAt: NOW, deployed: false }],
+    });
+    await app.settle();
+    expect(app.texts()).toContain("Deploying");
+    expect(app.texts()).not.toContain(UNCONFIRMED);
+    await app.close();
   });
 });
 

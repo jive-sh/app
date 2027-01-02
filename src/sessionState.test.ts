@@ -7,7 +7,7 @@ import { keystore, resetPhone, slowKeys, slowWrites } from "./testDoubles/phone"
 /** Who may read, replace and end the stored session, and in what order. */
 
 const state = await import("./sessionState");
-const { saveLastPlace } = await import("./place/storage");
+const { getLastPlace, saveLastPlace } = await import("./place/storage");
 
 const TOKEN_KEY = "jive.session.token";
 const EXPIRY_KEY = "jive.session.expiresAt";
@@ -279,6 +279,18 @@ describe("a storage call that doesn't settle in time", () => {
     await session.rememberSession("second", 6);
     await passTime();
     expect(at(PLACE_KEY)).toEqual(Option.none());
+  });
+
+  test("in a read for one session holds off no restart into an update, and no later call", async () => {
+    const session = await signedInAs("first");
+    const reading = stick(slowKeys, PLACE_KEY);
+    await expect(session.readForSession({ token: "first", run: getLastPlace })).rejects.toThrow(STUCK);
+    expect(holds.getHolding()).not.toContain("save");
+    expect(await session.getSessionToken()).toEqual(Option.some("first"));
+    reading.workAgain();
+    await session.runForSession({ token: "first", run: () => saveLastPlace("first page") });
+    expect(await session.readForSession({ token: "first", run: getLastPlace })).toEqual(Option.some(Option.some("first page")));
+    expect(await session.readForSession({ token: "second", run: getLastPlace })).toEqual(Option.none());
   });
 
   test("holds off a restart into an update until a late write has settled", async () => {

@@ -333,9 +333,11 @@ A saved copy names the shape of its query's answer. One of another shape is dele
 or change what one answers, run `UPDATE_SHAPES=1 bun test src/convex` to write `src/convex/liveData/resultShapes.json`.
 
 The app derives a session token locally each time it connects to an organization's server. Only the billing connection
-uses a short-lived credential from `billing:accessToken` and renews it while open. A mutation or action whose
-connection ended before the answer fails with `ConnectionLost`, telling the user the connection dropped before the
-server responded and to check their connection and try again, since it may or may not have happened.
+uses a short-lived credential from `billing:accessToken` and renews it while open. A mutation there waits 30 seconds for its
+answer and an action 35 minutes, longer than Convex lets one run (`CONNECTION_ANSWER_LIMITS` in `src/convex/answerLimits.ts`):
+adding a package waits for the organization's pipeline. After that, or when the connection ended before the answer, the call
+fails with `CallUnanswered`, described below. Giving up also replaces the connection, since Convex's client would otherwise
+still send the call once it is back online. `ConnectionLost` means that the connection ended before the call was made.
 
 One-time calls to Jive's own server go over HTTP, where Android sets no limit, so `src/fetchWithin.ts` cancels one whose
 whole answer hasn't arrived in time: 30 seconds for a query or a mutation and 5 minutes for an action or a device check-in,

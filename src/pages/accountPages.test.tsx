@@ -210,6 +210,20 @@ describe("the page the app was left on", () => {
     expect(app.tree()).toContain(isOpen("Profile"));
     await app.close();
   });
+
+  test("holds off no update while the phone is still reading it", async () => {
+    await leaveOnKeychain();
+    const answer = Promise.withResolvers<void>();
+    slowKeys.set("jive.session.place", answer.promise);
+    const app = await openApp();
+    expect(app.tree()).not.toContain(isOpen("Keychain"));
+    expect(holds.getHolding()).toEqual([]);
+    slowKeys.clear();
+    answer.resolve();
+    await app.settle();
+    expect(app.tree()).toContain(isOpen("Keychain"));
+    await app.close();
+  });
 });
 
 test("an account the server no longer has signs the app out", async () => {
@@ -769,5 +783,17 @@ describe("adding this phone", () => {
       { requestId: "k57abc", claimSecret: "fixture-claim" },
       { requestId: "k57abc", claimSecret: "fixture-claim" },
     ]);
+  });
+
+  test("is done and holds off no update, also when the account's name can't be read", async () => {
+    servers.reply("signInRequests:claim", async () => ({ status: "approved", sessionToken: "claimed", expiresAt: NOW + DAY }));
+    servers.reply("auth:addPasskeyOptions", refusing("Adding a passkey takes one this account already has."));
+    servers.fail("accounts:me", new TypeError("Network request failed"));
+    arrival.maybeUrl = Option.some(LINK);
+    const app = await openApp({ signedIn: false });
+    await app.settle();
+    expect(app.pressable()).toContain("Done");
+    expect(holds.getHolding()).toEqual([]);
+    await app.close();
   });
 });

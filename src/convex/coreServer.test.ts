@@ -76,6 +76,7 @@ test("what may have happened is never said to have failed, and says what to do f
     maybeDone + "Try again without changing it: it won’t be posted twice.",
   );
   expect(getFirstStep("feedback:createComment")).toEqual(getFirstStep("feedback:createPost"));
+  for (const name of ["billing:manageCard", "billing:setupCard", "dependencies:installAvailability"]) expect(getFirstStep(name)).toEqual(Option.none());
   expect(await problemOf(Effect.runPromise(core.action(api.auth.signIn, answer)))).toBe(
     maybeDone + "Sign in again. If a program was waiting for this sign-in, look there first.",
   );
