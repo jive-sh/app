@@ -1,6 +1,7 @@
 import { Option } from "effect";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
-import { BackHandler, type View } from "react-native";
+import { useContext, useLayoutEffect, useState, type ComponentRef } from "react";
+import type { View } from "react-native";
+import { useBackButton } from "../backButton";
 import { useElementRef } from "../elementRef";
 import { PageViewportContext } from "../pages/Screen";
 import { useSetFullscreen } from "./fullscreen";
@@ -28,15 +29,6 @@ export function useFullscreenFrame({
   useLayoutEffect(() => {
     if (first.start) setFullscreen(Option.some({ frame, address: first.address }));
   }, [first, frame, setFullscreen]);
-  const latestBack = useRef(onBack);
-  latestBack.current = onBack;
-  useEffect(() => {
-    if (!expanded) return () => {};
-    const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      latestBack.current();
-      return true;
-    });
-    return () => back.remove();
-  }, [expanded]);
+  useBackButton({ enabled: expanded, onBack });
   return { frame, maybeViewport, setFullscreen, maybeExpandedHeight };
 }

@@ -299,7 +299,18 @@ async function awaitComments(shown: boolean, name: string) {
     await Bun.sleep(400);
   }
   await capture(name);
-  throw new Error("Comments never " + (shown ? "appeared over" : "closed over") + " the fullscreen workflow in " + name);
+  throw new Error("Comments never " + (shown ? "appeared on" : "left") + " the screen in " + name);
+}
+
+/** Keeps a picture of the first screen that is ready. */
+async function awaitScreen({ ready, name, failure }: { readonly ready: (xml: string) => boolean; readonly name: string; readonly failure: string }) {
+  const deadline = Date.now() + 25000;
+  while (Date.now() < deadline) {
+    if (ready(await tree())) return await capture(name);
+    await Bun.sleep(400);
+  }
+  await capture(name);
+  throw new Error(failure);
 }
 
 function symbolCentered({
@@ -455,7 +466,6 @@ async function checkFullscreen({
       });
       await capture(appearance + "-fullscreen-centered");
     } else {
-      const back = () => shell("input", "keyevent", "KEYCODE_BACK");
       const stays = (after: string, ready: (frame: DrawnDiagram) => boolean) =>
         requireDiagram({
           ready: (frame) =>
@@ -556,19 +566,56 @@ async function panTo({
   }
 }
 
+const back = () => shell("input", "keyevent", "KEYCODE_BACK");
+const keyboardTop = async () => Option.map(visibleFrame(await shell("dumpsys", "window", "displays"), "ime"), ({ top }) => top);
+async function awaitKeyboard(shown: boolean) {
+  const deadline = Date.now() + 25000;
+  while (Option.isSome(await keyboardTop()) !== shown && Date.now() < deadline) await Bun.sleep(400);
+}
+/** Taps the box for a new comment and waits for Android's keyboard. */
+async function openCommentBox(comments: string) {
+  // The emulator has a hardware keyboard, which hides Android's own unless it is asked for.
+  await shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1");
+  await tapAt(need(centerOf(comments, "New comment"), "a comment box on the screen"));
+  await awaitKeyboard(true);
+}
+
+/**
+ * Types in the open comments with Android's keyboard up, which must not cover the box. Back then closes only the keyboard,
+ * and the next one the comments. Returns the screen without them.
+ */
+async function typeAndGoBack({
+  comments,
+  name,
+  whileTyping,
+}: {
+  /** The screen with the comments open. */
+  readonly comments: string;
+  readonly name: string;
+  readonly whileTyping: (xml: string) => Promise<unknown>;
+}) {
+  await openCommentBox(comments);
+  await shell("input", "text", "Which%sexample");
+  const typed = await awaitScreen({
+    name: name + "-typing",
+    ready: (xml) => xml.includes('text="Which example"'),
+    failure: "The comment box did not take the typed text",
+  });
+  const keyboard = need(await keyboardTop(), "Android's keyboard");
+  const field = need(nodeBounds(typed, /<node [^>]*text="Which example"[^>]*>/), "the comment box with the typed text");
+  await keep(name + "-typing.json", { keyboard, field });
+  if (field.bottom > keyboard) throw new Error("The keyboard covered the comment box: " + JSON.stringify({ keyboard, field }));
+  await whileTyping(typed);
+  await back();
+  await awaitKeyboard(false);
+  if (!(await capture(name + "-typed")).includes('text="Which example"')) throw new Error("Closing the keyboard lost the comment");
+  await back();
+  return await awaitComments(false, name + "-comments-closed");
+}
+
 /** Uses the model tooltip, the comment box with Android's keyboard, and a sub-workflow without leaving fullscreen. */
 async function checkOverDiagram(appearance: Appearance) {
   const shot = (name: string) => capture(appearance + "-over-" + name);
-  const back = () => shell("input", "keyevent", "KEYCODE_BACK");
-  const awaitScreen = async ({ ready, name, failure }: { readonly ready: (xml: string) => boolean; readonly name: string; readonly failure: string }) => {
-    const deadline = Date.now() + 25000;
-    while (Date.now() < deadline) {
-      if (ready(await tree())) return await shot(name);
-      await Bun.sleep(400);
-    }
-    await shot(name);
-    throw new Error(failure);
-  };
   const embedded = await requireDiagram({
     ready: (frame) => frame.groupOpen && Option.isSome(frame.maybeTooltip) && Option.isSome(frame.maybeExpand),
     failure: "No open model tooltip to expand",
@@ -632,30 +679,12 @@ async function checkOverDiagram(appearance: Appearance) {
     failure: "No task to tap in fullscreen",
   });
 
-  // The emulator has a hardware keyboard, which hides Android's own unless it is asked for.
-  await shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1");
   await press(need(start.maybeTask, "a task in fullscreen"));
-  await tapAt(need(centerOf(await awaitComments(true, appearance + "-over-comments"), "New comment"), "a comment box over the fullscreen workflow"));
-  const keyboardTop = async () => Option.map(visibleFrame(await shell("dumpsys", "window", "displays"), "ime"), ({ top }) => top);
-  const openBy = Date.now() + 25000;
-  while (Option.isNone(await keyboardTop()) && Date.now() < openBy) await Bun.sleep(400);
-  await shell("input", "text", "Which%sexample");
-  const typed = await awaitScreen({
-    name: "typing",
-    ready: (xml) => xml.includes('text="Which example"'),
-    failure: "The comment box did not take the typed text",
+  await typeAndGoBack({
+    comments: await awaitComments(true, appearance + "-over-comments"),
+    name: appearance + "-over",
+    whileTyping: () => requireDiagram({ ready: (frame) => frame.fullscreen, failure: "Typing a comment left fullscreen" }),
   });
-  const keyboard = need(await keyboardTop(), "Android's keyboard");
-  const field = need(nodeBounds(typed, /<node [^>]*text="Which example"[^>]*>/), "the comment box with the typed text");
-  await keep(appearance + "-over-typing.json", { keyboard, field });
-  if (field.bottom > keyboard) throw new Error("The keyboard covered the comment box: " + JSON.stringify({ keyboard, field }));
-  await requireDiagram({ ready: (frame) => frame.fullscreen, failure: "Typing a comment left fullscreen" });
-  await back();
-  const closeBy = Date.now() + 25000;
-  while (Option.isSome(await keyboardTop()) && Date.now() < closeBy) await Bun.sleep(400);
-  if (!(await shot("typed")).includes('text="Which example"')) throw new Error("Closing the keyboard lost the comment");
-  await back();
-  await awaitComments(false, appearance + "-over-comments-closed");
   const uncovered = await requireDiagram({
     ready: (frame) => frame.fullscreen && frame.height === start.height,
     failure: "Closing the comments did not restore the fullscreen workflow",
@@ -671,7 +700,7 @@ async function checkOverDiagram(appearance: Appearance) {
   await press(need(reached.maybeSubWorkflow, "a sub-workflow in fullscreen"));
   const backToParent = "‹ Back to commentAnswering";
   await requireDiagram({ ready: (frame) => frame.fullscreen && frame.steps.includes("judge"), failure: "The sub-workflow did not open in fullscreen" });
-  await awaitScreen({ name: "sub-workflow", ready: (xml) => shows(xml, backToParent), failure: "No way back from the sub-workflow" });
+  await awaitScreen({ name: appearance + "-over-sub-workflow", ready: (xml) => shows(xml, backToParent), failure: "No way back from the sub-workflow" });
   await back();
   await Bun.sleep(1000);
   await requireDiagram({ ready: (frame) => frame.fullscreen && frame.steps.includes("judge"), failure: "Back left the fullscreen sub-workflow" });
@@ -686,6 +715,60 @@ async function checkOverDiagram(appearance: Appearance) {
     failure: "Exit fullscreen did not return to the page",
   });
   if (!isWorkflowPage(await shot("exited"))) throw new Error("Exit fullscreen did not return to the workflow's page");
+}
+
+/** What the comments may take of the screen's height at most. */
+const MOST_OF_SCREEN = 0.7;
+
+/**
+ * Taps the agent step on the page, outside fullscreen. Its comments must be on the screen at once, all of them and at its
+ * bottom, with the page behind them where it was. That holds while typing, after Back, and after Close with the keyboard up.
+ */
+async function checkPageComments(appearance: Appearance) {
+  const name = appearance + "-page";
+  const screen = await systemBounds(appearance);
+  const view = need(webViewIn(await tree()), "the workflow on the page");
+  const initial = await requireDiagram({
+    ready: (frame) => !frame.fullscreen && frame.hasRuntime && Option.isSome(frame.maybeAgentStep),
+    failure: "No step to tap on the page",
+  });
+  const reached = await panTo({ initial, view, find: ({ maybeAgentStep }) => maybeAgentStep, name: "the agent step on the page" });
+  const openComments = async (shot: string) => {
+    await touchTarget({ view, width: reached.width }).press(need(reached.maybeAgentStep, "the agent step on the page"));
+    return await awaitComments(true, shot);
+  };
+  const requirePage = async (xml: string, after: string) => {
+    if (!isWorkflowPage(xml) || !isScrolledAs(xml, view)) throw new Error("The page was not where it had been after " + after);
+    await requireDiagram({
+      ready: (frame) => !frame.fullscreen && frame.hasRuntime && frame.scale === reached.scale && isPlacedAs(frame, reached),
+      failure: "The workflow was not where it had been after " + after,
+    });
+  };
+
+  const comments = await openComments(name + "-comments");
+  const sheet = need(nodeBounds(comments, /<node [^>]*content-desc="Comments on [^>]*>/), "the comments on the page");
+  const unseen = [...INSPECTED_TEXTS.comments, "New comment", "Send"].filter((text) => !shows(comments, text));
+  await keep(name + "-comments.json", { screen, sheet, view, unseen });
+  const isTooTall = sheet.bottom - sheet.top > (screen.bottom - screen.top) * MOST_OF_SCREEN + 1;
+  if (unseen.length > 0 || isTooTall || Math.abs(sheet.bottom - screen.bottom) > 1) {
+    throw new Error("The comments are not a sheet at the bottom of the screen: " + JSON.stringify({ screen, sheet, unseen }));
+  }
+  if (!isScrolledAs(comments, view)) throw new Error("Opening the comments scrolled the page");
+  const closed = await typeAndGoBack({
+    comments,
+    name,
+    whileTyping: async (xml) => {
+      // The comments can cover all of the workflow while the keyboard is up.
+      if (Option.exists(webViewIn(xml), ({ top }) => top !== view.top)) throw new Error("Typing a comment scrolled the page");
+    },
+  });
+  await requirePage(closed, "Back");
+
+  await openCommentBox(await openComments(name + "-comments-again"));
+  await tap("Close comments");
+  await awaitComments(false, name + "-comments-closed-typing");
+  await awaitKeyboard(false);
+  await requirePage(await capture(name + "-after-typing"), "Close with the keyboard up");
 }
 
 /** Whether the page shows all of an element with this text. A WebView can give a list's row as one element, with its texts joined. */
@@ -717,7 +800,7 @@ async function checkStepPanel(appearance: Appearance) {
   const comments = await awaitComments(true, appearance + "-step-comments");
   const unsaid = INSPECTED_TEXTS.comments.filter((text) => !shows(comments, text));
   if (unsaid.length > 0) throw new Error("The step's comments don't show " + unsaid.join(", "));
-  await shell("input", "keyevent", "KEYCODE_BACK");
+  await back();
   await awaitComments(false, appearance + "-step-comments-closed");
   await press(need((await requireDiagram(expanded)).maybeExitFullscreen, "Exit fullscreen control"));
   await requireDiagram({ ready: (frame) => !frame.fullscreen && Option.isSome(frame.maybeExpand), failure: "The step's workflow did not return to the page" });
@@ -1106,7 +1189,7 @@ try {
     if (appearance === "dark") {
       await checkReopen(appearance);
       await checkKept(appearance);
-    }
+    } else await checkPageComments(appearance);
     await checkStepPanel(appearance);
     await shell("am", "force-stop", app);
   }

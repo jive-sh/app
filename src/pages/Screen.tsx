@@ -16,6 +16,7 @@ import { useAppearance, type Scheme } from "../theme";
 import { ErrorText, Text } from "../theme/components";
 import { drawSome } from "../theme/drawSome";
 import { ScrollView, YStack } from "../theme/tamagui";
+import { createPageOverlay, PageOverlayContext, PageOverlayOutlet, type PageOverlay } from "./OverPage";
 import { UpdateRequiredPage } from "./UpdateRequiredPage";
 import type { Content } from "../theme/content";
 
@@ -116,7 +117,8 @@ export const Page = ({ children }: { readonly children: Content }) => (
 /**
  * A page: the website's header (`siteHeader`) and an optional header of its own, which stay at the top, under
  * Android's status bar, and content that scrolls below them. The page ends with the line naming the code that runs
- * (`runningVersion`) and, in the app, what it is doing about a newer version.
+ * (`runningVersion`) and, in the app, what it is doing about a newer version. In the app, what its content draws over the
+ * page (`OverPage`) comes after both, so it stays where it is while the page scrolls.
  */
 export function PageUnder({
   maybeHeader,
@@ -187,8 +189,8 @@ export function PageUnder({
     };
   }, [diagram]);
 
-  // A panel over a fullscreen diagram scrolls its own fields into view.
-  const reveal = useRevealField({ scroller, area, offset, enabled: !isFilled });
+  const reveal = useRevealField({ scroller, area, offset });
+  const [maybeOverlay] = useState(() => (Platform.OS === "web" ? Option.none<PageOverlay>() : Option.some(createPageOverlay())));
   return (
     <>
       <YStack pt={TOP_INSET} bg={Option.isNone(maybeHeader) ? "background" : "strip-background"}>
@@ -222,7 +224,7 @@ export function PageUnder({
                     {problem}
                   </ErrorText>
                 ))}
-                {children}
+                <PageOverlayContext.Provider value={maybeOverlay}>{children}</PageOverlayContext.Provider>
               </YStack>
             </RevealContext.Provider>
           </PageViewportContext.Provider>
@@ -231,6 +233,9 @@ export function PageUnder({
           </Text>
         </ScrollView>
       </View>
+      {drawSome(maybeOverlay, (overlay) => (
+        <PageOverlayOutlet overlay={overlay} />
+      ))}
     </>
   );
 }

@@ -24,6 +24,7 @@ import type { ConnectorSelection } from "./OrganizationConnectors";
 import { OrganizationSettings } from "./OrganizationSettings";
 import { ORGANIZATION_TAB_PAGES } from "./organizationTabs";
 import { OrganizationWorkflows } from "./OrganizationWorkflows";
+import { PageDimmedContext } from "./OverPage";
 import { PageUnder } from "./Screen";
 import { WorkflowErrorBoundary, WORKFLOWS_PROBLEM } from "./WorkflowErrorBoundary";
 
@@ -240,7 +241,7 @@ export function OrganizationsPage({
               >
                 <PageColumn dimmed={selecting} wide>
                   <YStack role="group" aria-label={`Organization ${place.name}`}>
-                    {content}
+                    <PageDimmedContext.Provider value={selecting}>{content}</PageDimmedContext.Provider>
                   </YStack>
                 </PageColumn>
               </PageUnder>

@@ -1,7 +1,8 @@
 import { Array as Arr, Option, pipe } from "effect";
 import { dataOf } from "../liveQueries";
-import { useState } from "react";
-import { Platform, useWindowDimensions } from "react-native";
+import { useEffect, useState, type ComponentRef } from "react";
+import { AccessibilityInfo, Platform, useWindowDimensions, View } from "react-native";
+import { useElementRef } from "../elementRef";
 import { postComment, setReaction, TAGGABLE_AGENTS, useWorkflowComments, type CommentVersion, type WorkflowComment } from "../organizationWorkflowView";
 import { formatFailure } from "../problem";
 import { RevealingScrollView } from "../keyboard/RevealingScrollView";
@@ -12,6 +13,7 @@ import { Dim, RowName } from "../theme/rows";
 import { WEIGHT_STRONG } from "../theme/shape";
 import { ScrollView, XStack, YStack } from "../theme/tamagui";
 import { OVER_DIAGRAM } from "../workflowDiagram/fullscreen";
+import { OverPage } from "./OverPage";
 
 /** Wide enough for the comments to take one side of a fullscreen diagram. */
 const BESIDE = 700;
@@ -67,8 +69,9 @@ const isPlan = (comment: WorkflowComment) => comment.author.kind === "agent" && 
  * The comments on one element of one version of a workflow, live: its conversations, each its first comment and the
  * replies, a box to reply in each and one to start a new one. An agent's post is labelled with the agent and drawn in a
  * box with a square corner, a person's in a plain one; neither rests on colour. Typing "@" offers the agents a comment
- * can tag. On a phone it is a sheet over the bottom of the page; on a wide screen, a column beside the diagram. `over`
- * is for a fullscreen diagram: the same sheet over its lower part, at the right on a wide screen, clear of its toolbar.
+ * can tag. On a phone it is a sheet over the bottom of the page (`OverPage`); on a wide screen, a column beside the
+ * diagram. `over` is for a fullscreen diagram: the same sheet over its lower part, at the right on a wide screen, clear
+ * of its toolbar.
  */
 export function CommentSheet({
   organization,
@@ -100,13 +103,13 @@ export function CommentSheet({
       { onNone: () => [], onSome: ({ conversations }) => conversations },
     ),
   );
-  const over = placement === "over";
+  // The app draws a sheet the same way over its page as over a fullscreen diagram. In a browser the page's is fixed to the window.
+  const over = placement === "over" || (placement === "sheet" && Platform.OS !== "web");
   const beside = over && width >= BESIDE;
   const Scroller = over ? RevealingScrollView : ScrollView;
   const draftOf = (conversation: string) => JSON.stringify([workflow, version, element, conversation]);
   const post = (maybeConversation: Option.Option<string>) => (text: string) =>
     postComment(organization, { comment: { workflow, version, element, text }, maybeConversation });
-  const atBottom = Platform.OS === "web" ? { style: { position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20 } as const } : {};
   const frame = over
     ? {
         style: { ...OVER_DIAGRAM, right: 0, bottom: 0, width: beside ? 400 : "100%", maxHeight: "70%" } as const,
@@ -114,15 +117,12 @@ export function CommentSheet({
         borderLeftWidth: beside ? 2 : 0,
       }
     : placement === "sheet"
-      ? { ...atBottom, maxH: Math.round(height * 0.7), borderTopWidth: 2 }
+      ? { style: { position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20 } as const, maxH: Math.round(height * 0.7), borderTopWidth: 2 }
       : {};
-  return (
+  const sheet = (
     <YStack role="dialog" aria-label={`Comments on ${label}`} bg="background" borderColor="border-color" {...frame}>
       <XStack items="center" gap="3" px="4" py="3" borderBottomWidth={1} borderColor="line-color">
-        <YStack flex={1}>
-          <RowName>{label}</RowName>
-          <Dim>{version.kind === "current" ? "Current version" : "Proposed version"}</Dim>
-        </YStack>
+        <SheetTitle label={label} version={version} />
         <SmallButton emphasis="secondary" aria-label="Close comments" onPress={onClose}>
           Close
         </SmallButton>
@@ -162,6 +162,22 @@ export function CommentSheet({
         </YStack>
       </Scroller>
     </YStack>
+  );
+  return placement === "side" ? sheet : <OverPage onBack={onClose}>{sheet}</OverPage>;
+}
+
+/** What the comments are on. In the app a screen reader moves here from the diagram, as the comments open elsewhere on the screen. */
+function SheetTitle({ label, version }: { readonly label: string; readonly version: CommentVersion }) {
+  const title = useElementRef<ComponentRef<typeof View>>();
+  useEffect(() => {
+    const maybeTitle = title.getElement();
+    if (Platform.OS !== "web" && Option.isSome(maybeTitle)) AccessibilityInfo.sendAccessibilityEvent(maybeTitle.value, "focus");
+  }, [label, title]);
+  return (
+    <View ref={title.attach} accessible style={{ flex: 1 }}>
+      <RowName>{label}</RowName>
+      <Dim>{version.kind === "current" ? "Current version" : "Proposed version"}</Dim>
+    </View>
   );
 }
 

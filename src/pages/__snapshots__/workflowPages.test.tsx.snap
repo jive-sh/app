@@ -2089,7 +2089,7 @@ exports[`one workflow is drawn side by side on a wide screen: with comments besi
 +            y {"borderColor":"line-color","borderLeftWidth":1,"shrink":0,"w":400}
 +              y {"aria-label":"Comments on Step: Draft reply","bg":"background","borderColor":"border-color","role":"dialog"}
 +                x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
-+                  y {"flex":1}
++                  view {"accessible":true,"style":{"flex":1}}
 +                    text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
 +                      "Step: Draft reply"
 +                    text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -2210,7 +2210,7 @@ exports[`one workflow is drawn side by side on a wide screen: on a screen that b
 -            y {"borderColor":"line-color","borderLeftWidth":1,"shrink":0,"w":400}
 -              y {"aria-label":"Comments on Step: Draft reply","bg":"background","borderColor":"border-color","role":"dialog"}
 -                x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
--                  y {"flex":1}
+-                  view {"accessible":true,"style":{"flex":1}}
 -                    text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
 -                      "Step: Draft reply"
 -                    text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
@@ -2270,7 +2270,7 @@ exports[`one workflow is drawn side by side on a wide screen: on a screen that b
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: the comments 1`] = `
-"scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
+"scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16,"scrollsChildToFocus":false}
   y {"grow":1,"shrink":0}
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":true}
       y {"aria-label":"Organization studio","role":"group"}
@@ -2678,107 +2678,108 @@ exports[`one workflow has comments on its elements, which are answered and appro
                 "Draft reply"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "1,200 queued"
-          y {"aria-label":"Comments on Step: Draft reply","bg":"background","borderColor":"border-color","borderTopWidth":2,"maxH":641,"role":"dialog"}
-            x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
-              y {"flex":1}
-                text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
-                  "Step: Draft reply"
-                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                  "Current version"
-              button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-                  "Close"
-            scroll
-              y {"gap":"4","px":"4","py":"3"}
-                y {"aria-label":"Conversation","borderBottomWidth":1,"borderColor":"line-color","gap":"2","pb":"3","role":"group"}
-                  y {"aria-label":"Comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":0,"p":"3","role":"article","rounded":10}
-                    x {"flexWrap":"wrap","gap":"2","items":"center"}
-                      text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
-                        "Member"
-                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                        "Nov 29, 12:00 PM"
-                    text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-                      "Why?"
-                    x {"flexWrap":"wrap","gap":"3","items":"center"}
-                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                        "👀 Agent is working on it"
-                  y {"aria-label":"Agent's comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":"3","p":"3","role":"article","rounded":2}
-                    x {"flexWrap":"wrap","gap":"2","items":"center"}
-                      text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
-                        "Agent · clanker"
-                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                        "Nov 29, 12:00 PM"
-                    text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-                      "🤖: Because."
-                  y {"aria-label":"Agent's comment","borderColor":"border-color","borderWidth":3,"gap":"1","ml":"3","p":"3","role":"article","rounded":2}
-                    x {"flexWrap":"wrap","gap":"2","items":"center"}
-                      text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
-                        "Agent · clanker"
-                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                        "Nov 30, 12:00 PM"
-                        " · edited"
-                    text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-                      "🤖: **Plan** Do it"
-                    x {"flexWrap":"wrap","gap":"3","items":"center"}
-                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                        "👍 1"
-                      button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-                        text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-                          "👍 Approve plan"
-                  y {"gap":"2"}
-                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
-                    x
-                      button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-                        text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
-                          "Send"
-                y {"gap":"2"}
-                  input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
-                  x
-                    button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-                      text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
-                        "Send"
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
-    "0.0.0""
+    "0.0.0"
+y {"aria-label":"Comments on Step: Draft reply","bg":"background","borderColor":"border-color","borderLeftWidth":0,"borderTopWidth":2,"role":"dialog","style":{"position":"absolute","zIndex":20,"right":0,"bottom":0,"width":"100%","maxHeight":"70%"}}
+  x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
+    view {"accessible":true,"style":{"flex":1}}
+      text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
+        "Step: Draft reply"
+      text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+        "Current version"
+    button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+      text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+        "Close"
+  view {"style":{"flexShrink":1}}
+    scroll {"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEventThrottle":16}
+      y {"gap":"4","px":"4","py":"3"}
+        y {"aria-label":"Conversation","borderBottomWidth":1,"borderColor":"line-color","gap":"2","pb":"3","role":"group"}
+          y {"aria-label":"Comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":0,"p":"3","role":"article","rounded":10}
+            x {"flexWrap":"wrap","gap":"2","items":"center"}
+              text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
+                "Member"
+              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                "Nov 29, 12:00 PM"
+            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+              "Why?"
+            x {"flexWrap":"wrap","gap":"3","items":"center"}
+              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                "👀 Agent is working on it"
+          y {"aria-label":"Agent's comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":"3","p":"3","role":"article","rounded":2}
+            x {"flexWrap":"wrap","gap":"2","items":"center"}
+              text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
+                "Agent · clanker"
+              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                "Nov 29, 12:00 PM"
+            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+              "🤖: Because."
+          y {"aria-label":"Agent's comment","borderColor":"border-color","borderWidth":3,"gap":"1","ml":"3","p":"3","role":"article","rounded":2}
+            x {"flexWrap":"wrap","gap":"2","items":"center"}
+              text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
+                "Agent · clanker"
+              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                "Nov 30, 12:00 PM"
+                " · edited"
+            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+              "🤖: **Plan** Do it"
+            x {"flexWrap":"wrap","gap":"3","items":"center"}
+              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                "👍 1"
+              button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                  "👍 Approve plan"
+          y {"gap":"2"}
+            input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
+            x
+              button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+                  "Send"
+        y {"gap":"2"}
+          input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
+          x
+            button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+              text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+                "Send""
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: an agent tagged 1`] = `
-"@ 457
--                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
-+                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":"Thanks @cl"}
-+                    y {"aria-label":"Agents to tag","borderColor":"border-color","borderWidth":1,"role":"list","rounded":6}
-+                      x {"aria-label":"Tag clanker","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
-+                        text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-+                          "@clanker · Agent"
-@ 463
--                      button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-+                      button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}"
+"@ 460
+-            input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
++            input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":"Thanks @cl"}
++            y {"aria-label":"Agents to tag","borderColor":"border-color","borderWidth":1,"role":"list","rounded":6}
++              x {"aria-label":"Tag clanker","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
++                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
++                  "@clanker · Agent"
+@ 466
+-              button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
++              button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}"
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: its name filled in 1`] = `
-"@ 457
--                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":"Thanks @cl"}
--                    y {"aria-label":"Agents to tag","borderColor":"border-color","borderWidth":1,"role":"list","rounded":6}
--                      x {"aria-label":"Tag clanker","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
--                        text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
--                          "@clanker · Agent"
-+                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":"Thanks @clanker "}"
+"@ 460
+-            input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":"Thanks @cl"}
+-            y {"aria-label":"Agents to tag","borderColor":"border-color","borderWidth":1,"role":"list","rounded":6}
+-              x {"aria-label":"Tag clanker","cursor":"pointer","items":"center","minH":40,"onPress":"ƒ","px":"3","role":"button","tabIndex":0}
+-                text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+-                  "@clanker · Agent"
++            input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":"Thanks @clanker "}"
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: not sent 1`] = `
-"@ 458
-+                    text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
-+                      "Couldn’t send your reply. Couldn’t reach the server. Check your internet connection and try again.""
+"@ 461
++            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
++              "Couldn’t send your reply. Couldn’t reach the server. Check your internet connection and try again.""
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: sent 1`] = `
-"@ 457
--                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":"Thanks @clanker "}
--                    text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
--                      "Couldn’t send your reply. Couldn’t reach the server. Check your internet connection and try again."
-+                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
-@ 459
--                      button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-+                      button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}"
+"@ 460
+-            input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":"Thanks @clanker "}
+-            text {"color":"error-color","fontFamily":"body","fontSize":14,"fontWeight":"text","maxW":360,"mt":"0","text":"left"}
+-              "Couldn’t send your reply. Couldn’t reach the server. Check your internet connection and try again."
++            input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
+@ 462
+-              button {"aria-disabled":false,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
++              button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}"
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: the plan approved 1`] = `""`;
@@ -2786,96 +2787,92 @@ exports[`one workflow has comments on its elements, which are answered and appro
 exports[`one workflow has comments on its elements, which are answered and approved: a new conversation 1`] = `""`;
 
 exports[`one workflow has comments on its elements, which are answered and approved: closed 1`] = `
-"@ 1
--scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
-+scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16,"scrollsChildToFocus":false}
-@ 409
--          y {"aria-label":"Comments on Step: Draft reply","bg":"background","borderColor":"border-color","borderTopWidth":2,"maxH":641,"role":"dialog"}
--            x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
--              y {"flex":1}
--                text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
--                  "Step: Draft reply"
--                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                  "Current version"
--              button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+"@ 411
+-y {"aria-label":"Comments on Step: Draft reply","bg":"background","borderColor":"border-color","borderLeftWidth":0,"borderTopWidth":2,"role":"dialog","style":{"position":"absolute","zIndex":20,"right":0,"bottom":0,"width":"100%","maxHeight":"70%"}}
+-  x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
+-    view {"accessible":true,"style":{"flex":1}}
+-      text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
+-        "Step: Draft reply"
+-      text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+-        "Current version"
+-    button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+-      text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+-        "Close"
+-  view {"style":{"flexShrink":1}}
+-    scroll {"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEventThrottle":16}
+-      y {"gap":"4","px":"4","py":"3"}
+-        y {"aria-label":"Conversation","borderBottomWidth":1,"borderColor":"line-color","gap":"2","pb":"3","role":"group"}
+-          y {"aria-label":"Comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":0,"p":"3","role":"article","rounded":10}
+-            x {"flexWrap":"wrap","gap":"2","items":"center"}
+-              text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
+-                "Member"
+-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+-                "Nov 29, 12:00 PM"
+-            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+-              "Why?"
+-            x {"flexWrap":"wrap","gap":"3","items":"center"}
+-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+-                "👀 Agent is working on it"
+-          y {"aria-label":"Agent's comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":"3","p":"3","role":"article","rounded":2}
+-            x {"flexWrap":"wrap","gap":"2","items":"center"}
+-              text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
+-                "Agent · clanker"
+-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+-                "Nov 29, 12:00 PM"
+-            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+-              "🤖: Because."
+-          y {"aria-label":"Agent's comment","borderColor":"border-color","borderWidth":3,"gap":"1","ml":"3","p":"3","role":"article","rounded":2}
+-            x {"flexWrap":"wrap","gap":"2","items":"center"}
+-              text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
+-                "Agent · clanker"
+-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+-                "Nov 30, 12:00 PM"
+-                " · edited"
+-            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+-              "🤖: **Plan** Do it"
+-            x {"flexWrap":"wrap","gap":"3","items":"center"}
+-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+-                "👍 1"
+-              button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 -                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
--                  "Close"
--            scroll
--              y {"gap":"4","px":"4","py":"3"}
--                y {"aria-label":"Conversation","borderBottomWidth":1,"borderColor":"line-color","gap":"2","pb":"3","role":"group"}
--                  y {"aria-label":"Comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":0,"p":"3","role":"article","rounded":10}
--                    x {"flexWrap":"wrap","gap":"2","items":"center"}
--                      text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
--                        "Member"
--                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
--                        "Nov 29, 12:00 PM"
--                    text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
--                      "Why?"
--                    x {"flexWrap":"wrap","gap":"3","items":"center"}
--                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
--                        "👀 Agent is working on it"
--                  y {"aria-label":"Agent's comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":"3","p":"3","role":"article","rounded":2}
--                    x {"flexWrap":"wrap","gap":"2","items":"center"}
--                      text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
--                        "Agent · clanker"
--                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
--                        "Nov 29, 12:00 PM"
--                    text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
--                      "🤖: Because."
--                  y {"aria-label":"Agent's comment","borderColor":"border-color","borderWidth":3,"gap":"1","ml":"3","p":"3","role":"article","rounded":2}
--                    x {"flexWrap":"wrap","gap":"2","items":"center"}
--                      text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
--                        "Agent · clanker"
--                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
--                        "Nov 30, 12:00 PM"
--                        " · edited"
--                    text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
--                      "🤖: **Plan** Do it"
--                    x {"flexWrap":"wrap","gap":"3","items":"center"}
--                      text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
--                        "👍 1"
--                      button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
--                        text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
--                          "👍 Approve plan"
--                  y {"gap":"2"}
--                    input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
--                    x
--                      button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
--                        text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
--                          "Send"
--                y {"gap":"2"}
--                  input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
--                  x
--                    button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
--                      text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
--                        "Send""
+-                  "👍 Approve plan"
+-          y {"gap":"2"}
+-            input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
+-            x
+-              button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+-                text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+-                  "Send"
+-        y {"gap":"2"}
+-          input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
+-          x
+-            button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+-              text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+-                "Send""
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: on an element nobody commented on 1`] = `
-"@ 1
--scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16,"scrollsChildToFocus":false}
-+scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
-@ 409
-+          y {"aria-label":"Comments on Line: Draft reply, done, to end state posted","bg":"background","borderColor":"border-color","borderTopWidth":2,"maxH":641,"role":"dialog"}
-+            x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
-+              y {"flex":1}
-+                text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
-+                  "Line: Draft reply, done, to end state posted"
-+                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+                  "Current version"
-+              button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-+                  "Close"
-+            scroll
-+              y {"gap":"4","px":"4","py":"3"}
-+                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+                  "No comments yet."
-+                y {"gap":"2"}
-+                  input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
-+                  x
-+                    button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-+                      text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
-+                        "Send""
+"@ 411
++y {"aria-label":"Comments on Line: Draft reply, done, to end state posted","bg":"background","borderColor":"border-color","borderLeftWidth":0,"borderTopWidth":2,"role":"dialog","style":{"position":"absolute","zIndex":20,"right":0,"bottom":0,"width":"100%","maxHeight":"70%"}}
++  x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
++    view {"accessible":true,"style":{"flex":1}}
++      text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
++        "Line: Draft reply, done, to end state posted"
++      text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++        "Current version"
++    button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
++      text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
++        "Close"
++  view {"style":{"flexShrink":1}}
++    scroll {"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEventThrottle":16}
++      y {"gap":"4","px":"4","py":"3"}
++        text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++          "No comments yet."
++        y {"gap":"2"}
++          input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
++          x
++            button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
++              text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
++                "Send""
 `;
 
 exports[`one workflow has comments on its elements, which are answered and approved: out of reach 1`] = `""`;
@@ -2971,37 +2968,32 @@ exports[`one workflow opens the workflow of a step, and the one in that: the one
 `;
 
 exports[`one workflow opens the workflow of a step, and the one in that: its comments 1`] = `
-"@ 1
--scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16,"scrollsChildToFocus":false}
-+scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
-@ 68
-+          y {"aria-label":"Comments on Step: Read case","bg":"background","borderColor":"border-color","borderTopWidth":2,"maxH":641,"role":"dialog"}
-+            x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
-+              y {"flex":1}
-+                text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
-+                  "Step: Read case"
-+                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+                  "Current version"
-+              button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-+                  "Close"
-+            scroll
-+              y {"gap":"4","px":"4","py":"3"}
-+                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-+                  "No comments yet."
-+                y {"gap":"2"}
-+                  input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
-+                  x
-+                    button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-+                      text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
-+                        "Send""
+"@ 70
++y {"aria-label":"Comments on Step: Read case","bg":"background","borderColor":"border-color","borderLeftWidth":0,"borderTopWidth":2,"role":"dialog","style":{"position":"absolute","zIndex":20,"right":0,"bottom":0,"width":"100%","maxHeight":"70%"}}
++  x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
++    view {"accessible":true,"style":{"flex":1}}
++      text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
++        "Step: Read case"
++      text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++        "Current version"
++    button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
++      text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
++        "Close"
++  view {"style":{"flexShrink":1}}
++    scroll {"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEventThrottle":16}
++      y {"gap":"4","px":"4","py":"3"}
++        text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++          "No comments yet."
++        y {"gap":"2"}
++          input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
++          x
++            button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
++              text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
++                "Send""
 `;
 
 exports[`one workflow opens the workflow of a step, and the one in that: back 1`] = `
-"@ 1
--scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
-+scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16,"scrollsChildToFocus":false}
-@ 8
+"@ 8
 -              "commentAnswering › Check case › Check case"
 +              "commentAnswering › Check case"
 @ 16
@@ -3010,27 +3002,28 @@ exports[`one workflow opens the workflow of a step, and the one in that: back 1`
 @ 19
 -                  "Copy link"
 +                  "Copied"
-@ 68
--          y {"aria-label":"Comments on Step: Read case","bg":"background","borderColor":"border-color","borderTopWidth":2,"maxH":641,"role":"dialog"}
--            x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
--              y {"flex":1}
--                text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
--                  "Step: Read case"
--                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                  "Current version"
--              button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
--                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
--                  "Close"
--            scroll
--              y {"gap":"4","px":"4","py":"3"}
--                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                  "No comments yet."
--                y {"gap":"2"}
--                  input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
--                  x
--                    button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
--                      text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
--                        "Send""
+@ 70
+-y {"aria-label":"Comments on Step: Read case","bg":"background","borderColor":"border-color","borderLeftWidth":0,"borderTopWidth":2,"role":"dialog","style":{"position":"absolute","zIndex":20,"right":0,"bottom":0,"width":"100%","maxHeight":"70%"}}
+-  x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
+-    view {"accessible":true,"style":{"flex":1}}
+-      text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
+-        "Step: Read case"
+-      text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+-        "Current version"
+-    button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+-      text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+-        "Close"
+-  view {"style":{"flexShrink":1}}
+-    scroll {"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEventThrottle":16}
+-      y {"gap":"4","px":"4","py":"3"}
+-        text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+-          "No comments yet."
+-        y {"gap":"2"}
+-          input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
+-          x
+-            button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+-              text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+-                "Send""
 `;
 
 exports[`one workflow opens the workflow of a step, and the one in that: one that is gone 1`] = `
@@ -3549,66 +3542,6 @@ exports[`one workflow fills the screen with its diagram, and keeps doing so in a
                                   "Open Check case"
                           view {"style":{"height":0}}
                             diagram {"colors":{"background":"#ffffff","text":"#111111"},"commentCounts":{"step:draftReply":3},"dark":false,"dom":{"useExpoDOMWebView":true,"matchContents":true,"nestedScrollEnabled":true,"scrollEnabled":false,"containerStyle":{"width":"100%","height":0,"maxHeight":0}},"expandedHeight":0,"getOrgSessionToken":"ƒ","getVisibleRange":"ƒ","isAppShown":true,"onElement":"ƒ","onFullscreenChange":"ƒ","onOpenSubWorkflow":"ƒ","server":{"organization":"studio","url":"https://studio.convex.cloud"},"source":{"kind":"live","graph":{"description":"Answers comments.","events":[{"id":"arrived","kind":"http"}],"steps":[{"id":"draftReply","kind":"agent","endStates":["done"],"retention":{"days":3}},{"id":"checkCase","kind":"workflow","endStates":["done"],"workflow":{"name":"caseCheck"}}],"lines":[{"id":"start","from":{"event":"arrived"},"to":{"step":"draftReply"}},{"id":"done","from":{"step":"draftReply","endState":"done"},"to":{"end":"posted"}}],"ends":[{"id":"posted"}]}},"startFullscreen":true,"workflow":"commentAnswering"}
-                            y {"aria-label":"Comments on Step: Draft reply","bg":"background","borderColor":"border-color","borderLeftWidth":0,"borderTopWidth":2,"role":"dialog","style":{"position":"absolute","zIndex":20,"right":0,"bottom":0,"width":"100%","maxHeight":"70%"}}
-                              x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
-                                y {"flex":1}
-                                  text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
-                                    "Step: Draft reply"
-                                  text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                                    "Current version"
-                                button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-                                  text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-                                    "Close"
-                              view {"style":{"flexShrink":1}}
-                                scroll {"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEventThrottle":16}
-                                  y {"gap":"4","px":"4","py":"3"}
-                                    y {"aria-label":"Conversation","borderBottomWidth":1,"borderColor":"line-color","gap":"2","pb":"3","role":"group"}
-                                      y {"aria-label":"Comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":0,"p":"3","role":"article","rounded":10}
-                                        x {"flexWrap":"wrap","gap":"2","items":"center"}
-                                          text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
-                                            "Member"
-                                          text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                                            "Nov 29, 12:00 PM"
-                                        text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-                                          "Why?"
-                                        x {"flexWrap":"wrap","gap":"3","items":"center"}
-                                          text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                                            "👀 Agent is working on it"
-                                      y {"aria-label":"Agent's comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":"3","p":"3","role":"article","rounded":2}
-                                        x {"flexWrap":"wrap","gap":"2","items":"center"}
-                                          text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
-                                            "Agent · clanker"
-                                          text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                                            "Nov 29, 12:00 PM"
-                                        text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-                                          "🤖: Because."
-                                      y {"aria-label":"Agent's comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":"3","p":"3","role":"article","rounded":2}
-                                        x {"flexWrap":"wrap","gap":"2","items":"center"}
-                                          text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
-                                            "Agent · clanker"
-                                          text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                                            "Nov 30, 12:00 PM"
-                                            " · edited"
-                                        text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
-                                          "🤖: **Plan** Do it"
-                                        x {"flexWrap":"wrap","gap":"3","items":"center"}
-                                          text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                                            "👍 1"
-                                          button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-                                            text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-                                              "👍 Approve plan"
-                                      y {"gap":"2"}
-                                        input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
-                                        x
-                                          button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-                                            text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
-                                              "Send"
-                                    y {"gap":"2"}
-                                      input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
-                                      x
-                                        button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-                                          text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
-                                            "Send"
                           y {"aria-label":"Retention","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
                             text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
                               "Retention"
@@ -3990,7 +3923,67 @@ exports[`one workflow fills the screen with its diagram, and keeps doing so in a
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                             "1,200 queued"
               text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
-                "0.0.0""
+                "0.0.0"
+          y {"aria-label":"Comments on Step: Draft reply","bg":"background","borderColor":"border-color","borderLeftWidth":0,"borderTopWidth":2,"role":"dialog","style":{"position":"absolute","zIndex":20,"right":0,"bottom":0,"width":"100%","maxHeight":"70%"}}
+            x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
+              view {"accessible":true,"style":{"flex":1}}
+                text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
+                  "Step: Draft reply"
+                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+                  "Current version"
+              button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                  "Close"
+            view {"style":{"flexShrink":1}}
+              scroll {"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEventThrottle":16}
+                y {"gap":"4","px":"4","py":"3"}
+                  y {"aria-label":"Conversation","borderBottomWidth":1,"borderColor":"line-color","gap":"2","pb":"3","role":"group"}
+                    y {"aria-label":"Comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":0,"p":"3","role":"article","rounded":10}
+                      x {"flexWrap":"wrap","gap":"2","items":"center"}
+                        text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
+                          "Member"
+                        text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                          "Nov 29, 12:00 PM"
+                      text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+                        "Why?"
+                      x {"flexWrap":"wrap","gap":"3","items":"center"}
+                        text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                          "👀 Agent is working on it"
+                    y {"aria-label":"Agent's comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":"3","p":"3","role":"article","rounded":2}
+                      x {"flexWrap":"wrap","gap":"2","items":"center"}
+                        text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
+                          "Agent · clanker"
+                        text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                          "Nov 29, 12:00 PM"
+                      text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+                        "🤖: Because."
+                    y {"aria-label":"Agent's comment","borderColor":"border-color","borderWidth":1,"gap":"1","ml":"3","p":"3","role":"article","rounded":2}
+                      x {"flexWrap":"wrap","gap":"2","items":"center"}
+                        text {"color":"color","fontFamily":"body","fontSize":13,"fontWeight":"strong"}
+                          "Agent · clanker"
+                        text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                          "Nov 30, 12:00 PM"
+                          " · edited"
+                      text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"text"}
+                        "🤖: **Plan** Do it"
+                      x {"flexWrap":"wrap","gap":"3","items":"center"}
+                        text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
+                          "👍 1"
+                        button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+                            "👍 Approve plan"
+                    y {"gap":"2"}
+                      input {"aria-label":"Reply","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"Reply","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
+                      x
+                        button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                          text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+                            "Send"
+                  y {"gap":"2"}
+                    input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
+                    x
+                      button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+                        text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+                          "Send""
 `;
 
 exports[`one workflow fills the screen with its diagram, and keeps doing so in a step's workflow 3`] = `
@@ -4246,7 +4239,7 @@ exports[`one workflow a proposal's step opens from its address: a proposal's ste
 `;
 
 exports[`one workflow a comment in a proposal opens from its address: a comment in a proposal 1`] = `
-"scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
+"scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16,"scrollsChildToFocus":false}
   y {"grow":1,"shrink":0}
     y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":true}
       y {"aria-label":"Organization studio","role":"group"}
@@ -4662,28 +4655,29 @@ exports[`one workflow a comment in a proposal opens from its address: a comment 
                 "Draft reply"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "1,200 queued"
-          y {"aria-label":"Comments on End state: posted","bg":"background","borderColor":"border-color","borderTopWidth":2,"maxH":641,"role":"dialog"}
-            x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
-              y {"flex":1}
-                text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
-                  "End state: posted"
-                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                  "Proposed version"
-              button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
-                  "Close"
-            scroll
-              y {"gap":"4","px":"4","py":"3"}
-                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                  "No comments yet."
-                y {"gap":"2"}
-                  input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
-                  x
-                    button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
-                      text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
-                        "Send"
   text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
-    "0.0.0""
+    "0.0.0"
+y {"aria-label":"Comments on End state: posted","bg":"background","borderColor":"border-color","borderLeftWidth":0,"borderTopWidth":2,"role":"dialog","style":{"position":"absolute","zIndex":20,"right":0,"bottom":0,"width":"100%","maxHeight":"70%"}}
+  x {"borderBottomWidth":1,"borderColor":"line-color","gap":"3","items":"center","px":"4","py":"3"}
+    view {"accessible":true,"style":{"flex":1}}
+      text {"color":"color","fontFamily":"body","fontSize":17,"fontWeight":"strong"}
+        "End state: posted"
+      text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+        "Proposed version"
+    button {"aria-label":"Close comments","bg":"transparent","borderColor":"border-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+      text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
+        "Close"
+  view {"style":{"flexShrink":1}}
+    scroll {"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEventThrottle":16}
+      y {"gap":"4","px":"4","py":"3"}
+        text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+          "No comments yet."
+        y {"gap":"2"}
+          input {"aria-label":"New comment","bg":"background","borderColor":"border-color","borderWidth":"border-width","color":"color","disabled":false,"fontFamily":"body","fontSize":16,"fontWeight":"text","maxLength":8000,"minH":64,"multiline":true,"onChangeText":"ƒ","onFocus":"ƒ","placeholder":"New comment","placeholderTextColor":"placeholder-color","px":"3","py":"2","render":"textarea","rounded":"radius-control","value":""}
+          x
+            button {"aria-disabled":true,"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","disabled":true,"flexDirection":"column","items":"stretch","maxW":"100%","opacity":0.55,"px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
+              text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
+                "Send""
 `;
 
 exports[`one workflow a workflow that isn't installed opens from its address: a workflow that isn't installed 1`] = `

@@ -117,6 +117,8 @@ export function OrganizationWorkflows({
   readonly layout: (selector: Content, content: Content, showingDiagram: boolean) => Content;
 }) {
   const { name } = organization;
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE;
   const read = useInstalledWorkflows(organization);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -335,7 +337,8 @@ export function OrganizationWorkflows({
           )}
     </>
   );
-  const showingDiagram = !open && !showAdd && hasData(read) && Option.exists(maybeFocus, ({ maybeElement }) => Option.isNone(maybeElement));
+  // Comments beside the diagram scroll with the page, and a field in them needs Android's own scrolling. A sheet is over the page.
+  const showingDiagram = !open && !showAdd && hasData(read) && Option.exists(maybeFocus, ({ maybeElement }) => !wide || Option.isNone(maybeElement));
   return layout(selector, content, showingDiagram);
 }
 

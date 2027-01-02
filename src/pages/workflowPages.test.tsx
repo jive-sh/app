@@ -8,6 +8,8 @@ import {
   fetched,
   openApp,
   opened,
+  platform,
+  pressBack,
   resetApp,
   returnToApp,
   screen,
@@ -491,6 +493,66 @@ describe("one workflow", () => {
     const reply = { ...on, conversation: "one", text: "Thanks @clanker" };
     expect(servers.callsOf("workflowComments:add")).toEqual([reply, reply, { ...on, text: "Another" }]);
     expect(servers.callsOf("workflowComments:react")).toEqual([{ comment: "c2", emoji: "👍", on: true }]);
+  });
+
+  const tapStep = (app: DrawnApp) => app.tell("diagram", "onElement", { workflow: "commentAnswering", key: "step:draftReply" });
+
+  test.each([
+    { OS: "android", where: "the page", query: "", key: "step:draftReply", workflow: "commentAnswering", step: "Draft reply" },
+    { OS: "ios", where: "the page", query: "", key: "step:draftReply", workflow: "commentAnswering", step: "Draft reply" },
+    { OS: "android", where: "a step's workflow", query: "&subworkflow=checkCase", key: "step:readCase", workflow: "caseCheck", step: "Read case" },
+  ])("on $OS, comments opened from $where are drawn over it, and it stays as it was", async ({ OS, query, key, workflow, step }) => {
+    platform.OS = OS;
+    const app = await openAt("&workflow=commentAnswering" + query);
+    const before = app.tree();
+    await app.tell("diagram", "onElement", { workflow, key });
+    // They come after the page and its scroller, which hold nothing of them.
+    const lines = app.tree().split("\n");
+    const start = lines.findIndex((line) => line.includes(`"aria-label":"Comments on Step: ${step}"`));
+    expect(lines.slice(0, start).join("\n")).toBe(before);
+    await app.press("Close comments");
+    expect(app.tree()).toBe(before);
+    await app.close();
+  });
+
+  test("Back closes the comments before it leaves the page", async () => {
+    const app = await openAt("&workflow=commentAnswering");
+    const before = app.tree();
+    await tapStep(app);
+    expect(await pressBack()).toBe(true);
+    await app.settle();
+    expect(app.tree()).toBe(before);
+    expect(await pressBack()).toBe(false);
+    await app.close();
+  });
+
+  test("comments stay open, with what was typed, on a phone that is turned or unfolded", async () => {
+    const app = await openAt("&workflow=commentAnswering&element=step%3AdraftReply&comment=c2");
+    await app.type("New comment", "Half a thought");
+    for (const { width, comments, drawn } of [
+      { width: 740, comments: [], drawn: /"aria-label":"Comments on Step: Draft reply"[^\n]*"width":400/ },
+      { width: 412, comments: COMMENTS, drawn: /"aria-label":"Comments on Step: Draft reply"[^\n]*"width":"100%"/ },
+    ]) {
+      Object.assign(screen, { width });
+      // The page reads the phone's new size as it is drawn again, here for an answer that changed.
+      servers.answer("workflowComments:list", comments);
+      await app.settle();
+      expect(app.tree()).toMatch(drawn);
+      expect(app.tree()).toContain(`"value":"Half a thought"`);
+    }
+    await app.close();
+  });
+
+  test("the list of organizations is never under the comments", async () => {
+    const app = await openAt("&workflow=commentAnswering");
+    await tapStep(app);
+    await app.type("New comment", "Half a thought");
+    await app.press("studio");
+    expect(app.pressable()).not.toContain("Close comments");
+    await app.press("studio");
+    expect(app.pressable()).toContain("Close comments");
+    expect(app.tree()).toContain(`"value":"Half a thought"`);
+    await app.close();
   });
 
   test("opens the workflow of a step, and the one in that", async () => {
