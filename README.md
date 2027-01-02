@@ -51,6 +51,18 @@ behind it, and the page that asked says so (`src/storageQueue.ts`). A late read 
 storage again. A late write may still happen, so until it settles every request that needs the session fails at once and
 no update restarts the app. A write that never settles is over only once the app's process ends.
 
+When a session ends, here or on the server, its token is deleted first, so nothing else that can't be deleted keeps anyone
+signed in. Then go the saved page, the saved answers, the session's expiry and the native passkey data. A deletion that
+fails is tried three times. If something may still be left, the app says **Couldn’t finish signing out** with **Retry**
+in place of the sign-in page, and tries again on Retry, on each return to the front and at the next start. No other
+session is stored before all of it is gone (`CleanupUnfinished`). A token that can't be deleted reads **Couldn’t sign
+out**, and the rest is deleted all the same. Being signed out is itself the record that a cleanup may be owed: every
+start without a token does it again.
+
+Two limits remain. The installed native passkey module doesn't report a deletion that the phone accepts and then fails to
+write, so the app can't say so either. A browser that starts blocking storage while Jive is open lets the page neither
+read the token nor delete it; it goes with the tab.
+
 `src/` holds only React Native code; the web
 build is react-native-web. What differs by platform is one interface per concern, with `index.web.ts` for the website
 and `index.ts` for the app, which Metro picks by platform:
@@ -89,7 +101,10 @@ passkey sheets across mobile browsers, desktop Mac browsers, and apps.
   the front, so a passkey made on another device is there once Jive has been opened on this one. An organization that
   can't be read then keeps what this run of the app last read of it. On sign-out
   (`endSession` / `forgetCachesIfSignedOut`), the shared key, cached organizations, cached passkeys, and
-  `ASCredentialIdentityStore` entries are cleared.
+  `ASCredentialIdentityStore` entries are cleared. A native write for a session is over before the session can end or be
+  replaced, so a slow one never outlives it. The app marks in `expo-secure-store` that a session here filled the store
+  (`jive.passkeyProvider.held`) until it is emptied. Android's backup copies the native store to a new phone, where it
+  can't be opened or emptied, but not that mark, so only a store that a session on this phone filled can hold up signing in.
   - **iOS 17+ / macOS 14+:** `orgMasterKey` is stored in the shared Data Protection Keychain
     (`kSecUseDataProtectionKeychain`, access group `$(AppIdentifierPrefix)group.sh.jive.app`), while non-secret
     metadata (cached organizations and passkeys) lives in `UserDefaults(suiteName: "group.sh.jive.app")`.
@@ -347,6 +362,8 @@ another account signs in. An organization's are deleted when its server refuses 
 live `organizations:list` no longer names it. A server refusal (`ConvexRefusal`) deletes that query's copy, whereas a
 transient outage (`ConvexNetworkError`, `AccessTokenUnreachable`, `ConnectionLost`, `CallUnanswered`, or backend
 `ConvexServerFault` `Server Error`) keeps the saved copy on screen and on disk so the app can recover cleanly across reloads.
+An organization's copies that can't be deleted are never shown again: they are listed beside the account they belong to, and
+the next launch deletes them before it shows anything. Until then nothing new is saved for that organization.
 
 `{ cache: false }` keeps an answer only while a component shows it and never saves it. Sign-in requests, a device's
 login history, billing status and cards, and a new credential's warning use it.

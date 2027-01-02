@@ -48,10 +48,16 @@ function fakeServer(name = "organization:one") {
   return { server, following: () => queues.size, give, answer: (data: unknown) => give(Answer.Answered({ data })) };
 }
 
-/** One launch of the app. Launches that share `saved` are the same device. */
-function launch(saved = new Map<string, string>(), { full = false } = {}) {
+/** One launch of the app. Launches that share `saved` are the same device, whose `disk` refuses so many more deletions. */
+function launch(saved = new Map<string, string>(), { full = false, disk = { refusals: 0 } } = {}) {
   const errors: string[] = [],
     heard: Array<{ server: string; query: string; data: unknown }> = [];
+  const deleting = (deletion: () => void) =>
+    Effect.gen(function* () {
+      if (disk.refusals === 0) return deletion();
+      disk.refusals--;
+      return yield* Effect.fail(new KeyValueStoreError({ method: "remove", message: "Busy" }));
+    });
   const device = Layer.succeed(
     KeyValueStore,
     makeStringOnly({
@@ -63,10 +69,10 @@ function launch(saved = new Map<string, string>(), { full = false } = {}) {
               saved.set(key, value);
             }),
       remove: (key) =>
-        Effect.sync(() => {
+        deleting(() => {
           saved.delete(key);
         }),
-      clear: Effect.sync(() => {
+      clear: deleting(() => {
         saved.clear();
       }),
       size: Effect.sync(() => saved.size),
@@ -262,6 +268,76 @@ test("a refused server's copies go and another server's stay, and signing out de
   expect(app.saved.size).toBe(0);
   expect(two.following()).toBe(0);
   expect(app.read(two.server).read()).toEqual(LiveRead.Loading());
+});
+
+test("copies that can't be deleted at first are tried again, and those that never can be are said to be left", async () => {
+  const { server, answer } = fakeServer();
+  const disk = { refusals: 0 };
+  const app = launch(new Map(), { disk });
+  app.signIn();
+  app.read(server).subscribe(() => {});
+  await answer("alice's");
+  disk.refusals = Infinity;
+  expect(app.run(() => app.live.forget())).toBe(false);
+  expect(app.read(server).read()).toEqual(LiveRead.Loading());
+  expect([...app.saved].join()).toContain("alice's");
+  disk.refusals = 2;
+  expect(app.run(() => app.live.forget())).toBe(true);
+  expect(app.saved.size).toBe(0);
+});
+
+test("another account never reads what couldn't be deleted, and the next launch deletes it", async () => {
+  const { server, answer } = fakeServer();
+  const disk = { refusals: 0 };
+  const first = launch(new Map(), { disk });
+  first.signIn();
+  first.read(server).subscribe(() => {});
+  await answer("alice's");
+
+  disk.refusals = Infinity;
+  const second = launch(first.saved, { disk });
+  second.signIn(bob);
+  expect(second.read(server).read()).toEqual(LiveRead.Loading());
+  expect([...second.saved].join()).toContain("alice's");
+
+  disk.refusals = 0;
+  const third = launch(first.saved, { disk });
+  expect(third.run(() => third.live.resumeSession({ token: TOKEN }))).toEqual(Option.some(bob));
+  expect([...third.saved].join()).not.toContain("alice");
+});
+
+test("a refused server's copies that can't be deleted are never shown again, and the next launch deletes them and no other server's", async () => {
+  const one = fakeServer("organization:one"),
+    two = fakeServer("organization:two");
+  const disk = { refusals: 0 };
+  const first = launch(new Map(), { disk });
+  first.signIn();
+  for (const { server, answer } of [one, two]) {
+    first.read(server).subscribe(() => {});
+    await answer("of " + server.name);
+  }
+  disk.refusals = Infinity;
+  first.run(() => first.live.forgetServer("organization:one"));
+  await settle();
+  await one.answer("late");
+  expect(first.read(one.server).read()).toEqual(LiveRead.Live({ data: "late" }));
+  expect([...first.saved].join()).not.toContain("late");
+
+  const second = launch(first.saved, { disk });
+  expect(second.run(() => second.live.resumeSession({ token: TOKEN }))).toEqual(Option.some(alice));
+  expect(second.read(one.server).read()).toEqual(LiveRead.Loading());
+  expect(second.read(two.server).read()).toEqual(LiveRead.Saved({ data: "of organization:two" }));
+  expect([...second.saved].join()).toContain("of organization:one");
+
+  disk.refusals = 0;
+  const third = launch(first.saved, { disk });
+  third.run(() => third.live.resumeSession({ token: TOKEN }));
+  expect([...third.saved].join()).not.toContain("organization:one");
+  expect(third.read(two.server).read()).toEqual(LiveRead.Saved({ data: "of organization:two" }));
+  // The account may be let in again, and its copies are then kept as before.
+  third.read(one.server).subscribe(() => {});
+  await one.answer("let in again");
+  expect([...third.saved].join()).toContain("let in again");
 });
 
 test("a page that couldn't be drawn starts again from the server's answer", async () => {

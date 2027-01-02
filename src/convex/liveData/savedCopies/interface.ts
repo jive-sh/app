@@ -21,7 +21,7 @@ export interface SavedAnswer {
 
 /**
  * The copies of live queries this device keeps for the signed-in account, so the next launch can show them at once.
- * Storage that fails costs a copy, never the page, so nothing here fails.
+ * Storage that fails costs a copy, never the page, so nothing here fails. A deletion that fails is tried a few times.
  */
 export interface ISavedCopies {
   /** The account whose copies an earlier launch left here. */
@@ -35,9 +35,10 @@ export interface ISavedCopies {
   remove(name: CopyName): Effect.fn.Return<void>;
   /** The servers this account has saved copies of. */
   getSavedServers(): Effect.fn.Return<ReadonlyArray<string>>;
+  /** Deletes the server's copies. Those that can't be deleted are never read again, and the next launch deletes them first. */
   removeServer(server: string): Effect.fn.Return<void>;
-  /** Deletes every copy and saves none until an account is opened. */
-  close(): Effect.fn.Return<void>;
+  /** Deletes every copy and saves none until an account is opened. False when some may still be here. */
+  close(): Effect.fn.Return<boolean>;
 }
 
 export class SavedCopies extends Context.Service<SavedCopies, ISavedCopies>()("SavedCopies") {}

@@ -5,7 +5,7 @@ import { holds } from "../appUpdate/holds";
 import { ABSENT } from "../testDoubles/absent";
 import { arrival, openApp, resetApp, returnToApp, servers, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
 import { CREATION_OPTIONS } from "../testDoubles/jiveServer";
-import { files, keystore, passkeyPrompts, slowKeys, slowWrites } from "../testDoubles/phone";
+import { files, fileSystem, keystore, passkeyPrompts, refusedWrites, slowKeys, slowWrites } from "../testDoubles/phone";
 import { nothing, refusing, unanswered, unreachable, walk } from "../testDoubles/walk";
 
 /** The pages under Account and signing in, drawn whole in each of their states. */
@@ -165,6 +165,31 @@ describe("Sessions", () => {
     await app.close();
   });
 
+  test("logging out with data the phone can't delete says so, and offers no sign-in until it is deleted, also after the app is opened again", async () => {
+    servers.reply("sessions:signOut", async () => ABSENT);
+    const app = await openApp();
+    fileSystem.deletes = false;
+    await app.press("Log out");
+    expect(Option.fromUndefinedOr(keystore.get("jive.session.token"))).toEqual(Option.none());
+    expect(app.texts()).toContain("Couldn’t finish signing out.");
+    expect(app.texts()).toContain(
+      "Some of the last account’s data couldn’t be deleted from this device. Try again. If that doesn’t work, restart your device, or uninstall Jive and install it again.",
+    );
+    expect(app.pressable()).not.toContain("Sign in");
+    await app.press("Retry");
+    expect(app.texts()).toContain("Couldn’t finish signing out.");
+    await app.close();
+
+    const reopened = await openApp({ signedIn: false });
+    expect(reopened.texts()).toContain("Couldn’t finish signing out.");
+    expect(reopened.pressable()).not.toContain("Sign in");
+    fileSystem.deletes = true;
+    await reopened.press("Retry");
+    expect(reopened.pressable()).toContain("Sign in");
+    expect(files.size).toBe(0);
+    await reopened.close();
+  });
+
   test("logging out holds off an update until the server has answered", async () => {
     const answer = Promise.withResolvers<unknown>();
     servers.reply("sessions:signOut", () => answer.promise);
@@ -232,6 +257,35 @@ test("an account the server no longer has signs the app out", async () => {
   await app.settle();
   expect(app.texts()).toContain("Create an account");
   expect(keystore.size).toBe(0);
+  await app.close();
+});
+
+test("an account the server no longer has is offered no sign-in while its data is still on the phone, and coming back to the app tries again", async () => {
+  const app = await openApp();
+  fileSystem.deletes = false;
+  servers.answer("accounts:me", ABSENT);
+  await app.settle();
+  expect(app.texts()).toContain("Couldn’t finish signing out.");
+  expect(app.pressable()).not.toContain("Sign in");
+  fileSystem.deletes = true;
+  await returnToApp();
+  await app.settle();
+  expect(app.pressable()).toContain("Sign in");
+  expect(files.size).toBe(0);
+  await app.close();
+});
+
+test("an account the server no longer has, whose session the phone can't delete, is offered Retry and no sign-in", async () => {
+  const app = await openApp();
+  refusedWrites.set("jive.session.token", Infinity);
+  servers.answer("accounts:me", ABSENT);
+  await app.settle();
+  expect(app.texts()).toContain("Couldn’t sign out.");
+  expect(app.pressable()).not.toContain("Sign in");
+  refusedWrites.clear();
+  await app.press("Retry");
+  expect(app.pressable()).toContain("Sign in");
+  expect(Option.fromUndefinedOr(keystore.get("jive.session.token"))).toEqual(Option.none());
   await app.close();
 });
 

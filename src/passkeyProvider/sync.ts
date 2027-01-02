@@ -1,5 +1,6 @@
 import { Option, pipe } from "effect";
 import { deriveOrgMasterKey } from "../convex/orgSessionToken";
+import type { SessionState } from "../sessionState";
 import { bytesToBase64Url, utf8ToBytes } from "./bytes";
 import type { CachedOrganization, PasskeyProviderBridge, PasskeyProviderStatus, ProviderPasskeyIdentity } from "./interface";
 
@@ -122,7 +123,7 @@ export function diffPasskeyIdentities(previous: ReadonlyArray<ProviderPasskeyIde
 
 export interface PasskeyProviderSyncDeps {
   readonly bridge: PasskeyProviderBridge;
-  readonly isCurrentSession: (sessionToken: string) => Promise<boolean>;
+  readonly runForSession: SessionState["runForSession"];
   /** Whether the session's account owns the organization now. Fails when Jive's server doesn't say. */
   readonly isOwner: (input: { readonly sessionToken: string; readonly organization: string }) => Promise<boolean>;
   readonly listOrgPasskeys: (organization: CachedOrganization) => Promise<ReadonlyArray<OrgServerPasskey>>;
@@ -146,10 +147,11 @@ interface SyncedPasskeys {
  * into the native OS Passkey Provider store and `ASCredentialIdentityStore`. Only an owner may create or sign with an
  * organization's passkey, so the system never hears of the others.
  *
- * Every native write checks `isCurrentSession(sessionToken)` first so an in-flight sync for a previous session can
- * never overwrite a signed-out or newly signed-in state, and a sync that a later one overtook writes nothing. Per-org
- * fetch failures are isolated so one unreachable org server does not prevent other orgs' passkeys from syncing: that org
- * keeps what the last sync of this session read, since a phone coming to the front may not be online yet.
+ * Every native write goes through `runForSession`: the session can't end or be replaced while one is under way, so a sync
+ * for a previous session never overwrites a signed-out or newly signed-in state, however long its write takes. A sync
+ * that a later one overtook writes nothing. Per-org fetch failures are isolated so one unreachable org server does not
+ * prevent other orgs' passkeys from syncing: that org keeps what the last sync of this session read, since a phone coming
+ * to the front may not be online yet.
  */
 export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
   let latestSync = 0;
@@ -163,7 +165,18 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
       if (!deps.bridge.isSupported) return resultSoFar();
 
       const thisSync = ++latestSync;
-      const mayWrite = async () => (await deps.isCurrentSession(sessionToken)) && thisSync === latestSync;
+      /** Whether `run` was run: only while the session is the stored one and no later sync has started. */
+      const write = async (run: () => Promise<void>): Promise<boolean> => {
+        const maybeWritten = await deps.runForSession({
+          token: sessionToken,
+          run: async () => {
+            if (thisSync !== latestSync) return false;
+            await run();
+            return true;
+          },
+        });
+        return Option.contains(maybeWritten, true);
+      };
       const lastPasskeysOf = (organization: string) =>
         pipe(
           maybeLastSync,
@@ -187,8 +200,7 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
         }
       };
 
-      if (!(await mayWrite())) return { ...resultSoFar(), aborted: true };
-      await deps.bridge.syncOrgMasterKey(deriveOrgMasterKey(sessionToken));
+      if (!(await write(() => deps.bridge.syncOrgMasterKey(deriveOrgMasterKey(sessionToken))))) return { ...resultSoFar(), aborted: true };
 
       const reachable = await Promise.all(
         extractCachedOrganizations(input.organizations).map(async (org) => ({
@@ -201,8 +213,7 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
         })),
       );
       const owned = reachable.filter(({ isOwned }) => isOwned).map(({ org }) => org);
-      if (!(await mayWrite())) return { ...resultSoFar(), aborted: true };
-      await deps.bridge.syncOrganizations(owned);
+      if (!(await write(() => deps.bridge.syncOrganizations(owned)))) return { ...resultSoFar(), aborted: true };
 
       const fetched = await Promise.all(
         owned.map(async (org) => ({
@@ -214,10 +225,8 @@ export function createPasskeyProviderSync(deps: PasskeyProviderSyncDeps) {
           }),
         })),
       );
-      if (!(await mayWrite())) return { ...resultSoFar(), syncedOrganizations: owned.length, aborted: true };
-
       const identities = buildPasskeyIdentities(fetched);
-      await deps.bridge.syncPasskeys(identities);
+      if (!(await write(() => deps.bridge.syncPasskeys(identities)))) return { ...resultSoFar(), syncedOrganizations: owned.length, aborted: true };
       maybeLastSync = Option.some({ sessionToken, byOrganization: new Map(fetched.map(({ organization, passkeys }) => [organization, passkeys])) });
       return { ...resultSoFar(), syncedOrganizations: owned.length, syncedIdentities: identities.length };
     },

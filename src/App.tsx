@@ -17,7 +17,7 @@ import { usePublicReview } from "./publicReview";
 import { describeFailure, formatFailure, isSessionEnded, type UserError } from "./problem";
 import { recordSessionActivity } from "./server";
 import { loadLiveSession, savedSession, signOut, type Session } from "./session";
-import { endSession, onSessionEnded } from "./sessionState";
+import { CleanupUnfinished, endSession, onSessionEnded } from "./sessionState";
 import { useVisit } from "./signInRequestLink";
 import { useStableOption } from "./stableOption";
 import { ThemeProvider } from "./theme";
@@ -30,6 +30,8 @@ type State =
   | { readonly status: "failed"; readonly error: UserError };
 
 const signedInTo = (session: Session): State => ({ status: "signedIn", session, maybeProblem: Option.none() });
+/** Signed out with data of the last account still here: Retry deletes it, and only then is sign-in offered. */
+const signOutUnfinished = (cause: CleanupUnfinished): State => ({ status: "failed", error: describeFailure(cause, "Couldn’t finish signing out.") });
 
 export default function App() {
   useDeviceCheckIn();
@@ -54,6 +56,7 @@ export default function App() {
     } catch (cause) {
       if (current === generation.current) {
         if (isSessionEnded(cause)) setState({ status: "signedOut" });
+        else if (cause instanceof CleanupUnfinished) setState(signOutUnfinished(cause));
         else {
           setState((previous) =>
             previous.status === "signedIn"
@@ -68,11 +71,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const stop = onSessionEnded(() => {
+    const stop = onSessionEnded((maybeUnfinished) => {
       ++generation.current;
       checking.current = false;
       goHome();
-      setState({ status: "signedOut" });
+      setState(Option.match(maybeUnfinished, { onNone: () => ({ status: "signedOut" }), onSome: signOutUnfinished }));
     });
     let mounted = true;
     // The next launch opens on what the last one saved. The session is then checked as on every return to the app.
@@ -136,7 +139,12 @@ export default function App() {
   const maybeAnswer = Option.map(dataOf(account), Option.fromNullOr);
   const isRefused = Option.exists(maybeAnswer, Option.isNone);
   useEffect(() => {
-    if (isRefused && Option.isSome(maybeToken)) endSession(maybeToken.value);
+    if (!isRefused || Option.isNone(maybeToken)) return;
+    const current = generation.current;
+    // Once the token is deleted, `onSessionEnded` has said what became of the rest.
+    endSession(maybeToken.value).catch((cause: unknown) => {
+      if (current === generation.current) setState({ status: "failed", error: describeFailure(cause, "Couldn’t sign out.") });
+    });
   }, [maybeToken, isRefused]);
   const maybeSession = pipe(
     maybeOpened,
@@ -163,11 +171,14 @@ export default function App() {
   usePasskeyProviderSync(useStableOption(Option.map(maybeSession, (session) => session.token)));
   const maybeReview = usePublicReview();
   const home = Option.match(maybeSession, {
-    onNone: () => (
-      <Page>
-        <SignInPage onSignedIn={signedIn} />
-      </Page>
-    ),
+    onNone: () =>
+      isRefused ? (
+        <Waiting />
+      ) : (
+        <Page>
+          <SignInPage onSignedIn={signedIn} />
+        </Page>
+      ),
     onSome: (session) => (
       <HomePage
         account={session.account}

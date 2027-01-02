@@ -7,7 +7,7 @@ import { useLiveQuery } from "../liveQueries";
 import { isOrganizationRefused } from "../problem";
 import { getOrganizationRole } from "../server";
 import { organizationsListQuery } from "../session";
-import { sessionIsCurrent } from "../sessionState";
+import { runForSession } from "../sessionState";
 import { passkeyProviderBridge } from "./index";
 import { passkeyProviderReporter } from "./reporter";
 import { createPasskeyProviderSync, type OrgServerPasskey } from "./sync";
@@ -16,7 +16,7 @@ const listPasskeysRef = makeFunctionReference<"query", Record<string, never>, Re
 
 const passkeySync = createPasskeyProviderSync({
   bridge: passkeyProviderBridge,
-  isCurrentSession: sessionIsCurrent,
+  runForSession,
   // The list of organizations names no role. An account removed from one is refused, and owns it no more.
   isOwner: (asked) =>
     getOrganizationRole(asked).then(

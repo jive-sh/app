@@ -30,6 +30,8 @@ import {
  * `server.ts` does the same for Jive's own server. Nothing else imports Convex.
  */
 
+const ignore = () => {};
+
 /** The account may no longer read this server, so its token and its copies go, in memory and on the device. */
 function* loseServer(name: string): Effect.fn.Return<void> {
   yield* signedInServers.close(name);
@@ -55,7 +57,8 @@ const AnswerListenerLive: Layer.Layer<AnswerListener> = Layer.succeed(AnswerList
   *failed({ server, error, args: { sessionToken } }) {
     if (typeof sessionToken === "string" && isSessionEnded(error)) {
       yield* Effect.sync(() => {
-        endSession(sessionToken);
+        // The root page says when the session couldn't be ended or something it left is still here (`App.tsx`).
+        endSession(sessionToken).catch(ignore);
       });
       return;
     }
@@ -121,14 +124,15 @@ const signedInServers = runtime.runSync(
   }),
 );
 
-onSessionChanged(() =>
-  Effect.runSync(
+onSessionChanged(() => {
+  const isDeleted = Effect.runSync(
     Effect.gen(function* () {
       yield* signedInServers.closeAll();
-      yield* liveData.forget();
+      return yield* liveData.forget();
     }),
-  ),
-);
+  );
+  if (!isDeleted) throw new Error("The saved answers couldn't be deleted");
+});
 
 type OrganizationAddress = Pick<Organization, "name" | "convexServer">;
 

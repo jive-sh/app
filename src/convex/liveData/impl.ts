@@ -86,11 +86,12 @@ class LiveDataImpl implements ILiveData {
 
   *forget() {
     this.maybeSession = Option.none();
-    yield* this.copies.close();
+    const isDeleted = yield* this.copies.close();
     this.registry.reset();
     this.servers.clear();
     this.forgotten++;
     for (const listener of [...this.listeners]) listener();
+    return isDeleted;
   }
 
   *getServers() {
