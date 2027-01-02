@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 /// Shared App Group + Data Protection Keychain reader/writer used inside the `JiveCredentialProvider` extension.
-final class JiveSharedStore {
+final class JiveSharedStore: JivePasskeyStore {
   static let defaultAppGroup = "group.sh.jive.app"
   static let keychainService = "sh.jive.app.passkey-provider"
   static let keychainAccount = "orgMasterKey"
