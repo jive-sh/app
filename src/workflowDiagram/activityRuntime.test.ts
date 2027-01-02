@@ -39,7 +39,8 @@ function playServer(maybeError: Option.Option<Error>) {
   const running = new Array<ActivityTask>();
   /** How often each question was answered, which for `finished` and `whole` is a whole read of the week's history. */
   const reads: Record<Question, number> = { now: 0, finished: 0, whole: 0 };
-  const followed = new Set<{ readonly question: Question; readonly answer: () => void; readonly fail: (error: Error) => void }>();
+  type Answer = (report: Pick<ActivityRuntime, "modelGroups">) => void;
+  const followed = new Set<{ readonly question: Question; readonly answer: Answer; readonly fail: (error: Error) => void }>();
   const windowAt = (asOf: number, hours: number): ActivityWindow => {
     const completed = finishes.filter((at) => at >= asOf - hours * HOUR && at <= asOf).length;
     return { count: completed, completed, ...UNMEASURED };
@@ -50,30 +51,30 @@ function playServer(maybeError: Option.Option<Error>) {
     steps: {},
     edges: {},
   });
-  const follow = (question: Question, answer: () => void, onError: (error: Error) => unknown) => {
+  const follow = (question: Question, answer: Answer, onError: (error: Error) => unknown) => {
     const one = { question, answer, fail: onError };
     followed.add(one);
-    if (isReachable) answer();
+    if (isReachable) answer({});
     return () => {
       followed.delete(one);
     };
   };
   const answerAll = () => {
     // An answer can stop another question, which then hears nothing more.
-    if (isReachable) for (const one of [...followed]) if (followed.has(one)) one.answer();
+    if (isReachable) for (const one of [...followed]) if (followed.has(one)) one.answer({});
   };
   const server: ActivityServer = {
     followNow: (_args, { onAnswer, onError }) =>
       follow(
         "now",
-        () => {
+        (report) => {
           // The diagram's own client puts what failed in words, and the server's error behind it.
           if (Option.isSome(maybeLacks)) {
             onError(new Error("Couldn’t load workflow details.", { cause: maybeLacks.value }));
             return;
           }
           reads.now++;
-          onAnswer({ workflow: { running: [...running], queued: [] }, steps: {}, edges: {} });
+          onAnswer({ ...report, workflow: { running: [...running], queued: [] }, steps: {}, edges: {} });
         },
         onError,
       ),
@@ -97,9 +98,9 @@ function playServer(maybeError: Option.Option<Error>) {
     followWhole: ({ asOf }, { onAnswer, onError }) =>
       follow(
         "whole",
-        () => {
+        (report) => {
           reads.whole++;
-          onAnswer(wholeAt(asOf));
+          onAnswer({ ...wholeAt(asOf), ...report });
         },
         onError,
       ),
@@ -108,6 +109,12 @@ function playServer(maybeError: Option.Option<Error>) {
     server,
     reads,
     follows: () => [...followed].map(({ question }) => question).sort(),
+    /** Capture the subscription before it stops, so an answer can arrive after its replacement starts. */
+    delivery(modelGroups: NonNullable<ActivityRuntime["modelGroups"]>) {
+      const asked = Option.isSome(maybeLacks) ? "whole" : "now";
+      const { answer } = Option.getOrThrow(Arr.findFirst([...followed], (one) => one.question === asked));
+      return () => answer({ modelGroups });
+    },
     finish(at: number) {
       finishes.push(at);
       answerAll();
@@ -149,6 +156,15 @@ function playClock(start: number) {
       return timer;
     },
     timersSet: () => due.size,
+    /** Simulates a delayed callback while only the activity timer is running. */
+    wakeLate(milliseconds: number) {
+      expect(due.size).toBe(1);
+      const [timer, { at, run }] = Option.getOrThrow(Arr.head([...due]));
+      now += milliseconds;
+      expect(now).toBeGreaterThanOrEqual(at);
+      due.delete(timer);
+      run();
+    },
     /** Moves the clock on, running each timer at the moment it comes due on the way. */
     advance(milliseconds: number) {
       const end = now + milliseconds;
@@ -374,7 +390,7 @@ test.each([
 ])("an idle page on the $server server asks 12 times an hour", ({ open, reads }) => {
   const page = open();
   const givenBefore = page.timesGiven();
-  // Nothing tells a followed question that a worker's reading has expired, so only asking again takes it away.
+  // The page still refreshes at each five-minute mark even when there are no worker deadlines.
   expect(page.readsWhile(() => page.clock.advance(HOUR))).toEqual(reads);
   // Every 30 seconds it shows the last answer again with the time moved on, which asks the server for nothing.
   expect(page.timesGiven() - givenBefore).toBe(120);
@@ -471,6 +487,86 @@ test.each([
   expect(page.drawn()).toEqual(Option.none());
   page.clock.advance(1);
   expect(Option.isSome(page.drawn())).toBe(true);
+});
+
+const installed = { name: "claude", icon: "anthropic", connector: "Installed", subscription: { id: 2, plan: "Pro" }, windows: [] };
+const worker = ({ reportExpiresAt, id }: { readonly reportExpiresAt: number; readonly id: number }) => ({
+  name: "claude",
+  icon: "anthropic",
+  connector: "Worker",
+  subscription: { id, plan: "Max" },
+  windows: [{ window: "5-hour", remainingPercent: 73, resetsAt: OPENED + HOUR }],
+  reportExpiresAt,
+});
+const unavailable = { name: "claude", icon: "" };
+const group = (reportExpiresAt: number) => ({ writers: { active: 0, choices: [worker({ reportExpiresAt, id: 0 })] } });
+const expired = { writers: { active: -1, choices: [unavailable] } };
+const latestGroups = (page: ReturnType<typeof openPage>) => Option.getOrThrow(Option.fromUndefinedOr(Option.getOrThrow(page.drawn()).modelGroups));
+
+test.each(SERVERS)("on the $server server, each worker expires at its own deadline without a history read or choosing a fallback", ({ open }) => {
+  const page = open();
+  const first = worker({ reportExpiresAt: OPENED + 1234, id: 0 });
+  const second = worker({ reportExpiresAt: OPENED + MINUTE, id: 1 });
+  const report = { writers: { active: 1, choices: [first, second, installed] } };
+  page.server.delivery(report)();
+  const reads = page.readsWhile(() => {
+    page.clock.advance(1233);
+    expect(latestGroups(page)).toEqual(report);
+    page.clock.advance(1);
+    expect(latestGroups(page)).toEqual({ writers: { active: 1, choices: [unavailable, second, installed] } });
+    page.clock.advance(MINUTE - 1234);
+    expect(latestGroups(page)).toEqual({ writers: { active: -1, choices: [unavailable, unavailable, installed] } });
+  });
+  expect(reads).toEqual(NOTHING);
+  expect(report.writers.choices).toEqual([first, second, installed]);
+});
+
+test.each(SERVERS)("on the $server server, an expired reading cannot change a server decision that no model is eligible", ({ open }) => {
+  const page = open();
+  const none: Pick<NonNullable<ActivityRuntime["modelGroups"]>[string], "active"> = JSON.parse('{"active":null}');
+  page.server.delivery({ writers: { ...none, choices: [worker({ reportExpiresAt: OPENED + 1, id: 0 })] } })();
+  page.clock.advance(1);
+  expect(latestGroups(page)).toEqual({ writers: { ...none, choices: [unavailable] } });
+});
+
+test.each(SERVERS)("on the $server server, a newer report moves the deadline and a late wake removes expired readings immediately", ({ open }) => {
+  const page = open();
+  page.server.delivery(group(OPENED + 1000))();
+  const refreshed = group(OPENED + MINUTE);
+  page.server.delivery(refreshed)();
+  page.clock.advance(1000);
+  expect(latestGroups(page)).toEqual(refreshed);
+  page.clock.wakeLate(MINUTE);
+  expect(latestGroups(page)).toEqual(expired);
+  page.server.delivery(refreshed)();
+  expect(latestGroups(page)).toEqual(expired);
+});
+
+test.each(
+  SERVERS.flatMap((one) => [
+    { ...one, hidden: false },
+    { ...one, hidden: true },
+  ]),
+)("the $server server's previous answer expires while the next is pending (hidden $hidden)", ({ open, hidden }) => {
+  const page = open();
+  const end = activityAsOf(OPENED);
+  const current = group(end + 1);
+  page.server.delivery(current)();
+  const late = page.server.delivery(group(end + 5000));
+  page.server.setReachable(false);
+  if (hidden) page.visibility.set(false);
+  page.clock.advance(end - OPENED);
+  if (hidden) expect(page.clock.timersSet()).toBe(0);
+  expect(latestGroups(page)).toEqual(current);
+  page.clock.advance(1);
+  if (hidden) page.visibility.set(true);
+  expect(latestGroups(page)).toEqual(expired);
+  late();
+  expect(latestGroups(page)).toEqual(expired);
+  page.server.setReachable(true);
+  const replacement = group(end + MINUTE);
+  page.server.delivery(replacement)();
+  expect(latestGroups(page)).toEqual(replacement);
 });
 
 const APP_STATES: Array<{ readonly name: string; readonly maybeState: Option.Option<string>; readonly follows: ReadonlyArray<Question> }> = [

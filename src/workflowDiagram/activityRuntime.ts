@@ -1,5 +1,5 @@
 import { activityRuntimeOf, type ActivityFinished, type ActivityNow, type ActivityRuntime } from "@jive-sh/workflow-platform";
-import { Option } from "effect";
+import { Option, Record } from "effect";
 import type { DiagramClient } from "../convex/diagramClient";
 import { mayLackFunction } from "../convex/errors";
 import { makeFunctionReference } from "../convex/functions";
@@ -46,9 +46,8 @@ export interface ActivityReadings {
 }
 
 /**
- * How often the page asks again. What it follows is answered again only when something the answer was read from changes, and
- * time passing is no such change. So asking again is what lets a worker's reading go once it expires, moves on the end of
- * an older server's windows, and tries a question again that failed.
+ * How often the page renews its subscription, moves older servers' windows forward and retries failed reads.
+ * Worker readings expire locally, even when the next answer has not arrived.
  */
 export const ACTIVITY_STEP_MS = 5 * 60_000;
 
@@ -64,6 +63,35 @@ export const activityAsOf = (now: number): number => (Math.floor(now / ACTIVITY_
  * waiting times keep counting on an idle workflow. A step is a whole number of these, so a new step falls on one.
  */
 export const ACTIVITY_TICK_MS = 30_000;
+
+/** The dashboard treats an out-of-range index as unknown. Only the server can say no model is eligible. */
+const UNKNOWN_ACTIVE = -1;
+
+/** Time can remove a reading. Only the server can choose a replacement. */
+function readingsAt(snapshot: ActivityRuntime, at: number) {
+  let next = (Math.floor(at / ACTIVITY_TICK_MS) + 1) * ACTIVITY_TICK_MS;
+  const maybeGroups = Option.fromUndefinedOr(snapshot.modelGroups);
+  if (Option.isNone(maybeGroups)) return { current: snapshot, next };
+  let changed = false;
+  const modelGroups = Record.map(maybeGroups.value, (group) => {
+    const maybeActive = Option.fromNullOr(group.active);
+    let expiredActive = false;
+    const choices = group.choices.map((choice, index) => {
+      const maybeDeadline = Option.fromUndefinedOr(choice.reportExpiresAt);
+      if (Option.isNone(maybeDeadline)) return choice;
+      const deadline = maybeDeadline.value;
+      if (Number.isSafeInteger(deadline) && deadline > at) {
+        next = Math.min(next, deadline);
+        return choice;
+      }
+      changed = true;
+      if (Option.contains(maybeActive, index)) expiredActive = true;
+      return { name: choice.name, icon: "" };
+    });
+    return expiredActive ? { ...group, choices, active: UNKNOWN_ACTIVE } : { ...group, choices };
+  });
+  return { current: changed ? { ...snapshot, modelGroups } : snapshot, next };
+}
 
 /**
  * The finished figures, read each time the diagram asks. A new question replaces one that is still waiting for its answer.
@@ -128,29 +156,38 @@ export function followActivity(input: {
   const { server, workflow, onReadings, onError, visibility, now, timer } = input;
   const finished = finishedFigures((asOf, hear) => server.readFinished({ workflow, asOf }, hear));
   let maybeFollowing = Option.none<{ readonly asOf: number; readonly stop: () => void }>();
-  /** The last answer to what is followed now, as of any moment; none before it answers and after it fails. */
-  let maybeLatest = Option.none<(asOf: number) => ActivityReadings>();
-  /** The tasks the diagram was given with a way to read the finished figures; none while it has no such way. */
-  let maybeGiven = Option.none<ActivityNow>();
-  const show = (readingsAt: (asOf: number) => ActivityReadings) => {
-    maybeLatest = Option.some(readingsAt);
-    onReadings(readingsAt(now()));
+  /** Keep the drawn answer until its replacement arrives. Its worker deadlines still apply while we wait. */
+  let maybeLatest = Option.none<ActivityReadings>();
+  let answered = false;
+  const redraw = (at: number): void => {
+    if (Option.isNone(maybeLatest)) {
+      timer.start(tick, ACTIVITY_TICK_MS - (at % ACTIVITY_TICK_MS));
+      return;
+    }
+    const previous = maybeLatest.value;
+    const { current, next } = readingsAt(previous.runtime, at);
+    timer.start(tick, Math.max(0, next - now()));
+    if (!answered && current === previous.runtime) return;
+    const readings = { ...previous, runtime: { ...current, asOf: at } };
+    maybeLatest = Option.some(readings);
+    onReadings(readings);
+  };
+  const show = (readings: ActivityReadings) => {
+    answered = true;
+    maybeLatest = Option.some(readings);
+    redraw(now());
   };
   const showNow = (tasks: ActivityNow) => {
-    maybeGiven = Option.some(tasks);
-    show((asOf) => ({ runtime: activityRuntimeOf({ asOf, now: tasks, maybeFinished: Option.none() }), maybeReadFinished: Option.some(finished.read) }));
+    show({ runtime: activityRuntimeOf({ asOf: now(), now: tasks, maybeFinished: Option.none() }), maybeReadFinished: Option.some(finished.read) });
     finished.resume();
-  };
-  const showWhole = (whole: ActivityRuntime) => {
-    maybeGiven = Option.none();
-    show((asOf) => ({ runtime: { ...whole, asOf }, maybeReadFinished: Option.none() }));
   };
   const fail = () => {
     maybeLatest = Option.none();
-    maybeGiven = Option.none();
+    answered = false;
     onError();
   };
   const follow = (asOf: number) => {
+    let stopped = false;
     let maybeStopWhole = Option.none<() => void>();
     const stopWhole = () => {
       if (Option.isSome(maybeStopWhole)) maybeStopWhole.value();
@@ -160,20 +197,38 @@ export function followActivity(input: {
       { workflow },
       {
         onAnswer: (tasks) => {
+          if (stopped) return;
           stopWhole();
           showNow(tasks);
         },
         onError: (error) => {
+          if (stopped) return;
           if (!mayLackFunction(error.cause)) {
             stopWhole();
             fail();
           } else if (Option.isNone(maybeStopWhole)) {
-            maybeStopWhole = Option.some(server.followWhole({ workflow, asOf }, { onAnswer: showWhole, onError: fail }));
+            let listening = true;
+            const stop = server.followWhole(
+              { workflow, asOf },
+              {
+                onAnswer: (runtime) => {
+                  if (listening) show({ runtime, maybeReadFinished: Option.none() });
+                },
+                onError: () => {
+                  if (listening) fail();
+                },
+              },
+            );
+            maybeStopWhole = Option.some(() => {
+              listening = false;
+              stop();
+            });
           }
         },
       },
     );
     return () => {
+      stopped = true;
       stopNow();
       stopWhole();
     };
@@ -182,17 +237,15 @@ export function followActivity(input: {
     timer.stop();
     if (Option.isSome(maybeFollowing)) maybeFollowing.value.stop();
     maybeFollowing = Option.none();
-    maybeLatest = Option.none();
+    answered = false;
   };
-  const tick = () => {
-    const asOf = activityAsOf(now());
-    if (Option.exists(maybeFollowing, (following) => following.asOf === asOf)) {
-      if (Option.isSome(maybeLatest)) onReadings(maybeLatest.value(now()));
-    } else {
-      stopFollowing();
-      maybeFollowing = Option.some({ asOf, stop: follow(asOf) });
-    }
-    timer.start(tick, (Math.floor(now() / ACTIVITY_TICK_MS) + 1) * ACTIVITY_TICK_MS - now());
+  const tick = (): void => {
+    const at = now();
+    const asOf = activityAsOf(at);
+    if (Option.exists(maybeFollowing, (following) => following.asOf === asOf)) return redraw(at);
+    stopFollowing();
+    redraw(at);
+    maybeFollowing = Option.some({ asOf, stop: follow(asOf) });
   };
   /**
    * The diagram reads the finished figures on a timer of its own, and in the app's webview it can't tell that the app is in
@@ -201,10 +254,13 @@ export function followActivity(input: {
    */
   const rest = () => {
     finished.pause();
-    if (Option.isNone(maybeGiven)) return;
-    const tasks = maybeGiven.value;
-    maybeGiven = Option.none();
-    onReadings({ runtime: activityRuntimeOf({ asOf: now(), now: tasks, maybeFinished: finished.latest() }), maybeReadFinished: Option.none() });
+    if (Option.isNone(maybeLatest) || Option.isNone(maybeLatest.value.maybeReadFinished)) return;
+    const asOf = now();
+    const { current } = readingsAt(maybeLatest.value.runtime, asOf);
+    const runtime = activityRuntimeOf({ asOf, now: current, maybeFinished: finished.latest() });
+    const resting: ActivityReadings = { runtime, maybeReadFinished: Option.none() };
+    maybeLatest = Option.some(resting);
+    onReadings(resting);
   };
   const onVisibility = () => {
     if (!visibility.isVisible()) {

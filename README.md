@@ -253,7 +253,9 @@ by model and identifies the subscription and quota window for percentages. Switc
 While the page can be seen, its **In progress** counts change as soon as a task starts, waits or ends. The **Running** and
 **Waiting** times count from when each answer arrives and move on every 30 seconds without asking the server, so they
 read up to 30 seconds low and never high. This follows `activityNow`, which reads no history, and is asked again every
-five minutes, because a worker’s reading that expired goes only when it is.
+five minutes. A worker’s reading goes at its own deadline, which the server sends with it, also while the next answer is
+still awaited or as a hidden page is seen again. If it was of the model new tasks use, none is shown as in use until the
+server says which one is.
 
 The figures in **Finished** take a read of the week’s whole history, so they are read once when **Finished** opens and
 again at each five-minute mark while it shows, never followed. A task that finishes appears in them up to five minutes
