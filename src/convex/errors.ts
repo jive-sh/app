@@ -109,3 +109,10 @@ export const isTransientConvexFailure = (cause: unknown): boolean => {
   if (cause instanceof Error) return isNetworkErrorMessage(cause.message) || isConvexServerErrorMessage(cause.message);
   return false;
 };
+
+/**
+ * Whether a server may have failed because it has no such function, as one from before the function was added does. A
+ * production deployment doesn't say: it answers a function it lacks and one that broke with the same `Server Error`
+ * (https://docs.convex.dev/functions/error-handling/#differences-in-error-reporting-between-dev-and-prod).
+ */
+export const mayLackFunction = (cause: unknown): boolean => cause instanceof ConvexServerFault && cause.kind !== "unexpected";

@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { classifyConvexError } from "../convex/errors";
 import { ConvexError } from "../convex/functions";
 import { ABSENT } from "../testDoubles/absent";
 import { openApp, opened, resetApp, servers, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
@@ -102,10 +103,12 @@ const READONLY_REPO = {
 };
 const repositoryNamed = (name: string) => ({ ...WRITABLE_REPO, name, fullName: "Acme-Org/" + name, immutableId: name });
 const REPOSITORIES_PAGE = "pendingGitHostConnections:listRepositoriesPage";
-/** An older server, which has one list of repositories and no pages. */
-const hasNoPages = async () => {
-  throw new Error(`Could not find public function for '${REPOSITORIES_PAGE}'`);
+/** An error of Jive's server, as the app's client of it tells it. */
+const failing = (message: string) => async () => {
+  throw classifyConvexError("jive", new Error(message));
 };
+/** An older server, which has one list of repositories and no pages. In production it says no more than this. */
+const hasNoPages = failing("[Request ID: 0a1b] Server Error");
 const WAITING = {
   status: "waiting",
   requestId: "r1",
@@ -491,7 +494,7 @@ describe("a new organization", () => {
       {
         failure: "is asked of a server that no longer has pages",
         answer: hasNoPages,
-        problem: "Couldn’t load more repositories. The server doesn’t support this feature yet. Update the app or server and try again.",
+        problem: "Couldn’t load more repositories. Jive’s server ran into an error. Try again in a moment.",
       },
     ])("keeps what is loaded when a later page $failure, and asks for the same one again", async ({ answer, problem }) => {
       const app = await openRepositories();
@@ -559,8 +562,11 @@ describe("a new organization", () => {
       await app.close();
     });
 
-    test("shows the one list of a server without pages, with nothing more to load", async () => {
-      servers.reply(REPOSITORIES_PAGE, hasNoPages);
+    test.each([
+      { says: "only Server Error, as in production", answer: hasNoPages },
+      { says: "that it has no such function", answer: failing(`Could not find public function for '${REPOSITORIES_PAGE}'`) },
+    ])("shows the one list of a server without pages that says $says, with nothing more to load", async ({ answer }) => {
+      servers.reply(REPOSITORIES_PAGE, answer);
       servers.reply("pendingGitHostConnections:listRepositories", async () => ({ ...page, repositories: [WRITABLE_REPO, READONLY_REPO] }));
       const app = await openRepositories();
       expect(listedIn(app)).toEqual([STARTER]);

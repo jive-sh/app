@@ -2,6 +2,7 @@ import { api } from "@jive-sh/server-client";
 import { Option } from "effect";
 import type { RequestedResource } from "./connectorResources";
 import type { WaitingForConnector } from "./connectorSignIn";
+import { mayLackFunction } from "./convex/errors";
 import { type FunctionArgs, makeFunctionReference } from "./convex/functions";
 import { type LiveRead, useDecodedRead, useLiveQuery, useSessionToken, whenSignedIn } from "./liveQueries";
 import {
@@ -127,7 +128,7 @@ export function pendingGitHostSignIn({ system, sendsRequested }: { readonly syst
 
 /**
  * Lists a page of the repositories accessible through a pending `git-host` connection, the first one without a cursor
- * (`pendingGitHostConnections:listRepositoriesPage`). A server without that function answers its one list instead
+ * (`pendingGitHostConnections:listRepositoriesPage`). A server that may lack that function is asked for its one list instead
  * (`pendingGitHostConnections:listRepositories`), which has no next page.
  */
 export async function listPendingGitHostRepositories({
@@ -143,7 +144,7 @@ export async function listPendingGitHostRepositories({
     return decodeRepositoriesReply(await server.action(listPendingRepositoriesPageAction, pageArgs));
   } catch (cause) {
     // Only a server with pages gives a cursor, and the one list would pass for the last page after it.
-    if (Option.isSome(maybeCursor) || !isMissingPendingGitHostFunction(cause)) throw cause;
+    if (Option.isSome(maybeCursor) || !mayLackFunction(cause)) throw cause;
   }
   return decodeRepositoriesReply(await server.action(listPendingRepositoriesAction, args));
 }
