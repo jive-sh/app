@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Option } from "effect";
+import { holds } from "../appUpdate/holds";
 import { ABSENT } from "../testDoubles/absent";
 import {
   arrival,
@@ -506,6 +507,16 @@ describe("one workflow", () => {
     await open("step:draftReply");
     expect(app.tree()).toContain(`"value":"Half a thought"`);
     expect(app.tree()).not.toContain("Another one");
+    await app.close();
+  });
+
+  test("a comment being written holds off a restart into an update", async () => {
+    const app = await openAt("&workflow=commentAnswering&element=step%3AdraftReply");
+    expect(holds.getHolding()).toEqual([]);
+    await app.type("New comment", "Half a thought");
+    expect(holds.getHolding()).toEqual(["form"]);
+    await app.type("New comment", "");
+    expect(holds.getHolding()).toEqual([]);
     await app.close();
   });
 

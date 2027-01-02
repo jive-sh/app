@@ -1,4 +1,5 @@
 import { Array as Arr, Option, pipe } from "effect";
+import { useHoldRestart } from "../appUpdate";
 import { dataOf } from "../liveQueries";
 import { useEffect, useState, type ComponentRef } from "react";
 import { AccessibilityInfo, Platform, useWindowDimensions, View } from "react-native";
@@ -262,6 +263,7 @@ function Composer({
   };
   const [sending, setSending] = useState(false);
   const [maybeProblem, setProblem] = useState(Option.none<string>());
+  useHoldRestart("form", sending || text !== "");
   const agents = pipe(
     getTagBeingTyped(text),
     Option.match({ onNone: () => [], onSome: (typed) => TAGGABLE_AGENTS.filter((agent) => agent.startsWith(typed.toLowerCase())) }),
