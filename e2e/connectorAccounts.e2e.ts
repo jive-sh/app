@@ -206,7 +206,7 @@ test.each([
                       },
                     };
                     expect(["jira", "cloudflare"]).toContain(textArg({ args }, "mount"));
-                    if (args.mount === "jira") jiraStatus = connected;
+                    if (args["mount"] === "jira") jiraStatus = connected;
                     else cloudflareStatus = connected;
                     break;
                   case "connectors:pollSignIn":
@@ -214,7 +214,7 @@ test.each([
                     break;
                   case "packageIndex:list":
                     value =
-                      args.kind === "connector"
+                      args["kind"] === "connector"
                         ? [{ name: "jive-connector-maple", kind: "connector", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/jive-connector-maple" }]
                         : [];
                     break;

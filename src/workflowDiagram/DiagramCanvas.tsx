@@ -22,7 +22,7 @@ import { useElementRef } from "../elementRef";
 import { WORKFLOW_VIEW_QUERIES } from "../organizationWorkflowView";
 import { useStableOption } from "../stableOption";
 import { createTimer } from "../timer";
-import { followActivity } from "./activityRuntime";
+import { activityServerOf, followActivity } from "./activityRuntime";
 import { FullscreenOverlay } from "./FullscreenOverlay";
 import type { WorkflowComparison, WorkflowDiagramProps } from "./interface";
 import type { PageVisibility } from "./visibility";
@@ -138,6 +138,8 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
   );
 }
 
+/** The chart is drawn 460 wide. Past that it only grows, until one slice fills a wide page with a circle. */
+const PIE_MAX_WIDTH = 460;
 /** At the foot of a fullscreen diagram, clear of its toolbar. */
 const FULLSCREEN_PATH: CSSProperties = {
   position: "fixed",
@@ -227,19 +229,20 @@ function ActivityDiagram(
       commentCounts: renderedCounts.current,
     });
     /** An update replaces all that the diagram shows, so it gives the readings, none after a failed read, with everything else. */
-    const show = (maybeRuntime: ActivityData["maybeRuntime"]) => mounted.update({ ...data, maybeRuntime, commentCounts: latest.current.commentCounts });
+    const show = (readings: Pick<ActivityData, "maybeRuntime" | "maybeReadFinished">) =>
+      mounted.update({ ...data, ...readings, commentCounts: latest.current.commentCounts });
     // The Expo WebView grows with its contents. Limit the canvas independently of that measurement.
     mounted.scroller.style.maxHeight = "min(640px, 75svh)";
     view.current = Option.some(mounted);
     const maybeStop = Option.map(maybeClient, (client) =>
       followActivity({
-        client,
+        server: activityServerOf(client),
         workflow: graph.name,
         visibility: latest.current.visibility,
         now: Date.now,
         timer: createTimer(),
-        onSnapshot: (runtime) => show(Option.some(runtime)),
-        onError: () => show(Option.none()),
+        onReadings: ({ runtime, maybeReadFinished }) => show({ maybeRuntime: Option.some(runtime), maybeReadFinished }),
+        onError: () => show({ maybeRuntime: Option.none(), maybeReadFinished: Option.none() }),
       }),
     );
     return () => {
@@ -261,7 +264,7 @@ function ActivityDiagram(
       <div ref={host.attach} className="jive-activity" style={{ minWidth: 0, width: "100%" }} />
       <div ref={panel.attach} aria-live="polite" style={{ margin: "0 16px", overflowWrap: "anywhere" }} />
       <select ref={picker.attach} aria-label="Figure" hidden={!live} style={{ alignSelf: "flex-start", margin: "0 16px", fontSize: 15, padding: "6px 8px" }} />
-      <div ref={pie.attach} style={{ padding: "0 16px" }} />
+      <div ref={pie.attach} style={{ maxWidth: PIE_MAX_WIDTH, padding: "0 16px" }} />
     </>
   );
 }

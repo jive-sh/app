@@ -6,6 +6,7 @@ import { useDecodedRead, useMappedRead, useMappedReads, useOrganizationQueries, 
 import { serverUnavailableProblem } from "./problem";
 import type { Organization } from "./session";
 import { Graph } from "./workflowDiagram/graph";
+import { WorkflowCounts } from "./workflowRuns";
 
 /**
  * An organization's workflows as a member sees them, read from the organization's own server with a locally derived
@@ -155,18 +156,14 @@ const RunLimitChange = pipe(
 );
 const setRunLimit = makeFunctionReference<"mutation", typeof RunLimitChange.Encoded, unknown>("workflowView:setRunLimit");
 const spendingLimit = makeFunctionReference<"query", Record<string, never>, SpendingLimit.SpendingLimitState>("workflowView:spendingLimit");
-const workflowCounts = makeFunctionReference<
-  "query",
-  { workflow: string },
-  {
-    readonly lines: ReadonlyArray<{ readonly line: string; readonly tasks: number }>;
-  }
->("workflowView:counts");
+const workflowCounts = makeFunctionReference<"query", { workflow: string }, typeof WorkflowCounts.Encoded>("workflowView:counts");
 const setSpendingLimit = makeFunctionReference<"mutation", { limit: number }, unknown>("workflowView:setSpendingLimit");
 const react = makeFunctionReference<"mutation", { comment: string; emoji: string; on: boolean }, unknown>("workflowComments:react");
 
 /** The dashboard's reads on the organization's server, by the names the workflow platform's `WorkforceQueries` gives them. */
 export const WORKFLOW_VIEW_QUERIES = {
+  activityNow: "workflowView:activityNow",
+  activityFinished: "workflowView:activityFinished",
   activityRuntime: "workflowView:activityRuntime",
   workflow: "workflowView:workflow",
   counts: "workflowView:counts",
@@ -274,8 +271,9 @@ export async function setWorkflowRunLimit(organization: Org, input: typeof RunLi
 export const useOrganizationSpendingLimit = (organization: Org) =>
   useOrganizationQuery(organization, { query: spendingLimit, args: {}, unavailable: WORKFLOWS_UNAVAILABLE });
 
+const readCounts = Schema.decodeUnknownResult(WorkflowCounts);
 export const useWorkflowCounts = (organization: Org, workflow: string) =>
-  useOrganizationQuery(organization, { query: workflowCounts, args: { workflow }, unavailable: WORKFLOWS_UNAVAILABLE });
+  useDecodedRead(useOrganizationQuery(organization, { query: workflowCounts, args: { workflow }, unavailable: WORKFLOWS_UNAVAILABLE }), readCounts);
 
 export async function setOrganizationSpendingLimit(organization: Org, limit: number): Promise<void> {
   await organizationCalls(organization, WORKFLOWS_UNAVAILABLE).mutation(setSpendingLimit, { limit });

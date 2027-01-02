@@ -86,11 +86,12 @@ class LiveDataImpl implements ILiveData {
 
   *forget() {
     this.maybeSession = Option.none();
-    yield* this.copies.close();
+    const isDeleted = yield* this.copies.close();
     this.registry.reset();
     this.servers.clear();
     this.forgotten++;
     for (const listener of [...this.listeners]) listener();
+    return isDeleted;
   }
 
   *getServers() {
@@ -162,7 +163,7 @@ class LiveDataImpl implements ILiveData {
       Answered: Effect.fn(function* ({ data }) {
         const readAt = yield* Clock.currentTimeMillis;
         registry.set(copy, LiveRead.Live({ data: { data, readAt } }));
-        if (cache) yield* copies.save(name, data);
+        if (cache) yield* copies.save(name, { value: data, savedAt: readAt });
         yield* listener.answered({ server: name.server, query: name.query, data });
       }),
       Failed: Effect.fn(function* ({ error }) {
@@ -232,7 +233,7 @@ class LiveDataImpl implements ILiveData {
         // A new connection answers every query again. The same answer stays the same object, so nothing is drawn again for it.
         const known = hasData(shown) && Equal.equals(shown.data, data);
         if (!known || shown._tag !== "Live") registry.set(copy, LiveRead.Live({ data: known ? shown.data : data }));
-        if (cache && !known) yield* copies.save(name, data);
+        if (cache && !known) yield* copies.save(name, { value: data, savedAt: yield* Clock.currentTimeMillis });
         yield* listener.answered({ server: name.server, query: name.query, data });
       }),
       Failed: Effect.fn(function* ({ error }) {

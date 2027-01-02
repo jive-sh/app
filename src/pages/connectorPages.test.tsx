@@ -5,7 +5,7 @@ import { ConvexError } from "../convex/functions";
 import { keystore } from "../testDoubles/phone";
 import { ABSENT } from "../testDoubles/absent";
 import { arrival, firefox, links, openApp, opened, platform, resetApp, returnToApp, servers, sites, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
-import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
+import { nothing, refusing, unanswered, unreachable, walk } from "../testDoubles/walk";
 
 /** An organization's Connectors tab, drawn whole in each of its states. */
 
@@ -13,7 +13,6 @@ const NOW = Date.UTC(2026, 10, 30, 12, 0);
 const MINUTE = 60_000;
 
 const STUDIO = { name: "studio", codeRepositories: [], convexServer: { hosting: "managed", url: "https://studio.convex.cloud" } };
-const PUBLISHER = { ...STUDIO, name: "jive-sh" };
 
 const REPOSITORIES = {
   provider: "git-host",
@@ -154,6 +153,22 @@ describe("the connectors", () => {
     await walk(app, [[name, nothing]]);
   });
 
+  test("leave out the skill-sync connector, unless the organization installed it", async () => {
+    listed([JIRA]);
+    servers.answer(
+      "packageIndex:list",
+      ["jive-connector-gitea", "jive-connector-skill-sync"].map((name) => packageNamed(name, "connector")),
+    );
+    const app = await openConnectors();
+    expect(app.pressable()).toContain("Open gitea, Not installed");
+    expect(app.pressable().filter((name) => name.includes("skill-sync"))).toEqual([]);
+    listed([JIRA, { ...JIRA, mount: "skill-sync", system: "skill-sync", name: "Skill Sync" }]);
+    await app.settle();
+    await app.press("Open Skill Sync, Not connected");
+    expect(app.pressable()).toContain("Connect");
+    await app.close();
+  });
+
   test("keep a page open whose package was installed meanwhile", async () => {
     listed([JIRA]);
     servers.answer("packageIndex:list", [packageNamed("jive-connector-github", "connector")]);
@@ -201,6 +216,27 @@ describe("one that isn't installed", () => {
     const app = await openConnectors();
     await walk(app, [[name, () => app.press("Open gitea, Not installed")]]);
     expect(servers.callsOf("dependencies:add")).toEqual([]);
+  });
+
+  test("says an install wasn't confirmed, until its commit shows that it happened", async () => {
+    const UNCONFIRMED =
+      "Jive’s server didn’t confirm this in time. It may still have gone through. Look for its commit in the organization’s repository before you try again.";
+    listed([GITHUB]);
+    servers.reply("dependencies:installAvailability", async () => ({ available: true }));
+    servers.reply("dependencies:add", unanswered("dependencies:add"));
+    const app = await openConnectors();
+    await app.press("Open gitea, Not installed");
+    await app.press("+ Install connector");
+    expect(app.texts()).toContain(UNCONFIRMED);
+    const added = { package: "jive-connector-gitea", version: "1.0.0", commit: "0123456789abcdef0123456789abcdef01234567", repository: "studio/infra" };
+    servers.answer("dependencies:additions", {
+      status: "read",
+      additions: [{ ...added, kind: "connector", addedBy: "amber", addedAt: NOW, deployed: false }],
+    });
+    await app.settle();
+    expect(app.texts()).toContain("Deploying");
+    expect(app.texts()).not.toContain(UNCONFIRMED);
+    await app.close();
   });
 });
 
@@ -374,6 +410,35 @@ describe("connection types", () => {
     const request = { mount: "github", method: installation.id, requested };
     expect(servers.asked.filter(({ name }) => name === "connectors:request").map(({ args }) => args)).toContainEqual(request);
     expect(servers.callsOf("connectors:startSignIn")).toEqual([{ ...request, inputs: { organization: "studio" } }]);
+    await app.close();
+  });
+
+  test("lists accounts by name, tells those with the same name apart, and opens the one pressed by its ID", async () => {
+    const rows = [
+      { row: "Open GitHub owner, Connected", id: "personal.owner", name: "owner", method: personal.id },
+      { row: "Open GitHub app.equal, Connected", id: "app.equal", name: "app.equal", method: installation.id },
+      { row: "Open GitHub app.unnamed, Connected", id: "app.unnamed", name: ABSENT, method: installation.id },
+      { row: "Open GitHub studio, Personal account, Connected", id: "personal.studio", name: "studio", method: personal.id },
+      { row: "Open GitHub studio, Jive GitHub App, Connected", id: "app.studio", name: "studio", method: installation.id },
+      { row: "Open GitHub team, Jive GitHub App, app.1, Connected", id: "app.1", name: "team", method: installation.id },
+      { row: "Open GitHub team, Jive GitHub App, app.2, Connected", id: "app.2", name: "team", method: installation.id },
+    ];
+    const connections = rows.map(({ id, name, method }, index) => account(`github:${index}`, name, { canonicalId: id, method }));
+    listed([{ ...github, connections: [...connections, account("github:bare", ABSENT, { method: personal.id })] }]);
+    const app = await openConnectors();
+    const listedRows = [...rows, { row: "Open GitHub github:bare, Connected", id: "github:bare" }];
+    expect(app.pressable().filter((name) => name.startsWith("Open GitHub "))).toEqual(listedRows.map(({ row }) => row));
+    expect(app.texts()).toContain("owner");
+    expect(app.texts()).not.toContain("personal.owner");
+    expect(app.texts()).toContain("· app.1");
+    expect(app.texts()).toContain("· app.2");
+    expect(app.texts()).not.toContain("· app.studio");
+    for (const { row, id } of listedRows) {
+      await app.press(row);
+      expect(listedRows.filter((other) => app.texts().includes(other.id)).map((other) => other.id)).toEqual([id]);
+      await app.press("Back to GitHub");
+      await app.press("Back to Connectors");
+    }
     await app.close();
   });
 
@@ -745,62 +810,6 @@ describe("an account", () => {
   });
 });
 
-describe("npm's trusted publishing", () => {
-  const PACKAGES = {
-    "npm:one": [
-      { packageName: "jive-connector-npm", repository: "jive-sh/jive-connector-npm", workflowFile: "pipeline.yml", environment: "latest", verified: true },
-      {
-        packageName: "jive-connector-github",
-        repository: "jive-sh/jive-connector-github",
-        workflowFile: "pipeline.yml",
-        environment: "latest",
-        verified: false,
-      },
-    ],
-    "npm:two": [{ packageName: "of-another-account", repository: "jive-sh/other", workflowFile: "pipeline.yml", environment: "latest", verified: true }],
-  };
-  const NPM = { ...GITHUB, mount: "npm", system: "npm", name: "npm", offers: [], connections: [account("npm:one", "publisher", { enabled: [] })] };
-
-  test("shows each package of the shown account, and which npm has verified", async () => {
-    servers.answer("organizations:list", [PUBLISHER]);
-    listed([NPM]);
-    servers.answer("npmTrust:list", PACKAGES);
-    const app = await openConnectors();
-    await walk(app, [
-      ["the packages", () => app.press("Open npm publisher, Connected")],
-      [
-        "none for this account",
-        async () => {
-          servers.answer("npmTrust:list", { "npm:two": PACKAGES["npm:two"] });
-          await app.settle();
-        },
-      ],
-      [
-        "out of reach",
-        async () => {
-          servers.fail("npmTrust:list", new TypeError("Network request failed"));
-          await app.settle();
-        },
-      ],
-    ]);
-  });
-
-  test.each([
-    { name: "of another organization", organization: STUDIO, connector: NPM, more: {}, open: "Open npm publisher, Connected" },
-    { name: "for a member", organization: PUBLISHER, connector: NPM, more: { canConnect: false }, open: "Open npm publisher, Connected" },
-    { name: "of another system", organization: PUBLISHER, connector: { ...NPM, system: "other" }, more: {}, open: "Open npm publisher, Connected" },
-  ])("is neither read nor shown $name", async ({ organization, connector, more, open }) => {
-    servers.answer("organizations:list", [organization]);
-    listed([connector], more);
-    servers.answer("npmTrust:list", PACKAGES);
-    const app = await openConnectors();
-    await app.press(open);
-    expect(app.texts()).not.toContain("Trusted publishing");
-    expect(servers.asked.some(({ name }) => name === "npmTrust:list")).toBe(false);
-    await app.close();
-  });
-});
-
 describe("a connector's passkey", () => {
   const SITE = "https://registry.example.org/settings/bot/tfa";
   const STEP = {
@@ -1119,6 +1128,83 @@ describe("a connector's passkey", () => {
     await app.press("Open Passkey Settings");
     expect(opened).toEqual(["the app's settings"]);
     await app.close();
+  });
+
+  describe.each([
+    {
+      name: "iOS",
+      OS: "ios",
+      turnOn: "Turn on Jive under Settings › General › AutoFill & Passwords (on iOS 17, Settings › Passwords › Password Options), then return here.",
+    },
+    { name: "macOS", OS: "macos", turnOn: "Turn on Jive under System Settings › General › AutoFill & Passwords, then return here." },
+  ])("on $name", ({ OS, turnOn }) => {
+    const OFF = ["Open Passkey Settings", "Check again"];
+    const SETTINGS_PROBLEM = "Couldn’t open passkey settings. Your device couldn’t open that settings screen directly. " + turnOn;
+    const openSetup = async (module: object): Promise<DrawnApp> => {
+      install(module);
+      const app = await openConnectors();
+      platform.OS = OS;
+      await app.press(OPEN);
+      await app.press("Finish setup");
+      return app;
+    };
+    const comeBack = async (app: DrawnApp) => {
+      await returnToApp();
+      await app.settle();
+    };
+
+    test("asks for no settings when the provider is already on", async () => {
+      provider.isEnabled = async () => true;
+      const app = await openSetup(current);
+      expect(offered(app)).toEqual([OPEN_SITE]);
+      await app.close();
+    });
+
+    test("goes by what the system says on return, not by its settings having opened", async () => {
+      let settingsOpened = 0;
+      provider.opensSettings = async () => {
+        settingsOpened++;
+        return true;
+      };
+      const app = await openSetup(current);
+      await app.press("Open Passkey Settings");
+      expect(settingsOpened).toBe(1);
+      expect(offered(app)).toEqual(OFF);
+      // Cancelled: the person comes back with the provider still off.
+      await comeBack(app);
+      expect(offered(app)).toEqual(OFF);
+      expect(app.texts()).toContain(turnOn);
+      expect(reported()).toEqual([{ sessionToken: TOKEN, enabled: false }]);
+      await app.press("Open Passkey Settings");
+      provider.isEnabled = async () => true;
+      await comeBack(app);
+      expect(offered(app)).toEqual([OPEN_SITE]);
+      expect(opened).toEqual([]);
+      await app.close();
+    });
+
+    test("says where the setting is when it can't be opened, and keeps the step", async () => {
+      provider.opensSettings = async () => false;
+      const app = await openSetup(current);
+      await app.press("Open Passkey Settings");
+      expect(opened).toEqual([]);
+      expect(app.texts()).toContain(SETTINGS_PROBLEM);
+      expect(offered(app)).toEqual(OFF);
+      provider.isEnabled = async () => true;
+      await comeBack(app);
+      expect(app.texts()).not.toContain(SETTINGS_PROBLEM);
+      expect(offered(app)).toEqual([OPEN_SITE]);
+      await app.close();
+    });
+
+    test("says where the setting is on a build that can't open it", async () => {
+      const app = await openSetup(base);
+      await app.press("Open Settings");
+      expect(opened).toEqual([]);
+      expect(app.texts()).toContain(SETTINGS_PROBLEM);
+      expect(offered(app)).toEqual([ENABLED, "Open Settings"]);
+      await app.close();
+    });
   });
 
   test("is registered on the website once one of the account's devices is ready", async () => {

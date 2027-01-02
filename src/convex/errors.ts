@@ -13,12 +13,12 @@ export type TokenDenied = NoSession | AccessTokenRefused;
 /** No usable token now, and no decision either: this device is offline, or a server can't sign or check one yet. */
 export class AccessTokenUnreachable extends Data.TaggedError("AccessTokenUnreachable")<{ readonly cause: unknown }> {}
 
-/** The connection ended before the server's answer arrived, so what it did with the request isn't known. */
+/** The connection ended before a read was answered, or before a mutation or an action was made, so nothing has changed. */
 export class ConnectionLost extends Data.TaggedError("ConnectionLost") {}
 
 /**
- * A one-time call was given up because its answer didn't arrive in time (`answerLimits.ts`). `maybeFirstStep` is what to do
- * when the call may have happened, and none for a call that only asks.
+ * A one-time call was made and its answer didn't arrive in time (`answerLimits.ts`), or was lost with the connection.
+ * `maybeFirstStep` is what to do when the call may have happened, and none for a call that only asks.
  */
 export class CallUnanswered extends Data.TaggedError("CallUnanswered")<{
   readonly server: string;
@@ -74,6 +74,9 @@ export const isFunctionNotFoundMessage = (message: string): boolean => FUNCTION_
 
 export const isConvexServerErrorMessage = (message: string): boolean => SERVER_ERROR_PATTERN.test(message);
 
+/** What Convex's client says, once connected again, of an action it had sent before its connection dropped. The server still finishes it. */
+export const isActionCutOffMessage = (message: string): boolean => /connection lost while action was in flight/i.test(message);
+
 /** Extracts the application payload from either a typed `ConvexRefusal` or a raw `ConvexError`. */
 export const unwrapConvexErrorData = (cause: unknown): Option.Option<unknown> => {
   if (cause instanceof ConvexRefusal) return Option.some(cause.data);
@@ -106,3 +109,10 @@ export const isTransientConvexFailure = (cause: unknown): boolean => {
   if (cause instanceof Error) return isNetworkErrorMessage(cause.message) || isConvexServerErrorMessage(cause.message);
   return false;
 };
+
+/**
+ * Whether a server may have failed because it has no such function, as one from before the function was added does. A
+ * production deployment doesn't say: it answers a function it lacks and one that broke with the same `Server Error`
+ * (https://docs.convex.dev/functions/error-handling/#differences-in-error-reporting-between-dev-and-prod).
+ */
+export const mayLackFunction = (cause: unknown): boolean => cause instanceof ConvexServerFault && cause.kind !== "unexpected";

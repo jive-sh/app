@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { allOf, decodeRead, LiveRead, mapRead, useOrganizationQueries, useOrganizationReadsOnce, useSameList } from "./liveQueries";
 import { WORKFLOW_VIEW_QUERIES, WORKFLOWS_UNAVAILABLE } from "./organizationWorkflowView";
 import type { Organization } from "./session";
-import { newestRuns, RECENT_RUNS, StepRun, type RecentRun, type StepRunStats } from "./workflowRuns";
+import { newestRuns, RECENT_RUNS, StepRun, StepRunStats, type RecentRun } from "./workflowRuns";
 
 /**
  * Reads of a workflow made once per step of the graph it runs, live from the organization's own server: each step's
@@ -25,7 +25,9 @@ const stepRuns = makeFunctionReference<
   { workflow: string; step: string; paginationOpts: typeof PaginationOptions.Encoded },
   typeof StepRunsPage.Encoded
 >(WORKFLOW_VIEW_QUERIES.stepRuns);
-const stepStats = makeFunctionReference<"query", { workflow: string; step: string; since: number }, StepRunStats>(WORKFLOW_VIEW_QUERIES.stepStats);
+const stepStats = makeFunctionReference<"query", { workflow: string; step: string; since: number }, typeof StepRunStats.Encoded>(
+  WORKFLOW_VIEW_QUERIES.stepStats,
+);
 
 type Org = Pick<Organization, "name" | "convexServer">;
 type StepReads<Answer> = LiveRead<ReadonlyArray<{ readonly step: string; readonly answer: Answer }>>;
@@ -73,7 +75,11 @@ export function useRecentRuns(organization: Org, { workflow, maybeSteps }: Workf
   return mapRead(read, (steps) => newestRuns({ byStep: steps.map(({ step, answer }) => ({ step, runs: answer.page })), count: RECENT_RUNS }));
 }
 
-/** Each step's figures over every run the server keeps, and when they were read. */
+const readStats = Schema.decodeUnknownResult(StepRunStats);
+const readKeptStats = ({ data, readAt }: { readonly data: typeof StepRunStats.Encoded; readonly readAt: number }) =>
+  Result.map(readStats(data), (answer) => ({ answer, readAt }));
+
+/** Each step's figures over every run the server keeps, or its newest when there are more than it counts, and when they were read. */
 export interface StepRunStatsRead {
   readonly steps: ReadonlyArray<{ readonly step: string; readonly answer: StepRunStats }>;
   readonly readAt: number;
@@ -87,9 +93,9 @@ export interface StepRunStatsReading {
 }
 
 /**
- * Each step's figures over every run the server keeps, read once when the page opens and again only when asked. They cover
- * every run, so they barely move, while one step's read of a busy workflow can be megabytes, which a live query would pay
- * again on every change. The next launch shows the last figures saved on this device, with when they were read, until the
+ * Each step's figures over the runs the server keeps, read once when the page opens and again only when asked. They cover
+ * so many runs that they barely move, while one step's read of a busy workflow can be megabytes, which a live query would
+ * pay again on every change. The next launch shows the last figures saved on this device, with when they were read, until the
  * new read lands, and a new read keeps the last figures until it lands. Drawing the page again reads nothing.
  */
 export function useStepRunStats(organization: Org, { workflow, maybeSteps }: WorkflowSteps): StepRunStatsReading {
@@ -102,8 +108,8 @@ export function useStepRunStats(organization: Org, { workflow, maybeSteps }: Wor
   const read = useMemo(
     (): LiveRead<StepRunStatsRead> =>
       isKnown
-        ? mapRead(allOf(reads), (kept) => ({
-            steps: Arr.zip(steps, kept).map(([step, { data }]) => ({ step, answer: data })),
+        ? mapRead(allOf(reads.map((each) => decodeRead(each, readKeptStats))), (kept) => ({
+            steps: Arr.zip(steps, kept).map(([step, { answer }]) => ({ step, answer })),
             // Steps read at different times are as old as the oldest of them.
             readAt: kept.reduce((oldest, { readAt }) => Math.min(oldest, readAt), Date.now()),
           }))

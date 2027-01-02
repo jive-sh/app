@@ -1,8 +1,17 @@
 import type { ConvexReactClient } from "convex/react";
 import { Data, Deferred, Effect, Exit, Fiber, Option, pipe, Schedule, Stream, SubscriptionRef } from "effect";
 import { requestHeldToken, type RequestAccessToken } from "../accessToken";
-import { AccessTokenUnreachable, classifyConvexError, ConnectionLost, type NoSession, type TokenDenied } from "../errors";
-import type { FunctionArgs, FunctionReference, FunctionReturnType } from "../functions";
+import { getFirstStep, type AnswerLimits } from "../answerLimits";
+import {
+  AccessTokenUnreachable,
+  CallUnanswered,
+  classifyConvexError,
+  ConnectionLost,
+  isActionCutOffMessage,
+  type NoSession,
+  type TokenDenied,
+} from "../errors";
+import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "../functions";
 import { Answer, clientAnswers, type LiveCall } from "../liveServer";
 import type { CallFailed, SignedInServer } from "./interface";
 import { openSessionTokenClient, openSignedInClient, type SignedInClient } from "./signedInClient";
@@ -57,6 +66,7 @@ class SignedInServerImpl implements SignedInServer {
     readonly name: string,
     private readonly url: string,
     private readonly auth: ServerAuth,
+    private readonly limits: AnswerLimits,
     private readonly connection: SubscriptionRef.SubscriptionRef<Connection>,
   ) {}
 
@@ -85,11 +95,19 @@ class SignedInServerImpl implements SignedInServer {
     mutation: Mutation,
     args: FunctionArgs<Mutation>,
   ): Effect.fn.Return<FunctionReturnType<Mutation>, CallFailed> {
-    return yield* this.call((client, maybeSessionToken) => client.mutation(mutation, withSessionToken(args, maybeSessionToken)));
+    return yield* this.call({
+      name: getFunctionName(mutation),
+      limitMs: this.limits.runMs,
+      run: (client, maybeSessionToken) => client.mutation(mutation, withSessionToken(args, maybeSessionToken)),
+    });
   }
 
   *action<Action extends FunctionReference<"action">>(action: Action, args: FunctionArgs<Action>): Effect.fn.Return<FunctionReturnType<Action>, CallFailed> {
-    return yield* this.call((client, maybeSessionToken) => client.action(action, withSessionToken(args, maybeSessionToken)));
+    return yield* this.call({
+      name: getFunctionName(action),
+      limitMs: this.limits.actionMs,
+      run: (client, maybeSessionToken) => client.action(action, withSessionToken(args, maybeSessionToken)),
+    });
   }
 
   *reconnect(): Effect.fn.Return<void> {
@@ -104,11 +122,34 @@ class SignedInServerImpl implements SignedInServer {
     if (Option.isSome(maybeHolding)) yield* Fiber.interrupt(maybeHolding.value);
   }
 
-  private *call<A>(run: (client: ConvexReactClient, maybeSessionToken: Option.Option<string>) => Promise<A>): Effect.fn.Return<A, CallFailed> {
+  /** Waits for the answer for at most `limitMs`. Once the call was made, a lost answer leaves open whether it happened, and the failure says so. */
+  private *call<A>({
+    name,
+    limitMs,
+    run,
+  }: {
+    readonly name: string;
+    readonly limitMs: number;
+    readonly run: (client: ConvexReactClient, maybeSessionToken: Option.Option<string>) => Promise<A>;
+  }): Effect.fn.Return<A, CallFailed> {
     const { client, maybeSessionToken, ended } = yield* this.opened();
-    return yield* Effect.raceFirst(
-      Effect.tryPromise({ try: () => run(client, maybeSessionToken), catch: (cause) => classifyConvexError(this.name, cause) }),
-      Effect.andThen(Effect.exit(Deferred.await(ended)), Effect.fail(new ConnectionLost())),
+    const unanswered = new CallUnanswered({ server: this.name, maybeFirstStep: getFirstStep(name) });
+    return yield* pipe(
+      Effect.tryPromise({
+        try: () => run(client, maybeSessionToken),
+        catch: (cause) => (cause instanceof Error && isActionCutOffMessage(cause.message) ? unanswered : classifyConvexError(this.name, cause)),
+      }),
+      Effect.raceFirst(Effect.andThen(Effect.exit(Deferred.await(ended)), Effect.fail(unanswered))),
+      Effect.timeoutOrElse({
+        duration: limitMs,
+        // Convex's client keeps the call and sends it once it is connected again, when the person may have made the change anew.
+        // It can't take one call back, so the whole connection is replaced.
+        orElse: () =>
+          Effect.andThen(
+            Effect.gen(() => this.reconnect()),
+            Effect.fail(unanswered),
+          ),
+      }),
     );
   }
 
@@ -182,7 +223,17 @@ class SignedInServerImpl implements SignedInServer {
   }
 }
 
-export const makeSignedInServer = Effect.fn(function* ({ name, url, auth }: { readonly name: string; readonly url: string; readonly auth: ServerAuth }) {
+export const makeSignedInServer = Effect.fn(function* ({
+  name,
+  url,
+  auth,
+  limits,
+}: {
+  readonly name: string;
+  readonly url: string;
+  readonly auth: ServerAuth;
+  readonly limits: AnswerLimits;
+}) {
   const connection = yield* SubscriptionRef.make<Connection>(Connection.Closed());
-  return new SignedInServerImpl(name, url, auth, connection) satisfies SignedInServer;
+  return new SignedInServerImpl(name, url, auth, limits, connection) satisfies SignedInServer;
 });

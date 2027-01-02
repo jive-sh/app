@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { deriveOrgMasterKey } from "../convex/orgSessionToken";
 import { Option } from "effect";
 import { base64UrlToBytes } from "./bytes";
+import type { SessionState } from "../sessionState";
 import type { CachedOrganization, PasskeyProviderBridge, PasskeyProviderStatus, ProviderPasskeyIdentity } from "./interface";
 import {
   buildOrganizationUserHandle,
@@ -162,12 +163,18 @@ describe("organization and identity formatting", () => {
   });
 });
 
+/** Runs what is given for a session while `isStored` says that it is the stored one. */
+const runWhile =
+  (isStored: (token: string) => boolean): SessionState["runForSession"] =>
+  async ({ token, run }) =>
+    isStored(token) ? Option.some(await run()) : Option.none();
+
 describe("createPasskeyProviderSync", () => {
   test("syncs session, cached organizations, and org passkeys while isolating single-org failures", async () => {
     const mem = makeMemoryBridge(true);
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
-      isCurrentSession: async (token) => token === "sess-1",
+      runForSession: runWhile((token) => token === "sess-1"),
       isOwner: async () => true,
       async listOrgPasskeys(org): Promise<ReadonlyArray<OrgServerPasskey>> {
         if (org.name === "broken") throw new Error("unreachable");
@@ -200,7 +207,7 @@ describe("createPasskeyProviderSync", () => {
     let maybeActiveSession = Option.some("sess-1");
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
-      isCurrentSession: async (token) => Option.contains(maybeActiveSession, token),
+      runForSession: runWhile((token) => Option.contains(maybeActiveSession, token)),
       isOwner: async () => true,
       async listOrgPasskeys() {
         // Simulate sign-out occurring while org server queries are in flight.
@@ -225,7 +232,7 @@ describe("createPasskeyProviderSync", () => {
     let queried = false;
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
-      isCurrentSession: async () => true,
+      runForSession: runWhile(() => true),
       async isOwner() {
         queried = true;
         return true;
@@ -257,7 +264,7 @@ describe("createPasskeyProviderSync", () => {
     const asked: Array<string> = [];
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
-      isCurrentSession: async () => true,
+      runForSession: runWhile(() => true),
       isOwner: async ({ sessionToken, organization }) => {
         if (organization === "unknown") throw new Error("unreachable");
         return sessionToken === "sess-1" && organization === "owned";
@@ -285,7 +292,7 @@ describe("createPasskeyProviderSync", () => {
     };
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
-      isCurrentSession: async () => true,
+      runForSession: runWhile(() => true),
       isOwner: async ({ organization }) => answering(owned.includes(organization)),
       listOrgPasskeys: async () => answering(ids.map(passkeyOf)),
     });
@@ -320,7 +327,7 @@ describe("createPasskeyProviderSync", () => {
     let reads = 0;
     const sync = createPasskeyProviderSync({
       bridge: mem.bridge,
-      isCurrentSession: async () => true,
+      runForSession: runWhile(() => true),
       isOwner: async () => true,
       async listOrgPasskeys() {
         if (++reads > 1) return [passkeyOf("new")];

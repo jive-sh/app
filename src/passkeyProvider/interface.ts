@@ -55,6 +55,7 @@ export interface PasskeyProviderBridge {
   syncOrgMasterKey(orgMasterKey: string): Promise<void>;
   syncOrganizations(organizations: ReadonlyArray<CachedOrganization>): Promise<void>;
   syncPasskeys(identities: ReadonlyArray<ProviderPasskeyIdentity>): Promise<void>;
+  /** Deletes all of it. Fails when something a session on this device put there may still be there. */
   clearAll(): Promise<void>;
   getProviderState(): Promise<PasskeyProviderState>;
   getProviderStatus(): Promise<PasskeyProviderStatus>;

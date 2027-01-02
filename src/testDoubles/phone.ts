@@ -13,6 +13,16 @@ export const keystore = new Map<string, string>();
 export const slowKeys = new Map<string, Promise<void>>();
 /** The keys whose writing and deleting wait, each until its promise is done. One whose promise fails is refused. */
 export const slowWrites = new Map<string, Promise<void>>();
+/** How many more times the writing or deleting of a key is refused. */
+export const refusedWrites = new Map<string, number>();
+const mayWrite = async (key: string) => {
+  const maybeWait = Option.fromUndefinedOr(slowWrites.get(key));
+  if (Option.isSome(maybeWait)) await maybeWait.value;
+  const refusals = Option.getOrElse(Option.fromUndefinedOr(refusedWrites.get(key)), () => 0);
+  if (refusals === 0) return;
+  refusedWrites.set(key, refusals - 1);
+  throw new Error("The keystore refused");
+};
 await mock.module("expo-secure-store", () => ({
   getItem: (key: string) => orAbsent(Option.fromUndefinedOr(keystore.get(key))),
   setItem(key: string, value: string) {
@@ -24,13 +34,11 @@ await mock.module("expo-secure-store", () => ({
     return orAbsent(Option.fromUndefinedOr(keystore.get(key)));
   },
   setItemAsync: async (key: string, value: string) => {
-    const maybeWait = Option.fromUndefinedOr(slowWrites.get(key));
-    if (Option.isSome(maybeWait)) await maybeWait.value;
+    await mayWrite(key);
     keystore.set(key, value);
   },
   deleteItemAsync: async (key: string) => {
-    const maybeWait = Option.fromUndefinedOr(slowWrites.get(key));
-    if (Option.isSome(maybeWait)) await maybeWait.value;
+    await mayWrite(key);
     keystore.delete(key);
   },
 }));
@@ -53,12 +61,15 @@ await mock.module("react-native", () => ({
   Linking: { openURL: async () => {} },
 }));
 
-/** Whether the phone may show notifications, and the push token it then has. */
-export const notifications = { granted: false, token: "ExponentPushToken[fixture]" };
+/** Whether the phone may show notifications, the push token it then has, and the channels it made or couldn't make. */
+export const notifications = { granted: false, token: "ExponentPushToken[fixture]", makesChannels: true, channels: new Set<string>() };
 await mock.module("expo-notifications", () => ({
   AndroidImportance: { MAX: 7 },
   setNotificationHandler() {},
-  setNotificationChannelAsync: async () => {},
+  setNotificationChannelAsync: async (name: string) => {
+    if (!notifications.makesChannels) throw new Error("The phone couldn't make the channel");
+    notifications.channels.add(name);
+  },
   requestPermissionsAsync: async () => ({ granted: notifications.granted }),
   getPermissionsAsync: async () => ({ granted: notifications.granted }),
   getExpoPushTokenAsync: async () => ({ data: notifications.token }),
@@ -85,6 +96,8 @@ Object.assign(globalThis, { __DEV__: true, expo: { uuidv4: () => crypto.randomUU
 
 /** Files by path, spelled as Android's module spells addresses: a folder's ends in a slash, and "=" is escaped. */
 export const files = new Map<string, string>();
+/** Whether the phone deletes files when it is asked to. */
+export const fileSystem = { deletes: true };
 const spell = (path: string) => "file:///" + path.split("/").map(encodeURIComponent).join("/");
 class FakeFile {
   readonly path: string;
@@ -114,6 +127,7 @@ class FakeFile {
     files.set(this.path, value);
   }
   delete() {
+    if (!fileSystem.deletes) throw new Error("The phone couldn't delete it");
     files.delete(this.path);
   }
 }
@@ -125,6 +139,7 @@ class FakeDirectory extends FakeFile {
     return [...files.keys()].some((path) => path.startsWith(this.path + "/"));
   }
   override delete() {
+    if (!fileSystem.deletes) throw new Error("The phone couldn't delete it");
     for (const path of [...files.keys()]) if (path.startsWith(this.path + "/")) files.delete(path);
   }
   list() {
@@ -142,7 +157,10 @@ await mock.module("expo-file-system", () => ({ File: FakeFile, Directory: FakeDi
 /** Before each test: nothing stored, nobody asked for anything yet, and every passkey prompt answered. */
 export function resetPhone(): void {
   keystore.clear();
+  refusedWrites.clear();
   files.clear();
-  notifications.granted = false;
+  fileSystem.deletes = true;
+  Object.assign(notifications, { granted: false, makesChannels: true });
+  notifications.channels.clear();
   Object.assign(passkeyPrompts, answered);
 }

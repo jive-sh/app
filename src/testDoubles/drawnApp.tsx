@@ -85,6 +85,15 @@ export const returnToApp = (): Promise<void> =>
   act(async () => {
     for (const state of ["background", "active"]) for (const listener of appStateListeners) listener(state);
   });
+const backListeners: Array<() => boolean> = [];
+/** The person presses Android's Back, which asks what listens, the newest first. Answers whether the app took it, or else Android leaves the app. */
+export const pressBack = async (): Promise<boolean> => {
+  let isTaken = false;
+  await act(async () => {
+    isTaken = backListeners.toReversed().some((listener) => listener());
+  });
+  return isTaken;
+};
 await mock.module("react-native", () => ({
   AccessibilityInfo: { addEventListener: () => nothingToRemove, isScreenReaderEnabled: async () => false },
   AppState: {
@@ -98,9 +107,18 @@ await mock.module("react-native", () => ({
       };
     },
   },
-  BackHandler: { addEventListener: () => nothingToRemove },
+  BackHandler: {
+    addEventListener(_: string, listener: () => boolean) {
+      backListeners.push(listener);
+      return {
+        remove: () => {
+          backListeners.splice(backListeners.indexOf(listener), 1);
+        },
+      };
+    },
+  },
   Clipboard: { setString: (text: string) => opened.push("copied " + text) },
-  Keyboard: { addListener: () => nothingToRemove },
+  Keyboard: { addListener: () => nothingToRemove, dismiss() {} },
   Linking: { openURL, openSettings: () => openURL("the app's settings") },
   Platform: platform,
   StatusBar: Object.assign(box("statusbar"), { currentHeight: 24 }),
@@ -288,8 +306,6 @@ await mock.module("../convex/coreServer", () => ({
   JIVE: "jive",
   coreServer: servers.follow("jive"),
   coreCalls: { query: servers.read, mutation: servers.call, action: servers.call },
-  mutateShowing: ({ mutation, args }: { readonly mutation: Parameters<typeof getFunctionName>[0]; readonly args: Readonly<Record<string, unknown>> }) =>
-    servers.call(mutation, args),
 }));
 await mock.module("../convex/signedInServers/signedInServer", () => ({
   makeSignedInServer: ({ name }: { readonly name: string }) =>
@@ -308,11 +324,15 @@ await mock.module("../convex/signedInServers/signedInServer", () => ({
 
 /** The addresses the app fetched. Each answers that all is well unless `sites` says otherwise, and nothing leaves this process. */
 export const fetched: Array<string> = [];
-export const sites = new Map<string, () => Response>();
+export const sites = new Map<string, () => Response | Promise<Response>>();
+/** The addresses whose request the app cancelled. */
+export const cancelled: Array<string> = [];
 Object.assign(globalThis, {
-  fetch: async (address: unknown) => {
+  fetch: async (address: unknown, ...options: ReadonlyArray<RequestInit>) => {
     fetched.push(String(address));
-    return Option.getOrElse(Option.fromUndefinedOr(sites.get(String(address))), () => () => new Response("{}"))();
+    const maybeSignal = Option.flatMap(Option.fromUndefinedOr(options[0]), (init) => Option.fromNullishOr(init.signal));
+    if (Option.isSome(maybeSignal)) maybeSignal.value.addEventListener("abort", () => cancelled.push(String(address)));
+    return await Option.getOrElse(Option.fromUndefinedOr(sites.get(String(address))), () => () => new Response("{}"))();
   },
 });
 
@@ -351,7 +371,7 @@ const elementsIn = (element: FakeElement): ReadonlyArray<FakeElement> => [
 export interface DrawnApp {
   /** Every element with its props, and every text, as drawn now. */
   tree(): string;
-  /** The same for what scrolls between the header and the tabs, which is the page itself. */
+  /** The same for what scrolls between the header and the tabs, which is the page itself, and after it a dialog drawn over it. */
   page(): string;
   /** Every text that is drawn now, in order. */
   texts(): ReadonlyArray<string>;
@@ -419,8 +439,11 @@ export async function openApp({ signedIn }: { readonly signedIn: boolean } = { s
   return {
     tree: () => container.childNodes.flatMap((child) => describeNode(child, 0)).join("\n"),
     page: () => {
-      const [page = container] = elementsIn(container).filter(({ nodeName }) => nodeName === "app-scroll");
-      return describeNode(page, 0).join("\n");
+      const elements = elementsIn(container);
+      const [page = container] = elements.filter(({ nodeName }) => nodeName === "app-scroll");
+      const inPage = new Set(elementsIn(page));
+      const over = elements.filter((element) => element.props["role"] === "dialog" && !inPage.has(element));
+      return [page, ...over].flatMap((drawn) => describeNode(drawn, 0)).join("\n");
     },
     texts: () =>
       elementsIn(container).flatMap((element) => element.childNodes.filter((child) => !(child instanceof FakeElement)).map(({ nodeValue }) => nodeValue)),
@@ -462,9 +485,11 @@ export async function resetApp(): Promise<void> {
   keystore.clear();
   servers.reset();
   Object.assign(screen, PHONE_SCREEN);
+  backListeners.length = 0;
   opened.length = 0;
   diagramCalls.length = 0;
   fetched.length = 0;
+  cancelled.length = 0;
   sites.clear();
   platform.OS = "android";
   links.canOpen = true;

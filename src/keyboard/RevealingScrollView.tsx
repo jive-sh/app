@@ -11,7 +11,7 @@ export function RevealingScrollView({ children }: { readonly children: Content }
   const scroller = useElementRef<ComponentRef<typeof ScrollView>>();
   const area = useElementRef<ComponentRef<typeof View>>();
   const offset = useRef(0);
-  const reveal = useRevealField({ scroller, area, offset, enabled: true });
+  const reveal = useRevealField({ scroller, area, offset });
   return (
     <View ref={area.attach} style={{ flexShrink: 1 }}>
       <ScrollView

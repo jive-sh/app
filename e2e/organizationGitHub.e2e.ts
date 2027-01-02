@@ -72,7 +72,7 @@ test("GitHub account approval and disconnect stay scoped to eligible owners", as
                   value = { role, users: [{ username: "test-account", role, you: true }] };
                   break;
                 case "packageIndex:list":
-                  value = publicIndex(args.kind);
+                  value = publicIndex(args["kind"]);
                   break;
                 case "connectors:startSignIn":
                   expect(role).toBe("owner");

@@ -12,6 +12,9 @@ Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
 });
 
+const ignore = () => {};
+
+/** Creates the channel. Android changes nothing when it is already there. */
 async function ensureChannel(): Promise<void> {
   if (Platform.OS !== "android") return;
   await Notifications.setNotificationChannelAsync(SIGN_IN_REQUEST_CHANNEL, {
@@ -22,7 +25,8 @@ async function ensureChannel(): Promise<void> {
 }
 
 // Created at launch too: pushes reach a phone already on the list after a reinstall, before anyone opens the toggle.
-ensureChannel();
+// One that fails is tried again as soon as the app asks for its push token, at a launch or a return.
+ensureChannel().catch(ignore);
 
 /** The EAS project a build names in its configuration, which Expo types `any`. */
 const ProjectConfig = Schema.Struct({ extra: Schema.Struct({ eas: Schema.Struct({ projectId: Schema.String }) }) });
@@ -48,6 +52,7 @@ export const phoneApproval: PhoneApproval = {
     return tokenIf((await Notifications.requestPermissionsAsync()).granted);
   },
   async getPushTokenIfAllowed() {
+    await ensureChannel().catch(ignore);
     return tokenIf((await Notifications.getPermissionsAsync()).granted);
   },
 };

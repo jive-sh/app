@@ -50,8 +50,8 @@ export interface ILiveData {
   /** Opens the copies an earlier launch saved, before any server has answered, and names their account. */
   resumeSession(session: { readonly token: string }): Effect.fn.Return<Option.Option<Owner>>;
   getSavedAnswer(name: CopyName): Effect.fn.Return<Option.Option<unknown>>;
-  /** Deletes every copy, in memory and on the device, and ends every subscription. */
-  forget(): Effect.fn.Return<void>;
+  /** Deletes every copy, in memory and on the device, and ends every subscription. False when some may still be on the device. */
+  forget(): Effect.fn.Return<boolean>;
   /** Every server with a copy here, in memory or saved, those of earlier launches included. */
   getServers(): Effect.fn.Return<ReadonlySet<string>>;
   /** Deletes the copies of a server the account may no longer read. */

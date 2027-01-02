@@ -5,6 +5,7 @@ import type { Page } from "playwright";
 import { deriveOrgSessionToken } from "../../src/convex/orgSessionToken";
 import { today } from "../../src/reviews/skillRefinement";
 import { ABSENT } from "../../src/testDoubles/absent";
+import { activityNowOf } from "./activityReads";
 import { inBrowser, openWebsiteInBrowser } from "./browser";
 import { setForeground } from "./foreground";
 import { getPostedCall, textArg, type PostedCall } from "./postedCall";
@@ -99,7 +100,7 @@ export const openSignedIn = Effect.fn(function* (path: string) {
             expiresAt: Date.now() + 600_000,
           },
         ];
-      case "pendingGitHostConnections:listRepositories":
+      case "pendingGitHostConnections:listRepositoriesPage":
         return {
           status: "ok",
           account: { id: "1", name: username },
@@ -130,18 +131,12 @@ export const openSignedIn = Effect.fn(function* (path: string) {
         return [{ name: today.name, usesAgents: true, usesCode: false, registered: { version: "v1", queued: server.waiting, inSteps: 0, ends: [], budgets } }];
       case "workflowView:workflow":
         return { graph: today, version: "v1" };
-      case "workflowView:activityRuntime":
-        return finishedActivityRuntime(
-          {
-            asOf: typeof call.args["asOf"] === "number" ? call.args["asOf"] : Date.now(),
-            workflow: activityOfGraph(today),
-            running: [],
-            queued: [],
-            arrivals: [],
-            attempts: [],
-            completions: [],
-          },
-          { localCounts: "available" },
+      case "workflowView:activityNow":
+        return activityNowOf(
+          finishedActivityRuntime(
+            { asOf: Date.now(), workflow: activityOfGraph(today), running: [], queued: [], arrivals: [], attempts: [], completions: [] },
+            { localCounts: "available" },
+          ),
         );
       case "workflowView:counts":
         return { lines: [], steps: [], ends: [], budgets };

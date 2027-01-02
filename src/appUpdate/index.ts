@@ -14,7 +14,10 @@ import type { NotOffered, UpdateSource } from "./updater";
 export * from "./interface";
 
 const RESTARTED_KEY = "jive.update.restarted";
-/** Long enough after the app comes to the front for a link or notification it came with to open its page, which holds. */
+/**
+ * Long enough after the app comes to the front for a link or notification it came with to open its page, which holds. Android
+ * can hand over a tapped notification only once the app is there, and a restart before its page is open would lose it.
+ */
 const SETTLE_MS = 1000;
 
 /** expo-updates' reasons a check takes nothing; only `noUpdateAvailableOnServer` means nothing newer exists for this build. */
@@ -61,11 +64,13 @@ const appUpdate = createAppUpdate({
   onAppState: (listener) => AppState.addEventListener("change", listener),
   onFinished: finishedChecks.record,
   settleMs: SETTLE_MS,
+  now: Date.now,
 });
 
 /**
- * Keeps the app on its newest version by itself: on launch, and each time it comes to the front, it checks, downloads
- * and restarts into what it finds, by the rules in `updater.ts`. Answers what it is doing now.
+ * Keeps the app on its newest version by itself: on launch, and each time it comes to the front, it checks and downloads
+ * what it finds. It restarts into that as someone returns after a long absence, by the rules in `updater.ts`, and the next
+ * fresh start runs it otherwise. Answers what it is doing now.
  */
 export function useAppUpdate(palette: Palette): UpdateStatus {
   useEffect(() => appUpdate.drawnIn(palette), [palette]);

@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import { api } from "@jive-sh/server-client";
-import { Effect, Queue, Stream } from "effect";
-import { files } from "../testDoubles/phone";
+import { Effect, Option, Queue, Stream } from "effect";
+import { files, fileSystem } from "../testDoubles/phone";
 import { playJiveServer } from "../testDoubles/jiveServer";
 import { ConvexError, makeFunctionReference } from "./functions";
 import { LiveRead } from "./liveRead";
@@ -13,7 +13,7 @@ import { deriveOrgSessionToken } from "./orgSessionToken";
 playJiveServer();
 
 const { orgSessionTokenFor, liveData } = await import(".");
-const { endSession, rememberSession } = await import("../sessionState");
+const { CleanupUnfinished, endSession, forgetCachesIfSignedOut, getSessionToken, rememberSession } = await import("../sessionState");
 const { isOrganizationRefused } = await import("../problem");
 
 const SESSION = "session-token";
@@ -136,6 +136,19 @@ test("an organization refusal deletes all of that organization's saved copies wh
   await played.give(Answer.Failed({ error: new ConvexError("This organization is unavailable to this account.") }));
   expect(listRead.read()._tag).toBe("Failed");
   expect(filesOf("refusing")).toEqual([]);
+});
+
+test("signing out with copies that can't be deleted deletes the token, says so, and finishes once they can be", async () => {
+  await follow(play("organization:kept"), workflows, ["of kept"]);
+  fileSystem.deletes = false;
+  await expect(endSession(SESSION)).rejects.toBeInstanceOf(CleanupUnfinished);
+  expect(await getSessionToken()).toEqual(Option.none());
+  expect(filesOf("kept").length).toBe(1);
+  await expect(rememberSession("another-session", Date.now() + 3_600_000)).rejects.toBeInstanceOf(CleanupUnfinished);
+
+  fileSystem.deletes = true;
+  await forgetCachesIfSignedOut();
+  expect(files.size).toBe(0);
 });
 
 test("only a refusal of the account counts as one", () => {

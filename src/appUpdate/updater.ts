@@ -6,7 +6,7 @@ export type UpdateStatus =
   | { readonly kind: "notChecked" }
   | { readonly kind: "checking" }
   | { readonly kind: "downloading" }
-  /** Downloaded; what holds must not be interrupted, so the restart waits for it. */
+  /** Downloaded; it waits for a return after a long absence, or for the next fresh start. What holds now must not be interrupted. */
   | { readonly kind: "waiting"; readonly holding: ReadonlyArray<HoldKind> }
   | { readonly kind: "restarting" }
   /** The update server has nothing newer for this build than what it runs. */
@@ -65,8 +65,9 @@ export function getUpdateText(status: UpdateStatus): Option.Option<string> {
 
 /**
  * What a check ended in, for the device's check-in, so the server records what the line said; none while it is
- * still going (checking, downloading, restarting) or has not started. An update that waits is named with what it waits
- * for, `waiting:form,passkey`. The server keeps the first 80 characters, which every kind together fits in.
+ * still going (checking, downloading, restarting) or has not started. An update that waits is named with what holds it,
+ * `waiting:form,passkey`, or else with the long absence it waits for, `waiting:longAbsence`. The server keeps the first 80
+ * characters, which every kind together fits in.
  */
 export function getFinishedCheck(status: UpdateStatus): Option.Option<string> {
   switch (status.kind) {
@@ -80,7 +81,7 @@ export function getFinishedCheck(status: UpdateStatus): Option.Option<string> {
     case "failed":
       return Option.some(status.noConnection ? "offline" : `${status.step}Failed`);
     case "waiting":
-      return Option.some(`waiting:${status.holding.join(",")}`);
+      return Option.some(`waiting:${status.holding.length > 0 ? status.holding.join(",") : "longAbsence"}`);
     case "upToDate":
     case "triedBefore":
       return Option.some(status.kind);
@@ -111,25 +112,35 @@ export const saysNoConnection = (cause: unknown): boolean =>
   );
 
 export interface Updater {
-  /** Checks, downloads what is newer, and restarts into it once nothing holds it. One at a time: a call made meanwhile joins the running one. */
+  /** Checks, and downloads what is newer, which then waits. One at a time: a call made meanwhile joins the running one. */
   run(): Promise<void>;
+  /**
+   * For someone who is back after a long absence: restarts into a version downloaded before, without checking first. When
+   * there is none, or something holds it now, this does what `run` does, and the version waits for the next such return.
+   */
+  runAfterAbsence(): Promise<void>;
 }
 
 /**
- * The rules of a restart into a downloaded version: never while something holds it, never twice into the same update
- * (so an update that fails to launch is left to expo-updates' own fallback, and nothing loops), and never when that
- * restart can't first be written down. A check or download that fails changes nothing but the line.
+ * The rules of a restart into a downloaded version: only as someone returns after a long absence, never while something
+ * holds it, never twice into the same update (so an update that fails to launch is left to expo-updates' own fallback, and
+ * nothing loops), and never when that restart can't first be written down. A download that ends or a hold that is released
+ * while someone uses the app restarts nothing. The version then waits for the next such return, or for the next fresh start
+ * of the app, where expo-updates runs it by itself. A check or download that fails changes nothing but the line.
  */
 export function createUpdater(input: { readonly source: UpdateSource; readonly holds: Holds; readonly onStatus: (status: UpdateStatus) => void }): Updater {
   const { source, holds, onStatus } = input;
   let maybeRunning = Option.none<Promise<void>>();
   let maybeReady = Option.none<string>();
-  /** The update whose restart this run of the app wrote down, so waiting for a hold after that doesn't forbid it. */
+  /** The update whose restart this run of the app wrote down, so a hold that stopped it after that doesn't forbid it. */
   let maybeWrittenDown = Option.none<string>();
   let deciding = false;
   let restarting = false;
 
-  const restartWhenFree = async (): Promise<void> => {
+  const wait = () => onStatus({ kind: "waiting", holding: holds.getHolding() });
+
+  /** Says what becomes of the downloaded version, and with `mayRestart` restarts into it unless something holds it. */
+  const decide = async ({ mayRestart }: { readonly mayRestart: boolean }): Promise<void> => {
     if (Option.isNone(maybeReady) || deciding || restarting) return;
     deciding = true;
     try {
@@ -141,22 +152,18 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
           onStatus({ kind: "triedBefore" });
           return;
         }
-        if (holds.held()) {
-          onStatus({ kind: "waiting", holding: holds.getHolding() });
-          return;
-        }
+        if (!mayRestart || holds.held()) return wait();
         await source.saveRestarted([updateId, ...restarted].slice(0, KEPT));
         maybeWrittenDown = Option.some(updateId);
       }
       // Asked again after the writes above, with nothing awaited between this and the restart.
-      if (holds.held()) {
-        onStatus({ kind: "waiting", holding: holds.getHolding() });
-        return;
-      }
+      if (!mayRestart || holds.held()) return wait();
       restarting = true;
       onStatus({ kind: "restarting" });
       await source.reload();
     } catch (cause) {
+      // Only the restarts already made couldn't be read, and they are read again before a restart.
+      if (!mayRestart) return wait();
       // Not tried again: the downloaded version is what the next launch runs.
       restarting = false;
       maybeWrittenDown = Option.none();
@@ -174,7 +181,7 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
       onStatus({ kind: "checking" });
       const found = await source.check();
       if (!found.available || Option.contains(source.maybeRunningUpdateId, found.updateId)) {
-        if (Option.isSome(maybeReady)) await restartWhenFree();
+        if (Option.isSome(maybeReady)) await decide({ mayRestart: false });
         else if (found.available || found.why === "nothingNewer") onStatus({ kind: "upToDate" });
         else onStatus({ kind: "notTaken", why: found.why });
         return;
@@ -189,23 +196,28 @@ export function createUpdater(input: { readonly source: UpdateSource; readonly h
         }
         maybeReady = Option.some(found.updateId);
       }
-      await restartWhenFree();
+      await decide({ mayRestart: false });
     } catch (cause) {
       onStatus({ kind: "failed", step, noConnection: saysNoConnection(cause) });
     }
   };
 
-  holds.onFree(() => {
-    restartWhenFree();
-  });
+  const run = (): Promise<void> => {
+    if (Option.isSome(maybeRunning)) return maybeRunning.value;
+    const running = checkOnce().finally(() => {
+      maybeRunning = Option.none();
+    });
+    maybeRunning = Option.some(running);
+    return running;
+  };
+
   return {
-    run() {
-      if (Option.isSome(maybeRunning)) return maybeRunning.value;
-      const running = checkOnce().finally(() => {
-        maybeRunning = Option.none();
-      });
-      maybeRunning = Option.some(running);
-      return running;
+    run,
+    async runAfterAbsence() {
+      if (Option.isNone(maybeReady) || holds.held()) return run();
+      await decide({ mayRestart: true });
+      // Nothing is left ready when the restart failed, and the line goes on saying so until the next check.
+      if (!restarting && Option.isSome(maybeReady)) await run();
     },
   };
 }

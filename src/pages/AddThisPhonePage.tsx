@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
-import { addPasskeyHere, claimPhoneLink, loadSignedInAccount, type PhoneLink } from "../session";
+import { addPasskeyHere, claimPhoneLink, loadSignedInAccount, type Account, type PhoneLink } from "../session";
 import { formatProblem } from "../problem";
 import { PageButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle } from "../theme/components";
 import { Page } from "./Screen";
@@ -48,7 +48,9 @@ export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; r
           return;
         }
       }
-      const username = Option.match(await loadSignedInAccount(), { onNone: () => "unknown", onSome: (account) => account.username });
+      // The phone is added by now, whether or not its account's name can be read.
+      const maybeAccount = await loadSignedInAccount().catch(() => Option.none<Account>());
+      const username = Option.match(maybeAccount, { onNone: () => "unknown", onSome: (account) => account.username });
       setState({ status: "done", username, maybePasskeyRefusal });
     },
     [link],

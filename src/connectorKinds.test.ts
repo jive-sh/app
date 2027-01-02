@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { LiveRead } from "./convex/liveRead";
-import { connectorKinds, mergePackageIndexReads } from "./connectorKinds";
+import { connectorKinds, mergePackageIndexReads, providedKinds } from "./connectorKinds";
 
 test("extracts and deduplicates provider kinds across jive-resource-provider- and legacy prefixes", () => {
   expect(
@@ -17,6 +17,14 @@ test("extracts and deduplicates provider kinds across jive-resource-provider- an
       { name: "jive-connector-github" },
     ]),
   ).toEqual(["domain-host", "git-host", "observability", "task-board"]);
+});
+
+test("a connector provides a kind for each resource provider it depends on, and none for a retired kind package", () => {
+  expect(providedKinds(["effect", "jive-abstract-connector", "jive-resource-provider-git-host", "jive-resource-provider-static-site-host"])).toEqual([
+    "git-host",
+    "static-site-host",
+  ]);
+  expect(providedKinds(["effect", "jive-abstract-connector-git-host", "jive-abstract-resource-provider-git-host", "jive-resource-provider-"])).toEqual([]);
 });
 
 test("merges resource-provider and abstraction index reads", () => {

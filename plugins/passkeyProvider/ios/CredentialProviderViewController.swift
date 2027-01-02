@@ -12,8 +12,13 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   private enum Mode {
     case idle
     case configuration
-    case register(rpId: String, clientDataHash: Data)
-    case assertChoice(rpId: String, clientDataHash: Data)
+    case register(rpId: String, clientDataHash: Data, userVerification: JiveUserVerification)
+    case assertChoice(
+      rpId: String,
+      clientDataHash: Data,
+      acceptedCredentialIds: [Data],
+      userVerification: JiveUserVerification
+    )
   }
 
   private struct ChoiceRow {
@@ -24,11 +29,16 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     let passkey: JiveCachedPasskey?
   }
 
-  private let store = JiveSharedStore()
-  private let convex = JiveConvexClient()
+  private let coordinator = JivePasskeyCoordinator(
+    store: JiveSharedStore(),
+    server: JiveConvexClient(),
+    verifier: JiveLocalAuthenticationVerifier(),
+    identityWriter: JiveSystemCredentialIdentityWriter()
+  )
   private var mode: Mode = .idle
   private var choices: [ChoiceRow] = []
   private var busy = false
+  private var requestGeneration: UInt64 = 0
 
   #if canImport(UIKit)
   private let titleLabel = UILabel()
@@ -44,41 +54,41 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
   #endif
 
+  deinit {
+    coordinator.invalidateActiveAuthentication()
+  }
+
   override func viewDidLoad() {
     super.viewDidLoad()
     setupUI()
   }
 
+  #if canImport(UIKit)
+  override func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    cancelInFlightAuthentication()
+  }
+  #elseif canImport(AppKit)
+  override func viewWillDisappear() {
+    super.viewWillDisappear()
+    cancelInFlightAuthentication()
+  }
+  #endif
+
   // MARK: - Silent Assertion (iOS 17+ / macOS 14+)
 
   @available(iOS 17.0, macOS 14.0, *)
   override func provideCredentialWithoutUserInteraction(for credentialRequest: any ASCredentialRequest) {
-    guard let passkeyRequest = credentialRequest as? ASPasskeyCredentialRequest,
-          let identity = passkeyRequest.credentialIdentity as? ASPasskeyCredentialIdentity,
-          let orgMasterKey = store.readOrgMasterKey(),
-          let offer = offers(rpId: identity.relyingPartyIdentifier, acceptedCredentialIds: [identity.credentialID])
-            .first(where: { $0.passkey.recordIdentifier == identity.recordIdentifier })
-    else {
-      cancelWithUserInteractionRequired()
-      return
-    }
-
+    let generation = nextGeneration()
     Task {
-      do {
-        let credential = try await performAssertion(
-          orgMasterKey: orgMasterKey,
-          org: offer.organization,
-          rpId: identity.relyingPartyIdentifier,
-          credentialId: offer.passkey.credentialId,
-          clientDataHash: passkeyRequest.clientDataHash,
-          userHandle: identity.userHandle
-        )
-        await MainActor.run {
+      let result = await coordinator.provideCredentialWithoutUserInteraction(for: credentialRequest)
+      await MainActor.run {
+        guard generation == self.requestGeneration else { return }
+        switch result {
+        case .success(let credential):
           self.extensionContext.completeAssertionRequest(using: credential, completionHandler: nil)
-        }
-      } catch {
-        await MainActor.run {
-          self.cancelWithUserInteractionRequired()
+        case .failure(let error):
+          self.cancelWithError(error.extensionErrorCode)
         }
       }
     }
@@ -88,51 +98,39 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
   @available(iOS 17.0, macOS 14.0, *)
   override func prepareInterface(forPasskeyRegistration registrationRequest: any ASCredentialRequest) {
-    guard let passkeyRequest = registrationRequest as? ASPasskeyCredentialRequest,
-          let identity = passkeyRequest.credentialIdentity as? ASPasskeyCredentialIdentity
-    else {
-      cancelWithError(ASExtensionError.failed)
-      return
+    _ = nextGeneration()
+    switch coordinator.prepareRegistration(for: registrationRequest) {
+    case .cancel(let code):
+      cancelWithError(code)
+    case .ready(let session):
+      mode = .register(
+        rpId: session.rpId,
+        clientDataHash: session.clientDataHash,
+        userVerification: session.userVerification
+      )
+      if !session.hasSession {
+        choices = []
+        renderState(title: "Save Passkey", status: "Sign in to the Jive app first to create an organization passkey.")
+        return
+      }
+      if session.organizations.isEmpty {
+        choices = []
+        renderState(title: "Save Passkey", status: "No Jive organizations with a server are synced yet. Open Jive to sync your organizations.")
+        return
+      }
+      choices = session.organizations.map { org in
+        ChoiceRow(title: org.displayName, subtitle: session.rpId, organization: org, passkey: nil)
+      }
+      renderState(title: "Save Passkey for \(session.rpId)", status: "Choose the Jive organization that will hold this passkey.")
     }
-
-    let rpId = identity.relyingPartyIdentifier
-    mode = .register(rpId: rpId, clientDataHash: passkeyRequest.clientDataHash)
-    let orgs = store.readOrganizations()
-    let hasSession = store.readOrgMasterKey() != nil
-
-    if !hasSession {
-      choices = []
-      renderState(title: "Save Passkey", status: "Sign in to the Jive app first to create an organization passkey.")
-      return
-    }
-    if orgs.isEmpty {
-      choices = []
-      renderState(title: "Save Passkey", status: "No Jive organizations with a server are synced yet. Open Jive to sync your organizations.")
-      return
-    }
-
-    choices = orgs.map { org in
-      ChoiceRow(title: org.displayName, subtitle: rpId, organization: org, passkey: nil)
-    }
-    renderState(title: "Save Passkey for \(rpId)", status: "Choose the Jive organization that will hold this passkey.")
   }
 
   // MARK: - Interactive Passkey Assertion (iOS 17+ / macOS 14+)
 
   @available(iOS 17.0, macOS 14.0, *)
   override func prepareInterfaceToProvideCredential(for credentialRequest: any ASCredentialRequest) {
-    guard let passkeyRequest = credentialRequest as? ASPasskeyCredentialRequest,
-          let identity = passkeyRequest.credentialIdentity as? ASPasskeyCredentialIdentity
-    else {
-      cancelWithError(ASExtensionError.failed)
-      return
-    }
-
-    loadAssertionChoices(
-      rpId: identity.relyingPartyIdentifier,
-      clientDataHash: passkeyRequest.clientDataHash,
-      acceptedCredentialIds: [identity.credentialID]
-    )
+    _ = nextGeneration()
+    applyAssertionPreparation(coordinator.prepareAssertion(for: credentialRequest))
   }
 
   @available(iOS 17.0, macOS 14.0, *)
@@ -140,21 +138,19 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     for serviceIdentifiers: [ASCredentialServiceIdentifier],
     requestParameters: ASPasskeyCredentialRequestParameters
   ) {
-    loadAssertionChoices(
-      rpId: requestParameters.relyingPartyIdentifier,
-      clientDataHash: requestParameters.clientDataHash,
-      acceptedCredentialIds: requestParameters.allowedCredentials
-    )
+    _ = nextGeneration()
+    applyAssertionPreparation(coordinator.prepareCredentialList(requestParameters: requestParameters))
   }
 
   // MARK: - Extension Configuration UI
 
   override func prepareInterfaceForExtensionConfiguration() {
+    _ = nextGeneration()
     mode = .configuration
     choices = []
-    let hasSession = store.readOrgMasterKey() != nil
-    let orgs = store.readOrganizations()
-    let passkeys = store.readPasskeys()
+    let hasSession = coordinator.store.readOrgMasterKey() != nil
+    let orgs = coordinator.store.readOrganizations()
+    let passkeys = coordinator.store.readPasskeys()
     let status = hasSession
       ? "Signed in to Jive with \(orgs.count) organization(s) and \(passkeys.count) synced passkey(s)."
       : "Open the Jive app and sign in to enable organization passkeys."
@@ -163,83 +159,87 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
   // MARK: - Assertion & Registration Execution
 
-  private func offers(rpId: String, acceptedCredentialIds: [Data]) -> [JivePasskeyOffer] {
-    jivePasskeyOffers(
-      rpId: rpId,
-      acceptedCredentialIds: Set(acceptedCredentialIds.map(JiveWebAuthn.base64UrlEncode)),
-      passkeys: store.readPasskeys(),
-      ownedOrganizations: store.readOrganizations()
-    )
-  }
-
-  @available(iOS 17.0, macOS 14.0, *)
-  private func loadAssertionChoices(rpId: String, clientDataHash: Data, acceptedCredentialIds: [Data]) {
-    guard store.readOrgMasterKey() != nil else {
-      choices = []
-      renderState(title: "Sign In with Jive", status: "Sign in to the Jive app first to use an organization passkey.")
-      return
+  private func applyAssertionPreparation(_ decision: JivePreparationDecision<JiveAssertionSession>) {
+    switch decision {
+    case .cancel(let code):
+      cancelWithError(code)
+    case .ready(let session):
+      guard session.hasSession else {
+        choices = []
+        renderState(title: "Sign In with Jive", status: "Sign in to the Jive app first to use an organization passkey.")
+        return
+      }
+      mode = .assertChoice(
+        rpId: session.rpId,
+        clientDataHash: session.clientDataHash,
+        acceptedCredentialIds: session.acceptedCredentialIds,
+        userVerification: session.userVerification
+      )
+      choices = session.offers.map { offer in
+        ChoiceRow(
+          title: offer.organization.displayName,
+          subtitle: session.rpId,
+          organization: offer.organization,
+          passkey: offer.passkey
+        )
+      }
+      renderState(
+        title: "Sign In to \(session.rpId)",
+        status: choices.isEmpty
+          ? "Jive has no passkey this site accepts. One made on another device is here once Jive has been opened."
+          : "Choose an organization passkey."
+      )
     }
-    mode = .assertChoice(rpId: rpId, clientDataHash: clientDataHash)
-    choices = offers(rpId: rpId, acceptedCredentialIds: acceptedCredentialIds).map { offer in
-      ChoiceRow(title: offer.organization.displayName, subtitle: rpId, organization: offer.organization, passkey: offer.passkey)
-    }
-    renderState(
-      title: "Sign In to \(rpId)",
-      status: choices.isEmpty
-        ? "Jive has no passkey this site accepts. One made on another device is here once Jive has been opened."
-        : "Choose an organization passkey."
-    )
   }
 
   private func selectChoice(at index: Int) {
     guard !busy, index >= 0, index < choices.count else { return }
     let row = choices[index]
-    guard let orgMasterKey = store.readOrgMasterKey() else {
-      renderState(title: "Jive", status: "Session expired. Sign in to the Jive app and try again.")
-      return
-    }
 
     if #available(iOS 17.0, macOS 14.0, *) {
       switch mode {
-      case .register(let rpId, let clientDataHash):
+      case .register(let rpId, let clientDataHash, let userVerification):
+        let generation = nextGeneration()
         setBusy(true, status: "Creating passkey in \(row.organization.displayName)…")
         Task {
-          do {
-            let credential = try await performRegistration(
-              orgMasterKey: orgMasterKey,
-              org: row.organization,
-              rpId: rpId,
-              clientDataHash: clientDataHash
-            )
-            await MainActor.run {
+          let result = await coordinator.completeRegistration(
+            org: row.organization,
+            rpId: rpId,
+            clientDataHash: clientDataHash,
+            userVerification: userVerification
+          )
+          await MainActor.run {
+            guard generation == self.requestGeneration else { return }
+            switch result {
+            case .success(let credential):
               self.extensionContext.completeRegistrationRequest(using: credential, completionHandler: nil)
-            }
-          } catch {
-            await MainActor.run {
-              self.setBusy(false, status: error.localizedDescription)
+            case .failure(let error):
+              self.handleCeremonyFailure(error)
             }
           }
         }
 
-      case .assertChoice(let rpId, let clientDataHash):
+      case .assertChoice(let rpId, let clientDataHash, let acceptedCredentialIds, let userVerification):
         guard let passkey = row.passkey else { return }
+        let generation = nextGeneration()
         setBusy(true, status: "Signing in with \(row.organization.displayName)…")
         Task {
-          do {
-            let credential = try await performAssertion(
-              orgMasterKey: orgMasterKey,
-              org: row.organization,
-              rpId: rpId,
-              credentialId: passkey.credentialId,
-              clientDataHash: clientDataHash,
-              userHandle: JiveWebAuthn.organizationUserHandle(row.organization.name)
-            )
-            await MainActor.run {
+          let result = await coordinator.completeAssertion(
+            org: row.organization,
+            passkey: passkey,
+            rpId: rpId,
+            acceptedCredentialIds: acceptedCredentialIds,
+            clientDataHash: clientDataHash,
+            userHandle: JiveWebAuthn.organizationUserHandle(row.organization.name),
+            userVerification: userVerification
+          )
+          await MainActor.run {
+            guard generation == self.requestGeneration else { return }
+            switch result {
+            case .success(let credential):
               self.extensionContext.completeAssertionRequest(using: credential, completionHandler: nil)
-            }
-          } catch {
-            await MainActor.run {
-              self.setBusy(false, status: error.localizedDescription)
+            case .failure(let error):
+              self.handleCeremonyFailure(error)
             }
           }
         }
@@ -250,101 +250,36 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
   }
 
-  @available(iOS 17.0, macOS 14.0, *)
-  private func performRegistration(
-    orgMasterKey: String,
-    org: JiveCachedOrganization,
-    rpId: String,
-    clientDataHash: Data
-  ) async throws -> ASPasskeyRegistrationCredential {
-    let created = try await convex.createPasskey(
-      orgConvexUrl: org.convexUrl,
-      sessionToken: try JiveWebAuthn.orgSessionToken(orgMasterKey: orgMasterKey, organization: org.name),
-      rpId: rpId
-    )
-    let credentialIdData = try JiveWebAuthn.base64UrlDecode(created.credentialId)
-    let spkiData = try JiveWebAuthn.base64UrlDecode(created.publicKeySpki)
-    let authData = try JiveWebAuthn.buildRegistrationAuthenticatorData(
-      rpId: rpId,
-      credentialId: credentialIdData,
-      publicKeySpki: spkiData
-    )
-    let attestationObject = JiveWebAuthn.buildAttestationObject(authenticatorData: authData)
-
-    let userHandle = JiveWebAuthn.organizationUserHandle(org.name)
-    let recordIdentifier = "\(org.name):\(created.credentialId)"
-    let cached = JiveCachedPasskey(
-      organization: org.name,
-      displayName: org.displayName,
-      rpId: rpId.lowercased(),
-      credentialId: created.credentialId,
-      publicKeySpki: created.publicKeySpki,
-      userHandle: JiveWebAuthn.base64UrlEncode(userHandle),
-      recordIdentifier: recordIdentifier
-    )
-    store.savePasskey(cached)
-
-    let identity = ASPasskeyCredentialIdentity(
-      relyingPartyIdentifier: rpId.lowercased(),
-      userName: org.displayName,
-      credentialID: credentialIdData,
-      userHandle: userHandle,
-      recordIdentifier: recordIdentifier
-    )
-    try? await ASCredentialIdentityStore.shared.saveCredentialIdentities([identity])
-
-    return ASPasskeyRegistrationCredential(
-      relyingParty: rpId,
-      clientDataHash: clientDataHash,
-      credentialID: credentialIdData,
-      attestationObject: attestationObject
-    )
-  }
-
-  @available(iOS 17.0, macOS 14.0, *)
-  private func performAssertion(
-    orgMasterKey: String,
-    org: JiveCachedOrganization,
-    rpId: String,
-    credentialId: String,
-    clientDataHash: Data,
-    userHandle: Data
-  ) async throws -> ASPasskeyAssertionCredential {
-    let authData = JiveWebAuthn.buildAssertionAuthenticatorData(rpId: rpId)
-    let signedBytes = authData + clientDataHash
-    let rawSignature = try await convex.signPasskeyAssertion(
-      orgConvexUrl: org.convexUrl,
-      sessionToken: try JiveWebAuthn.orgSessionToken(orgMasterKey: orgMasterKey, organization: org.name),
-      rpId: rpId,
-      credentialId: credentialId,
-      signedBytes: signedBytes
-    )
-    let derSignature = try JiveWebAuthn.rawEcdsaToDer(rawSignature)
-    let credentialIdData = try JiveWebAuthn.base64UrlDecode(credentialId)
-
-    return ASPasskeyAssertionCredential(
-      userHandle: userHandle,
-      relyingParty: rpId,
-      signature: derSignature,
-      clientDataHash: clientDataHash,
-      authenticatorData: authData,
-      credentialID: credentialIdData
-    )
+  private func handleCeremonyFailure(_ error: JiveCeremonyError) {
+    if error.shouldCancelExtensionRequest {
+      cancelWithError(error.extensionErrorCode)
+    } else {
+      setBusy(false, status: error.localizedDescription)
+    }
   }
 
   // MARK: - Cancellation Helpers
 
-  private func cancelWithUserInteractionRequired() {
-    cancelWithError(ASExtensionError.userInteractionRequired)
+  private func nextGeneration() -> UInt64 {
+    requestGeneration &+= 1
+    coordinator.invalidateActiveAuthentication()
+    return requestGeneration
+  }
+
+  private func cancelInFlightAuthentication() {
+    requestGeneration &+= 1
+    coordinator.invalidateActiveAuthentication()
   }
 
   private func cancelWithError(_ code: ASExtensionError.Code) {
+    cancelInFlightAuthentication()
     let error = NSError(domain: ASExtensionErrorDomain, code: code.rawValue)
     extensionContext.cancelRequest(withError: error)
   }
 
   @objc private func handleCancelTapped() {
     if case .configuration = mode {
+      cancelInFlightAuthentication()
       extensionContext.completeExtensionConfigurationRequest()
     } else {
       cancelWithError(ASExtensionError.userCanceled)

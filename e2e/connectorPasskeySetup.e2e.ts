@@ -17,7 +17,7 @@ const tfaSetupUrl = "https://www.npmjs.com/settings/fixture-npm/tfa";
 const missingPasskeyReason = "No organization passkey found for www.npmjs.com yet.";
 
 test.each([360, 412])(
-  "connector passkey setup deep-link and read-only trusted publishing at %p px",
+  "connector passkey setup deep-link at %p px",
   async (width) => {
     await Effect.runPromise(
       Effect.scoped(
@@ -38,7 +38,7 @@ test.each([360, 412])(
           const capture = (state: string) => page.screenshot({ path: `.e2e/layout/connector-passkey-${width}-${state}.png` });
           const button = (name: string) => page.getByRole("button", { name, exact: true });
 
-          yield* inBrowser("serve connector passkey setup and read-only trusted publishing fixtures", async () => {
+          yield* inBrowser("serve connector passkey setup fixtures", async () => {
             await page.setViewportSize({ width, height: width === 360 ? 640 : 915 });
             await page.addInitScript(() => {
               const opened: Array<string> = [];
@@ -120,27 +120,7 @@ test.each([360, 412])(
                     }
                     break;
                   case "packageIndex:list":
-                    value = publicIndex(args.kind);
-                    break;
-                  case "npmTrust:list":
-                    value = {
-                      [connectionId]: [
-                        {
-                          packageName: "jive-connector-npm",
-                          repository: "jive-sh/jive-connector-npm",
-                          workflowFile: "pipeline.yml",
-                          environment: "latest",
-                          verified: true,
-                        },
-                        {
-                          packageName: "jive-connector-github",
-                          repository: "jive-sh/jive-connector-github",
-                          workflowFile: "pipeline.yml",
-                          environment: "latest",
-                          verified: false,
-                        },
-                      ],
-                    };
+                    value = publicIndex(args["kind"]);
                     break;
                   default:
                     return UNREACHABLE;
@@ -194,9 +174,6 @@ test.each([360, 412])(
                   return { tag: element.tagName, href: attribute(element, "href"), target: attribute(element, "target"), rel: attribute(element, "rel") };
                 }),
               ).toEqual({ tag: "A", href: tfaSetupUrl, target: "_blank", rel: "noopener noreferrer" });
-              expect(await page.getByText("Approve on npm", { exact: true }).count()).toBe(0);
-              expect(await page.getByRole("button", { name: /Set up trusted publishing/ }).count()).toBe(0);
-              expect(await page.getByRole("button", { name: "Set up first release", exact: true }).count()).toBe(0);
               expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
               await capture("setup");
 
@@ -219,7 +196,6 @@ test.each([360, 412])(
               passkeyRegistered = true;
               await button("I've added the key").click();
               await button("Edit").waitFor();
-              expect(await page.getByText("jive-connector-npm", { exact: true }).count()).toBe(1);
               expect(await button("Finish setup").count()).toBe(0);
               expect(await button("I've added the key").count()).toBe(0);
               await capture("verified");

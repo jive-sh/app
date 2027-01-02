@@ -415,7 +415,7 @@ describe("read-only View screen and canonical Edit / Finish setup routing", () =
     ]);
 
     const app = await openConnectors();
-    await app.press("Open npm account.ozyman42, Setup incomplete");
+    await app.press("Open npm ozyman42, Setup incomplete");
 
     const texts = app.texts();
     expect(texts).toContain("account.ozyman42");
@@ -469,7 +469,7 @@ describe("read-only View screen and canonical Edit / Finish setup routing", () =
     ]);
 
     const app = await openConnectors();
-    await app.press("Open npm account.ozyman42, Connected");
+    await app.press("Open npm ozyman42, Connected");
     expect(app.texts()).toContain("account.ozyman42");
     expect(app.pressable()).toContain("Edit");
     expect(app.pressable()).not.toContain("Finish setup");
@@ -553,7 +553,7 @@ describe("read-only View screen and canonical Edit / Finish setup routing", () =
 
     const app = await openConnectors();
     platform.OS = "web";
-    await app.press("Open npm account.ozyman42, Setup incomplete");
+    await app.press("Open npm ozyman42, Setup incomplete");
     // View screen does not query passkeyProviders until entering Finish setup
     expect(servers.asked.some(({ name }) => name === "sessions:passkeyProviders")).toBe(false);
 

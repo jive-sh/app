@@ -77,5 +77,15 @@ const accounts = (): ReadonlyMap<string, ActivityModelBinding> =>
     ["classifier", { ...MODEL_BINDING_DEFAULTS, icon: "typesafe", connector: "Review account", available: true, maybeWindows: Option.some([]) }],
   ]);
 
+/** What the published comment answering workflow calls the same accounts. Its other writers have none. */
+const PUBLISHED_NAMES = new Map([
+  ["writer1", "primaryInference"],
+  ["writer2", "backupInference"],
+  ["styleJudge", "classifier"],
+]);
+
 export const memberModels = (graph: WorkflowGraph) =>
-  activityModelGroups({ graph, resolve: ({ resource }) => Option.fromUndefinedOr(accounts().get(resource)) });
+  activityModelGroups({
+    graph,
+    resolve: ({ resource }) => Option.fromUndefinedOr(accounts().get(Option.getOrElse(Option.fromUndefinedOr(PUBLISHED_NAMES.get(resource)), () => resource))),
+  });

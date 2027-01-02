@@ -2,6 +2,7 @@ import { Array as Arr, Option, pipe } from "effect";
 import type { ConnectorGroups } from "../organizationConnectorsData";
 import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
+import type { WorkflowNeed } from "../connectorResources";
 import { connectorLabel } from "../connectorSignIn";
 import { workflowPrefix, type DeclaredResource, type WorkflowPackage } from "../organizationWorkflowsData";
 import { formatProblem } from "../problem";
@@ -26,6 +27,13 @@ interface Need {
   readonly maybeConnector: Option.Option<{ readonly name: string; readonly system: string }>;
 }
 
+/** The kind of connector to add for the chosen workflow, and every resource type the workflow needs, of that kind or not: one account may provide several. */
+export interface NeededConnector {
+  readonly kind: string;
+  readonly workflowLabel: string;
+  readonly needs: ReadonlyArray<WorkflowNeed>;
+}
+
 export function WorkflowSetup({
   maybePackages,
   canManage,
@@ -41,7 +49,7 @@ export function WorkflowSetup({
   readonly canManage: boolean;
   readonly maybeGroups: Option.Option<ConnectorGroups>;
   readonly maybeCatalogProblem: Option.Option<string>;
-  readonly onConnector: (input: { readonly kind: string; readonly workflowLabel: string }) => void;
+  readonly onConnector: (needed: NeededConnector) => void;
   readonly onAdd: (input: { readonly packageName: string }) => Promise<void>;
   readonly onCancel: () => void;
   readonly availability: InstallAvailability;
@@ -65,6 +73,12 @@ export function WorkflowSetup({
       };
     }),
   );
+  const workflowNeeds = needs.map(({ workflow, resource: { provider, type, connectorPresent } }) => ({
+    provider,
+    resourceType: type,
+    workflow,
+    provided: connectorPresent,
+  }));
   /** The needs one connector provides, or would, stand together. */
   const sections = Arr.groupBy(needs, ({ resource, maybeConnector }) =>
     JSON.stringify([resource.provider, resource.connectorPresent, ...Option.toArray(Option.map(maybeConnector, ({ system }) => system))]),
@@ -119,7 +133,7 @@ export function WorkflowSetup({
           const kind = connectorLabel(provider);
           const add = (workflowLabel: string) => (
             <YStack maxW="58%">
-              <SmallButton emphasis="secondary" disabled={busy} onPress={() => onConnector({ kind: provider, workflowLabel })}>
+              <SmallButton emphasis="secondary" disabled={busy} onPress={() => onConnector({ kind: provider, workflowLabel, needs: workflowNeeds })}>
                 {"Add " + kind.toLowerCase() + " connector"}
               </SmallButton>
             </YStack>

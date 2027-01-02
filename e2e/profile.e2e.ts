@@ -64,7 +64,7 @@ test("Profile saves both private Git fields together, clears one, and fits all f
                   break;
                 case "accounts:setGitIdentity": {
                   writes.push(args);
-                  if (args.gitEmail === "invalid") {
+                  if (args["gitEmail"] === "invalid") {
                     const error = "Enter a valid Git email address.";
                     return refuse(error);
                   }

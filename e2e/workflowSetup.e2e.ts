@@ -12,6 +12,12 @@ import { serveWebsite } from "./support/website";
 
 const name = "fixture-organization";
 const packageName = "jive-agentic-workflow-example";
+/** The published connectors that aren't installed, with what npm says each depends on. The second has the retired layout, a package for one kind and system. */
+const onNpm = [
+  { connector: "jive-connector-gitea", dependency: "jive-resource-provider-git-host" },
+  { connector: "jive-connector-git-host-github", dependency: "jive-abstract-connector-git-host" },
+] as const;
+const indexed = ["jive-resource-provider-git-host", "jive-connector-github", ...onNpm.map(({ connector }) => connector)];
 /** The organization's own server's `workflowView:list`: the installed workflows and their counts. */
 const budgets = { agents: { inUse: 0, limit: 3 }, cpu: { inUse: 0, limit: 0 } };
 const installed = [
@@ -49,6 +55,9 @@ test.each(views)(
           });
           const deadline = Date.now() + 90_000;
           let connected = false;
+          const npmReads: Array<string> = [];
+          /** What each sign-in asked for. */
+          const requested: Array<unknown> = [];
           /** What a resource of the example workflow is bound to once GitHub is connected. */
           const bindingTo = (repository: string) =>
             connected ? { connectionId: "fixture-connection", resourceId: "repo:" + repository, resourceName: repository } : ABSENT;
@@ -85,7 +94,7 @@ test.each(views)(
                     break;
                   case "workflows:requirements":
                     value =
-                      connected && args.workflow === "Another workflow"
+                      connected && args["workflow"] === "Another workflow"
                         ? [
                             {
                               name: "source",
@@ -160,12 +169,16 @@ test.each(views)(
                   }
                   case "packageIndex:list":
                     value =
-                      args.kind === "workflow"
+                      args["kind"] === "workflow"
                         ? [{ name: packageName, kind: "workflow", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + packageName }]
-                        : publicIndex(args.kind);
+                        : publicIndex(args["kind"], indexed);
+                    break;
+                  case "connectors:request":
+                    value = { warning: "Can read and write every repository of the account; can read its organizations." };
                     break;
                   case "connections:start":
                   case "connectors:startSignIn":
+                    requested.push(args["requested"]);
                     value = {
                       status: "waiting",
                       requestId: "fixture-request",
@@ -189,6 +202,15 @@ test.each(views)(
                 return value;
               },
             });
+            for (const { connector, dependency } of onNpm) {
+              await page.route(`https://registry.npmjs.org/${connector}/latest`, (route) => {
+                npmReads.push(connector);
+                return route.fulfill({
+                  headers: { "access-control-allow-origin": origin },
+                  json: { version: "1.0.0", dependencies: { [dependency]: "1.0.0" } },
+                });
+              });
+            }
           });
 
           yield* inBrowser("select an installed workflow", async () => {
@@ -232,11 +254,30 @@ test.each(views)(
             await button("Back to Example").waitFor();
             expect(await button("Kind").innerText()).toContain("git-host");
             await shot("add-connector");
+            await button("Connector").click();
+            const offered = page.getByRole("list", { name: "Connector options", exact: true }).getByRole("button");
+            await button("gitea").waitFor();
+            expect(await offered.evaluateAll((rows) => rows.map((row) => window.inPage.attribute(row, "aria-label")))).toEqual(["gitea", "github"]);
+            expect(npmReads.toSorted()).toEqual(["jive-connector-git-host-github", "jive-connector-gitea"]);
+            await button("github").click();
+            await button("Connect github").and(page.locator(":enabled")).waitFor();
+            const repositories = page.getByRole("checkbox", { name: "Repositories", exact: true });
+            expect(await repositories.isChecked()).toBe(true);
+            await repositories.getByText("Needed by", { exact: true }).waitFor();
+            await repositories.getByText("Example", { exact: true }).waitFor();
+            await page.getByText("GitHub will grant", { exact: true }).waitFor();
+            await page.getByText("Can read and write every repository of the account;", { exact: true }).waitFor();
+            await shot("permissions");
+            await repositories.click();
+            await page.getByText("⚠ Repositories won’t work for Example, because they aren’t checked.", { exact: true }).waitFor();
+            expect(await button("Connect github").isDisabled()).toBe(true);
+            await shot("needed-permission-unchecked");
             await button("Back to Example").click();
             await page.getByText("Needs a git-host account that can write to org/primary", { exact: true }).waitFor();
             await button("Add git host connector").click();
             await button("Connect github").click();
             await button("Workflow").waitFor();
+            expect(requested).toEqual([[{ provider: "git-host", resourceType: "repository" }]]);
             // The organization action and Jive catalog use separate fixture sockets. Refresh both after sign-in.
             await page.evaluate(() => window.dispatchEvent(new Event("focus")));
             const github = page.getByRole("group", { name: "GitHub", exact: true });

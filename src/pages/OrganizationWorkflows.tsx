@@ -36,7 +36,7 @@ import {
   type WorkflowRunLimit,
 } from "../organizationWorkflowView";
 import { useRecentRuns, useStepRunStats } from "../organizationWorkflowRuns";
-import { getMostStopped, runOutputs, whereRunsStopped } from "../workflowRuns";
+import { getMostStopped, partlyCountedSteps, runOutputs, whereRunsStopped } from "../workflowRuns";
 import { useWorkflowCatalog, workflowPrefix } from "../organizationWorkflowsData";
 import { CURRENT_VERSION, currentWorkflow, type WorkflowFocus } from "../place";
 import { pathOfPlace } from "../place/parse";
@@ -58,7 +58,7 @@ import { OrganizationSpendingLimit } from "./OrganizationSpendingLimit";
 import { OrganizationWorkflowPause } from "./OrganizationWorkflowPause";
 import { UNKNOWN } from "./deviceTexts";
 import { inPlace, WorkflowErrorBoundary, WORKFLOWS_PROBLEM } from "./WorkflowErrorBoundary";
-import { WorkflowSetup, type OfferedPackage } from "./WorkflowSetup";
+import { WorkflowSetup, type NeededConnector, type OfferedPackage } from "./WorkflowSetup";
 import { WorkflowAgentQueues } from "./WorkflowAgentQueues";
 import {
   endedText,
@@ -117,11 +117,13 @@ export function OrganizationWorkflows({
   readonly layout: (selector: Content, content: Content, showingDiagram: boolean) => Content;
 }) {
   const { name } = organization;
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE;
   const read = useInstalledWorkflows(organization);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   /** The connector being added for a workflow that needs it. */
-  const [maybeConnector, setConnector] = useState(Option.none<{ readonly kind: string; readonly workflowLabel: string }>());
+  const [maybeConnector, setConnector] = useState(Option.none<NeededConnector>());
   const maybeGroups = dataOf(useOrganizationConnectorGroups({ organization, enabled: true }));
   const canConnect = canConnectIn(maybeGroups);
   const canAdd = ORGANIZATION_DEPENDENCY_ADD_ENABLED && canConnect;
@@ -232,7 +234,7 @@ export function OrganizationWorkflows({
           availability={availability}
         />
       </YStack>
-      {drawSome(maybeConnector, ({ kind, workflowLabel }) =>
+      {drawSome(maybeConnector, ({ kind, workflowLabel, needs }) =>
         Option.match(
           Option.filter(maybeGroups, () => canConnect),
           {
@@ -241,6 +243,7 @@ export function OrganizationWorkflows({
                 organization={organization}
                 groups={categories}
                 initialKind={kind}
+                needs={needs}
                 availability={availability}
                 cancelLabel={"Back to " + workflowLabel}
                 onCancel={back}
@@ -334,7 +337,8 @@ export function OrganizationWorkflows({
           )}
     </>
   );
-  const showingDiagram = !open && !showAdd && hasData(read) && Option.exists(maybeFocus, ({ maybeElement }) => Option.isNone(maybeElement));
+  // Comments beside the diagram scroll with the page, and a field in them needs Android's own scrolling. A sheet is over the page.
+  const showingDiagram = !open && !showAdd && hasData(read) && Option.exists(maybeFocus, ({ maybeElement }) => !wide || Option.isNone(maybeElement));
   return layout(selector, content, showingDiagram);
 }
 
@@ -1514,7 +1518,7 @@ function WorkflowRunFigures({
       );
     if (stats._tag === "Loading") return <Spinner color="color" self="flex-start" />;
     const stops = whereRunsStopped({ steps, lines: graph.lines, stats: stats.data.steps });
-    const keptRuns = keptRunsText({ readAt: stats.data.readAt, now: Date.now() });
+    const keptRuns = keptRunsText({ partlyCounted: partlyCountedSteps(stats.data.steps), readAt: stats.data.readAt, now: Date.now() });
     return (
       <>
         <Value>{mostStoppedText({ maybeMost: getMostStopped(stops), anyRuns: stops.some(({ runs }) => runs > 0) })}</Value>
@@ -1560,7 +1564,7 @@ function WorkflowRunFigures({
                 </YStack>
               ))}
             </YStack>
-            <Dim>{keptRunsText({ readAt: stats.data.readAt, now: Date.now() })}</Dim>
+            <Dim>{keptRunsText({ partlyCounted: partlyCountedSteps(stats.data.steps), readAt: stats.data.readAt, now: Date.now() })}</Dim>
           </>
         )}
       </>

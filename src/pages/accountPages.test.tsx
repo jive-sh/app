@@ -5,7 +5,7 @@ import { holds } from "../appUpdate/holds";
 import { ABSENT } from "../testDoubles/absent";
 import { arrival, openApp, resetApp, returnToApp, servers, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
 import { CREATION_OPTIONS } from "../testDoubles/jiveServer";
-import { files, keystore, passkeyPrompts, slowKeys, slowWrites } from "../testDoubles/phone";
+import { files, fileSystem, keystore, passkeyPrompts, refusedWrites, slowKeys, slowWrites } from "../testDoubles/phone";
 import { nothing, refusing, unanswered, unreachable, walk } from "../testDoubles/walk";
 
 /** The pages under Account and signing in, drawn whole in each of their states. */
@@ -165,6 +165,31 @@ describe("Sessions", () => {
     await app.close();
   });
 
+  test("logging out with data the phone can't delete says so, and offers no sign-in until it is deleted, also after the app is opened again", async () => {
+    servers.reply("sessions:signOut", async () => ABSENT);
+    const app = await openApp();
+    fileSystem.deletes = false;
+    await app.press("Log out");
+    expect(Option.fromUndefinedOr(keystore.get("jive.session.token"))).toEqual(Option.none());
+    expect(app.texts()).toContain("Couldn’t finish signing out.");
+    expect(app.texts()).toContain(
+      "Some of the last account’s data couldn’t be deleted from this device. Try again. If that doesn’t work, restart your device, or uninstall Jive and install it again.",
+    );
+    expect(app.pressable()).not.toContain("Sign in");
+    await app.press("Retry");
+    expect(app.texts()).toContain("Couldn’t finish signing out.");
+    await app.close();
+
+    const reopened = await openApp({ signedIn: false });
+    expect(reopened.texts()).toContain("Couldn’t finish signing out.");
+    expect(reopened.pressable()).not.toContain("Sign in");
+    fileSystem.deletes = true;
+    await reopened.press("Retry");
+    expect(reopened.pressable()).toContain("Sign in");
+    expect(files.size).toBe(0);
+    await reopened.close();
+  });
+
   test("logging out holds off an update until the server has answered", async () => {
     const answer = Promise.withResolvers<unknown>();
     servers.reply("sessions:signOut", () => answer.promise);
@@ -210,6 +235,20 @@ describe("the page the app was left on", () => {
     expect(app.tree()).toContain(isOpen("Profile"));
     await app.close();
   });
+
+  test("holds off no update while the phone is still reading it", async () => {
+    await leaveOnKeychain();
+    const answer = Promise.withResolvers<void>();
+    slowKeys.set("jive.session.place", answer.promise);
+    const app = await openApp();
+    expect(app.tree()).not.toContain(isOpen("Keychain"));
+    expect(holds.getHolding()).toEqual([]);
+    slowKeys.clear();
+    answer.resolve();
+    await app.settle();
+    expect(app.tree()).toContain(isOpen("Keychain"));
+    await app.close();
+  });
 });
 
 test("an account the server no longer has signs the app out", async () => {
@@ -218,6 +257,35 @@ test("an account the server no longer has signs the app out", async () => {
   await app.settle();
   expect(app.texts()).toContain("Create an account");
   expect(keystore.size).toBe(0);
+  await app.close();
+});
+
+test("an account the server no longer has is offered no sign-in while its data is still on the phone, and coming back to the app tries again", async () => {
+  const app = await openApp();
+  fileSystem.deletes = false;
+  servers.answer("accounts:me", ABSENT);
+  await app.settle();
+  expect(app.texts()).toContain("Couldn’t finish signing out.");
+  expect(app.pressable()).not.toContain("Sign in");
+  fileSystem.deletes = true;
+  await returnToApp();
+  await app.settle();
+  expect(app.pressable()).toContain("Sign in");
+  expect(files.size).toBe(0);
+  await app.close();
+});
+
+test("an account the server no longer has, whose session the phone can't delete, is offered Retry and no sign-in", async () => {
+  const app = await openApp();
+  refusedWrites.set("jive.session.token", Infinity);
+  servers.answer("accounts:me", ABSENT);
+  await app.settle();
+  expect(app.texts()).toContain("Couldn’t sign out.");
+  expect(app.pressable()).not.toContain("Sign in");
+  refusedWrites.clear();
+  await app.press("Retry");
+  expect(app.pressable()).toContain("Sign in");
+  expect(Option.fromUndefinedOr(keystore.get("jive.session.token"))).toEqual(Option.none());
   await app.close();
 });
 
@@ -370,6 +438,177 @@ describe("Preferences", () => {
       ],
     ]);
     expect(servers.callsOf("accounts:setPreferences")).toEqual([{ sessionToken: TOKEN, appearance: "light" }]);
+  });
+
+  /** Replies to the next save with what `reply` comes to, once the test lets it. */
+  const holdSave = (reply: () => Promise<unknown>) => {
+    const held = Promise.withResolvers<void>();
+    servers.reply("accounts:setPreferences", async () => {
+      await held.promise;
+      return await reply();
+    });
+    return held;
+  };
+  const MAYBE_SAVED = "Jive’s server didn’t confirm this in time. It may still have gone through. If this page doesn’t show your choice, choose it again.";
+  const openPreferences = async () => {
+    const app = await openApp();
+    await app.press("Preferences");
+    return app;
+  };
+  /** The server's live answer, as it is pushed to an open app. */
+  const push = async (app: DrawnApp, preferences: object) => {
+    servers.answer("accounts:preferences", preferences);
+    await app.settle();
+  };
+
+  test("a choice shows at once, and stays shown until the server's own answer replaces it", async () => {
+    servers.answer("accounts:preferences", { appearance: "dark" });
+    const save = holdSave(async () => ({ appearance: "light" }));
+    const app = await openPreferences();
+    await app.press("Light");
+    expect(app.texts()).toContain("✓ Light");
+    save.resolve();
+    await app.settle();
+    expect(app.texts()).toContain("✓ Light");
+    await push(app, { appearance: "light" });
+    expect(app.texts()).toContain("✓ Light");
+    await push(app, { appearance: "system" });
+    expect(app.texts()).toContain("✓ System");
+    await app.close();
+  });
+
+  const unsaved = [
+    {
+      how: "is refused",
+      reply: refusing("Not now."),
+      says: "Couldn’t save your preferences. The server couldn’t complete that request. Try again in a moment.",
+    },
+    {
+      how: "can't be sent offline",
+      reply: unreachable,
+      says: "Couldn’t save your preferences. Couldn’t reach the server. Check your internet connection and try again.",
+    },
+    { how: "isn't answered", reply: unanswered("accounts:setPreferences"), says: MAYBE_SAVED },
+  ];
+  test.each(unsaved)("a choice whose save $how goes back to the last confirmed one, says so, and can be made again", async ({ reply, says }) => {
+    servers.answer("accounts:preferences", { appearance: "dark", theme: "slate" });
+    const save = holdSave(reply);
+    const app = await openPreferences();
+    await app.press("Light");
+    expect(app.texts()).toContain("✓ Light");
+    save.resolve();
+    await app.settle();
+    expect(app.texts()).toContain("✓ Dark");
+    expect(app.texts()).toContain("✓ Slate");
+    expect(app.texts()).toContain(says);
+
+    servers.reply("accounts:setPreferences", async () => ({}));
+    await app.press("Light");
+    expect(app.texts()).toContain("✓ Light");
+    expect(app.texts()).not.toContain(says);
+    const sent = { sessionToken: TOKEN, appearance: "light" };
+    expect(servers.callsOf("accounts:setPreferences")).toEqual([sent, sent]);
+    await app.close();
+  });
+
+  test("a save without an answer that had arrived shows once the app is connected again", async () => {
+    servers.answer("accounts:preferences", { appearance: "dark" });
+    servers.reply("accounts:setPreferences", unanswered("accounts:setPreferences"));
+    const app = await openPreferences();
+    await app.press("Light");
+    expect(app.texts()).toContain("✓ Dark");
+    await push(app, { appearance: "light" });
+    expect(app.texts()).toContain("✓ Light");
+    expect(servers.callsOf("accounts:setPreferences")).toHaveLength(1);
+    await app.close();
+  });
+
+  test("an unanswered save that arrives after the next choice doesn't show over it", async () => {
+    servers.answer("accounts:preferences", { appearance: "dark" });
+    servers.reply("accounts:setPreferences", unanswered("accounts:setPreferences"));
+    const app = await openPreferences();
+    await app.press("Light");
+    const retry = holdSave(async () => ({}));
+    await app.press("System");
+    await push(app, { appearance: "light" });
+    expect(app.texts()).toContain("✓ System");
+    retry.resolve();
+    await app.settle();
+    expect(app.texts()).toContain("✓ System");
+    await push(app, { appearance: "system" });
+    expect(app.texts()).toContain("✓ System");
+    await app.close();
+  });
+
+  const firstSaves = [
+    { outcome: "is answered", reply: async () => ({}) },
+    { outcome: "isn't answered", reply: unanswered("accounts:setPreferences") },
+  ];
+  test.each(firstSaves)("choices made while a save is under way go together after it $outcome, each as it was last chosen", async ({ reply }) => {
+    servers.answer("accounts:preferences", { appearance: "dark", tabStyle: "flat" });
+    const first = holdSave(reply);
+    const app = await openPreferences();
+    for (const name of ["Light", "Boxed", "Dark", "System"]) await app.press(name);
+    expect(servers.callsOf("accounts:setPreferences")).toEqual([{ sessionToken: TOKEN, appearance: "light" }]);
+    await push(app, { appearance: "light", tabStyle: "flat" });
+    expect(app.texts()).toContain("✓ System");
+    expect(app.texts()).toContain("✓ Boxed");
+
+    const second = holdSave(async () => ({}));
+    first.resolve();
+    await app.settle();
+    expect(servers.callsOf("accounts:setPreferences").slice(1)).toEqual([{ sessionToken: TOKEN, tabStyle: "boxed", appearance: "system" }]);
+    expect(app.texts()).toContain("✓ System");
+    expect(app.texts()).toContain("✓ Boxed");
+    second.resolve();
+    await app.settle();
+    expect(app.texts()).toContain("✓ System");
+    expect(app.texts()).toContain("✓ Boxed");
+    await app.close();
+  });
+
+  test("a late answer to a save doesn't hide what another device chose since", async () => {
+    servers.answer("accounts:preferences", { appearance: "dark" });
+    const save = holdSave(async () => ({}));
+    const app = await openPreferences();
+    await app.press("Light");
+    await push(app, { appearance: "light" });
+    await push(app, { appearance: "system" });
+    save.resolve();
+    await app.settle();
+    expect(app.texts()).toContain("✓ System");
+    await app.close();
+  });
+
+  test.each(firstSaves)("an earlier session's save that $outcome only later changes nothing for the next one", async ({ reply }) => {
+    servers.answerWith("accounts:preferences", ({ sessionToken }) => (sessionToken === TOKEN ? { appearance: "dark" } : { appearance: "system" }));
+    servers.reply("sessions:signOut", async () => ABSENT);
+    servers.reply("auth:signInOptions", async () => ({ options: { challenge: "c1" } }));
+    servers.reply("auth:signIn", async () => ({ sessionToken: "opened", expiresAt: NOW + DAY, username: "amber-river-stone" }));
+    const earlier = holdSave(reply);
+    const app = await openPreferences();
+    await app.press("Light");
+    await app.press("Bloom");
+    await app.press("Sessions");
+    await app.press("Log out");
+    await app.press("Sign in");
+    await app.press("Preferences");
+    for (const shown of ["✓ System", "✓ Ink", "✓ Flat"]) expect(app.texts()).toContain(shown);
+
+    const next = holdSave(async () => ({}));
+    await app.press("Boxed");
+    earlier.resolve();
+    await app.settle();
+    for (const shown of ["✓ System", "✓ Ink", "✓ Boxed"]) expect(app.texts()).toContain(shown);
+    expect(app.texts()).not.toContain(MAYBE_SAVED);
+    next.resolve();
+    await app.settle();
+    expect(app.texts()).toContain("✓ Boxed");
+    expect(servers.callsOf("accounts:setPreferences")).toEqual([
+      { sessionToken: TOKEN, appearance: "light" },
+      { sessionToken: "opened", tabStyle: "boxed" },
+    ]);
+    await app.close();
   });
 
   test("a choice the server refuses because the session ended signs the app out", async () => {
@@ -769,5 +1008,17 @@ describe("adding this phone", () => {
       { requestId: "k57abc", claimSecret: "fixture-claim" },
       { requestId: "k57abc", claimSecret: "fixture-claim" },
     ]);
+  });
+
+  test("is done and holds off no update, also when the account's name can't be read", async () => {
+    servers.reply("signInRequests:claim", async () => ({ status: "approved", sessionToken: "claimed", expiresAt: NOW + DAY }));
+    servers.reply("auth:addPasskeyOptions", refusing("Adding a passkey takes one this account already has."));
+    servers.fail("accounts:me", new TypeError("Network request failed"));
+    arrival.maybeUrl = Option.some(LINK);
+    const app = await openApp({ signedIn: false });
+    await app.settle();
+    expect(app.pressable()).toContain("Done");
+    expect(holds.getHolding()).toEqual([]);
+    await app.close();
   });
 });

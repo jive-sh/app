@@ -5,8 +5,9 @@ Pod::Spec.new do |s|
   s.description    = 'Mirrors the Jive session token, organizations, and registered passkey identities to the native AutoFill Credential Provider Extension on iOS 17+ and macOS 14+.'
   s.author         = 'Jive'
   s.homepage       = 'https://jive.sh'
+  # The app's own minimum: Expo leaves a pod that asks for a newer iOS out of the app. The code checks for iOS 17 itself.
   s.platforms      = {
-    :ios => '17.0',
+    :ios => '16.4',
     :osx => '14.0'
   }
   s.source         = { :git => 'https://github.com/jive-sh/app.git' }

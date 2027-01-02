@@ -154,6 +154,12 @@ export function accountCanonicalLabel(account: {
   return Option.getOrElse(Option.firstSomeOf([trimNonEmpty(account.maybeCanonicalId), trimNonEmpty(account.maybeAccountName)]), () => account.connectionId);
 }
 
+type ListedAccount = Pick<FlatSetupAccountShape, "connectionId" | "maybeCanonicalId" | "maybeAccountName">;
+/** An account's ID without its name: `canonicalId`, falling back to `connectionId`. */
+export const accountIdLabel = (account: ListedAccount): string => Option.getOrElse(trimNonEmpty(account.maybeCanonicalId), () => account.connectionId);
+/** What the Connectors list calls an account: `accountName`, falling back to its ID. */
+export const accountNameLabel = (account: ListedAccount): string => Option.getOrElse(trimNonEmpty(account.maybeAccountName), () => accountIdLabel(account));
+
 const EMPTY_STEP_META = {
   maybeDescription: Option.none<string>(),
   maybeSetupStep: Option.none<string>(),

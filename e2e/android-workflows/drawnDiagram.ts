@@ -23,6 +23,7 @@ const DrawnDiagram = Schema.Struct({
   text: Schema.String,
   /** Where the first step is from the canvas's corner, none in a workflow without a `decide` step. */
   maybeEntry: MaybePoint,
+  /** Whether the first step is in the canvas. Its four labels make it wider than a phone, so from side to side only its middle has to be. */
   entryVisible: Schema.Boolean,
   /** How far the start is from the middle of the canvas, sideways. */
   maybeStartOffset: Schema.OptionFromOptionalKey(Schema.Number),
@@ -30,7 +31,6 @@ const DrawnDiagram = Schema.Struct({
   maybeEndCenter: MaybePoint,
   hasRuntime: Schema.Boolean,
   hasOutcomes: Schema.Boolean,
-  hasPanels: Schema.Boolean,
   grouped: Schema.Boolean,
   groupOpen: Schema.Boolean,
   firstAccountOpen: Schema.Boolean,
@@ -61,6 +61,8 @@ const DrawnDiagram = Schema.Struct({
   canvasClicks: Schema.Number,
   maybeTask: MaybePoint,
   maybeLabel: MaybePoint,
+  /** The agent step that the check opens, and the step that runs a workflow. Either can be outside the canvas. */
+  maybeAgentStep: MaybePoint,
   maybeSubWorkflow: MaybePoint,
   maybeTooltip: Schema.OptionFromOptionalKey(Schema.Struct({ side: Schema.String, ...box })),
 });

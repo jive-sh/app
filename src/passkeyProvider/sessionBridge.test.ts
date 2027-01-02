@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { deriveOrgMasterKey } from "../convex/orgSessionToken";
 import { Option } from "effect";
-import { resetPhone } from "../testDoubles/phone";
+import { keystore, resetPhone } from "../testDoubles/phone";
 
-const { forgetCachesIfSignedOut, endSession, rememberSession } = await import("../sessionState");
+const { CleanupUnfinished, forgetCachesIfSignedOut, endSession, getSessionToken, rememberSession, runForSession } = await import("../sessionState");
+const { createPasskeyProviderSync } = await import("./sync");
 const { passkeyProviderBridge } = await import("./index");
 const { passkeyProviderBridge: webPasskeyProviderBridge } = await import("./index.web");
 
@@ -59,6 +60,86 @@ test("session lifecycle sends only the derived master key to JivePasskeyProvider
   // forgetCachesIfSignedOut also guarantees clean shared storage when signed out.
   await forgetCachesIfSignedOut();
   expect(clearCalls).toBe(clearsAfterFirst + 3);
+});
+
+/** The native module over a store that may not open, and may be slow to take the organizations. */
+const installStore = () => {
+  const store = { opens: true, key: "", organizations: "", slowly: async () => {} };
+  const open = () => {
+    if (!store.opens) throw new Error("The store can't be opened");
+  };
+  install({
+    JivePasskeyProvider: {
+      async syncOrgMasterKey(key: string) {
+        open();
+        store.key = key;
+      },
+      async syncOrganizations(json: string) {
+        await store.slowly();
+        store.organizations = json;
+      },
+      async syncPasskeys() {},
+      async clearAll() {
+        open();
+        Object.assign(store, { key: "", organizations: "" });
+      },
+      async getProviderState() {
+        return { enabled: true, supportsIncrementalUpdates: true };
+      },
+    },
+  });
+  return store;
+};
+
+test("passkey data of a session here that can't be deleted signs out and keeps the next session out until it is deleted", async () => {
+  const store = installStore();
+  await rememberSession("tok-a", 5);
+  expect(store.key).toBe(deriveOrgMasterKey("tok-a"));
+  store.opens = false;
+  await expect(endSession("tok-a")).rejects.toBeInstanceOf(CleanupUnfinished);
+  expect(await getSessionToken()).toEqual(Option.none());
+  await expect(forgetCachesIfSignedOut()).rejects.toBeInstanceOf(CleanupUnfinished);
+  await expect(rememberSession("tok-b", 6)).rejects.toBeInstanceOf(CleanupUnfinished);
+
+  store.opens = true;
+  await forgetCachesIfSignedOut();
+  expect(store.key).toBe("");
+  await rememberSession("tok-b", 6);
+  expect(store.key).toBe(deriveOrgMasterKey("tok-b"));
+  await endSession("tok-b");
+  expect(keystore.size).toBe(0);
+});
+
+test("a store from another phone's backup, which never opens here, keeps nobody from signing in and out", async () => {
+  installStore().opens = false;
+  await forgetCachesIfSignedOut();
+  await rememberSession("tok-a", 5);
+  expect(await getSessionToken()).toEqual(Option.some("tok-a"));
+  await endSession("tok-a");
+  expect(keystore.size).toBe(0);
+});
+
+test("a slow sync for a session that ends meanwhile leaves nothing behind", async () => {
+  const store = installStore();
+  const [asked, answer] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  store.slowly = () => {
+    asked.resolve();
+    return answer.promise;
+  };
+  const sync = createPasskeyProviderSync({
+    bridge: passkeyProviderBridge,
+    runForSession,
+    isOwner: async () => true,
+    listOrgPasskeys: async () => [],
+  });
+  await rememberSession("tok-a", 5);
+  const syncing = sync.syncAll({ sessionToken: "tok-a", organizations: [{ name: "acme", maybeServerUrl: Option.some("https://acme.convex.cloud") }] });
+  await asked.promise;
+  const ending = endSession("tok-a");
+  answer.resolve();
+  await ending;
+  expect((await syncing).aborted).toBe(true);
+  expect({ key: store.key, organizations: store.organizations }).toEqual({ key: "", organizations: "" });
 });
 
 test("provider status & settings bridge handles native settings, optional methods, missing module, and web cleanly", async () => {

@@ -29,8 +29,32 @@ test.each(MOBILE_WIDTHS)(
           const createdName = "acme-org-starter-repo";
           let awaitingFirstDeploy = true;
           let createdOrgListed = false;
+          const signInCalls: Array<unknown> = [];
+          const pageCalls: Array<unknown> = [];
           const createCalls: Array<unknown> = [];
           let pollCount = 0;
+
+          const starterRepository = {
+            owner: "acme-org",
+            name: "starter-repo",
+            fullName: "acme-org/starter-repo",
+            immutableId: "501",
+            ownerImmutableId: "601",
+            ownerType: "organization",
+            visibility: "private",
+            defaultBranch: "main",
+            url: "https://github.com/acme-org/starter-repo",
+            canPush: true,
+          };
+          const readonlyRepository = {
+            ...starterRepository,
+            name: "readonly-repo",
+            fullName: "acme-org/readonly-repo",
+            immutableId: "502",
+            visibility: "public",
+            url: "https://github.com/acme-org/readonly-repo",
+            canPush: false,
+          };
 
           const organizationsList = () => [
             {
@@ -141,13 +165,33 @@ test.each(MOBILE_WIDTHS)(
                         mount: "github",
                         connect: { inputs: [], steps: [{ kind: "device-code" }, { kind: "done" }] },
                         resourcePermissions: [
-                          { provider: "git-host", resourceType: "repository", label: "Repositories", description: "Read and write repositories" },
+                          {
+                            provider: "git-host",
+                            resourceType: "organization",
+                            label: "Organizations",
+                            description: "Read organizations",
+                            permissions: ["read"],
+                            permissionCapabilities: { read: ["See the organizations the account belongs to"] },
+                            neededFor: [],
+                          },
+                          {
+                            provider: "git-host",
+                            resourceType: "repository",
+                            label: "Repositories",
+                            description: "Read and write repositories",
+                            permissions: ["read", "write"],
+                            permissionCapabilities: { read: ["Clone repositories"], write: ["Push branches"] },
+                            neededFor: ["Organization repository"],
+                          },
                         ],
                       },
                     ];
+                  case "pendingGitHostConnections:request":
+                    return { warning: "Can read and write every repository the account can push to; can manage their webhooks." };
                   case "pendingGitHostConnections:list":
                     return [];
                   case "pendingGitHostConnections:startSignIn":
+                    signInCalls.push(args);
                     return {
                       status: "waiting",
                       requestId: "pending-req-1",
@@ -174,36 +218,14 @@ test.each(MOBILE_WIDTHS)(
                             pollAfterMs: 30,
                           },
                         };
-                  case "pendingGitHostConnections:listRepositories":
+                  case "pendingGitHostConnections:listRepositoriesPage":
+                    pageCalls.push(args);
                     return {
                       status: "ok",
                       account: { id: "77", name: "alex-github" },
-                      repositories: [
-                        {
-                          owner: "acme-org",
-                          name: "starter-repo",
-                          fullName: "acme-org/starter-repo",
-                          immutableId: "501",
-                          ownerImmutableId: "601",
-                          ownerType: "organization",
-                          visibility: "private",
-                          defaultBranch: "main",
-                          url: "https://github.com/acme-org/starter-repo",
-                          canPush: true,
-                        },
-                        {
-                          owner: "acme-org",
-                          name: "readonly-repo",
-                          fullName: "acme-org/readonly-repo",
-                          immutableId: "502",
-                          ownerImmutableId: "601",
-                          ownerType: "organization",
-                          visibility: "public",
-                          defaultBranch: "main",
-                          url: "https://github.com/acme-org/readonly-repo",
-                          canPush: false,
-                        },
-                      ],
+                      ...(args["cursor"] === "page-2"
+                        ? { repositories: [starterRepository, readonlyRepository] }
+                        : { repositories: [readonlyRepository], nextCursor: "page-2" }),
                     };
                   case "billing:mine":
                     return { required: false, managed: { status: "comingSoon" } };
@@ -303,10 +325,37 @@ test.each(MOBILE_WIDTHS)(
 
           yield* inBrowser("verify repo-backed + New organization creation with Convex Hosting", async () => {
             await page.goto(`${origin}/organizations/new`);
-            await page.getByRole("button", { name: "Connect GitHub", exact: true }).click();
+            const connect = page.getByRole("button", { name: "Connect GitHub", exact: true });
+            await connect.click();
+            await page.getByText("GitHub will grant", { exact: true }).waitFor();
+            await page.getByText("Can read and write every repository the account can push to;", { exact: true }).waitFor();
+            await page.getByText("can manage their webhooks.", { exact: true }).waitFor();
+            const repositories = page.getByRole("checkbox", { name: "Repositories", exact: true });
+            expect(await repositories.isChecked()).toBe(true);
+            expect(await page.getByRole("checkbox", { name: "Organizations", exact: true }).isChecked()).toBe(false);
+            await repositories.getByText("Needed by", { exact: true }).waitFor();
+            await repositories.getByText("Organization repository", { exact: true }).waitFor();
+            await expectNoOverflow("New org permissions");
+            await repositories.click();
+            await page.getByText("⚠ Creating an organization needs Repositories. Check them to continue.", { exact: true }).waitFor();
+            expect(await connect.isDisabled()).toBe(true);
+            await expectNoOverflow("New org needed permission unchecked");
+            await repositories.click();
+            expect(signInCalls).toEqual([]);
+            await connect.click();
             await page.getByText("2. Select a repository", { exact: true }).waitFor();
+            expect(signInCalls).toEqual([
+              { sessionToken: "teams-settings-e2e-token", system: "github", requested: [{ provider: "git-host", resourceType: "repository" }] },
+            ]);
+            await page.getByText("You can’t push to any of the repositories loaded so far. Load more to keep looking.", { exact: true }).waitFor();
+            await expectNoOverflow("New org step 2 with more to load");
+            const loadMore = page.getByRole("button", { name: "Load more repositories", exact: true });
+            await loadMore.click();
             await page.getByText("acme-org/starter-repo", { exact: true }).waitFor();
+            expect(await loadMore.count()).toBe(0);
             expect(await page.getByText("acme-org/readonly-repo", { exact: true }).count()).toBe(0);
+            const asked = { sessionToken: "teams-settings-e2e-token", pendingConnectionId: "pending-conn-9" };
+            expect(pageCalls).toEqual([asked, { ...asked, cursor: "page-2" }]);
             await expectNoOverflow("New org step 2");
 
             await page.getByRole("button", { name: "acme-org/starter-repo, private", exact: true }).click();

@@ -1,13 +1,24 @@
 import { Option, pipe, Result, Schema } from "effect";
+import type { ConnectorResourcePermission } from "./connectorResources";
 import { ConnectorConnectDeclaration } from "./connectorSignIn";
 import { ConvexServerFault, isFunctionNotFoundMessage } from "./convex/errors";
 
-export const GitHostResourcePermissionSchema = Schema.Struct({
-  provider: Schema.String,
-  resourceType: Schema.String,
-  label: Schema.String,
-  description: Schema.String,
-});
+export const GitHostResourcePermissionSchema = pipe(
+  Schema.Struct({
+    provider: Schema.String,
+    resourceType: Schema.String,
+    label: Schema.String,
+    description: Schema.String,
+    maybePermissions: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
+    maybePermissionCapabilities: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+    maybeNeededFor: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
+  }),
+  Schema.encodeKeys({
+    maybePermissions: "permissions",
+    maybePermissionCapabilities: "permissionCapabilities",
+    maybeNeededFor: "neededFor",
+  }),
+);
 
 export const GitHostOptionSchema = Schema.Struct({
   system: Schema.String,
@@ -44,12 +55,17 @@ export const PendingRepositorySchema = Schema.Struct({
   canPush: Schema.Boolean,
 });
 
+/** `nextCursor` is where the next page starts. The last page has none, and neither has the one list of an older server. */
 export const ListRepositoriesReplySchema = Schema.Union([
-  Schema.Struct({
-    status: Schema.Literal("ok"),
-    account: Schema.Struct({ id: Schema.String, name: Schema.String }),
-    repositories: Schema.Array(PendingRepositorySchema),
-  }),
+  pipe(
+    Schema.Struct({
+      status: Schema.Literal("ok"),
+      account: Schema.Struct({ id: Schema.String, name: Schema.String }),
+      repositories: Schema.Array(PendingRepositorySchema),
+      maybeNextCursor: Schema.OptionFromOptionalKey(Schema.String),
+    }),
+    Schema.encodeKeys({ maybeNextCursor: "nextCursor" }),
+  ),
   Schema.Struct({
     status: Schema.Literal("refused"),
     reason: Schema.String,
@@ -75,6 +91,27 @@ export const isMissingPendingGitHostFunction = (cause: unknown): boolean => {
   return cause instanceof Error && MISSING_PENDING_GIT_HOST_PATTERN.test(cause.message);
 };
 
+/**
+ * The resource types a person chooses from before signing in to a Git host. None on an older server, which asks the Git host
+ * for fixed permissions whatever is chosen, and doesn't say what each resource type allows or what needs it.
+ */
+export const getSelectableResources = ({
+  resourcePermissions,
+}: Pick<GitHostConnectorOption, "resourcePermissions">): Option.Option<ReadonlyArray<ConnectorResourcePermission>> =>
+  Option.filter(
+    Option.all(
+      resourcePermissions.map(({ maybePermissions, maybePermissionCapabilities, maybeNeededFor, ...resource }) =>
+        Option.map(Option.all({ permissions: maybePermissions, neededFor: maybeNeededFor }), (declared): ConnectorResourcePermission => ({
+          ...resource,
+          ...declared,
+          permissionCapabilities: Option.getOrElse(maybePermissionCapabilities, () => ({})),
+          maybeNeededBy: Option.none(),
+        })),
+      ),
+    ),
+    (resources) => resources.length > 0,
+  );
+
 /** Returns live, unattached pending connections for the given `git-host` system. */
 export const unattachedPendingConnections = (connections: ReadonlyArray<PendingGitHostConnection>, system: string): ReadonlyArray<PendingGitHostConnection> =>
   connections.filter((connection) => connection.system === system && Option.isNone(connection.maybeAttachedOrganizationId));
@@ -96,6 +133,17 @@ export function suggestOrganizationName(owner: string, repo: string): string {
 export function filterWritableRepositories(repositories: ReadonlyArray<PendingRepository>, query: string): ReadonlyArray<PendingRepository> {
   const normalized = query.trim().toLowerCase();
   return repositories.filter((repo) => repo.canPush && (normalized === "" || repo.fullName.toLowerCase().includes(normalized)));
+}
+
+/** Adds a page after the repositories already loaded, which stay as they are, without the ones it repeats. */
+export function addRepositories(loaded: ReadonlyArray<PendingRepository>, page: ReadonlyArray<PendingRepository>): ReadonlyArray<PendingRepository> {
+  const known = new Set(loaded.map(({ immutableId }) => immutableId));
+  const added = page.filter(({ immutableId }) => {
+    const isNew = !known.has(immutableId);
+    known.add(immutableId);
+    return isNew;
+  });
+  return [...loaded, ...added];
 }
 
 /** Validates whether an organization name matches the server's 3-64 lowercase slug format. */

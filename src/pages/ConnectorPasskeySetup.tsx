@@ -7,6 +7,7 @@ import {
   firefoxStepView,
   getAndroidInstallUrl,
   interpretPasskeyVerifyReply,
+  nativeDisabledDetail,
   passkeyProviderStepView,
   passkeySetupView,
   resolvePasskeyProviderGate,
@@ -37,6 +38,8 @@ const PLAY_STORE_OPEN_PROBLEM = userError(
   "Your device couldn’t launch the store link.",
   "Open Play Store manually and search for Firefox.",
 );
+const settingsProblem = (recoveryAction: string): string =>
+  userError("Couldn’t open passkey settings.", "Your device couldn’t open that settings screen directly.", recoveryAction);
 
 function currentPlatform(): PasskeyPlatform {
   if (Platform.OS === "web") return "web";
@@ -192,19 +195,16 @@ export function usePasskeyProviderGate({ enabled }: { readonly enabled: boolean 
 
   const openSettings = async () => {
     setProblem(Option.none());
+    if (passkeyProviderBridge.canOpenProviderSettings && (await passkeyProviderBridge.openProviderSettings())) return;
+    // Jive's own settings, which `Linking` opens, are not where iOS and macOS turn a passkey provider on.
+    if (platform === "ios" || platform === "macos") {
+      setProblem(Option.some(settingsProblem(nativeDisabledDetail(platform))));
+      return;
+    }
     try {
-      if (passkeyProviderBridge.canOpenProviderSettings && (await passkeyProviderBridge.openProviderSettings())) return;
       await Linking.openSettings();
     } catch {
-      setProblem(
-        Option.some(
-          userError(
-            "Couldn’t open passkey settings.",
-            "Your device couldn’t open that settings screen directly.",
-            "Open your device’s Settings app and enable Jive under Passwords & Passkeys.",
-          ),
-        ),
-      );
+      setProblem(Option.some(settingsProblem("Open your device’s Settings app and enable Jive under Passwords & Passkeys.")));
     }
   };
 

@@ -1,4 +1,5 @@
 import { Array as Arr, Option, pipe, Schema } from "effect";
+import { LONG_ABSENCE_MS } from "../../src/appUpdate/appUpdate";
 import { bundle } from "../support/bundle";
 import { PERMISSION_ROWS, SETUP_ACCOUNT, setupAccountGroups, VERIFY_SSH_KEYS } from "../support/connectorSetup";
 import { rowTextProblems, type Bounds } from "../support/rowText";
@@ -13,7 +14,7 @@ import {
   tapEmptyCanvasToClearPath,
 } from "./canvasTap";
 import { Frame, Marks, type DrawnDiagram, type Point } from "./drawnDiagram";
-import { startFixture } from "./fixture";
+import { INSPECTED_TEXTS, startFixture } from "./fixture";
 import { shownRows } from "./shownRows";
 
 type Appearance = "light" | "dark";
@@ -26,11 +27,14 @@ const device = createAdbClient({ timeoutSeconds: 60, diagnosticsPath: evidence +
 const adb = device.bytes;
 const text = device.text;
 const shell = device.shell;
+/** Keeps a picture and the texts of the screen. Throws when a step's panel couldn't load, even one that is below the screen. */
 const capture = async (name: string) => {
   // Wait for Android to publish the accessibility tree for the new frame before taking its screenshot.
   const xml = await tree();
   await Bun.write(evidence + name + ".xml", xml);
   await Bun.write(evidence + name + ".png", await adb("exec-out", "screencap", "-p"));
+  const maybeProblem = getMatch(xml, /Could not read [^"]*/);
+  if (Option.isSome(maybeProblem)) throw new Error("The workflow's page says in " + name + ": " + maybeProblem.value);
   return xml;
 };
 
@@ -82,6 +86,7 @@ function touchTarget({ view, width }: { readonly view: Bounds; readonly width: n
   const press = (point: Point) => shell(...stationaryTapArgs({ x: screenX(point.x), y: screenY(point.y), durationMs: DEFAULT_TAP_DURATION_MS }));
   return { pixels, screenX, screenY, press };
 }
+const targetIn = (xml: string, frame: DrawnDiagram) => touchTarget({ view: need(webViewIn(xml), "the workflow on the Android screen"), width: frame.width });
 
 /** The middle of the element with this label, or with a label that goes on after it and a comma. */
 const centerOf = (xml: string, label: string): Option.Option<Point> =>
@@ -120,11 +125,14 @@ async function tap(label: string) {
 const activity = app + "/.MainActivity";
 const launch = () => shell("am", "start", "-W", "-n", activity);
 
-async function awaitOta() {
+async function awaitCheckIn(arrived: () => boolean, what: string) {
   const deadline = Date.now() + 90000;
-  while (!fixture.isRunningUpdate() && Date.now() < deadline) await Bun.sleep(300);
-  if (!fixture.isRunningUpdate()) throw new Error("The emulator never checked in on fixture OTA " + fixture.updateId());
+  while (!arrived() && Date.now() < deadline) await Bun.sleep(300);
+  if (!arrived()) throw new Error("The emulator never checked in " + what + " fixture OTA " + fixture.updateId());
 }
+const awaitOta = () => awaitCheckIn(fixture.isRunningUpdate, "on");
+/** Waits until Jive has downloaded the update and goes on with the code that it runs. */
+const awaitDownloadedOta = () => awaitCheckIn(fixture.isUpdateWaiting, "with the downloaded");
 
 /** The answer to `Runtime.evaluate`. DevTools' own refusal has an `error` instead of a `result`, and stops the check here. */
 const readEvaluated = Schema.decodeUnknownSync(
@@ -291,7 +299,18 @@ async function awaitComments(shown: boolean, name: string) {
     await Bun.sleep(400);
   }
   await capture(name);
-  throw new Error("Comments never " + (shown ? "appeared over" : "closed over") + " the fullscreen workflow in " + name);
+  throw new Error("Comments never " + (shown ? "appeared on" : "left") + " the screen in " + name);
+}
+
+/** Keeps a picture of the first screen that is ready. */
+async function awaitScreen({ ready, name, failure }: { readonly ready: (xml: string) => boolean; readonly name: string; readonly failure: string }) {
+  const deadline = Date.now() + 25000;
+  while (Date.now() < deadline) {
+    if (ready(await tree())) return await capture(name);
+    await Bun.sleep(400);
+  }
+  await capture(name);
+  throw new Error(failure);
 }
 
 function symbolCentered({
@@ -447,7 +466,6 @@ async function checkFullscreen({
       });
       await capture(appearance + "-fullscreen-centered");
     } else {
-      const back = () => shell("input", "keyevent", "KEYCODE_BACK");
       const stays = (after: string, ready: (frame: DrawnDiagram) => boolean) =>
         requireDiagram({
           ready: (frame) =>
@@ -508,8 +526,18 @@ async function checkFullscreen({
   });
 }
 
-/** Bring the offscreen answer step into view by hand. Leave space above its chips for the subscription. */
-async function panToModels(initial: DrawnDiagram, view: Bounds) {
+/** Bring a part of the diagram into view by hand. Leave space above it for the subscription of a model chip. */
+async function panTo({
+  initial,
+  view,
+  find,
+  name,
+}: {
+  readonly initial: DrawnDiagram;
+  readonly view: Bounds;
+  readonly find: (frame: DrawnDiagram) => Option.Option<Point>;
+  readonly name: string;
+}) {
   const { canvas, width } = initial;
   const { pixels, screenX, screenY } = touchTarget({ view, width });
   const bottom = Math.min(canvas.bottom, (view.bottom - view.top) / pixels);
@@ -518,34 +546,76 @@ async function panToModels(initial: DrawnDiagram, view: Bounds) {
   const stroke = (distance: number, length: number) => Math.sign(distance) * Math.min(Math.abs(distance), length * 0.7);
   let frame = initial;
   for (let attempt = 0; ; attempt++) {
-    const chip = need(frame.maybeActiveChip, "the active chip on the answer step");
-    const dx = stroke(x - chip.x, canvas.width);
-    const dy = stroke(bottom - 62 - chip.y, bottom - canvas.top);
+    const target = need(find(frame), name);
+    const dx = stroke(x - target.x, canvas.width);
+    const dy = stroke(bottom - 62 - target.y, bottom - canvas.top);
     if (Math.abs(dx) < 16 && Math.abs(dy) < 16) return frame;
-    if (attempt === 8) throw new Error("Could not pan to the answer step's model group");
+    if (attempt === 8) throw new Error("Could not pan to " + name);
     await shell("input", "swipe", screenX(x - dx / 2), screenY(y - dy / 2), screenX(x + dx / 2), screenY(y + dy / 2), "450");
     const before = frame;
+    let last = before;
     frame = await requireDiagram({
-      ready: (next) => !next.nativeScroll && !isPlacedAs(next, before),
-      failure: "The diagram did not follow the swipe toward the answer step",
+      // The swipe can still be moving in the first frame that shows it.
+      ready: (next) => {
+        const still = isPlacedAs(next, last);
+        last = next;
+        return still && !next.nativeScroll && !isPlacedAs(next, before);
+      },
+      failure: "The diagram did not follow the swipe toward " + name,
     });
   }
+}
+
+const back = () => shell("input", "keyevent", "KEYCODE_BACK");
+const keyboardTop = async () => Option.map(visibleFrame(await shell("dumpsys", "window", "displays"), "ime"), ({ top }) => top);
+async function awaitKeyboard(shown: boolean) {
+  const deadline = Date.now() + 25000;
+  while (Option.isSome(await keyboardTop()) !== shown && Date.now() < deadline) await Bun.sleep(400);
+}
+/** Taps the box for a new comment and waits for Android's keyboard. */
+async function openCommentBox(comments: string) {
+  // The emulator has a hardware keyboard, which hides Android's own unless it is asked for.
+  await shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1");
+  await tapAt(need(centerOf(comments, "New comment"), "a comment box on the screen"));
+  await awaitKeyboard(true);
+}
+
+/**
+ * Types in the open comments with Android's keyboard up, which must not cover the box. Back then closes only the keyboard,
+ * and the next one the comments. Returns the screen without them.
+ */
+async function typeAndGoBack({
+  comments,
+  name,
+  whileTyping,
+}: {
+  /** The screen with the comments open. */
+  readonly comments: string;
+  readonly name: string;
+  readonly whileTyping: (xml: string) => Promise<unknown>;
+}) {
+  await openCommentBox(comments);
+  await shell("input", "text", "Which%sexample");
+  const typed = await awaitScreen({
+    name: name + "-typing",
+    ready: (xml) => xml.includes('text="Which example"'),
+    failure: "The comment box did not take the typed text",
+  });
+  const keyboard = need(await keyboardTop(), "Android's keyboard");
+  const field = need(nodeBounds(typed, /<node [^>]*text="Which example"[^>]*>/), "the comment box with the typed text");
+  await keep(name + "-typing.json", { keyboard, field });
+  if (field.bottom > keyboard) throw new Error("The keyboard covered the comment box: " + JSON.stringify({ keyboard, field }));
+  await whileTyping(typed);
+  await back();
+  await awaitKeyboard(false);
+  if (!(await capture(name + "-typed")).includes('text="Which example"')) throw new Error("Closing the keyboard lost the comment");
+  await back();
+  return await awaitComments(false, name + "-comments-closed");
 }
 
 /** Uses the model tooltip, the comment box with Android's keyboard, and a sub-workflow without leaving fullscreen. */
 async function checkOverDiagram(appearance: Appearance) {
   const shot = (name: string) => capture(appearance + "-over-" + name);
-  const back = () => shell("input", "keyevent", "KEYCODE_BACK");
-  const targetIn = (xml: string, frame: DrawnDiagram) => touchTarget({ view: need(webViewIn(xml), "the workflow on the Android screen"), width: frame.width });
-  const awaitScreen = async ({ ready, name, failure }: { readonly ready: (xml: string) => boolean; readonly name: string; readonly failure: string }) => {
-    const deadline = Date.now() + 25000;
-    while (Date.now() < deadline) {
-      if (ready(await tree())) return await shot(name);
-      await Bun.sleep(400);
-    }
-    await shot(name);
-    throw new Error(failure);
-  };
   const embedded = await requireDiagram({
     ready: (frame) => frame.groupOpen && Option.isSome(frame.maybeTooltip) && Option.isSome(frame.maybeExpand),
     failure: "No open model tooltip to expand",
@@ -605,43 +675,32 @@ async function checkOverDiagram(appearance: Appearance) {
   const closed = await requireDiagram({ ready: (frame) => !frame.groupOpen && frame.fullscreen, failure: "Back did not close only the model tooltip" });
   await press(need(closed.maybeResetZoom, "Reset zoom in fullscreen"));
   const start = await requireDiagram({
-    ready: (frame) => frame.scale === full.scale && Option.isSome(frame.maybeTask) && Option.isSome(frame.maybeSubWorkflow),
-    failure: "No tasks to tap in fullscreen",
+    ready: (frame) => frame.scale === full.scale && Option.isSome(frame.maybeTask),
+    failure: "No task to tap in fullscreen",
   });
 
-  // The emulator has a hardware keyboard, which hides Android's own unless it is asked for.
-  await shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1");
   await press(need(start.maybeTask, "a task in fullscreen"));
-  await tapAt(need(centerOf(await awaitComments(true, appearance + "-over-comments"), "New comment"), "a comment box over the fullscreen workflow"));
-  const keyboardTop = async () => Option.map(visibleFrame(await shell("dumpsys", "window", "displays"), "ime"), ({ top }) => top);
-  const openBy = Date.now() + 25000;
-  while (Option.isNone(await keyboardTop()) && Date.now() < openBy) await Bun.sleep(400);
-  await shell("input", "text", "Which%sexample");
-  const typed = await awaitScreen({
-    name: "typing",
-    ready: (xml) => xml.includes('text="Which example"'),
-    failure: "The comment box did not take the typed text",
+  await typeAndGoBack({
+    comments: await awaitComments(true, appearance + "-over-comments"),
+    name: appearance + "-over",
+    whileTyping: () => requireDiagram({ ready: (frame) => frame.fullscreen, failure: "Typing a comment left fullscreen" }),
   });
-  const keyboard = need(await keyboardTop(), "Android's keyboard");
-  const field = need(nodeBounds(typed, /<node [^>]*text="Which example"[^>]*>/), "the comment box with the typed text");
-  await keep(appearance + "-over-typing.json", { keyboard, field });
-  if (field.bottom > keyboard) throw new Error("The keyboard covered the comment box: " + JSON.stringify({ keyboard, field }));
-  await requireDiagram({ ready: (frame) => frame.fullscreen, failure: "Typing a comment left fullscreen" });
-  await back();
-  const closeBy = Date.now() + 25000;
-  while (Option.isSome(await keyboardTop()) && Date.now() < closeBy) await Bun.sleep(400);
-  if (!(await shot("typed")).includes('text="Which example"')) throw new Error("Closing the keyboard lost the comment");
-  await back();
-  await awaitComments(false, appearance + "-over-comments-closed");
-  await requireDiagram({
+  const uncovered = await requireDiagram({
     ready: (frame) => frame.fullscreen && frame.height === start.height,
     failure: "Closing the comments did not restore the fullscreen workflow",
   });
 
-  await press(need(start.maybeSubWorkflow, "a sub-workflow in fullscreen"));
+  // The step that runs a workflow can be past the edge of a phone.
+  const reached = await panTo({
+    initial: uncovered,
+    view: need(webViewIn(screen), "the fullscreen WebView"),
+    find: ({ maybeSubWorkflow }) => maybeSubWorkflow,
+    name: "the sub-workflow's step",
+  });
+  await press(need(reached.maybeSubWorkflow, "a sub-workflow in fullscreen"));
   const backToParent = "‹ Back to commentAnswering";
   await requireDiagram({ ready: (frame) => frame.fullscreen && frame.steps.includes("judge"), failure: "The sub-workflow did not open in fullscreen" });
-  await awaitScreen({ name: "sub-workflow", ready: (xml) => shows(xml, backToParent), failure: "No way back from the sub-workflow" });
+  await awaitScreen({ name: appearance + "-over-sub-workflow", ready: (xml) => shows(xml, backToParent), failure: "No way back from the sub-workflow" });
   await back();
   await Bun.sleep(1000);
   await requireDiagram({ ready: (frame) => frame.fullscreen && frame.steps.includes("judge"), failure: "Back left the fullscreen sub-workflow" });
@@ -656,6 +715,109 @@ async function checkOverDiagram(appearance: Appearance) {
     failure: "Exit fullscreen did not return to the page",
   });
   if (!isWorkflowPage(await shot("exited"))) throw new Error("Exit fullscreen did not return to the workflow's page");
+}
+
+/** What the comments may take of the screen's height at most. */
+const MOST_OF_SCREEN = 0.7;
+
+/**
+ * Taps the agent step on the page, outside fullscreen. Its comments must be on the screen at once, all of them and at its
+ * bottom, with the page behind them where it was. That holds while typing, after Back, and after Close with the keyboard up.
+ */
+async function checkPageComments(appearance: Appearance) {
+  const name = appearance + "-page";
+  const screen = await systemBounds(appearance);
+  const view = need(webViewIn(await tree()), "the workflow on the page");
+  const initial = await requireDiagram({
+    ready: (frame) => !frame.fullscreen && frame.hasRuntime && Option.isSome(frame.maybeAgentStep),
+    failure: "No step to tap on the page",
+  });
+  const reached = await panTo({ initial, view, find: ({ maybeAgentStep }) => maybeAgentStep, name: "the agent step on the page" });
+  const openComments = async (shot: string) => {
+    await touchTarget({ view, width: reached.width }).press(need(reached.maybeAgentStep, "the agent step on the page"));
+    return await awaitComments(true, shot);
+  };
+  const requirePage = async (xml: string, after: string) => {
+    if (!isWorkflowPage(xml) || !isScrolledAs(xml, view)) throw new Error("The page was not where it had been after " + after);
+    await requireDiagram({
+      ready: (frame) => !frame.fullscreen && frame.hasRuntime && frame.scale === reached.scale && isPlacedAs(frame, reached),
+      failure: "The workflow was not where it had been after " + after,
+    });
+  };
+
+  const comments = await openComments(name + "-comments");
+  const sheet = need(nodeBounds(comments, /<node [^>]*content-desc="Comments on [^>]*>/), "the comments on the page");
+  const unseen = [...INSPECTED_TEXTS.comments, "New comment", "Send"].filter((text) => !shows(comments, text));
+  await keep(name + "-comments.json", { screen, sheet, view, unseen });
+  const isTooTall = sheet.bottom - sheet.top > (screen.bottom - screen.top) * MOST_OF_SCREEN + 1;
+  if (unseen.length > 0 || isTooTall || Math.abs(sheet.bottom - screen.bottom) > 1) {
+    throw new Error("The comments are not a sheet at the bottom of the screen: " + JSON.stringify({ screen, sheet, unseen }));
+  }
+  if (!isScrolledAs(comments, view)) throw new Error("Opening the comments scrolled the page");
+  const closed = await typeAndGoBack({
+    comments,
+    name,
+    whileTyping: async (xml) => {
+      // The comments can cover all of the workflow while the keyboard is up.
+      if (Option.exists(webViewIn(xml), ({ top }) => top !== view.top)) throw new Error("Typing a comment scrolled the page");
+    },
+  });
+  await requirePage(closed, "Back");
+
+  await openCommentBox(await openComments(name + "-comments-again"));
+  await tap("Close comments");
+  await awaitComments(false, name + "-comments-closed-typing");
+  await awaitKeyboard(false);
+  await requirePage(await capture(name + "-after-typing"), "Close with the keyboard up");
+}
+
+/** Whether the page shows all of an element with this text. A WebView can give a list's row as one element, with its texts joined. */
+const showsWhole = (xml: string, text: string) =>
+  Option.exists(nodeBounds(xml, /<node [^>]*class="android\.widget\.ScrollView"[^>]*>/), (page) =>
+    Array.from(xml.matchAll(/<node [^>]*>/g), ([node]) => node).some(
+      (node) => node.includes(text) && Option.exists(boundsOf(node), ({ top, bottom }) => top > page.top && bottom < page.bottom),
+    ),
+  );
+
+/**
+ * Taps the agent step in fullscreen, which opens its comments and selects it. Then scrolls the page to the panel under the
+ * workflow, which must show the step's task, figures, finished run and transcript.
+ */
+async function checkStepPanel(appearance: Appearance) {
+  const embedded = await requireDiagram({
+    ready: (frame) => !frame.fullscreen && frame.hasRuntime && Option.isSome(frame.maybeExpand),
+    failure: "No workflow whose step can be opened",
+  });
+  const page = await tree();
+  await targetIn(page, embedded).press(need(embedded.maybeExpand, "Expand workflow control"));
+  const expanded = { ready: (frame: DrawnDiagram) => frame.fullscreen && frame.width > embedded.width, failure: "The workflow did not fill the screen" };
+  await requireDiagram(expanded);
+  // Android can still be resizing the first wide frame, so the diagram is read again after the screen.
+  const view = need(webViewIn(await tree()), "the fullscreen WebView");
+  const reached = await panTo({ initial: await requireDiagram(expanded), view, find: ({ maybeAgentStep }) => maybeAgentStep, name: "the agent step" });
+  const { press } = touchTarget({ view, width: reached.width });
+  await press(need(reached.maybeAgentStep, "the agent step"));
+  const comments = await awaitComments(true, appearance + "-step-comments");
+  const unsaid = INSPECTED_TEXTS.comments.filter((text) => !shows(comments, text));
+  if (unsaid.length > 0) throw new Error("The step's comments don't show " + unsaid.join(", "));
+  await back();
+  await awaitComments(false, appearance + "-step-comments-closed");
+  await press(need((await requireDiagram(expanded)).maybeExitFullscreen, "Exit fullscreen control"));
+  await requireDiagram({ ready: (frame) => !frame.fullscreen && Option.isSome(frame.maybeExpand), failure: "The step's workflow did not return to the page" });
+
+  // One swipe moves less than the page shows, so no text can be passed unseen.
+  const beside = String(Math.round(need(webViewIn(page), "the workflow on the page").left / 2));
+  let missing: ReadonlyArray<string> = INSPECTED_TEXTS.panel;
+  let pictures = 0;
+  for (let swipe = 0; swipe < 12 && missing.length > 0; swipe++) {
+    await shell("input", "swipe", beside, "1500", beside, "800", "600");
+    await Bun.sleep(600);
+    const seen = await tree();
+    if (!missing.some((text) => showsWhole(seen, text))) continue;
+    const shown = await capture(appearance + "-step-panel-" + ++pictures);
+    missing = missing.filter((text) => !showsWhole(shown, text));
+  }
+  if (missing.length > 0) throw new Error("The step's panel never showed " + missing.join(", "));
 }
 
 /** Opens another app over Jive. The emulator's launcher can stop responding and cover the screen with its own error. */
@@ -674,7 +836,7 @@ const endInBackground = async () => {
   if (Option.isSome(await getProcessId())) throw new Error("Android did not end Jive in the background");
 };
 
-/** Leaves Jive and reopens it three ways: from the background, after Android ended its process, and into an update. */
+/** Leaves Jive and reopens it: from the background, after Android ended its process, and with an update after a short and a long absence. */
 async function checkReopen(appearance: Appearance) {
   const results: object[] = [];
   const record = async (reopen: string, pidBefore: string, startedAt: number) => {
@@ -762,15 +924,33 @@ async function checkReopen(appearance: Appearance) {
   await record("process ended", alive, startedAt);
   await reopensHere("process-ended");
 
+  // An update is downloaded on the next return. It doesn't restart Jive there, nor after another short absence.
   const updated = await requireProcessId();
   await markDiagram();
   await leaveJive();
   fixture.offerUpdate();
+  await launch();
+  await awaitDownloadedOta();
+  await leaveJive();
+  startedAt = Date.now();
+  await launch();
+  await Bun.sleep(5000);
+  const waited = await record("update downloaded", updated, startedAt);
+  if (!waited.sameProcess || !waited.kept.document || !waited.kept.drawing) {
+    throw new Error("A downloaded update restarted Jive in front of the person using it: " + JSON.stringify(waited));
+  }
+
+  await leaveJive();
+  await Bun.sleep(LONG_ABSENCE_MS);
+  // The screen can have gone off meanwhile, and Jive isn't at the front behind a dark one.
+  await shell("input", "keyevent", "KEYCODE_WAKEUP");
+  await shell("wm", "dismiss-keyguard");
   startedAt = Date.now();
   await launch();
   await awaitOta();
   await requireDiagram({ ready: drawsInFrame, failure: "The workflow did not reopen after an update" });
-  await record("update", updated, startedAt);
+  const restarted = await record("update", updated, startedAt);
+  if (!restarted.sameProcess) throw new Error("Android ended Jive during the long absence, so a fresh start ran the update and no restart was tested");
   await reopensHere("update");
 }
 
@@ -889,7 +1069,8 @@ const ROW_MARGIN = 8;
 
 /**
  * Opens a connected account that has a setup step to do and a permission whose "Needed for" takes two lines, and checks
- * that every row holds its own text. Then it verifies the step, which closes Setup to one line.
+ * that every row holds its own text. Then it verifies the step, which closes Setup to one line. It ends by removing the
+ * account's row under a held finger, and checks that the next tap works.
  */
 async function checkConnectorAccount(appearance: Appearance) {
   const shot = (name: string) => capture(appearance + "-account-" + name);
@@ -971,7 +1152,21 @@ async function checkConnectorAccount(appearance: Appearance) {
   if (shows(complete, "Add SSH keys") || shows(complete, "⚠ Setup incomplete")) throw new Error("Finishing the last step didn't return to the completed view");
   // The next launch reopens the page this one ends on, and the check starts from the list.
   await tap("Back to Connectors");
-  await awaitPage({ ready: (xml) => shows(xml, "Open GitHub " + SETUP_ACCOUNT), step: wait, name: "the list of connectors again" });
+  const row = "Open GitHub " + SETUP_ACCOUNT;
+  const list = await awaitPage({ ready: (xml) => shows(xml, row), step: wait, name: "the list of connectors again" });
+
+  // React Native 0.88.0 ignores the tap after a touch whose view was removed under the finger (`patches/`). The account
+  // goes from the server's answer while its row is held, and the one tap after that must open the list of organizations.
+  const { x, y } = need(centerOf(list, row), "the account's row");
+  await shell("input", "motionevent", "DOWN", String(x), String(y));
+  fixture.answer("connectors:groups", { canConnect: false, categories: [] });
+  fixture.dropConnections();
+  await Bun.sleep(4000);
+  const held = await shot("row-removed");
+  await shell("input", "motionevent", "UP", String(x), String(y));
+  if (shows(held, row)) throw new Error("The account's row stayed under the finger, so no touch ended on a removed view");
+  await tap("jive-sh");
+  await awaitPage({ ready: (xml) => shows(xml, "+ New"), step: wait, name: "the organizations after one tap" });
   await shell("am", "force-stop", app);
 }
 
@@ -994,7 +1189,8 @@ try {
     if (appearance === "dark") {
       await checkReopen(appearance);
       await checkKept(appearance);
-    }
+    } else await checkPageComments(appearance);
+    await checkStepPanel(appearance);
     await shell("am", "force-stop", app);
   }
   for (const appearance of ["light", "dark"] as const) await checkConnectorAccount(appearance);
@@ -1011,6 +1207,12 @@ try {
 async function checkDiagram(appearance: Appearance) {
   const shot = (name: string) => capture(appearance + "-" + name);
   await launch();
+  if (appearance === "dark") {
+    // The first launch runs the code in the APK and downloads the update, which the next fresh start runs.
+    await awaitDownloadedOta();
+    await shell("am", "force-stop", app);
+    await launch();
+  }
   console.log("Android app PID", (await shell("pidof", app)).trim());
   await awaitOta();
   if (appearance === "dark") {
@@ -1051,7 +1253,7 @@ async function checkDiagram(appearance: Appearance) {
   };
   const webView = appearance === "light" ? await scrollPage() : shownAt;
 
-  if (!diagram.hasOutcomes || (appearance === "light" ? !diagram.grouped : diagram.hasPanels)) {
+  if (!diagram.hasOutcomes || !diagram.grouped) {
     throw new Error("Unexpected " + appearance + " task outlets or account details: " + JSON.stringify(written(diagram)));
   }
 
@@ -1146,7 +1348,7 @@ async function checkDiagram(appearance: Appearance) {
     throw new Error("A page swipe changed the diagram");
   if (appearance === "light") {
     // A swipe can still be moving when its first frame is visible over the debugging connection.
-    let last = await panToModels(scrolled, afterSwipe);
+    let last = await panTo({ initial: scrolled, view: afterSwipe, find: ({ maybeActiveChip }) => maybeActiveChip, name: "the answer step's models" });
     const view = need(webViewIn(await shot("before-model-tap")), "the diagram after panning to the model");
     const positioned = await requireDiagram({
       ready: (frame) => {

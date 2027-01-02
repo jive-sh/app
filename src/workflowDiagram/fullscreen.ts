@@ -3,7 +3,7 @@ import { useContext, useEffect } from "react";
 import { Platform } from "react-native";
 import { PageViewportContext } from "../pages/Screen";
 
-/** Where something drawn over a fullscreen diagram is placed from: the browser's window, or the diagram's own frame in the app. */
+/** Where something drawn over a diagram is placed from: the browser's window, or in the app what it is drawn in, the diagram's frame or the page. */
 export const OVER_DIAGRAM = { position: Platform.OS === "web" ? ("fixed" as const) : ("absolute" as const), zIndex: 20 };
 
 /** The page's fullscreen diagram, if any. It outlasts the diagram, so the one that replaces it can start in fullscreen. */

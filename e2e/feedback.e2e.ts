@@ -11,6 +11,11 @@ import { getAttribute } from "./support/read";
 
 const now = Date.now();
 const workflow = "jive-agentic-workflow-skill-refinement";
+/** The sections whose posts name a package of Jive's public index, and two of the packages it has for each. */
+const indexedSections = [
+  { tab: "Connectors", section: "connectors", kind: "connector", named: "jive-connector-npm", other: "jive-connector-github" },
+  { tab: "Abstractions", section: "abstractions", kind: "abstraction", named: "jive-abstract-library", other: "jive-abstract-app-expo" },
+];
 const first = {
   postId: "first",
   section: "platform",
@@ -137,20 +142,27 @@ test.each(matrix)(
                   case "workflows:list":
                     value = [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }];
                     break;
+                  case "packageIndex:list":
+                    value = indexedSections
+                      .filter(({ kind }) => kind === args["kind"])
+                      .flatMap(({ kind, named, other }) =>
+                        [other, named].map((name) => ({ name, kind, firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + name })),
+                      );
+                    break;
                   case "feedback:listPosts": {
-                    if (args.section === "connectors" && connectorOffline) return UNREACHABLE;
+                    if (args["section"] === "connectors" && connectorOffline) return UNREACHABLE;
                     const items = posts
-                      .filter((item) => item.section === args.section)
+                      .filter((item) => item.section === args["section"])
                       .sort((left, right) => right.score - left.score || right.createdAt - left.createdAt);
                     const { maybeCursor } = readPagination(args).paginationOpts;
                     value =
-                      args.section === "platform" && items.length > 1 && Option.isNone(maybeCursor)
+                      args["section"] === "platform" && items.length > 1 && Option.isNone(maybeCursor)
                         ? { page: items.slice(0, 1), continueCursor: "next-posts", isDone: false }
                         : feeds(Option.contains(maybeCursor, "next-posts") ? items.slice(1) : items);
                     break;
                   }
                   case "feedback:listComments": {
-                    const items = replies.filter((entry) => entry.postId === args.postId);
+                    const items = replies.filter((entry) => entry.postId === args["postId"]);
                     const { maybeCursor, maybeEndCursor } = readPagination(args).paginationOpts;
                     const range = [maybeCursor, maybeEndCursor].map((maybeEnd) => Option.getOrElse(maybeEnd, () => "open")).join(" to ");
                     if (!splitComments || items.length < 2) value = feeds(items);
@@ -174,21 +186,21 @@ test.each(matrix)(
                       section: text("section"),
                       title: text("title"),
                       body: text("body"),
-                      packageName: "packageName" in args ? args.packageName : ABSENT,
+                      packageName: "packageName" in args ? args["packageName"] : ABSENT,
                       score: 0,
                     });
                     value = postId;
                     break;
                   }
                   case "feedback:editPost": {
-                    const named = "packageName" in args ? { packageName: args.packageName } : {};
+                    const named = "packageName" in args ? { packageName: args["packageName"] } : {};
                     packageEdits.push(Object.values(named));
-                    posts = posts.map((entry) => (entry.postId === args.postId ? { ...entry, title: text("title"), body: text("body"), ...named } : entry));
+                    posts = posts.map((entry) => (entry.postId === args["postId"] ? { ...entry, title: text("title"), body: text("body"), ...named } : entry));
                     value = ABSENT;
                     break;
                   }
                   case "feedback:deletePost":
-                    posts = posts.filter((entry) => entry.postId !== args.postId);
+                    posts = posts.filter((entry) => entry.postId !== args["postId"]);
                     value = ABSENT;
                     break;
                   case "feedback:createComment":
@@ -196,18 +208,18 @@ test.each(matrix)(
                     value = "created-comment";
                     break;
                   case "feedback:editComment":
-                    replies = replies.map((entry) => (entry.commentId === args.commentId ? { ...entry, body: text("body") } : entry));
+                    replies = replies.map((entry) => (entry.commentId === args["commentId"] ? { ...entry, body: text("body") } : entry));
                     value = ABSENT;
                     break;
                   case "feedback:deleteComment":
-                    replies = replies.filter((entry) => entry.commentId !== args.commentId);
+                    replies = replies.filter((entry) => entry.commentId !== args["commentId"]);
                     value = ABSENT;
                     break;
                   case "feedback:votePost":
-                    value = vote(posts, ({ postId }) => postId === args.postId, Number(args.vote));
+                    value = vote(posts, ({ postId }) => postId === args["postId"], Number(args["vote"]));
                     break;
                   case "feedback:voteComment":
-                    value = vote(replies, ({ commentId }) => commentId === args.commentId, Number(args.vote));
+                    value = vote(replies, ({ commentId }) => commentId === args["commentId"], Number(args["vote"]));
                     break;
                   default:
                     return UNREACHABLE;
@@ -321,6 +333,7 @@ test.each(matrix)(
               await row.getByRole("button", { name: "Confirm delete post", exact: true }).click();
               await row.waitFor({ state: "detached" });
               await page.getByRole("button", { name: "New post", exact: true }).click();
+              expect(await page.getByLabel("Package", { exact: true }).count()).toBe(0);
               const title = "  A new post  ";
               const body = "  Text from the composer\nSecond line  ";
               await page.getByRole("textbox", { name: "Title", exact: true }).fill(title);
@@ -349,6 +362,28 @@ test.each(matrix)(
               await own.getByRole("button", { name: "Save", exact: true }).click();
               await own.getByText(workflow, { exact: true }).waitFor({ state: "detached" });
               expect(packageEdits).toEqual([[], [], [ABSENT]]);
+              for (const { tab, section, named, other } of indexedSections) {
+                await feedback.getByRole("tab", { name: tab, exact: true }).click();
+                await page.getByRole("button", { name: "New post" }).click();
+                await packageTab.click();
+                await page.getByRole("button", { name: named, exact: true }).click();
+                await page.getByRole("textbox", { name: "Title", exact: true }).fill("Package discussion");
+                await page.getByRole("textbox", { name: "Post", exact: true }).fill("Discuss this package");
+                await page.getByRole("button", { name: "Post", exact: true }).click();
+                await own.getByText(named, { exact: true }).waitFor();
+                expect(posts.filter(({ postId }) => postId === "created-" + section)).toMatchObject([{ packageName: named }]);
+                await own.getByRole("button", { name: "Edit post", exact: true }).click();
+                await packageTab.click();
+                await page.getByRole("button", { name: other, exact: true }).click();
+                await own.getByRole("button", { name: "Save", exact: true }).click();
+                await own.getByText(other, { exact: true }).waitFor();
+                await own.getByRole("button", { name: "Edit post", exact: true }).click();
+                await packageTab.click();
+                await page.getByRole("button", { name: "None", exact: true }).click();
+                await own.getByRole("button", { name: "Save", exact: true }).click();
+                await own.getByText(other, { exact: true }).waitFor({ state: "detached" });
+              }
+              expect(packageEdits.slice(3)).toEqual(indexedSections.flatMap(({ other }) => [[other], [ABSENT]]));
               expect(mutations).toEqual([
                 "feedback:votePost",
                 "feedback:votePost",
@@ -363,6 +398,7 @@ test.each(matrix)(
                 "feedback:createPost",
                 "feedback:editPost",
                 "feedback:editPost",
+                ...indexedSections.flatMap(() => ["feedback:createPost", "feedback:editPost", "feedback:editPost"]),
               ]);
             });
           }

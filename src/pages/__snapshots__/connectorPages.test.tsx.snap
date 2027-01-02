@@ -2848,92 +2848,6 @@ exports[`an account is joined by another, beside it: back to the list 1`] = `
 +              " ›""
 `;
 
-exports[`npm's trusted publishing shows each package of the shown account, and which npm has verified: the packages 1`] = `
-"scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
-  y {"grow":1,"shrink":0}
-    y {"dimmed":false,"maxW":640,"self":"center","shrink":0,"variants":{"dimmed":{"true":{"opacity":0.25,"pointerEvents":"none"}},"wide":{"true":{"maxW":1600}}},"w":"100%","wide":false}
-      y {"aria-label":"Organization jive-sh","role":"group"}
-        x {"borderBottomWidth":1,"borderColor":"line-color","flexWrap":"wrap","gap":"1-5","items":"center","px":"4","py":"2"}
-          x {"aria-label":"Back to Connectors","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "‹ Connectors"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
-          x {"aria-label":"Back to npm","cursor":"pointer","items":"center","minH":32,"onPress":"ƒ","role":"link","tabIndex":0}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "npm"
-          text {"aria-hidden":true,"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-            "/"
-          text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-            "publisher"
-        y
-          y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
-            x {"flexWrap":"wrap","gap":"2","items":"center","justify":"space-between"}
-              x {"flexWrap":"wrap","gap":"1-5","items":"center"}
-                text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                  "Connection type:"
-                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"strong"}
-                  "Device code"
-            y {"gap":"1"}
-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                "Permissions"
-              text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                "All connector permissions"
-          y {"gap":"2","px":"4","py":"3"}
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-              "Trusted publishing"
-            x {"borderBottomWidth":1,"borderColor":"border-color","gap":"2","items":"flex-start","justify":"space-between","py":"2"}
-              y {"flex":1,"minW":0}
-                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                  "jive-connector-npm"
-                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                  "jive-sh/jive-connector-npm · pipeline.yml · latest"
-              text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                "✓ Verified"
-            x {"borderBottomWidth":1,"borderColor":"border-color","gap":"2","items":"flex-start","justify":"space-between","py":"2"}
-              y {"flex":1,"minW":0}
-                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                  "jive-connector-github"
-                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                  "jive-sh/jive-connector-github · pipeline.yml · latest"
-              text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
-                "Not set up"
-          y {"gap":"2","px":"4","py":"3"}
-            button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
-              text {"color":"primary-color","fontFamily":"body","fontSize":16,"fontWeight":"strong","text":"center"}
-                "Edit"
-            button {"aria-label":"Disconnect npm","bg":"transparent","borderColor":"error-color","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"5","py":"3","role":"button","rounded":"radius-control","size":false}
-              text {"color":"error-color","fontFamily":"body","fontSize":16,"fontWeight":"text","text":"center"}
-                "Disconnect"
-  text {"aria-label":"Version","color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text","pb":"6","pt":"4","px":"6","select":"text","text":"center"}
-    "0.0.0""
-`;
-
-exports[`npm's trusted publishing shows each package of the shown account, and which npm has verified: none for this account 1`] = `
-"@ 32
--            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--              "Trusted publishing"
--            x {"borderBottomWidth":1,"borderColor":"border-color","gap":"2","items":"flex-start","justify":"space-between","py":"2"}
--              y {"flex":1,"minW":0}
--                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                  "jive-connector-npm"
--                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                  "jive-sh/jive-connector-npm · pipeline.yml · latest"
--              text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                "✓ Verified"
--            x {"borderBottomWidth":1,"borderColor":"border-color","gap":"2","items":"flex-start","justify":"space-between","py":"2"}
--              y {"flex":1,"minW":0}
--                text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                  "jive-connector-github"
--                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                  "jive-sh/jive-connector-github · pipeline.yml · latest"
--              text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
--                "Not set up"
--          y {"gap":"2","px":"4","py":"3"}"
-`;
-
-exports[`npm's trusted publishing shows each package of the shown account, and which npm has verified: out of reach 1`] = `""`;
-
 exports[`a connector's passkey is registered once the phone's provider is on, and the registry has checked it: the provider is off 1`] = `
 "scroll {"contentContainerStyle":{"flexGrow":1},"flex":1,"keyboardShouldPersistTaps":"handled","onScroll":"ƒ","scrollEnabled":true,"scrollEventThrottle":16}
   y {"grow":1,"shrink":0}
@@ -3754,7 +3668,7 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
                       text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
                         "Required first"
                     text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
-                      "Turn on Jive under Settings › General › AutoFill & Passwords, then return here."
+                      "Turn on Jive under Settings › General › AutoFill & Passwords (on iOS 17, Settings › Passwords › Password Options), then return here."
                     x {"flexWrap":"wrap","gap":"2"}
                       button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                         text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}
@@ -3817,7 +3731,7 @@ exports[`a connector's passkey waits for the provider to be turned on, and then 
 -                      text {"color":"muted-color","fontFamily":"body","fontSize":12,"fontWeight":"text"}
 -                        "Required first"
 -                    text {"color":"muted-color","fontFamily":"body","fontSize":13,"fontWeight":"text"}
--                      "Turn on Jive under Settings › General › AutoFill & Passwords, then return here."
+-                      "Turn on Jive under Settings › General › AutoFill & Passwords (on iOS 17, Settings › Passwords › Password Options), then return here."
 -                    x {"flexWrap":"wrap","gap":"2"}
 -                      button {"bg":"primary-background","borderColor":"primary-background","borderWidth":"border-width","flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 -                        text {"color":"primary-color","fontFamily":"body","fontSize":14,"fontWeight":"strong","text":"center"}

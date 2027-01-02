@@ -18,6 +18,8 @@ const getRoot = (): Option.Option<ShadowRoot> =>
     Option.flatMap((host) => Option.fromNullOr(host.shadowRoot)),
   );
 const FLOW = ".flow:not(.measuring)";
+/** What the published workflow calls the models that draft its replies. */
+const MODEL_GROUP = "Replies and approved work";
 const getStack = (flow: Element) => first(HTMLElement, "[data-step=answer] .badges > .model-stack", flow);
 const observedRoots = new WeakMap<ShadowRoot, { clicks: number }>();
 
@@ -69,10 +71,10 @@ const isGrouped = (root: ShadowRoot, flow: Element): boolean =>
         firstBox.top < secondBox.top &&
         firstBox.bottom > secondBox.top &&
         firstBox.width < secondBox.width &&
-        wholeText(label) === "Skill writers" &&
+        wholeText(label) === MODEL_GROUP &&
         label.getBoundingClientRect().bottom <= firstBox.top &&
         getComputedStyle(active, "::after").content !== "none" &&
-        attribute(stack, "aria-label").includes("Skill writers") &&
+        attribute(stack, "aria-label").includes(MODEL_GROUP) &&
         attribute(active, "aria-label").includes("Second account") &&
         textIn(panels, `${chosen} .model-connector`) === "Second account" &&
         textIn(panels, `${chosen} .model-allowance`).includes("62.5% remaining") &&
@@ -130,7 +132,7 @@ const hasRuntime = ({
     mode === "In progress" &&
     controls === 0 &&
     totals.includes("0 waiting") &&
-    totals.includes("0 running") &&
+    totals.includes("1 running") &&
     inStep(".running") === "0 running" &&
     !has(flow, ".step-metric, .wait");
   const finished =
@@ -203,14 +205,13 @@ const getDrawnDiagram = (): Option.Option<DrawnDiagram> =>
       maybeEntry: Option.map(maybeEntry, ({ left, top }) => ({ x: left - canvas.left, y: top - canvas.top })),
       entryVisible: Option.exists(
         maybeEntry,
-        ({ left, top, right, bottom }) => left >= canvas.left && right <= canvas.right && top >= canvas.top && bottom <= canvas.bottom,
+        (entry) => entry.top >= canvas.top && entry.bottom <= canvas.bottom && middleOf(entry).x > canvas.left && middleOf(entry).x < canvas.right,
       ),
       maybeStartOffset: Option.map(boxOf(".start", flow), (start) => start.left + start.width / 2 - canvas.left - canvas.width / 2),
       maybeStartCenter: center(".stage > .flow .start"),
       maybeEndCenter: center(".stage > .flow .end"),
       hasRuntime: hasRuntime({ root, flow, mode, statistic }),
       hasOutcomes: hasOutcomes(flow, wires),
-      hasPanels: has(root, ".canvas + .model-panels :is(#model-groups, #step-assignments)"),
       grouped: isGrouped(root, flow),
       maybeFirstChip: center(`${FLOW} [data-step=answer] .model-stack > .model:first-child`),
       maybeActiveChip: center(`${FLOW} [data-step=answer] .model-stack > .model[data-active=true]`),
@@ -252,13 +253,8 @@ const getDrawnDiagram = (): Option.Option<DrawnDiagram> =>
       canvasClicks: observeCanvasClicks(root),
       maybeTask: inView("[data-step=decide] .copy .name"),
       maybeLabel: inView("[data-step=decide] > .outcomes > button.outcome"),
-      // It runs past the right edge of a phone. Tap the part in view.
-      maybeSubWorkflow: pipe(
-        boxOf("[data-step=acknowledge] .copy", flow),
-        Option.map(({ left, right, y, height }) => ({ left, right: Math.min(right, canvas.right), y: y + height / 2 })),
-        Option.filter(({ left, right }) => right - left > 40),
-        Option.map(({ left, right, y }) => ({ x: (left + right) / 2, y })),
-      ),
+      maybeAgentStep: center(`${FLOW} [data-step=answer] .copy .name`),
+      maybeSubWorkflow: center(`${FLOW} [data-step=acknowledge] .copy .name`),
       maybeTooltip: Option.map(first(Element, "#hint:not([hidden])", root), (hint) => ({
         side: attribute(hint, "data-side"),
         ...edgesOf(hint.getBoundingClientRect()),

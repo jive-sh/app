@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Option } from "effect";
 import { holds } from "./appUpdate/holds";
 import { formatFailure } from "./problem";
-import { keystore, resetPhone, slowKeys, slowWrites } from "./testDoubles/phone";
+import { keystore, refusedWrites, resetPhone, slowKeys, slowWrites } from "./testDoubles/phone";
 
 /** Who may read, replace and end the stored session, and in what order. */
 
 const state = await import("./sessionState");
-const { saveLastPlace } = await import("./place/storage");
+const { getLastPlace, saveLastPlace } = await import("./place/storage");
 
 const TOKEN_KEY = "jive.session.token";
 const EXPIRY_KEY = "jive.session.expiresAt";
@@ -93,6 +93,77 @@ describe("what a session left on the device", () => {
     stop();
     expect(heard.times).toBe(1);
     expect(at(EXPIRY_KEY)).toEqual(Option.none());
+  });
+});
+
+describe("a deletion that fails", () => {
+  const UNFINISHED = "Some of the last account’s data couldn’t be deleted from this device.";
+  /** The app opened again on the same phone: what is stored is still there, and nothing is remembered. */
+  const openAgain = () => state.createSessionState({ limitMs: 1_000 });
+  /** Signed in with a page saved, and what each end of the session says about the rest. */
+  const signedInOnAPage = async () => {
+    await state.rememberSession("first", 5);
+    await state.runForSession({ token: "first", run: () => saveLastPlace("first page") });
+    const ends: Array<"finished" | "unfinished"> = [];
+    const stop = state.onSessionEnded((maybeUnfinished) => {
+      ends.push(Option.isNone(maybeUnfinished) ? "finished" : "unfinished");
+    });
+    return { ends, stop };
+  };
+
+  test("is tried again at once, and one that then works leaves nothing", async () => {
+    const { ends, stop } = await signedInOnAPage();
+    for (const key of [TOKEN_KEY, PLACE_KEY, EXPIRY_KEY]) refusedWrites.set(key, 2);
+    await state.endSession("first");
+    stop();
+    expect(ends).toEqual(["finished"]);
+    expect(keystore.size).toBe(0);
+  });
+
+  test("leaves nobody signed in, is never told as finished, and keeps the next session out until it works, also after the app is opened again", async () => {
+    const { ends, stop } = await signedInOnAPage();
+    refusedWrites.set(PLACE_KEY, Infinity);
+    await expect(state.endSession("first")).rejects.toThrow(UNFINISHED);
+    stop();
+    expect(ends).toEqual(["unfinished"]);
+    expect(Object.fromEntries(keystore)).toEqual({ [PLACE_KEY]: "first page" });
+
+    const reopened = openAgain();
+    await expect(reopened.forgetCachesIfSignedOut()).rejects.toThrow(UNFINISHED);
+    await expect(reopened.rememberSession("second", 6)).rejects.toThrow(UNFINISHED);
+    expect(await reopened.getSessionToken()).toEqual(Option.none());
+
+    refusedWrites.clear();
+    await reopened.rememberSession("second", 6);
+    expect(Object.fromEntries(keystore)).toEqual({ [TOKEN_KEY]: "second", [EXPIRY_KEY]: "6" });
+  });
+
+  test("of the token is told to nobody as signed out, and what the session left goes all the same", async () => {
+    const { ends, stop } = await signedInOnAPage();
+    refusedWrites.set(TOKEN_KEY, Infinity);
+    await expect(state.endSession("first")).rejects.toThrow("The keystore refused");
+    expect(ends).toEqual([]);
+    expect(Object.fromEntries(keystore)).toEqual({ [TOKEN_KEY]: "first" });
+
+    refusedWrites.clear();
+    await state.endSession("first");
+    stop();
+    expect(ends).toEqual(["finished"]);
+    expect(keystore.size).toBe(0);
+  });
+
+  test("of what somebody else keeps for the session keeps the next one from replacing it", async () => {
+    await state.rememberSession("first", 5);
+    const kept = { deletes: false };
+    const stop = state.onSessionChanged(() => {
+      if (!kept.deletes) throw new Error("Busy");
+    });
+    await expect(state.rememberSession("second", 6)).rejects.toThrow(UNFINISHED);
+    expect(at(TOKEN_KEY)).toEqual(Option.some("first"));
+    kept.deletes = true;
+    await state.rememberSession("second", 6);
+    stop();
+    expect(at(TOKEN_KEY)).toEqual(Option.some("second"));
   });
 });
 
@@ -256,6 +327,28 @@ describe("a storage call that doesn't settle in time", () => {
     expect(ended).toBe(0);
   });
 
+  test("deleting what a session left late keeps nobody signed in, and takes nothing from a newer session", async () => {
+    const session = await signedInAs("first");
+    await session.runForSession({ token: "first", run: () => saveLastPlace("first page") });
+    const ends: Array<"finished" | "unfinished"> = [];
+    session.onSessionEnded((maybeUnfinished) => {
+      ends.push(Option.isNone(maybeUnfinished) ? "finished" : "unfinished");
+    });
+    const deleting = stick(slowWrites, PLACE_KEY);
+    await expect(session.endSession("first")).rejects.toThrow("Some of the last account’s data couldn’t be deleted from this device.");
+    expect(ends).toEqual(["unfinished"]);
+    expect(at(TOKEN_KEY)).toEqual(Option.none());
+    deleting.workAgain();
+    await expect(session.rememberSession("second", 6)).rejects.toThrow(STUCK);
+    expect(at(PLACE_KEY)).toEqual(Option.some("first page"));
+
+    await deleting.settle();
+    await session.rememberSession("second", 6);
+    await session.runForSession({ token: "second", run: () => saveLastPlace("second page") });
+    await passTime();
+    expect(Object.fromEntries(keystore)).toEqual({ [TOKEN_KEY]: "second", [EXPIRY_KEY]: "6", [PLACE_KEY]: "second page" });
+  });
+
   test("storing a renewed expiry late never extends a newer session", async () => {
     const session = await signedInAs("first");
     const storing = stick(slowWrites, EXPIRY_KEY);
@@ -279,6 +372,18 @@ describe("a storage call that doesn't settle in time", () => {
     await session.rememberSession("second", 6);
     await passTime();
     expect(at(PLACE_KEY)).toEqual(Option.none());
+  });
+
+  test("in a read for one session holds off no restart into an update, and no later call", async () => {
+    const session = await signedInAs("first");
+    const reading = stick(slowKeys, PLACE_KEY);
+    await expect(session.readForSession({ token: "first", run: getLastPlace })).rejects.toThrow(STUCK);
+    expect(holds.getHolding()).not.toContain("save");
+    expect(await session.getSessionToken()).toEqual(Option.some("first"));
+    reading.workAgain();
+    await session.runForSession({ token: "first", run: () => saveLastPlace("first page") });
+    expect(await session.readForSession({ token: "first", run: getLastPlace })).toEqual(Option.some(Option.some("first page")));
+    expect(await session.readForSession({ token: "second", run: getLastPlace })).toEqual(Option.none());
   });
 
   test("holds off a restart into an update until a late write has settled", async () => {

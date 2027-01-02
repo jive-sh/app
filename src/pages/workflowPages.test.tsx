@@ -1,7 +1,23 @@
 import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { Option } from "effect";
+import { holds } from "../appUpdate/holds";
 import { ABSENT } from "../testDoubles/absent";
-import { arrival, diagramCalls, openApp, opened, resetApp, returnToApp, screen, servers } from "../testDoubles/drawnApp";
+import {
+  arrival,
+  cancelled,
+  diagramCalls,
+  fetched,
+  openApp,
+  opened,
+  platform,
+  pressBack,
+  resetApp,
+  returnToApp,
+  screen,
+  servers,
+  sites,
+  type DrawnApp,
+} from "../testDoubles/drawnApp";
 import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
 
 /** An organization's Workflows tab, drawn whole in each of its states. The diagram is a box that keeps what it is given. */
@@ -396,6 +412,27 @@ describe("one workflow", () => {
     await app.close();
   });
 
+  test("says which step's older runs a newer server left out, and counts a task moved to an agent step by hand", async () => {
+    servers.answerWith("workflowView:stepStats", ({ step }) => ({
+      calls: 1,
+      running: 0,
+      failed: 0,
+      endStates: [{ endState: "done", runs: 1 }],
+      filesWritten: 0,
+      tasks: 1,
+      perTask: { wallSeconds: { median: 0 } },
+      cpuSeconds: { own: 1, child: 0, childUnknownRuns: 1 },
+      ...(step === "draftReply" ? { countedSince: NOW - DAY } : {}),
+    }));
+    servers.answer("workflowView:counts", { lines: [{ line: "start", tasks: 2 }], manual: [{ step: "draftReply", tasks: 1 }] });
+    const app = await openAt("&workflow=commentAnswering");
+    // Under where runs stopped and under what they produced.
+    const coverage = "Every run the server keeps, except older runs of draftReply, as of 12:00 PM";
+    expect(app.texts().filter((text) => text === coverage)).toHaveLength(2);
+    expect(app.texts()).toContain("3 queue entries");
+    await app.close();
+  });
+
   test("shows its proposals, one compared with today's", async () => {
     servers.answer("proposals:list", [proposal("pull/2", "Shorter replies"), proposal("mock/later", "Later")]);
     const app = await openWorkflows();
@@ -480,6 +517,90 @@ describe("one workflow", () => {
     expect(servers.callsOf("workflowComments:react")).toEqual([{ comment: "c2", emoji: "👍", on: true }]);
   });
 
+  test("keeps what is typed for one step off another, and has it again on the first", async () => {
+    const app = await openAt("&workflow=commentAnswering");
+    const open = (key: string) => app.tell("diagram", "onElement", { workflow: "commentAnswering", key });
+    await open("step:draftReply");
+    await app.type("New comment", "Half a thought");
+    await open("line:step.draftReply.done>end.posted");
+    expect(app.tree()).not.toContain("Half a thought");
+    await app.type("New comment", "Another one");
+    await open("step:draftReply");
+    expect(app.tree()).toContain(`"value":"Half a thought"`);
+    expect(app.tree()).not.toContain("Another one");
+    await app.close();
+  });
+
+  test("a comment being written holds off a restart into an update", async () => {
+    const app = await openAt("&workflow=commentAnswering&element=step%3AdraftReply");
+    expect(holds.getHolding()).toEqual([]);
+    await app.type("New comment", "Half a thought");
+    expect(holds.getHolding()).toEqual(["form"]);
+    await app.type("New comment", "");
+    expect(holds.getHolding()).toEqual([]);
+    await app.close();
+  });
+
+  const tapStep = (app: DrawnApp) => app.tell("diagram", "onElement", { workflow: "commentAnswering", key: "step:draftReply" });
+
+  test.each([
+    { OS: "android", where: "the page", query: "", key: "step:draftReply", workflow: "commentAnswering", step: "Draft reply" },
+    { OS: "ios", where: "the page", query: "", key: "step:draftReply", workflow: "commentAnswering", step: "Draft reply" },
+    { OS: "android", where: "a step's workflow", query: "&subworkflow=checkCase", key: "step:readCase", workflow: "caseCheck", step: "Read case" },
+  ])("on $OS, comments opened from $where are drawn over it, and it stays as it was", async ({ OS, query, key, workflow, step }) => {
+    platform.OS = OS;
+    const app = await openAt("&workflow=commentAnswering" + query);
+    const before = app.tree();
+    await app.tell("diagram", "onElement", { workflow, key });
+    // They come after the page and its scroller, which hold nothing of them.
+    const lines = app.tree().split("\n");
+    const start = lines.findIndex((line) => line.includes(`"aria-label":"Comments on Step: ${step}"`));
+    expect(lines.slice(0, start).join("\n")).toBe(before);
+    await app.press("Close comments");
+    expect(app.tree()).toBe(before);
+    await app.close();
+  });
+
+  test("Back closes the comments before it leaves the page", async () => {
+    const app = await openAt("&workflow=commentAnswering");
+    const before = app.tree();
+    await tapStep(app);
+    expect(await pressBack()).toBe(true);
+    await app.settle();
+    expect(app.tree()).toBe(before);
+    expect(await pressBack()).toBe(false);
+    await app.close();
+  });
+
+  test("comments stay open, with what was typed, on a phone that is turned or unfolded", async () => {
+    const app = await openAt("&workflow=commentAnswering&element=step%3AdraftReply&comment=c2");
+    await app.type("New comment", "Half a thought");
+    for (const { width, comments, drawn } of [
+      { width: 740, comments: [], drawn: /"aria-label":"Comments on Step: Draft reply"[^\n]*"width":400/ },
+      { width: 412, comments: COMMENTS, drawn: /"aria-label":"Comments on Step: Draft reply"[^\n]*"width":"100%"/ },
+    ]) {
+      Object.assign(screen, { width });
+      // The page reads the phone's new size as it is drawn again, here for an answer that changed.
+      servers.answer("workflowComments:list", comments);
+      await app.settle();
+      expect(app.tree()).toMatch(drawn);
+      expect(app.tree()).toContain(`"value":"Half a thought"`);
+    }
+    await app.close();
+  });
+
+  test("the list of organizations is never under the comments", async () => {
+    const app = await openAt("&workflow=commentAnswering");
+    await tapStep(app);
+    await app.type("New comment", "Half a thought");
+    await app.press("studio");
+    expect(app.pressable()).not.toContain("Close comments");
+    await app.press("studio");
+    expect(app.pressable()).toContain("Close comments");
+    expect(app.tree()).toContain(`"value":"Half a thought"`);
+    await app.close();
+  });
+
   test("opens the workflow of a step, and the one in that", async () => {
     const app = await openAt("&workflow=commentAnswering");
     await walk(app, [
@@ -543,26 +664,47 @@ describe("one workflow", () => {
 
 describe("adding a workflow", () => {
   const PACKAGE = "jive-agentic-workflow-triage";
-  const resource = (name: string, provider: string, connectorPresent: boolean) => ({ name, provider, type: "repository", connectorPresent, binding: ABSENT });
+  const resource = (name: string, provider: string, type: string, connectorPresent: boolean) => ({ name, provider, type, connectorPresent, binding: ABSENT });
   const READY = {
     name: PACKAGE,
     npmUrl: "https://example.com",
     status: "ready",
     version: "1.0.0",
-    workflows: [{ name: "triage", resources: [resource("source", "git-host", true), resource("board", "task-board", false)] }],
+    workflows: [{ name: "triage", resources: [resource("source", "git-host", "repository", true), resource("board", "task-board", "board", false)] }],
+  };
+
+  const indexed = (name: string, kind: unknown) => ({ name, kind, firstSeenAt: 1, npmUrl: "https://example.com" });
+  /** Jive's public package index, with these connectors. */
+  const indexConnectors = (...systems: ReadonlyArray<string>) => {
+    servers.answerWith("packageIndex:list", ({ kind }) =>
+      kind === "workflow"
+        ? [indexed(PACKAGE, kind)]
+        : kind === "connector"
+          ? systems.map((system) => indexed("jive-connector-" + system, kind))
+          : ["git-host", "object-store", "static-site-host", "task-board"].map((provided) => indexed("jive-resource-provider-" + provided, kind)),
+    );
+  };
+  const npmPage = (system: string) => `https://registry.npmjs.org/jive-connector-${system}/latest`;
+  const release = (...dependencies: ReadonlyArray<string>) =>
+    Response.json({ version: "0.5.0", dependencies: Object.fromEntries(dependencies.map((name) => [name, "1.0.0"])) });
+  /** Has npm answer for a connector with what its newest version depends on. */
+  const publish = (system: string, ...dependencies: ReadonlyArray<string>) => {
+    sites.set(npmPage(system), () => release(...dependencies));
+  };
+  /** Has the request for a connector's npm record fail. */
+  const cutOff = (system: string) => {
+    sites.set(npmPage(system), () => {
+      throw new TypeError("Network request failed");
+    });
   };
 
   beforeEach(() => {
-    servers.answerWith("packageIndex:list", ({ kind }) =>
-      kind === "workflow"
-        ? [{ name: PACKAGE, kind, firstSeenAt: 1, npmUrl: "https://example.com" }]
-        : kind === "connector"
-          ? [{ name: "jive-connector-task-board-jira", kind, firstSeenAt: 1, npmUrl: "https://example.com" }]
-          : [{ name: "jive-resource-provider-task-board", kind, firstSeenAt: 1, npmUrl: "https://example.com" }],
-    );
+    indexConnectors("jira");
+    publish("jira", "effect", "jive-resource-provider-task-board");
     servers.answer("organizations:workflowCatalog", { canManage: true, packages: [READY] });
     servers.reply("dependencies:installAvailability", async () => ({ available: true }));
     servers.answer("dependencies:additions", { status: "read", additions: [] });
+    servers.answer("connectors:request", { warning: "It can read and write boards." });
   });
   const COMMIT = { package: PACKAGE, version: "1.0.0", commit: "0123456789abcdef0123456789abcdef01234567", repository: "studio/infra" };
   const openSetup = async () => {
@@ -601,8 +743,44 @@ describe("adding a workflow", () => {
     ]);
   });
 
+  const JIRA_COMMIT = { ...COMMIT, package: "jive-connector-jira" };
+  const JIRA_DEPLOYED = { status: "read", additions: [{ ...JIRA_COMMIT, kind: "connector", addedBy: "amber", addedAt: NOW, deployed: true }] };
+  const BOARDS = { provider: "task-board", resourceType: "board" };
+  const JIRA = {
+    mount: "jira",
+    system: "jira",
+    name: "Jira",
+    connectHosts: ["app"],
+    connect: GITHUB.connect,
+    resourceTypes: ["board"],
+    offers: [{ ...BOARDS, label: "Boards", description: "", permissions: [] }],
+    connections: [],
+  };
+  /** Has the organization's server run these connectors for task boards, beside GitHub for git hosts. */
+  const installTaskBoards = (...connectors: ReadonlyArray<object>) => {
+    servers.answer("connectors:groups", { ...GROUPS, categories: [...GROUPS.categories, { kind: "task-board", name: "Task board", connectors }] });
+  };
+  const openAddConnector = async () => {
+    const app = await openSetup();
+    await app.pressLast("Workflow");
+    await app.press("Triage");
+    await app.press("Add task board connector");
+    return app;
+  };
+  /** Opens the list of connectors, answers which of these it has, and closes it. */
+  const choicesAmong = async (app: DrawnApp, labels: ReadonlyArray<string>) => {
+    await app.press("Connector");
+    const pressable = app.pressable();
+    await app.press("Connector");
+    return labels.filter((label) => pressable.includes(label));
+  };
+  /** Every request for a connector's npm record, in order. */
+  const npmReads = () => fetched.filter((address) => address.startsWith("https://registry.npmjs.org/"));
+  const NOTHING_CHECKED =
+    "Couldn’t check which connectors you can install. npm didn’t return their details. Check your internet connection, then go back and try again.";
+
   test("adds a connector it needs first", async () => {
-    servers.reply("dependencies:add", async () => ({ status: "committed", ...COMMIT, package: "jive-connector-task-board-jira" }));
+    servers.reply("dependencies:add", async () => ({ status: "committed", ...JIRA_COMMIT }));
     const app = await openSetup();
     await app.pressLast("Workflow");
     await app.press("Triage");
@@ -613,15 +791,264 @@ describe("adding a workflow", () => {
       [
         "starting",
         async () => {
-          servers.answer("dependencies:additions", {
-            status: "read",
-            additions: [{ ...COMMIT, package: "jive-connector-task-board-jira", kind: "connector", addedBy: "amber", addedAt: NOW, deployed: true }],
-          });
+          servers.answer("dependencies:additions", JIRA_DEPLOYED);
           await app.settle();
         },
       ],
       ["back", () => app.press("Back to Triage")],
     ]);
+  });
+
+  test("signs in to a connector it installed", async () => {
+    servers.reply("dependencies:add", async () => ({ status: "committed", ...JIRA_COMMIT }));
+    servers.reply("connectors:startSignIn", async () => ({ status: "completed", step: { kind: "done", connectionId: "jira:1" } }));
+    const app = await openAddConnector();
+    await app.press("+ Install connector");
+    expect(servers.callsOf("dependencies:add")).toEqual([{ package: "jive-connector-jira" }]);
+    servers.answer("dependencies:additions", JIRA_DEPLOYED);
+    installTaskBoards(JIRA);
+    await app.settle();
+    await app.press("Connect jira");
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "jira", inputs: {}, requested: [BOARDS] }]);
+    // Signed in, the page is back at the workflow.
+    expect(app.pressable()).not.toContain("Back to Triage");
+    await app.close();
+  });
+
+  test("lists the connector's permissions first, with what the workflow needs checked, and asks for exactly what stays checked", async () => {
+    const COMMENTS_TYPE = { provider: "task-board", resourceType: "comment" };
+    const boards = {
+      ...BOARDS,
+      label: "Boards",
+      description: "",
+      permissions: ["write:board"],
+      permissionCapabilities: { "write:board": ["Move cards on a board"] },
+      neededBy: { workflows: ["nightly"], repositories: [] },
+    };
+    const comments = { ...COMMENTS_TYPE, label: "Comments", description: "", permissions: ["write:comment"], neededBy: { workflows: [], repositories: [] } };
+    installTaskBoards({ ...JIRA, offers: [boards, comments] });
+    servers.forget("connectors:request");
+    servers.reply("connectors:startSignIn", async () => ({ status: "completed", step: { kind: "done", connectionId: "jira:1" } }));
+    const app = await openAddConnector();
+    // Until the warning is read, nobody can sign in past it.
+    expect(app.texts()).toContain("Connect jira");
+    expect(app.pressable()).not.toContain("Connect jira");
+    servers.answer("connectors:request", { warning: "It can read and write boards." });
+    await app.settle();
+    const texts = app.texts();
+    const start = texts.indexOf("Permissions");
+    expect(texts.slice(start, texts.indexOf("Back to Triage") + 1)).toEqual([
+      "Permissions",
+      "✓",
+      "Boards",
+      "write:board",
+      "•",
+      "Move cards on a board",
+      "Needed by",
+      "Workflows",
+      "•",
+      "triage",
+      "•",
+      "nightly",
+      "Comments",
+      "write:comment",
+      "Jira will grant",
+      "It can read and write boards.",
+      "Connect jira",
+      "Back to Triage",
+    ]);
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Boards"[^}]*"checked":true/);
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Comments"[^}]*"checked":false/);
+    expect(app.pressable()).toContain("Connect jira");
+
+    const unmet = "⚠ Boards won’t work for triage, because they aren’t checked.";
+    expect(texts).not.toContain(unmet);
+    await app.tick("Boards");
+    expect(app.texts()).toContain(unmet);
+    expect(app.pressable()).not.toContain("Connect jira");
+    await app.tick("Comments");
+    expect(app.texts()).toContain(unmet);
+    await app.press("Connect jira");
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "jira", inputs: {}, requested: [COMMENTS_TYPE] }]);
+    const warnings = servers.asked.filter(({ name }) => name === "connectors:request").map(({ args }) => args);
+    expect(warnings).toContainEqual({ mount: "jira", requested: [BOARDS] });
+    expect(warnings).toContainEqual({ mount: "jira", requested: [COMMENTS_TYPE] });
+    await app.close();
+  });
+
+  test("offers another connector after installing one", async () => {
+    servers.reply("dependencies:add", async () => ({ status: "committed", ...JIRA_COMMIT }));
+    indexConnectors("jira", "linear");
+    publish("linear", "jive-resource-provider-task-board");
+    const app = await openAddConnector();
+    await app.press("Connector");
+    await app.press("jira");
+    await app.press("+ Install connector");
+    servers.answer("dependencies:additions", JIRA_DEPLOYED);
+    installTaskBoards(JIRA);
+    await app.settle();
+    expect(app.pressable()).toContain("Connect jira");
+    await app.press("Connector");
+    await app.press("linear");
+    expect(app.pressable()).not.toContain("Connect jira");
+    servers.reply("dependencies:add", async () => ({ status: "committed", ...COMMIT, package: "jive-connector-linear" }));
+    await app.press("+ Install connector");
+    expect(servers.callsOf("dependencies:add")).toEqual([{ package: "jive-connector-jira" }, { package: "jive-connector-linear" }]);
+    expect(app.texts()).toContain("linear");
+    expect(app.texts()).toContain("◌ Deploying");
+    await app.close();
+  });
+
+  test("goes straight to sign-in for a connector the organization has, in the index or not, without asking npm", async () => {
+    installTaskBoards(JIRA);
+    const app = await openAddConnector();
+    expect(app.pressable()).toContain("Connect jira");
+    indexConnectors();
+    await app.settle();
+    expect(app.pressable()).toContain("Connect jira");
+    expect(npmReads()).toEqual([]);
+    await app.close();
+  });
+
+  test("keeps a sign-in open while npm's answers arrive", async () => {
+    const answer = Promise.withResolvers<Response>();
+    sites.set(npmPage("linear"), () => answer.promise);
+    indexConnectors("linear");
+    installTaskBoards(JIRA);
+    servers.reply("connectors:startSignIn", async () => ({
+      status: "waiting",
+      requestId: "r1",
+      step: {
+        kind: "device-code",
+        verificationUrl: "https://example.com/device",
+        userCode: "ABCD-1234",
+        expiresAt: NOW + 10 * MINUTE,
+        pollAfterMs: 5 * MINUTE,
+      },
+    }));
+    const app = await openAddConnector();
+    await app.press("Connect jira");
+    answer.resolve(release("jive-resource-provider-task-board"));
+    await app.settle();
+    expect(app.texts()).toContain("ABCD-1234");
+    await app.close();
+  });
+
+  test("tells two installed connectors for one system apart", async () => {
+    servers.reply("connectors:startSignIn", async () => ({ status: "completed", step: { kind: "done", connectionId: "taskBoardJira:1" } }));
+    installTaskBoards(JIRA, { ...JIRA, mount: "taskBoardJira" });
+    const app = await openAddConnector();
+    expect(app.texts()).toContain("Choose a connector");
+    await app.press("Connector");
+    await app.press("jira (taskBoardJira)");
+    await app.press("Connect jira");
+    expect(servers.callsOf("connectors:startSignIn")).toEqual([{ mount: "taskBoardJira", inputs: {}, requested: [BOARDS] }]);
+    await app.close();
+  });
+
+  test("offers a connector for every kind it provides, and for no other, reading npm once for each package", async () => {
+    const systems = ["cloudflare", "github", "jira", "maple", "task-board-jira"];
+    indexConnectors(...systems);
+    publish("cloudflare", "effect", "jive-resource-provider-object-store", "jive-resource-provider-static-site-host");
+    publish("maple", "jive-resource-provider-observability");
+    // The retired layout, a package for one kind and system.
+    publish("task-board-jira", "jive-abstract-connector", "jive-abstract-connector-task-board");
+    const app = await openAddConnector();
+    const offeredFor = async (kind: string) => {
+      await app.press("Kind");
+      await app.press(kind);
+      return await choicesAmong(app, systems);
+    };
+    expect(await choicesAmong(app, systems)).toEqual(["jira"]);
+    expect(await offeredFor("object-store")).toEqual(["cloudflare"]);
+    expect(await offeredFor("static-site-host")).toEqual(["cloudflare"]);
+    expect(await offeredFor("git-host")).toEqual(["github"]);
+    expect(app.pressable()).toContain("Connect github");
+    expect(await offeredFor("task-board")).toEqual(["jira"]);
+    expect(npmReads()).toEqual(["cloudflare", "jira", "maple", "task-board-jira"].map(npmPage));
+    await app.close();
+  });
+
+  test("doesn't offer to install what the organization has for another kind, or what left npm", async () => {
+    indexConnectors("github", "jira");
+    publish("github", "jive-resource-provider-git-host", "jive-resource-provider-task-board");
+    sites.set(npmPage("jira"), () => new Response('"Not Found"', { status: 404 }));
+    const app = await openAddConnector();
+    expect(app.texts()).toContain("None yet");
+    expect(app.texts()).not.toContain(NOTHING_CHECKED);
+    expect(npmReads()).toEqual([npmPage("jira")]);
+    await app.close();
+  });
+
+  test("doesn't offer to install the skill-sync connector, and still signs in to an installed one", async () => {
+    indexConnectors("jira", "skill-sync");
+    publish("skill-sync", "jive-resource-provider-task-board");
+    const app = await openAddConnector();
+    expect(await choicesAmong(app, ["jira", "skill-sync"])).toEqual(["jira"]);
+    expect(npmReads()).toEqual([npmPage("jira")]);
+    installTaskBoards({ ...JIRA, mount: "skill-sync", system: "skill-sync", name: "Skill Sync" });
+    await app.settle();
+    expect(await choicesAmong(app, ["jira", "skill-sync"])).toEqual(["jira", "skill-sync"]);
+    await app.press("Connector");
+    await app.press("skill-sync");
+    expect(app.pressable()).toContain("Connect skill-sync");
+    await app.close();
+  });
+
+  test("reads as loading until npm answered for every connector, and cancels what it still waits for when left", async () => {
+    const answer = Promise.withResolvers<Response>();
+    sites.set(npmPage("linear"), () => answer.promise);
+    sites.set(npmPage("maple"), () => Promise.withResolvers<Response>().promise);
+    indexConnectors("jira", "linear");
+    const app = await openAddConnector();
+    expect(app.texts()).toContain("Loading…");
+    expect(app.pressable()).not.toContain("+ Install connector");
+    expect(await choicesAmong(app, ["jira", "linear"])).toEqual(["jira"]);
+    answer.resolve(release("jive-resource-provider-task-board"));
+    await app.settle();
+    expect(app.texts()).toContain("Choose a connector");
+    expect(await choicesAmong(app, ["jira", "linear"])).toEqual(["jira", "linear"]);
+    indexConnectors("jira", "linear", "maple");
+    await app.settle();
+    expect(npmReads()).toEqual(["jira", "linear", "maple"].map(npmPage));
+    expect(cancelled).not.toContain(npmPage("maple"));
+    await app.press("Back to Triage");
+    expect(cancelled).toContain(npmPage("maple"));
+    await app.close();
+  });
+
+  test("says that npm is out of reach, and still offers what the organization has", async () => {
+    indexConnectors("linear", "maple");
+    cutOff("linear");
+    cutOff("maple");
+    const app = await openAddConnector();
+    expect(app.texts()).toContain("Unavailable");
+    expect(app.texts()).not.toContain("None yet");
+    expect(app.texts()).toContain(NOTHING_CHECKED);
+    installTaskBoards(JIRA);
+    await app.settle();
+    expect(app.pressable()).toContain("Connect jira");
+    expect(app.texts()).toContain(NOTHING_CHECKED);
+    await app.close();
+  });
+
+  test("names the connector npm said nothing readable about, and still offers the others", async () => {
+    indexConnectors("jira", "linear");
+    sites.set(npmPage("linear"), () => new Response("{}", { status: 503 }));
+    const app = await openAddConnector();
+    expect(app.pressable()).toContain("+ Install connector");
+    expect(app.texts()).toContain(
+      "Couldn’t check every connector you can install. npm didn’t return the details of linear. Check your internet connection, then go back and try again.",
+    );
+    await app.close();
+  });
+
+  test("doesn't say there is none when the list of connectors can't be read", async () => {
+    servers.answerWith("packageIndex:list", ({ kind }) => (kind === "workflow" ? [indexed(PACKAGE, kind)] : new TypeError("Network request failed")));
+    const app = await openAddConnector();
+    expect(app.texts()).toContain("Unavailable");
+    expect(app.texts()).not.toContain("None yet");
+    await app.close();
   });
 
   test("says why nothing can be added", async () => {

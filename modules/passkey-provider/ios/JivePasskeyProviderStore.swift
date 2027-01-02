@@ -1,5 +1,29 @@
+import AuthenticationServices
 import Foundation
 import Security
+
+/// Whether this system lets an app other than Apple's provide passkeys.
+func systemTakesPasskeyProviders() -> Bool {
+  if #available(iOS 17.0, macOS 14.0, *) {
+    return true
+  }
+  return false
+}
+
+/// Opens the system's AutoFill provider settings, where a person turns Jive on. Answers whether they opened, which says
+/// nothing of whether Jive was turned on. It is in this file because CI type-checks this one and not the Expo module.
+@MainActor
+func openSystemPasskeySettings() async -> Bool {
+  guard #available(iOS 17.0, macOS 14.0, *) else {
+    return false
+  }
+  do {
+    try await ASSettingsHelper.openCredentialProviderAppSettings()
+    return true
+  } catch {
+    return false
+  }
+}
 
 /// Shared storage between the main Jive app and the `JiveCredentialProvider` extension.
 ///

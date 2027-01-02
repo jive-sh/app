@@ -1,10 +1,11 @@
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Equal, Option } from "effect";
 import { Linking } from "react-native";
 import { useRef, useState } from "react";
 import { withoutRestart } from "../appUpdate";
 import { accountStatusLabel } from "../connectorAccountStatus";
-import { accountCanonicalLabel, accountSetupSummary, applyCompletedSetupSteps } from "../connectorFlatSetup";
+import { accountCanonicalLabel, accountIdLabel, accountNameLabel, accountSetupSummary, applyCompletedSetupSteps } from "../connectorFlatSetup";
 import { connectorKinds } from "../connectorKinds";
+import { connectorPackagePrefix, getOfferedSystem } from "../connectorPackages";
 import { enabledResourceGroups, formatResourcePermissionsLine, resourceKey } from "../connectorResources";
 import { accountSignIn, connectionTypeLabel } from "../connectorSignIn";
 import { dataOf, hasData, type LiveRead } from "../liveQueries";
@@ -33,7 +34,6 @@ import { AccountStatusPill } from "./AccountStatusPill";
 import { CommitLink } from "./AddConnector";
 import { ChoiceField } from "./ConnectorField";
 import { ConnectorFlatSetup } from "./ConnectorFlatSetup";
-import { NpmTrustedPublishing } from "./NpmTrustedPublishing";
 import type { OrganizationTabProps } from "./organizationTabs";
 
 export type ConnectorSubView =
@@ -61,7 +61,6 @@ interface ConnectorEntry {
   readonly maybeConnector: Option.Option<Connector>;
 }
 
-const connectorPackagePrefix = "jive-connector-";
 const packageEntryId = (name: string) => `package:${name}`;
 
 const getError = <T,>(read: LiveRead<T>): Option.Option<Error> => (read._tag === "Failed" ? Option.some(read.error) : Option.none());
@@ -129,9 +128,9 @@ export function OrganizationConnectors({ organization, maybeConnectorSelection, 
 }
 
 /**
- * Every installed connector, and every published one-per-account-type connector the organization hasn't installed.
- * A package named for a provider kind and a system (`jive-connector-git-host-github`) is the layout before
- * jive-abstract-connector 0.10.0, which one connector per account type replaces, so the tab excludes it.
+ * Every installed connector, and every published one-per-account-type connector the app offers that the organization
+ * hasn't installed. A package named for a provider kind and a system (`jive-connector-git-host-github`) is the layout
+ * before jive-abstract-connector 0.10.0, which one connector per account type replaces, so the tab excludes it.
  */
 function connectorEntries(input: {
   readonly groups: ConnectorGroups;
@@ -146,14 +145,17 @@ function connectorEntries(input: {
     packageName: connectorPackagePrefix + connector.system,
     maybeConnector: Option.some(connector),
   }));
-  const published = input.packages.flatMap(({ name }) => {
-    if (!name.startsWith(connectorPackagePrefix)) return [];
-    const system = name.slice(connectorPackagePrefix.length);
-    const perKind = input.kinds.some((kind) => system.startsWith(kind + "-"));
-    return system === "" || perKind || mounted.some((connector) => connector.system === system)
-      ? []
-      : [{ id: packageEntryId(name), slug: system, name: system, packageName: name, maybeConnector: Option.none() }];
-  });
+  const published = input.packages.flatMap(({ name }) =>
+    Option.match(getOfferedSystem(name), {
+      onNone: () => [],
+      onSome: (system) => {
+        const perKind = input.kinds.some((kind) => system.startsWith(kind + "-"));
+        return perKind || mounted.some((connector) => connector.system === system)
+          ? []
+          : [{ id: packageEntryId(name), slug: system, name: system, packageName: name, maybeConnector: Option.none() }];
+      },
+    }),
+  );
   return [...installed, ...published].sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -204,13 +206,20 @@ function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<Co
               <Dim>{accounts.length === 0 ? `${state} ›` : "›"}</Dim>
             </XStack>
             {accounts.map((account) => {
-              const maybeType = Option.flatMap(entry.maybeConnector, (connector) => accountType(connector, account));
+              const typeOf = (listed: ConnectorAccount) => Option.flatMap(entry.maybeConnector, (connector) => accountType(connector, listed));
+              const maybeType = typeOf(account);
+              const name = accountNameLabel(account);
+              // Accounts with the same name are told apart by their types, and by their IDs when those are the same too.
+              const namesakes = accounts.filter((other) => other.connectionId !== account.connectionId && accountNameLabel(other) === name);
+              const sharesType = namesakes.some((other) => Equal.equals(typeOf(other), maybeType));
+              const maybeId = Option.filter(Option.some(accountIdLabel(account)), (id) => sharesType && id !== name);
+              const details = namesakes.length === 0 ? [] : Arr.getSomes([maybeType, maybeId]).filter((detail) => detail !== name);
               return (
                 <XStack
                   key={account.connectionId}
                   role="button"
                   tabIndex={0}
-                  aria-label={`Open ${entry.name} ${accountLabel(account)}, ${accountStatusLabel[account.status]}`}
+                  aria-label={[`Open ${entry.name} ${name}`, ...details, accountStatusLabel[account.status]].join(", ")}
                   onPress={() => onOpen({ maybeEntryId, maybeSlug, subView: { _tag: "ViewConnection", connectionId: account.connectionId } })}
                   cursor="pointer"
                   pl="8"
@@ -221,10 +230,13 @@ function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<Co
                 >
                   <XStack flex={1} minW={0} items="center" gap="1-5">
                     <Text fontSize={15} shrink={1} numberOfLines={1}>
-                      {accountLabel(account)}
+                      {name}
                     </Text>
                     {drawSome(maybeType, (type) => (
                       <Dim fontSize={13} shrink={0} numberOfLines={1}>{`· ${type}`}</Dim>
+                    ))}
+                    {drawSome(maybeId, (id) => (
+                      <Dim fontSize={13} shrink={1} numberOfLines={1}>{`· ${id}`}</Dim>
                     ))}
                   </XStack>
                   <Dim shrink={0}>{accountStatusLabel[account.status]} ›</Dim>
@@ -704,15 +716,14 @@ function AccountView({ onEdit, onDisconnect, ...props }: AccountProps & { readon
   );
 }
 
-/** Connected resources, repository usage / reassignment, and npm trusted publishing for one account. */
+/** Connected resources and repository usage / reassignment for one account. */
 function AccountBindings({ onOpenWorkflow, organization, catalog, connector, account }: AccountProps) {
   const { connectionId } = account;
-  const npmTrust = catalog.canConnect && organization.name === "jive-sh" && connector.system === "npm";
   const maybeReassign: Option.Option<Reassign> = catalog.canConnect
     ? Option.some((repositoryId: string) => reassignRepositoryAccount({ organization, mount: connector.mount, connectionId, repositoryId }))
     : Option.none();
   const usedBy = usageItems(connector, account);
-  const bindings = (
+  return (
     <>
       {drawSome(
         Option.filter(account.maybeResources, (resources) => resources.length > 0),
@@ -737,13 +748,6 @@ function AccountBindings({ onOpenWorkflow, organization, catalog, connector, acc
         </YStack>
       )}
     </>
-  );
-  return npmTrust ? (
-    <NpmTrustedPublishing organization={organization} connectionId={connectionId}>
-      {bindings}
-    </NpmTrustedPublishing>
-  ) : (
-    bindings
   );
 }
 
@@ -806,8 +810,10 @@ function InstallConnector({
               </Actions>
             )}
             {owner && !availability.available && <Dim>{availability.reason}</Dim>}
+            <RowProblem maybeProblem={maybeProblem} />
           </>
         ),
+        // Its commit answers an install that wasn't confirmed, so that isn't said any more.
         onSome: (commit) => (
           <>
             <Value>{Option.exists(maybeAddition, ({ deployed }) => deployed) ? "Installed" : "Deploying"}</Value>
@@ -815,7 +821,6 @@ function InstallConnector({
           </>
         ),
       })}
-      <RowProblem maybeProblem={maybeProblem} />
     </YStack>
   );
 }

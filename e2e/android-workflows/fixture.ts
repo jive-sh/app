@@ -1,13 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { basename, extname, join } from "node:path";
-import { activityOfGraph, finishedActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
+import { activityFinishedOf, activityOfGraph, finishedActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { deriveOrgSessionToken } from "../../src/convex/orgSessionToken";
 import { today } from "../../src/reviews/skillRefinement";
 import { ABSENT } from "../../src/testDoubles/absent";
 import { Graph } from "../../src/workflowDiagram/graph";
+import { activityNowOf } from "../support/activityReads";
 import { readMessage, type Message, type Query } from "../support/convexMessages";
-import { memberModels, withAgentModels } from "../support/workflowModels";
+import { NO_STATS, stepRunsAt } from "../support/stepAnswers";
+import { memberModels } from "../support/workflowModels";
 
 const origin = "http://127.0.0.1:8765";
 const workspace = ".e2e/android-workflows";
@@ -57,9 +59,12 @@ const manifest = {
 
 const now = Date.now();
 const expectedSession = deriveOrgSessionToken("android-workflows-fixture", "jive-sh");
-const budget = { inUse: 0, limit: 1 };
-const budgets = { agents: budget, cpu: budget };
-const figures = { lines: [], steps: [], ends: [], budgets };
+const onePage = (page: ReadonlyArray<unknown>) => ({ page, isDone: true, continueCursor: "" });
+/** The agent step whose panel the check reads, with a task running in it. */
+const INSPECTED = "answer";
+const drafting = { id: "task-2", step: INSPECTED, title: "Explain the first step", since: now - 2 * 60_000 };
+const budgets = { agents: { inUse: 1, limit: 1 }, cpu: { inUse: 0, limit: 1 } };
+const figures = { lines: [], steps: [{ step: INSPECTED, tasks: 1 }], ends: [], budgets };
 /** Opened from the acknowledge step in light mode. */
 const child: WorkflowGraph = { ...today, name: "postAcknowledgement" };
 const childSnapshot = finishedActivityRuntime(
@@ -85,9 +90,9 @@ function snapshot(definition: WorkflowGraph) {
     {
       asOf: now,
       workflow,
-      running: [],
+      running: [drafting],
       queued: [],
-      arrivals: [ignored.queuedAt],
+      arrivals: [drafting.since, ignored.queuedAt],
       ...Option.match(Option.fromUndefinedOr(definition.modelGroups), { onNone: () => ({}), onSome: () => ({ modelGroups: memberModels(definition) }) }),
       attempts: [{ ...ignored, edge: entry.id, step: "decide" }],
       completions: [{ ...ignored, end: "ignored" }],
@@ -95,6 +100,13 @@ function snapshot(definition: WorkflowGraph) {
     { localCounts: "available" },
   );
 }
+/** The reads of a workflow's activity. The light launch's server is from before the first two, and the dark one's plays without the last. */
+const ACTIVITY_READS: ReadonlyArray<string> = ["workflowView:activityNow", "workflowView:activityFinished", "workflowView:activityRuntime"];
+/** Those that say which tasks run now. */
+const TASK_READS: ReadonlySet<string> = new Set(["workflowView:activityNow", "workflowView:activityRuntime"]);
+const comment = { createdAt: now - 3_600_000, reactions: [] };
+const QUESTION = "Should a reply name its sources?";
+const REPLY = "It links each one where it is used.";
 /** What the servers answer each function. `configure` adds the answers that differ between the two launches. */
 const answers = new Map<string, unknown>(
   Object.entries({
@@ -110,26 +122,74 @@ const answers = new Map<string, unknown>(
         name: graph.name,
         usesAgents: true,
         usesCode: true,
-        registered: { version: "fixture", queued: 0, inSteps: 0, ends: [], budgets },
+        registered: { version: "fixture", queued: 0, inSteps: 1, ends: [], budgets },
       },
     ],
     "workflowView:counts": figures,
-    "workflowView:stepStats": { calls: 0, running: 0, failed: 0, tasks: 0, endStates: [], filesWritten: 0, perTask: { wallSeconds: { median: 0 } } },
-    "workflowView:stepRuns": { page: [], isDone: true, continueCursor: "" },
+    "workflowView:tasksAt": onePage([]),
+    "workflowView:stepStats": NO_STATS,
+    "workflowView:stepRuns": onePage([]),
+    "workflowView:task": ABSENT,
     "workflowView:workflowPause": false,
     "workflowView:spendingLimit": { limit: ABSENT, reading: ABSENT, failedSince: ABSENT, holds: false },
     "workflows:requirements": [],
     "proposals:list": [],
     "proposals:get": ABSENT,
-    "workflowComments:list": [],
+    "workflowComments:list": [
+      {
+        element: "step:" + INSPECTED,
+        conversations: [
+          {
+            conversation: "comment-1",
+            comments: [
+              { ...comment, id: "comment-1", text: QUESTION, author: { kind: "person", account: "android-fixture" } },
+              { ...comment, id: "comment-2", text: REPLY, author: { kind: "agent", agent: "helper" } },
+            ],
+          },
+        ],
+      },
+    ],
   }),
 );
 const childAnswers = new Map<string, unknown>(
   Object.entries({
     "workflowView:workflow": { graph: child, version: "fixture" },
     "workflowView:activityRuntime": childSnapshot,
+    "workflowView:counts": { ...figures, steps: [] },
+    "workflowComments:list": [],
   }),
 );
+const draftSpend = { fresh: 1200, cacheWrite: 0, cacheRead: 8000, output: 600, costUsd: 0.12 };
+const inspectedAnswers = new Map<string, unknown>(
+  Object.entries({
+    "workflowView:tasksAt": onePage([
+      { task: drafting.id, fields: {}, enteredAt: drafting.since, note: "Reading the conversation", run: { worker: "example-worker", call: 1 } },
+    ]),
+    "workflowView:stepStats": {
+      ...NO_STATS,
+      calls: 2,
+      running: 1,
+      tasks: 2,
+      endStates: [{ endState: "drafted", runs: 1 }],
+      wallSeconds: 60,
+      perTask: { wallSeconds: { median: 60, p90: 60 } },
+      spend: draftSpend,
+    },
+    "workflowView:stepRuns": onePage(stepRunsAt({ now, endState: "drafted", spend: draftSpend, transcript: "draft-reply.log" })),
+  }),
+);
+/** What the step's comments say, and what its panel makes of the answers above: its task, figures, finished run and transcript. */
+export const INSPECTED_TEXTS = {
+  comments: [QUESTION, REPLY],
+  panel: [
+    "Step: Draft a reply",
+    "1 task in this step",
+    "Last note: Reading the conversation",
+    "9,800 tokens (9,200 in, 600 out)",
+    "task-1, try 1",
+    "Transcript (draft-reply.log)",
+  ],
+};
 
 const timestamp = (value: number) => {
   const bytes = Buffer.alloc(8);
@@ -141,7 +201,12 @@ const version = () => ({ querySet: 0, identity: 0, ts: timestamp(0) });
 type Call = Pick<Query, "udfPath" | "args">;
 type Result = { readonly status: "success"; readonly value: unknown } | { readonly status: "error"; readonly errorMessage: string };
 const pathOf = ({ udfPath }: Pick<Call, "udfPath">) => udfPath.replace(".js:", ":");
-const isAboutChild = Schema.is(Schema.Struct({ workflow: Schema.Literal(child.name) }));
+const inspected = Schema.Struct({ step: Schema.Literal(INSPECTED) });
+/** The answers about one workflow or step, which come before those that hold for all. */
+const answersAbout = [
+  { isAsked: Schema.is(Schema.Struct({ workflow: Schema.Literal(child.name) })), own: childAnswers },
+  { isAsked: Schema.is(Schema.Union([inspected, Schema.Struct({ place: inspected })])), own: inspectedAnswers },
+];
 const readSessionTokenArg = Schema.decodeUnknownOption(Schema.Struct({ sessionToken: Schema.String }));
 const hasOrgSessionToken = (args: ReadonlyArray<unknown>): boolean =>
   pipe(
@@ -153,17 +218,22 @@ const hasOrgSessionToken = (args: ReadonlyArray<unknown>): boolean =>
 const resolve = (call: Call, source: string): Result => {
   const path = pathOf(call);
   console.log(source, path);
-  if (call.args.slice(0, 1).some((args) => isAboutChild(args)) && childAnswers.has(path)) return { status: "success", value: childAnswers.get(path) };
-  return answers.has(path) ? { status: "success", value: answers.get(path) } : { status: "error", errorMessage: "No Android fixture answer for " + path };
+  const maybeOwn = Arr.findFirst(answersAbout, ({ isAsked, own }) => own.has(path) && call.args.slice(0, 1).some((args) => isAsked(args)));
+  if (Option.isSome(maybeOwn)) return { status: "success", value: maybeOwn.value.own.get(path) };
+  if (answers.has(path)) return { status: "success", value: answers.get(path) };
+  // All that Convex says in production of a read the server lacks.
+  if (ACTIVITY_READS.includes(path)) return { status: "error", errorMessage: "[Request ID: fixture] Server Error" };
+  return { status: "error", errorMessage: "No Android fixture answer for " + path };
 };
 
-/** What a check-in says of the update that runs, none for the code the app was built with. */
+/** What a check-in says of the update that runs, none for the code the app was built with, and of its last update check. */
 const readCheckIn = Schema.decodeUnknownSync(
   Schema.Struct({
     running: Schema.Struct({
-      app: Schema.Struct({ maybeUpdate: Schema.OptionFromOptionalKey(Schema.Struct({ id: Schema.String })) }).pipe(
-        Schema.encodeKeys({ maybeUpdate: "update" }),
-      ),
+      app: Schema.Struct({
+        maybeUpdate: Schema.OptionFromOptionalKey(Schema.Struct({ id: Schema.String })),
+        maybeUpdateCheck: Schema.OptionFromOptionalKey(Schema.String),
+      }).pipe(Schema.encodeKeys({ maybeUpdate: "update", maybeUpdateCheck: "updateCheck" })),
     }),
   }),
 );
@@ -198,6 +268,7 @@ const NOTHING_MORE: Played = { pages: new Map(), functions: new Map() };
 
 export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
   let maybeRunningUpdate = Option.none<string>();
+  let maybeLastCheck = Option.none<string>();
   let graphReads = 0;
   let activityReads = 0;
   let connections = 0;
@@ -220,8 +291,8 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
     }
     if (path === "workflowView:workflow") graphReads++;
     if (path === "workflowView:list") memberReads++;
-    if (path === "workflowView:activityRuntime") activityReads++;
     const result = resolve(query, "socket " + state.id);
+    if (TASK_READS.has(path) && result.status === "success") activityReads++;
     return result.status === "success"
       ? { type: "QueryUpdated", ...metadata, value: result.value }
       : { type: "QueryFailed", ...metadata, errorMessage: result.errorMessage };
@@ -302,13 +373,13 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
         return Option.match(Option.fromUndefinedOr(assets.get(basename(url.pathname))), { onNone: notFound, onSome: (asset) => new Response(asset) });
       }
       if (url.pathname === "/device-check-in") {
-        maybeRunningUpdate = pipe(
-          readCheckIn(await request.json()).running.app.maybeUpdate,
-          Option.map(({ id }) => id),
-        );
+        const { maybeUpdate, maybeUpdateCheck } = readCheckIn(await request.json()).running.app;
+        maybeRunningUpdate = Option.map(maybeUpdate, ({ id }) => id);
+        maybeLastCheck = maybeUpdateCheck;
         console.log(
           "fixture Android check-in",
           Option.getOrElse(maybeRunningUpdate, () => "embedded"),
+          Option.getOrElse(maybeLastCheck, () => "not checked"),
         );
         return Response.json({ status: "recorded" });
       }
@@ -356,23 +427,27 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
     },
   });
   console.log("Android fixture PID", process.pid);
-  // Keep the released graph as-is for the first launch. The second adds the four Skill writers choices and a sub-workflow.
+  // Keep the released graph as-is for the first launch. The second has a sub-workflow, on a server from before the newer reads.
   function configure(appearance: "dark" | "light") {
     const definition =
       appearance === "dark"
         ? graph
-        : withAgentModels(
-            {
-              ...graph,
-              steps: graph.steps.map((step) => (step.id === "acknowledge" ? { ...step, kind: "workflow" as const, workflow: { name: child.name } } : step)),
-            },
-            "skill-writers",
-          );
+        : {
+            ...graph,
+            steps: graph.steps.map((step) => (step.id === "acknowledge" ? { ...step, kind: "workflow" as const, workflow: { name: child.name } } : step)),
+          };
     maybeRunningUpdate = Option.none();
+    maybeLastCheck = Option.none();
     graphReads = activityReads = 0;
     answers.set("accounts:preferences", { appearance, tabStyle: "flat" });
     answers.set("workflowView:workflow", { graph: definition, version: "fixture" });
-    answers.set("workflowView:activityRuntime", snapshot(definition));
+    const whole = snapshot(definition);
+    for (const read of ACTIVITY_READS) answers.delete(read);
+    if (appearance === "light") answers.set("workflowView:activityRuntime", whole);
+    else {
+      answers.set("workflowView:activityNow", activityNowOf(whole));
+      answers.set("workflowView:activityFinished", activityFinishedOf(whole));
+    }
   }
   /** Leaves the next session check unanswered, so the screen can be read while Jive waits for it. */
   function holdSessionCheck() {
@@ -403,9 +478,10 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
   function dropConnections() {
     for (const socket of [...sockets]) socket.terminate();
   }
-  /** Publishes a newer update, which the app restarts into the next time it comes to the front. */
+  /** Publishes a newer update, which the app downloads the next time it comes to the front. */
   function offerUpdate() {
     update = updateNow();
+    maybeLastCheck = Option.none();
   }
   return {
     server,
@@ -421,6 +497,8 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
     offerUpdate,
     memberReads: () => memberReads,
     isRunningUpdate: () => Option.contains(maybeRunningUpdate, update.id),
+    /** Whether the app last said that an update it downloaded waits. */
+    isUpdateWaiting: () => Option.exists(maybeLastCheck, (outcome) => outcome.startsWith("waiting:")),
     graphReads: () => graphReads,
     activityReads: () => activityReads,
   };

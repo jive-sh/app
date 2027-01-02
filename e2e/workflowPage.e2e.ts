@@ -1,6 +1,5 @@
 import { convexSiteUrl, convexUrl } from "@jive-sh/server-client";
 import { activityOfGraph, finishedActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
-import type { StepStatsResult } from "@jive-sh/workflow-platform/dashboard/index.ts";
 import { expect, test } from "bun:test";
 import { Effect, Option, Schema } from "effect";
 import { mkdirSync } from "node:fs";
@@ -10,8 +9,9 @@ import { ABSENT, orAbsent } from "../src/testDoubles/absent";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { checkOutcomes, checkEntry, checkLinkedPanes, checkTapKeepsPanes, clickInDiagram, dragUp, panTo, viewportOf } from "./support/activityCanvas";
 import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
-import type { StepRunStats } from "../src/workflowRuns";
+import { JUDGE_STATS, NO_SPEND, NO_STATS, stepRunsAt, type StepStats } from "./support/stepAnswers";
 import { memberModels, withAgentModels } from "./support/workflowModels";
+import { answerActivity } from "./support/activityReads";
 import { fail, playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 import type { WorkflowResourceUse } from "../src/organizationWorkflowView";
@@ -24,6 +24,9 @@ const descriptions = {
   proposed: "Turns one piece of feedback into a skill change that beats today's skill in a judged comparison.",
   draft: "Writes the changed skill and checks every case it names.",
 };
+/** What a page asks of its tasks: a server with the newer reads, and one from before them, which it finds out by asking. */
+const NEWER_READS = ["workflowView:activityFinished", "workflowView:activityNow"];
+const OLDER_READS = ["workflowView:activityNow", "workflowView:activityRuntime"];
 const withoutRetries = ({ retries: _, ...step }: WorkflowGraph["steps"][number]): WorkflowGraph["steps"][number] => step;
 const graphs = {
   today: withAgentModels({
@@ -147,63 +150,14 @@ const versionOf = (args: unknown): string => {
   const { version } = readVersion(args);
   return version.kind === "current" ? version.kind : version.ref;
 };
-/** Two runs of Judge, the newest still running; the page lists every workflow's newest runs across its steps. */
-const stepRunsAt = (now: number) => [
-  {
-    task: "task-2",
-    call: 1,
-    status: "running",
-    startedAt: now - 2 * 60_000,
-    spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 },
-    transcripts: [],
-  },
-  {
-    task: "task-1",
-    call: 1,
-    status: "ended",
-    startedAt: now - 9 * 60_000,
-    endedAt: now - 8 * 60_000,
-    endState: "a candidate wins",
-    modelChoice: { model: "claude-opus-5-5", connector: "First account" },
-    spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 },
-    transcripts: [{ name: "judge.log", ref: "fixture/judge" }],
-  },
-];
-type Stats = StepRunStats & StepStatsResult;
-const emptyStats: Stats = {
-  calls: 0,
-  running: 0,
-  failed: 0,
-  tasks: 0,
-  endStates: [],
-  filesWritten: 0,
-  wallSeconds: 0,
-  perTask: { wallSeconds: { median: 0, p90: 0 } },
-  spend: { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 },
-};
-const writtenStats: Stats = {
-  ...emptyStats,
+const writtenStats: StepStats = {
+  ...NO_STATS,
   calls: 1,
   tasks: 1,
   endStates: [{ endState: "written", runs: 1 }],
   filesWritten: 4,
 };
-/** Two running, five went on, two terminal outcomes, one failed and two ended without an end state. */
-const judgeStats: Stats = {
-  ...emptyStats,
-  calls: 12,
-  running: 2,
-  failed: 1,
-  tasks: 9,
-  endStates: [
-    { endState: "a candidate wins", runs: 3 },
-    { endState: "no winner, a round left", runs: 2 },
-    { endState: "no winner in the last round", runs: 2 },
-  ],
-  wallSeconds: 2160,
-  perTask: { wallSeconds: { median: 240, p90: 300 } },
-};
-const refinementStats: Readonly<Record<string, Stats>> = { ab: writtenStats, judge: judgeStats };
+const refinementStats: Readonly<Record<string, StepStats>> = { ab: writtenStats, judge: JUDGE_STATS };
 const counts = {
   lines: [],
   steps: [{ step: "judge", tasks: 2 }],
@@ -480,7 +434,7 @@ test.each(views)(
           });
           const deadline = Date.now() + 90_000;
           const memberToken = deriveOrgSessionToken("workflow-page-fixture", name);
-          const stepRuns = stepRunsAt(Date.now());
+          const stepRuns = stepRunsAt({ now: Date.now(), endState: "a candidate wins", spend: NO_SPEND, transcript: "judge.log" });
           const folder = `.e2e/workflow-page`;
           mkdirSync(folder, { recursive: true });
           const shot = (frame: string) => page.screenshot({ path: `${folder}/${width}-${scheme}-${installed ? "" : "not-installed-"}${frame}.png` });
@@ -503,12 +457,17 @@ test.each(views)(
           const spendingUsed = 520;
           /** Whether the organization's spending was ever read. */
           const isSpendingRead = scheme !== "dark";
+          /** The dark page's server is on workflow-platform 7.0: it has one read for the tasks and their history, and says where it leaves older runs out. */
+          const isNewServer = scheme === "light";
+          const isPartlyCounted = !isNewServer;
+          const countedSince = Date.now() - 3 * 24 * 60 * 60_000;
           const runLimitCalls: Array<unknown> = [];
           let canManage = installed;
           let brokenGraph = false;
           let unavailableWorkflowList = false;
           const graphReads = new Set<string>();
           const activityReads = new Set<string>();
+          const activityFunctions = new Set<string>();
           /** The first live snapshot waits for this. */
           let pendingActivity = Promise.resolve();
           let maybeComputeUse = Option.none<WorkflowResourceUse>();
@@ -620,7 +579,7 @@ test.each(views)(
                     value = paused;
                     break;
                   case "workflowView:setWorkflowPause":
-                    paused = args.paused === true;
+                    paused = args["paused"] === true;
                     pauseCalls.push(paused);
                     value = ABSENT;
                     break;
@@ -638,13 +597,13 @@ test.each(views)(
                     };
                     break;
                   case "workflowView:setSpendingLimit":
-                    spendingLimit = Number(args.limit);
+                    spendingLimit = Number(args["limit"]);
                     spendingCalls.push(spendingLimit);
                     value = ABSENT;
                     break;
                   case "workflowView:setRunLimit":
                     runLimitCalls.push(args);
-                    if (typeof args.limit === "number") runOverrides.set(asked, args.limit);
+                    if (typeof args["limit"] === "number") runOverrides.set(asked, args["limit"]);
                     else runOverrides.delete(asked);
                     value = ABSENT;
                     break;
@@ -671,7 +630,7 @@ test.each(views)(
                     break;
                   case "workflows:requirements":
                     value =
-                      args.workflow === "computeCheck"
+                      args["workflow"] === "computeCheck"
                         ? [
                             {
                               name: "worker",
@@ -701,12 +660,15 @@ test.each(views)(
                               ? { graph: graphs.today, version: "v1" }
                               : ABSENT;
                     break;
+                  case "workflowView:activityNow":
+                  case "workflowView:activityFinished":
                   case "workflowView:activityRuntime": {
-                    expect(args.sessionToken).toBe(memberToken);
-                    const asOf = Number(args.asOf);
+                    expect(args["sessionToken"]).toBe(memberToken);
+                    const asOf = called === "workflowView:activityNow" ? Date.now() : Number(args["asOf"]);
                     expect(Number.isSafeInteger(asOf)).toBe(true);
                     activityReads.add(asked);
-                    if (asked === "computeCheck" && scheme === "dark") return fail("No measurements available");
+                    activityFunctions.add(called);
+                    if (asked === "computeCheck" && called === "workflowView:activityRuntime") return fail("No measurements available");
                     const refinement = asked === "skillRefinement";
                     if (refinement) await pendingActivity;
                     const graph = refinement ? graphs.today : asked === "computeCheck" ? computeCheck : workerCheck;
@@ -715,7 +677,7 @@ test.each(views)(
                     const failedRun = { taskId: "failed", runId: "run-2", endedAt: asOf - 2 * 3_600_000 };
                     const arrivals = "event.arrives>step.calibrate";
                     const judgeQueue = "step.ab.written>step.judge";
-                    value = finishedActivityRuntime(
+                    const whole = finishedActivityRuntime(
                       {
                         workflow: activityOfGraph(graph),
                         asOf,
@@ -786,17 +748,19 @@ test.each(views)(
                       },
                       { localCounts: "available" },
                     );
+                    value = answerActivity({ name: called, isSplit: isNewServer, whole });
                     break;
                   }
                   case "workflowView:counts":
                     value =
-                      args.workflow === "skillRefinement" && scheme === "light"
+                      args["workflow"] === "skillRefinement" && scheme === "light"
                         ? {
                             ...counts,
                             lines: [
                               { line: "step.classify.classified>step.draft", tasks: 3 },
                               { line: "step.ab.written>step.judge", tasks: 2 },
                             ],
+                            manual: [{ step: "judge", tasks: 2 }],
                           }
                         : counts;
                     break;
@@ -804,21 +768,23 @@ test.each(views)(
                     value = { page: [], isDone: true, continueCursor: "" };
                     break;
                   case "workflowView:stepRuns":
-                    value = { page: args.workflow === "skillRefinement" && args.step === "judge" ? stepRuns : [], isDone: true, continueCursor: "" };
+                    value = { page: args["workflow"] === "skillRefinement" && args["step"] === "judge" ? stepRuns : [], isDone: true, continueCursor: "" };
                     break;
-                  case "workflowView:stepStats":
-                    expect(args.since).toBe(0);
-                    value = Option.getOrElse(
+                  case "workflowView:stepStats": {
+                    expect(args["since"]).toBe(0);
+                    const stats = Option.getOrElse(
                       Option.filter(Option.fromUndefinedOr(refinementStats[textArg({ args }, "step")]), () => asked === "skillRefinement"),
-                      () => emptyStats,
+                      () => NO_STATS,
                     );
+                    value = isPartlyCounted && stats === JUDGE_STATS ? { ...stats, countedSince } : stats;
                     break;
+                  }
                   case "workflowView:task":
                     value = ABSENT;
                     break;
                   case "proposals:list":
                     value =
-                      args.workflow !== "skillRefinement"
+                      args["workflow"] !== "skillRefinement"
                         ? []
                         : [
                             { workflow: "skillRefinement", ref, title: "Proposed skill refinement (mock)", source: "mock", updatedAt: 2 },
@@ -832,13 +798,13 @@ test.each(views)(
                       verifyCaseWorkflow,
                     };
                     const maybeGraph =
-                      args.ref === ref
+                      args["ref"] === ref
                         ? Option.fromUndefinedOr(proposedGraphs[asked])
-                        : args.ref === "main" && asked === "skillRefinement" && !installed
+                        : args["ref"] === "main" && asked === "skillRefinement" && !installed
                           ? Option.some(graphs.today)
                           : Option.none();
                     value = orAbsent(
-                      Option.map(maybeGraph, (graph) => ({ workflow: asked, ref: args.ref, title: graph.name, source: "mock", graph, updatedAt: 1 })),
+                      Option.map(maybeGraph, (graph) => ({ workflow: asked, ref: args["ref"], title: graph.name, source: "mock", graph, updatedAt: 1 })),
                     );
                     break;
                   }
@@ -1119,6 +1085,8 @@ test.each(views)(
               await judge.getByText("Stopped: ■ no winner in the last round 2 · ✗ failed 1 · ■ no end state 2", { exact: true }).waitFor();
               await judge.getByText("Median 4 min a task", { exact: true }).waitFor();
               await stopped.getByRole("listitem", { name: "draft" }).getByText("0 runs", { exact: true }).waitFor();
+              const coverage = isPartlyCounted ? /^Every run the server keeps, except older runs of judge, as of / : /^Every run the server keeps, as of /;
+              await stopped.getByText(coverage).waitFor();
               await resources.locator("..").evaluate((line) => line.scrollIntoView({ block: "start" }));
               await shot("where-runs-stopped");
               const outputs = workflow.getByRole("group", { name: "What runs produced" });
@@ -1134,13 +1102,15 @@ test.each(views)(
                 .getByText("■ no winner in the last round · 2 runs", { exact: true })
                 .waitFor();
               expect(await outputs.getByRole("listitem").count()).toBe(2);
+              await outputs.getByText(coverage).waitFor();
               await outputs.evaluate((section) => section.scrollIntoView({ block: "center" }));
               await shot("what-runs-produced");
               const agentQueues = workflow.getByRole("group", { name: "Queued for agent steps" });
               if (scheme === "light") {
-                await agentQueues.getByText("5 queue entries", { exact: true }).waitFor();
+                await agentQueues.getByText("7 queue entries", { exact: true }).waitFor();
                 await agentQueues.getByText("3 queued", { exact: true }).waitFor();
-                await agentQueues.getByText("2 queued", { exact: true }).waitFor();
+                // Two on the line into it, and two moved there by hand.
+                await agentQueues.getByText("4 queued", { exact: true }).waitFor();
                 expect(await agentQueues.getByText("Install", { exact: true }).count()).toBe(0);
               } else {
                 await agentQueues.getByText("No entries waiting for agent steps", { exact: true }).waitFor();
@@ -1305,11 +1275,17 @@ test.each(views)(
               await checkMetric();
               const figures = workflow.getByRole("combobox", { name: "Figure" });
               const panel = workflow.locator(".jive-panel");
+              expect((await boxOf(workflow.locator(".jive-pie"))).width).toBeLessThanOrEqual(460);
               await workflow.locator(".jive-slices [data-step=judge]").click();
               await panel.getByText("task-1, try 1", { exact: true }).waitFor();
               await panel.getByText("Can use: nothing.", { exact: true }).waitFor();
               await panel.getByText("2 tasks in this step", { exact: true }).waitFor();
+              if (isNewServer) {
+                await panel.getByText("4 tasks waiting for this step, in the order it takes them", { exact: true }).waitFor();
+                await panel.getByText("2 tasks were moved here by hand and are waiting.", { exact: true }).waitFor();
+              }
               await panel.getByText("Latest finished runs", { exact: true }).waitFor();
+              await panel.getByText(isPartlyCounted ? "Stats, runs that started in the last 3 days" : "Stats, all runs so far", { exact: true }).waitFor();
               // The finished run used the now exhausted account, distinct from the active choice for new tasks.
               await panel.getByText("claude-opus-5-5 via First account", { exact: true }).waitFor();
               await panel.getByText(/Transcript \(judge\.log\)/).waitFor();
@@ -1317,6 +1293,7 @@ test.each(views)(
               await shot("inspection");
               await figures.selectOption("time");
               await workflow.locator(".jive-pie-box h3").filter({ hasText: /time/i }).waitFor();
+              expect(await workflow.getByText(/^Only the newest runs are counted for /).count()).toBe(isPartlyCounted ? 1 : 0);
               await judgeCard.getByText("p99: $0.25").waitFor();
               expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
               await expectDescription(workflow, descriptions.today);
@@ -1575,6 +1552,7 @@ test.each(views)(
               expect(await rows.count()).toBe(2);
             });
           expect(pageErrors).toEqual([]);
+          if (installed) expect([...activityFunctions].sort()).toEqual(isNewServer ? NEWER_READS : OLDER_READS);
           if (installed && width === 390 && scheme === "light")
             yield* inBrowser("keep the picker usable after a workflow render failure and retry", async () => {
               brokenGraph = true;

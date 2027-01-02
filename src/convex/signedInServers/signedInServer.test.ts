@@ -1,7 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { Array as Arr, Effect, Fiber, Function, Match, Option, pipe, Schema, Stream } from "effect";
 import { ABSENT } from "../../testDoubles/absent";
-import { AccessTokenRefused, AccessTokenUnreachable, ConnectionLost, NoSession } from "../errors";
+import { formatFailure } from "../../problem";
+import { CONNECTION_ANSWER_LIMITS } from "../answerLimits";
+import { AccessTokenRefused, AccessTokenUnreachable, CallUnanswered, NoSession } from "../errors";
 import { makeFunctionReference } from "../functions";
 import { readOnce, type Answer } from "../liveServer";
 import { makeSignedInServer } from "./signedInServer";
@@ -140,7 +142,7 @@ function startServer() {
 }
 
 type Core = "grants" | "unreachable" | "refuses" | "signedOut" | "breaks";
-function signIn(url: string, seconds = 600) {
+function signIn(url: string, seconds = 600, limits = CONNECTION_ANSWER_LIMITS) {
   const core: { says: Core; asked: number; refusals: number } = { says: "grants", asked: 0, refusals: 0 };
   const server = Effect.runSync(
     makeSignedInServer({
@@ -165,6 +167,7 @@ function signIn(url: string, seconds = 600) {
           core.refusals++;
         },
       },
+      limits,
     }),
   );
   opened.push(() => {
@@ -321,9 +324,64 @@ test("a call the server never answered before the token ran out fails instead of
   await until(() => state.messages.includes("Mutation"));
   suspend(11 * 60_000);
   const next = app.act();
-  await expect(calling).rejects.toBeInstanceOf(ConnectionLost);
+  await expect(calling).rejects.toBeInstanceOf(CallUnanswered);
   state.holdsCalls = false;
   next.catch(() => {});
+});
+
+/** Each kind of call, with a short limit for it alone. */
+const limited = [
+  { kind: "mutation", type: "Mutation", limits: { runMs: 300, actionMs: 60_000 }, answer: "written", call: (app: ReturnType<typeof signIn>) => app.mutate() },
+  { kind: "action", type: "Action", limits: { runMs: 60_000, actionMs: 300 }, answer: "done", call: (app: ReturnType<typeof signIn>) => app.act() },
+];
+
+test.each(limited)("a connected server that never answers a $kind is given up in time, and the next one is answered", async ({ limits, answer, call }) => {
+  const { state, url } = startServer();
+  const app = signIn(url, 600, limits);
+  app.follow();
+  await until(() => app.answers() === 1);
+  state.holdsCalls = true;
+  await expect(call(app)).rejects.toBeInstanceOf(CallUnanswered);
+  state.holdsCalls = false;
+  expect(await call(app)).toBe(answer);
+  await until(() => app.answers() === 2);
+  expect(state).toMatchObject({ connections: 2, untrusted: [] });
+});
+
+test.each(limited)(
+  "a $kind that couldn't be sent in time isn't sent once it could be",
+  async ({ type, limits, call }) => {
+    const server = startServer();
+    const app = signIn(server.url, 600, limits);
+    app.follow();
+    await until(() => app.answers() === 1);
+    // Without a token Convex's client keeps what it is asked to send, as it does offline.
+    app.core.says = "unreachable";
+    server.turnDownToken();
+    await until(() => app.core.asked > 1);
+    await expect(call(app)).rejects.toBeInstanceOf(CallUnanswered);
+    app.core.says = "grants";
+    await until(() => app.answers() === 2, 15_000);
+    await Bun.sleep(100);
+    expect(server.state.messages).not.toContain(type);
+  },
+  20_000,
+);
+
+test("an action whose connection drops may have happened, and the failure says so", async () => {
+  const { state, url, drop } = startServer();
+  state.holdsCalls = true;
+  const said = signIn(url)
+    .act()
+    .then(
+      () => "",
+      (cause: unknown) => formatFailure(cause, "Couldn’t install this connector."),
+    );
+  await until(() => state.messages.includes("Action"));
+  drop();
+  expect(await said).toBe(
+    "The billing server didn’t confirm this in time. It may still have gone through. Look for its commit in the organization’s repository before you try again.",
+  );
 });
 
 /** The two ways Convex asks for another token: before the one it holds runs out, and when a server turns it down. */
@@ -497,6 +555,7 @@ test("organization clients send sessionToken in query, mutation, and action args
           return derivedToken;
         },
       },
+      limits: CONNECTION_ANSWER_LIMITS,
     }),
   );
   opened.push(() => {
