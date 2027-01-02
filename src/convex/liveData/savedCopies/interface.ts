@@ -30,8 +30,8 @@ export interface ISavedCopies {
   open(owner: Owner): Effect.fn.Return<void>;
   /** The saved copy, unless its shape is no longer the one the running version reads. */
   get(name: CopyName): Effect.fn.Return<Option.Option<SavedAnswer>>;
-  /** Saves the copy with the time it is saved at. */
-  save(name: CopyName, value: unknown): Effect.fn.Return<void>;
+  /** Saves the answer with when it arrived. */
+  save(name: CopyName, answer: { readonly value: unknown; readonly savedAt: number }): Effect.fn.Return<void>;
   remove(name: CopyName): Effect.fn.Return<void>;
   /** The servers this account has saved copies of. */
   getSavedServers(): Effect.fn.Return<ReadonlyArray<string>>;

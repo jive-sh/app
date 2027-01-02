@@ -1,4 +1,4 @@
-import { Clock, Effect, Layer, Option, pipe, Schema } from "effect";
+import { Effect, Layer, Option, pipe, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence/KeyValueStore";
 import { valueJson } from "../../valueJson";
 import resultShapes from "../resultShapes.json";
@@ -65,10 +65,9 @@ class SavedCopiesImpl implements ISavedCopies {
     return maybeCopy;
   }
 
-  *save(name: CopyName, value: unknown) {
+  *save(name: CopyName, { value, savedAt }: { readonly value: unknown; readonly savedAt: number }) {
     const maybeShape = getResultShape(name.query);
     if (Option.isNone(this.maybeOwner) || Option.isNone(maybeShape)) return;
-    const savedAt = yield* Clock.currentTimeMillis;
     const saved = JSON.stringify({ shape: maybeShape.value, value: valueJson.write(value), savedAt });
     // An older copy must not outlive a newer one that didn't fit.
     yield* pipe(
