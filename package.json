@@ -2,7 +2,7 @@
   "$schema": "./package.schema.json",
   "name": "@jive-sh/app",
   "description": "Jive's website at jive.sh and its Android app: one Expo app that signs people in with their jive.sh passkey and approves a program's sign-in, on the web or from a phone notification, calling @jive-sh/server through its published client.",
-  "version": "0.93.0",
+  "version": "0.93.1",
   "license": "MIT",
   "private": true,
   "main": "index.ts",
@@ -22,7 +22,7 @@
   "dependencies": {
     "@expo/metro-runtime": "58.0.16",
     "@jive-sh/workflow-platform": "6.0.0",
-    "@jive-sh/server-client": "0.85.0",
+    "@jive-sh/server-client": "0.89.0",
     "@simplewebauthn/browser": "^14.0.0",
     "@tamagui/config": "3.3.3",
     "@tamagui/core": "3.3.3",
@@ -59,7 +59,7 @@
     "@types/react": "~19.3.0",
     "@types/react-dom": "~19.3.0",
     "eas-cli": "^25.3.0",
-    "jive-abstract-app-expo": "^0.17.0",
+    "jive-abstract-app-expo": "^0.19.0",
     "playwright": "1.65.0",
     "typescript": "~6.0.3"
   },
@@ -85,7 +85,8 @@
       },
       "preview": {
         "easEnvironment": "preview",
-        "variables": {}
+        "variables": {},
+        "client": "@jive-sh/server-client"
       }
     }
   }

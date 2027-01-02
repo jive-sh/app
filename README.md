@@ -358,7 +358,7 @@ A server checks membership on each read, so a copy never stands in for a check.
 
 ## End-to-end test
 
-`bun run test:e2e` runs every browser test, each `e2e/*.e2e.ts`. The sign-in test (`e2e/signIn.e2e.ts`) drives the web export the deploy uploads (`dist/web/Production`, written by
+`bun run test:e2e` runs every browser test, each `e2e/*.e2e.ts`. The sign-in test (`e2e/signIn.e2e.ts`) drives the web export the deploy uploads (`dist/web/Production`, or `dist/web/Preview` in a pull request, written by
 `jive:cicd:build`) in headless Chromium with Chrome's virtual passkey authenticator, against `@jive-sh/server` on an
 anonymous local Convex backend. The server is cloned into the gitignored `.e2e/` at the commit the installed
 `@jive-sh/server-client` was generated from (its `deployment.sourceCommitSha`), and the page's calls to the client's
@@ -471,7 +471,10 @@ which installed apps pick up. A project's first build generates the Android keys
 
 A pull request from a branch of this repository gets its own copy of the website, at
 `https://jive-sh--pr-<number>-<commit>.expo.app/` ([jive-abstract-app-expo](https://github.com/jive-sh/jive-abstract-app-expo#readme)).
-It talks to the production server. Nobody can sign in on it yet, because a passkey for `jive.sh` works only on `jive.sh`.
+When `@jive-sh/server` has a pull request from a branch of the same name, the preview talks to that one’s own server, where anyone can
+create an account with a passkey of that preview’s address. Open the server’s first: an app built before its server is published talks to
+production, as one with no such branch does, and nobody can sign in there, because a passkey for `jive.sh` works only on `jive.sh`. The
+preview’s `/preview-client.json` says which it is.
 
 The workflow diagram uses Expo’s own DOM WebView on Android. Runtime 0.13.0 derives organization sessions in the native passkey provider. The APK
 offers only passkeys a website accepts and asks for a fingerprint, a face or the screen lock before it uses one. It also
