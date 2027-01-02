@@ -466,7 +466,9 @@ person was verified. It also cancels the prompt, turns and locks the phone while
 takes the PIN away. It removes the PIN at the end.
 The test compares the fullscreen canvas with the system bar bounds Android reports. Each launch checks the update ID,
 the first visible step and its connections, **In progress**, **Finished**, **Average**, path selection, fullscreen,
-comments and **Back** in fullscreen, pan, zoom, the key overlay, start and end navigation and scrolling beside the diagram. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
+comments and **Back** in fullscreen, pan, zoom, the key overlay, start and end navigation and scrolling beside the diagram. It also presses
+**Next start** in the same moment as **Expand workflow** and as **Exit fullscreen**, before the app has laid out the other view, and fails when
+the start isn't halfway down the part of the workflow that then shows. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
 artifact. A failure stops deploy planning and deployment.
 
 The pipeline audit runs every browser test against the web export, so a failing one stops the release, and so does one in a

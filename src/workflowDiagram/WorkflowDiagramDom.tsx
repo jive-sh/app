@@ -12,11 +12,12 @@ import { usePanRelay, type PanDelta } from "./usePanRelay";
 import { DiagramCanvas } from "./DiagramCanvas";
 import type { TappedElement } from "./interface";
 import { createSentVisibility } from "./visibility";
+import { createVisibleRange } from "./visibleRange";
 import { VisiblePart, WebviewProps } from "./webviewProps";
 
 /** The app's own functions, which the webview calls over Expo's bridge. */
 interface AppCalls {
-  readonly getVisibleRange: (viewportHeight: number) => Promise<typeof VisiblePart.Encoded>;
+  readonly getVisibleRange: () => Promise<typeof VisiblePart.Encoded>;
   readonly onFullscreenChange: (isFullscreen: boolean) => Promise<void>;
   readonly onPan: (delta: PanDelta) => Promise<void>;
   readonly getOrgSessionToken: () => Promise<DiagramSession>;
@@ -53,6 +54,27 @@ export default function WorkflowDiagramDom({
   const view = useRef(Option.none<ActivityView>());
   const [visibility] = useState(() => createSentVisibility(isAppShown));
   useEffect(() => visibility.set(isAppShown), [visibility, isAppShown]);
+  const isFullscreen = useRef(startFullscreen);
+  const sentHeight = useRef(maybeExpandedHeight);
+  sentHeight.current = maybeExpandedHeight;
+  const [visibleRange] = useState(() =>
+    createVisibleRange({
+      isSettled: !startFullscreen,
+      readLayout: () => ({
+        maybeExpandedHeight: sentHeight.current,
+        isFullscreen: isFullscreen.current,
+        windowHeight: window.innerHeight,
+        contentHeight: document.body.clientHeight,
+      }),
+      measure: () => getVisibleRange().then(readVisiblePart),
+    }),
+  );
+  // What the app sends and the window's new size arrive in either order.
+  useEffect(() => visibleRange.onSent());
+  useEffect(() => {
+    window.addEventListener("resize", visibleRange.onResize);
+    return () => window.removeEventListener("resize", visibleRange.onResize);
+  }, [visibleRange]);
   const maybePanGroup = useStableMaybe(isPanShared ? Option.some(group) : Option.none());
   const receive = usePanRelay({
     maybeGroup: maybePanGroup,
@@ -103,9 +125,16 @@ export default function WorkflowDiagramDom({
         workflow={workflow}
         source={source}
         maybeCompare={maybeCompare}
-        maybeGetVisibleRange={Option.some((viewportHeight: number) => getVisibleRange(viewportHeight).then(readVisiblePart))}
+        maybeGetVisibleRange={Option.some(visibleRange.getVisibleRange)}
         startFullscreen={startFullscreen}
-        onFullscreenChange={onFullscreenChange}
+        onFullscreenChange={(open) => {
+          // A diagram that starts in fullscreen says so too.
+          if (isFullscreen.current !== open) {
+            isFullscreen.current = open;
+            visibleRange.onSwitch();
+          }
+          return onFullscreenChange(open);
+        }}
         view={view}
         path={<></>}
         maybePanel={Option.none()}

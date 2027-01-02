@@ -160,6 +160,9 @@ export function PageUnder({
   // Keep the same WebView and its gesture state in the page while it fills the scroll area.
   useLayoutEffect(() => {
     if (Option.isNone(maybeFilling)) return;
+    // The header has just made room. Measured before the next frame, so the diagram is never laid out at the height from before.
+    const maybeArea = area.getElement();
+    if (Option.isSome(maybeArea)) setHeight(maybeArea.value.getBoundingClientRect().height);
     const maybeContent = pipe(
       scroller.getElement(),
       Option.flatMap((drawn) => Option.fromNullishOr(drawn.getInnerViewRef())),
@@ -168,7 +171,7 @@ export function PageUnder({
     if (Option.isNone(maybeContent) || Option.isNone(maybeFrame)) return;
     if (Option.isNone(maybePreviousOffset.current)) maybePreviousOffset.current = Option.some(offset.current);
     scrollTo(maybeFrame.value.getBoundingClientRect().top - maybeContent.value.getBoundingClientRect().top);
-  }, [maybeFilling, height, scroller, scrollTo]);
+  }, [maybeFilling, height, area, scroller, scrollTo]);
 
   // Android otherwise aligns the entire WebView with the top of the page when a zoom button takes focus.
   // Keep native focus scrolling for assistive navigation and whenever an input is in use.

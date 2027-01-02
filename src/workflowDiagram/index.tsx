@@ -66,15 +66,14 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
     isPanShared: Option.isSome(props.maybePanGroup),
     isAppShown: isShown,
   });
-  /** The part of the diagram that shows on the screen, in the webview's own pixels. None while nothing is laid out. */
-  const getVisibleRange = (viewportHeight: number) => {
+  /** The part of the diagram that shows on the screen, from its top. None while nothing is laid out. */
+  const getVisibleRange = () => {
     const maybePage = Option.flatMap(maybeViewport, ({ area }) => area.getElement());
     return Option.flatMap(Option.all({ page: maybePage, diagram: frame.getElement() }), (views) => {
       const page = views.page.getBoundingClientRect();
       const bounds = views.diagram.getBoundingClientRect();
       if (page.height === 0 || bounds.height === 0) return Option.none();
-      const scale = viewportHeight / bounds.height;
-      return Option.some({ top: (page.top - bounds.top) * scale, bottom: (page.bottom - bounds.top) * scale });
+      return Option.some({ top: page.top - bounds.top, bottom: page.bottom - bounds.top });
     });
   };
   // Expo's nested WebView takes every touch that starts inside it. Leave the page a strip for vertical swipes.
@@ -84,7 +83,7 @@ export function WorkflowDiagram(props: WorkflowDiagramProps) {
         ref={diagram}
         {...data}
         onFullscreenChange={async (open) => setFullscreen(open ? Option.some({ frame, address: props.address }) : Option.none())}
-        getVisibleRange={(viewportHeight) => Promise.resolve(viewportHeight).then(getVisibleRange).then(writeVisiblePart)}
+        getVisibleRange={async () => writeVisiblePart(getVisibleRange())}
         onPan={async (delta) => receive(delta)}
         getOrgSessionToken={() =>
           Option.match(maybeServer, {

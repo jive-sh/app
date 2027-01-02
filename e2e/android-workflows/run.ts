@@ -185,7 +185,7 @@ const getProcessId = async () =>
 const readPages = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ url: Schema.String, webSocketDebuggerUrl: Schema.String })));
 
 /** Calls one of `readDiagram.ts`'s functions in the diagram's page, which gets that file the first time. */
-async function callInDiagram(name: "read" | "mark" | "marks"): Promise<unknown> {
+async function callInDiagram(name: "read" | "mark" | "marks" | "switchToNextStart"): Promise<unknown> {
   const endpoint = "webview_devtools_remote_" + need(await getProcessId(), "the app's process");
   await device.forward("tcp:9222", "localabstract:" + endpoint);
   try {
@@ -314,6 +314,17 @@ async function awaitScreen({ ready, name, failure }: { readonly ready: (xml: str
   throw new Error(failure);
 }
 
+/** Whether a symbol is halfway down the part of the canvas that shows. */
+const isHalfwayDown = ({
+  frame: { canvas },
+  visibleBottom,
+  maybeCenter,
+}: {
+  readonly frame: DrawnDiagram;
+  readonly visibleBottom: number;
+  readonly maybeCenter: Option.Option<Point>;
+}) => Option.exists(maybeCenter, ({ y }) => Math.abs(y - (canvas.top + Math.min(canvas.bottom, visibleBottom)) / 2) < 1);
+
 function symbolCentered({
   frame,
   visibleBottom,
@@ -330,10 +341,8 @@ function symbolCentered({
     frame.hasRuntime &&
     !frame.nativeScroll &&
     frame.scale === scale &&
-    Option.exists(
-      maybeCenter,
-      ({ x, y }) => Math.abs(x - canvas.left - canvas.width / 2) < 1 && Math.abs(y - (canvas.top + Math.min(canvas.bottom, visibleBottom)) / 2) < 1,
-    )
+    Option.exists(maybeCenter, ({ x }) => Math.abs(x - canvas.left - canvas.width / 2) < 1) &&
+    isHalfwayDown({ frame, visibleBottom, maybeCenter })
   );
 }
 
@@ -390,9 +399,19 @@ async function checkFullscreen({
         Math.abs(view.left - target.left) <= 1 &&
         Math.abs(view.right - target.right) <= 1,
     );
+  /**
+   * For Next start pressed together with Expand or Exit fullscreen. Only how far down the start is: the renderer can lay the
+   * steps out for the new width after it has centered the start, which moves them sideways.
+   */
+  const requireStart = ({ visibleBottom, after }: { readonly visibleBottom: number; readonly after: string }) =>
+    requireDiagram({
+      ready: (frame) => frame.hasRuntime && isHalfwayDown({ frame, visibleBottom, maybeCenter: frame.maybeStartCenter }),
+      failure: "Next start did not center the start in the part of the workflow that shows after " + after,
+    });
   let page = traced;
   for (const use of ["controls", "taps"] as const) {
-    await embedded.press(need(page.maybeExpand, "Expand workflow control"));
+    if (use === "controls") await embedded.press(need(page.maybeExpand, "Expand workflow control"));
+    else await callInDiagram("switchToNextStart");
     const full = await requireDiagram({
       ready: (frame) =>
         frame.fullscreen &&
@@ -477,8 +496,9 @@ async function checkFullscreen({
             ready(frame),
           failure: "The workflow did not stay fullscreen at the same zoom after " + after,
         });
-      // The first visit left an end in the center. Bring the first task back without changing the zoom.
-      await expanded.press(need(full.maybeNextStart, "fullscreen Next start control"));
+      // The first visit left an end in the center. Next start has brought the first task back without changing the zoom.
+      const started = await requireStart({ visibleBottom: full.height, after: "expanding" });
+      await keep(appearance + "-fullscreen-start-centered.json", written(started));
       const { maybeInputWire } = await stays("Next start", (frame) => [frame.maybeTask, frame.maybeLabel, frame.maybeInputWire].every(Option.isSome));
       const inputWire = need(maybeInputWire, "a line to tap in fullscreen");
       for (const { kind, find } of [
@@ -503,7 +523,8 @@ async function checkFullscreen({
       await Bun.sleep(1000);
       await stays("Back with nothing open", (frame) => frame.inputTraced);
     }
-    await expanded.press(control);
+    if (use === "controls") await expanded.press(control);
+    else await callInDiagram("switchToNextStart");
     page = await requireDiagram({
       ready: (frame) =>
         !frame.fullscreen &&
@@ -518,6 +539,10 @@ async function checkFullscreen({
     const returned = await capture(appearance + "-exit-" + use);
     if (!fills(webViewIn(returned), webView) || !isWorkflowPage(returned)) {
       throw new Error("Leaving fullscreen after " + use + " did not restore the original workflow and scroll position");
+    }
+    if (use === "taps") {
+      const started = await requireStart({ visibleBottom: (webView.bottom - webView.top) / embedded.pixels, after: "leaving fullscreen" });
+      await keep(appearance + "-exit-start-centered.json", written(started));
     }
   }
   await embedded.press(need(page.maybeResetZoom, "Reset zoom after leaving fullscreen"));
