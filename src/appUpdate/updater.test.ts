@@ -5,6 +5,8 @@ import { createUpdater, getFinishedCheck, getUpdateText, saysNoConnection, type 
 
 /** A phone whose server offers an update, and what a restart does to it. Restarting makes a new updater, as a real one does. */
 interface World {
+  /** The update that runs. expo-updates chooses it at each fresh start. */
+  running: string;
   /** The update the server offers, none when it refuses for the reason in `refused`. */
   maybeOffered: Option.Option<string>;
   refused: NotOffered;
@@ -12,20 +14,25 @@ interface World {
   /** What a check or a download fails with. */
   maybeCheckError: Option.Option<string>;
   maybeFetchError: Option.Option<string>;
+  readFails: boolean;
   saveFails: boolean;
   reloadFails: boolean;
   downloadsNothing: boolean;
+  duringCheck: () => Promise<void>;
   duringSave: () => void;
 }
 const NOTHING_NEWER: World = {
+  running: "old",
   maybeOffered: Option.none(),
   refused: "nothingNewer",
   restarted: [],
   maybeCheckError: Option.none(),
   maybeFetchError: Option.none(),
+  readFails: false,
   saveFails: false,
   reloadFails: false,
   downloadsNothing: false,
+  duringCheck: async () => {},
   duringSave: () => {},
 };
 const offering = (updateId: string): World => ({ ...NOTHING_NEWER, maybeOffered: Option.some(updateId) });
@@ -37,8 +44,9 @@ const failWith = (maybeError: Option.Option<string>) => {
 function phone(start: World) {
   const world = { ...start, downloads: 0, reloads: new Array<string>(), statuses: new Array<UpdateStatus>(), holds: createHolds() };
   const source = (): UpdateSource => ({
-    maybeRunningUpdateId: Option.some("old"),
+    maybeRunningUpdateId: Option.some(world.running),
     async check() {
+      await world.duringCheck();
       failWith(world.maybeCheckError);
       return Option.match(world.maybeOffered, {
         onNone: () => ({ available: false, why: world.refused }),
@@ -54,7 +62,10 @@ function phone(start: World) {
       world.reloads.push(Option.getOrThrow(world.maybeOffered));
       if (world.reloadFails) throw new Error("Could not reload application");
     },
-    readRestarted: async () => world.restarted,
+    async readRestarted() {
+      if (world.readFails) throw new Error("the keystore is locked");
+      return world.restarted;
+    },
     async saveRestarted(ids) {
       if (world.saveFails) throw new Error("the keystore is locked");
       world.duringSave();
@@ -75,18 +86,53 @@ function phone(start: World) {
 const settle = () => new Promise((done) => setTimeout(done, 5));
 
 describe("the app updates itself", () => {
-  test("it checks, downloads and restarts into a newer version in the same launch", async () => {
-    const { world, boot, kinds } = phone(offering("new"));
+  test("it checks and downloads a newer version, which waits while the app is used", async () => {
+    const { world, boot, last, kinds } = phone(offering("new"));
     await boot().run();
-    expect(kinds()).toEqual(["checking", "downloading", "restarting"]);
+    expect(kinds()).toEqual(["checking", "downloading", "waiting"]);
+    expect({ reloads: world.reloads, last: last() }).toEqual({ reloads: [], last: Option.some({ kind: "waiting", holding: [] }) });
+  });
+
+  test("it restarts into a version downloaded before as someone returns after a long absence, without checking first", async () => {
+    const { world, boot, kinds } = phone(offering("new"));
+    const updater = boot();
+    await updater.run();
+    await updater.runAfterAbsence();
+    expect(kinds()).toEqual(["checking", "downloading", "waiting", "restarting"]);
     expect(world.reloads).toEqual(["new"]);
+  });
+
+  test("a check still unanswered since before the absence doesn't hold off that restart", async () => {
+    const { world, boot } = phone(offering("new"));
+    const updater = boot();
+    await updater.run();
+    world.duringCheck = () => new Promise(() => {});
+    updater.run();
+    await updater.runAfterAbsence();
+    expect(world.reloads).toEqual(["new"]);
+  });
+
+  test("a version first found on that return is downloaded in front of someone, so it waits", async () => {
+    const { world, boot, kinds } = phone(offering("new"));
+    await boot().runAfterAbsence();
+    expect(kinds()).toEqual(["checking", "downloading", "waiting"]);
+    expect(world.reloads).toEqual([]);
+  });
+
+  test("a fresh start runs the version that waited, and restarts nothing", async () => {
+    const { world, boot, last } = phone(offering("new"));
+    await boot().run();
+    world.running = "new";
+    await boot().run();
+    expect({ downloads: world.downloads, reloads: world.reloads }).toEqual({ downloads: 1, reloads: [] });
+    expect(last()).toEqual(Option.some({ kind: "upToDate" }));
   });
 
   test("with nothing newer it is up to date and never restarts", async () => {
     const { world, boot, kinds } = phone(NOTHING_NEWER);
     await boot().run();
     world.maybeOffered = Option.some("old");
-    await boot().run();
+    await boot().runAfterAbsence();
     expect(kinds()).toEqual(["checking", "upToDate", "checking", "upToDate"]);
     expect(world.reloads).toEqual([]);
   });
@@ -102,73 +148,89 @@ describe("the app updates itself", () => {
   });
 
   test("each return to the front checks again, and finds a version published meanwhile", async () => {
-    const { world, boot } = phone(NOTHING_NEWER);
+    const { world, boot, last } = phone(NOTHING_NEWER);
     const updater = boot();
     await updater.run();
     world.maybeOffered = Option.some("new");
     await updater.run();
-    expect(world.reloads).toEqual(["new"]);
+    expect({ downloads: world.downloads, last: last() }).toEqual({ downloads: 1, last: Option.some({ kind: "waiting", holding: [] }) });
   });
 
   test("calls made while one runs join it", async () => {
     const { world, boot } = phone(offering("new"));
     const updater = boot();
     await Promise.all([updater.run(), updater.run(), updater.run()]);
-    expect({ downloads: world.downloads, reloads: world.reloads }).toEqual({ downloads: 1, reloads: ["new"] });
+    expect({ downloads: world.downloads, reloads: world.reloads }).toEqual({ downloads: 1, reloads: [] });
   });
 });
 
 describe("it never restarts while something holds it", () => {
-  test("it waits, says so, and restarts when the last hold is released", async () => {
-    const { world, boot, kinds } = phone(offering("new"));
+  test("a hold as someone returns makes it wait for the next such return, also once the hold is released", async () => {
+    const { world, boot, last } = phone(offering("new"));
     const request = world.holds.take("approval"),
       form = world.holds.take("form");
-    await boot().run();
-    expect(kinds()).toEqual(["checking", "downloading", "waiting"]);
+    const updater = boot();
+    await updater.run();
+    await updater.runAfterAbsence();
+    expect({ reloads: world.reloads, last: last() }).toEqual({ reloads: [], last: Option.some({ kind: "waiting", holding: ["approval", "form"] }) });
     request.release();
-    await settle();
-    expect(world.reloads).toEqual([]);
     form.release();
     await settle();
-    expect(world.reloads).toEqual(["new"]);
+    await updater.run();
+    expect({ reloads: world.reloads, last: last() }).toEqual({ reloads: [], last: Option.some({ kind: "waiting", holding: [] }) });
+    await updater.runAfterAbsence();
+    expect({ downloads: world.downloads, reloads: world.reloads }).toEqual({ downloads: 1, reloads: ["new"] });
   });
 
-  test("a hold taken while the restart is being written down still stops it, and its release still lets it happen once", async () => {
+  test("a hold taken while the restart is being written down still stops it, and the next such return still restarts once", async () => {
     const { world, boot, last } = phone(offering("new"));
     const late: Array<{ release(): void }> = [];
     world.duringSave = () => {
       late.push(world.holds.take("form"));
     };
-    await boot().run();
+    const updater = boot();
+    await updater.run();
+    await updater.runAfterAbsence();
     expect({ reloads: world.reloads, last: last() }).toEqual({ reloads: [], last: Option.some({ kind: "waiting", holding: ["form"] }) });
     expect(late.length).toBe(1);
     for (const hold of late) hold.release();
     await settle();
-    expect(world.reloads).toEqual(["new"]);
+    expect(world.reloads).toEqual([]);
+    await updater.runAfterAbsence();
+    expect({ reloads: world.reloads, restarted: world.restarted }).toEqual({ reloads: ["new"], restarted: ["new"] });
   });
 
   test("checks made while it waits download nothing again and restart nothing", async () => {
     const { world, boot } = phone(offering("new"));
-    const hold = world.holds.take("form");
     const updater = boot();
     for (let i = 0; i < 5; i++) await updater.run();
     expect({ downloads: world.downloads, reloads: world.reloads }).toEqual({ downloads: 1, reloads: [] });
-    hold.release();
-    await settle();
-    expect(world.reloads).toEqual(["new"]);
   });
 
-  test("releasing a hold twice, or one nobody waits for, restarts nothing", async () => {
-    const { world, boot } = phone(NOTHING_NEWER);
-    const first = world.holds.take("form"),
-      second = world.holds.take("form");
-    await boot().run();
+  test("releasing a hold twice releases no other", () => {
+    const holds = createHolds();
+    const first = holds.take("form"),
+      second = holds.take("form");
     first.release();
     first.release();
-    expect(world.holds.held()).toBe(true);
+    expect(holds.held()).toBe(true);
     second.release();
-    await settle();
-    expect(world.reloads).toEqual([]);
+    expect(holds.held()).toBe(false);
+  });
+
+  test("a write is waited for until it ends or the time is up, and a form not at all", async () => {
+    const holds = createHolds();
+    const form = holds.take("form");
+    await holds.waitForWrites(60_000);
+    const write = holds.take("save");
+    const ended = holds.waitForWrites(60_000);
+    write.release();
+    await ended;
+    expect(holds.getHolding()).toEqual(["form"]);
+    form.release();
+    holds.take("save");
+    await holds.waitForWrites(1);
+    expect(holds.getHolding()).toEqual(["save"]);
   });
 
   test("a passkey prompt holds until it ends, however it ends", async () => {
@@ -192,7 +254,7 @@ describe("it never loops", () => {
     for (let launch = 0; launch < 10; launch++) {
       const updater = boot();
       await updater.run();
-      if (launch > 0) await updater.run();
+      await updater.runAfterAbsence();
     }
     expect(world.reloads).toEqual(["broken"]);
     expect(last()).toEqual(Option.some({ kind: "triedBefore" }));
@@ -200,32 +262,43 @@ describe("it never loops", () => {
 
   test("the version after a broken one is still taken", async () => {
     const { world, boot } = phone({ ...offering("fixed"), restarted: ["broken"] });
-    await boot().run();
+    const updater = boot();
+    await updater.run();
+    await updater.runAfterAbsence();
     expect({ reloads: world.reloads, restarted: world.restarted }).toEqual({ reloads: ["fixed"], restarted: ["fixed", "broken"] });
   });
 
-  test("a restart that can't be written down first is not made", async () => {
+  test.each([
+    { name: "written down first", set: { saveFails: true } },
+    { name: "looked up first", set: { readFails: true } },
+  ])("a restart that can't be $name is not made, and a check before it only says that the version waits", async ({ set }) => {
     const { world, boot, last } = phone(offering("new"));
-    world.saveFails = true;
-    await boot().run();
+    Object.assign(world, set);
+    const updater = boot();
+    await updater.run();
+    expect(last()).toEqual(Option.some({ kind: "waiting", holding: [] }));
+    await updater.runAfterAbsence();
     expect({ reloads: world.reloads, last: last() }).toEqual({ reloads: [], last: Option.some({ kind: "failed", step: "restart", noConnection: false }) });
   });
 
-  test("a restart that fails is not repeated by later checks or releases", async () => {
-    const { world, boot } = phone(offering("new"));
+  test("a restart that fails is not repeated by later checks or returns", async () => {
+    const { world, boot, last } = phone(offering("new"));
     world.reloadFails = true;
     const updater = boot();
     await updater.run();
+    await updater.runAfterAbsence();
+    expect(last()).toEqual(Option.some({ kind: "failed", step: "restart", noConnection: false }));
     await updater.run();
-    world.holds.take("form").release();
-    await settle();
-    await boot().run();
+    await updater.runAfterAbsence();
+    await boot().runAfterAbsence();
     expect(world.reloads).toEqual(["new"]);
   });
 
   test("only the latest restarts are kept, the newest first", async () => {
     const { world, boot } = phone({ ...offering("new"), restarted: Array.from({ length: 30 }, (_, i) => `u${i}`) });
-    await boot().run();
+    const updater = boot();
+    await updater.run();
+    await updater.runAfterAbsence();
     expect({ first: world.restarted.slice(0, 2), kept: world.restarted.length }).toEqual({ first: ["new", "u0"], kept: 20 });
   });
 });
@@ -268,7 +341,9 @@ describe("a failed check or download changes nothing but the line", () => {
     });
     expect(shown()).toEqual(Option.some(line));
     Object.assign(world, { maybeCheckError: Option.none(), maybeFetchError: Option.none(), downloadsNothing: false });
-    await boot().run();
+    const updater = boot();
+    await updater.run();
+    await updater.runAfterAbsence();
     expect(world.reloads).toEqual(["new"]);
   });
 });
@@ -306,6 +381,7 @@ test.each<Said>([
   going({ kind: "checking" }, "Checking"),
   going({ kind: "downloading" }, "Downloading"),
   going({ kind: "restarting" }, "Restarting"),
+  ended({ kind: "waiting", holding: [] }, "Update ready", "waiting:longAbsence"),
   ended({ kind: "waiting", holding: ["form"] }, "Update ready", "waiting:form"),
   ended({ kind: "waiting", holding: ["background", "passkey"] }, "Update ready", "waiting:background,passkey"),
   ended({ kind: "upToDate" }, "Up to date", "upToDate"),

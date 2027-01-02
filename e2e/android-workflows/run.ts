@@ -1,4 +1,5 @@
 import { Array as Arr, Option, pipe, Schema } from "effect";
+import { LONG_ABSENCE_MS } from "../../src/appUpdate/appUpdate";
 import { bundle } from "../support/bundle";
 import { PERMISSION_ROWS, SETUP_ACCOUNT, setupAccountGroups, VERIFY_SSH_KEYS } from "../support/connectorSetup";
 import { rowTextProblems, type Bounds } from "../support/rowText";
@@ -120,11 +121,14 @@ async function tap(label: string) {
 const activity = app + "/.MainActivity";
 const launch = () => shell("am", "start", "-W", "-n", activity);
 
-async function awaitOta() {
+async function awaitCheckIn(arrived: () => boolean, what: string) {
   const deadline = Date.now() + 90000;
-  while (!fixture.isRunningUpdate() && Date.now() < deadline) await Bun.sleep(300);
-  if (!fixture.isRunningUpdate()) throw new Error("The emulator never checked in on fixture OTA " + fixture.updateId());
+  while (!arrived() && Date.now() < deadline) await Bun.sleep(300);
+  if (!arrived()) throw new Error("The emulator never checked in " + what + " fixture OTA " + fixture.updateId());
 }
+const awaitOta = () => awaitCheckIn(fixture.isRunningUpdate, "on");
+/** Waits until Jive has downloaded the update and goes on with the code that it runs. */
+const awaitDownloadedOta = () => awaitCheckIn(fixture.isUpdateWaiting, "with the downloaded");
 
 /** The answer to `Runtime.evaluate`. DevTools' own refusal has an `error` instead of a `result`, and stops the check here. */
 const readEvaluated = Schema.decodeUnknownSync(
@@ -674,7 +678,7 @@ const endInBackground = async () => {
   if (Option.isSome(await getProcessId())) throw new Error("Android did not end Jive in the background");
 };
 
-/** Leaves Jive and reopens it three ways: from the background, after Android ended its process, and into an update. */
+/** Leaves Jive and reopens it: from the background, after Android ended its process, and with an update after a short and a long absence. */
 async function checkReopen(appearance: Appearance) {
   const results: object[] = [];
   const record = async (reopen: string, pidBefore: string, startedAt: number) => {
@@ -762,15 +766,33 @@ async function checkReopen(appearance: Appearance) {
   await record("process ended", alive, startedAt);
   await reopensHere("process-ended");
 
+  // An update is downloaded on the next return. It doesn't restart Jive there, nor after another short absence.
   const updated = await requireProcessId();
   await markDiagram();
   await leaveJive();
   fixture.offerUpdate();
+  await launch();
+  await awaitDownloadedOta();
+  await leaveJive();
+  startedAt = Date.now();
+  await launch();
+  await Bun.sleep(5000);
+  const waited = await record("update downloaded", updated, startedAt);
+  if (!waited.sameProcess || !waited.kept.document || !waited.kept.drawing) {
+    throw new Error("A downloaded update restarted Jive in front of the person using it: " + JSON.stringify(waited));
+  }
+
+  await leaveJive();
+  await Bun.sleep(LONG_ABSENCE_MS);
+  // The screen can have gone off meanwhile, and Jive isn't at the front behind a dark one.
+  await shell("input", "keyevent", "KEYCODE_WAKEUP");
+  await shell("wm", "dismiss-keyguard");
   startedAt = Date.now();
   await launch();
   await awaitOta();
   await requireDiagram({ ready: drawsInFrame, failure: "The workflow did not reopen after an update" });
-  await record("update", updated, startedAt);
+  const restarted = await record("update", updated, startedAt);
+  if (!restarted.sameProcess) throw new Error("Android ended Jive during the long absence, so a fresh start ran the update and no restart was tested");
   await reopensHere("update");
 }
 
@@ -1026,6 +1048,12 @@ try {
 async function checkDiagram(appearance: Appearance) {
   const shot = (name: string) => capture(appearance + "-" + name);
   await launch();
+  if (appearance === "dark") {
+    // The first launch runs the code in the APK and downloads the update, which the next fresh start runs.
+    await awaitDownloadedOta();
+    await shell("am", "force-stop", app);
+    await launch();
+  }
   console.log("Android app PID", (await shell("pidof", app)).trim());
   await awaitOta();
   if (appearance === "dark") {

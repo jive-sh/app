@@ -157,13 +157,14 @@ const resolve = (call: Call, source: string): Result => {
   return answers.has(path) ? { status: "success", value: answers.get(path) } : { status: "error", errorMessage: "No Android fixture answer for " + path };
 };
 
-/** What a check-in says of the update that runs, none for the code the app was built with. */
+/** What a check-in says of the update that runs, none for the code the app was built with, and of its last update check. */
 const readCheckIn = Schema.decodeUnknownSync(
   Schema.Struct({
     running: Schema.Struct({
-      app: Schema.Struct({ maybeUpdate: Schema.OptionFromOptionalKey(Schema.Struct({ id: Schema.String })) }).pipe(
-        Schema.encodeKeys({ maybeUpdate: "update" }),
-      ),
+      app: Schema.Struct({
+        maybeUpdate: Schema.OptionFromOptionalKey(Schema.Struct({ id: Schema.String })),
+        maybeUpdateCheck: Schema.OptionFromOptionalKey(Schema.String),
+      }).pipe(Schema.encodeKeys({ maybeUpdate: "update", maybeUpdateCheck: "updateCheck" })),
     }),
   }),
 );
@@ -198,6 +199,7 @@ const NOTHING_MORE: Played = { pages: new Map(), functions: new Map() };
 
 export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
   let maybeRunningUpdate = Option.none<string>();
+  let maybeLastCheck = Option.none<string>();
   let graphReads = 0;
   let activityReads = 0;
   let connections = 0;
@@ -302,13 +304,13 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
         return Option.match(Option.fromUndefinedOr(assets.get(basename(url.pathname))), { onNone: notFound, onSome: (asset) => new Response(asset) });
       }
       if (url.pathname === "/device-check-in") {
-        maybeRunningUpdate = pipe(
-          readCheckIn(await request.json()).running.app.maybeUpdate,
-          Option.map(({ id }) => id),
-        );
+        const { maybeUpdate, maybeUpdateCheck } = readCheckIn(await request.json()).running.app;
+        maybeRunningUpdate = Option.map(maybeUpdate, ({ id }) => id);
+        maybeLastCheck = maybeUpdateCheck;
         console.log(
           "fixture Android check-in",
           Option.getOrElse(maybeRunningUpdate, () => "embedded"),
+          Option.getOrElse(maybeLastCheck, () => "not checked"),
         );
         return Response.json({ status: "recorded" });
       }
@@ -369,6 +371,7 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
             "skill-writers",
           );
     maybeRunningUpdate = Option.none();
+    maybeLastCheck = Option.none();
     graphReads = activityReads = 0;
     answers.set("accounts:preferences", { appearance, tabStyle: "flat" });
     answers.set("workflowView:workflow", { graph: definition, version: "fixture" });
@@ -403,9 +406,10 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
   function dropConnections() {
     for (const socket of [...sockets]) socket.terminate();
   }
-  /** Publishes a newer update, which the app restarts into the next time it comes to the front. */
+  /** Publishes a newer update, which the app downloads the next time it comes to the front. */
   function offerUpdate() {
     update = updateNow();
+    maybeLastCheck = Option.none();
   }
   return {
     server,
@@ -421,6 +425,8 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
     offerUpdate,
     memberReads: () => memberReads,
     isRunningUpdate: () => Option.contains(maybeRunningUpdate, update.id),
+    /** Whether the app last said that an update it downloaded waits. */
+    isUpdateWaiting: () => Option.exists(maybeLastCheck, (outcome) => outcome.startsWith("waiting:")),
     graphReads: () => graphReads,
     activityReads: () => activityReads,
   };
