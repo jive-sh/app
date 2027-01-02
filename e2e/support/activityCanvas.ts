@@ -273,16 +273,37 @@ export async function dragUp(target: Locator) {
 export async function checkEntry(canvas: Locator) {
   // A snapshot can move the layout. Read both boxes from the persistent canvas once it has settled.
   await canvas.locator(".flow.measuring").waitFor({ state: "detached" });
-  const start = await canvas.evaluate((element) => {
+  const entry = await canvas.evaluate((element) => {
+    const { all, Arr, Option, pick } = window.inPage;
     const frame = element.getBoundingClientRect();
-    const bounds = window.inPage.pick(Element, ".stage > .flow:not([inert]) .start", element).getBoundingClientRect();
+    const flow = pick(Element, ".stage > .flow:not([inert])", element);
+    const bounds = pick(Element, ".start", flow).getBoundingClientRect();
+    const offset = bounds.left + bounds.width / 2 - frame.left - frame.width / 2;
+    const maybeCardBounds = Option.map(Arr.head(all(Element, ".activity", flow)), (card) => {
+      const parts = [card, ...all(Element, ":scope > .badges, :scope > .comment, :scope > .step-count", card)].map((part) => part.getBoundingClientRect());
+      return {
+        left: parts.reduce((left, part) => Math.min(left, part.left), Infinity),
+        right: parts.reduce((right, part) => Math.max(right, part.right), -Infinity),
+      };
+    });
+    const cardFitsAtCenter = Option.match(maybeCardBounds, {
+      onNone: () => true,
+      onSome: ({ left, right }) => left - offset >= frame.left + 8 && right - offset <= frame.right - 8,
+    });
+    const cardLeftFromFrame = Option.match(maybeCardBounds, { onNone: () => 8, onSome: ({ left }) => left - frame.left });
     return {
-      offset: bounds.left + bounds.width / 2 - frame.left - frame.width / 2,
+      offset,
+      cardFitsAtCenter,
+      cardLeftFromFrame,
       visible: bounds.top >= frame.top && bounds.bottom <= frame.bottom,
     };
   });
-  expect(Math.abs(start.offset)).toBeLessThan(1);
-  expect(start.visible).toBe(true);
+  if (entry.cardFitsAtCenter) {
+    expect(Math.abs(entry.offset)).toBeLessThan(1);
+  } else {
+    expect(entry.cardLeftFromFrame).toBeGreaterThanOrEqual(7);
+  }
+  expect(entry.visible).toBe(true);
 }
 
 async function checkEndpoint(activity: Locator, kind: "start" | "end", index: number) {

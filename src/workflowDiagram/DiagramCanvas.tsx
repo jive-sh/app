@@ -1,5 +1,5 @@
 import "@jive-sh/workflow-platform/dashboard/dashboard.css";
-import { activityOfGraph, type WorkflowGraph } from "@jive-sh/workflow-platform";
+import { activityOfGraph, type ActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import {
   ACTIVITY_DEFAULTS,
   ACTIVITY_VIEW_DEFAULTS,
@@ -186,6 +186,7 @@ function ActivityDiagram(
       Option.filter(maybeConnection, () => live),
       ({ open }) => open(),
     );
+    let maybeReadings = Option.none<ActivityRuntime>();
     const inspection = mountWorkflowInspection({
       ...INSPECTION_DEFAULTS,
       graph,
@@ -193,6 +194,7 @@ function ActivityDiagram(
       elements,
       maybeCompare: maybeDifferences,
       maybeLive: Option.map(maybeClient, (client) => ({ client, queries: QUERIES })),
+      findDiagramReadings: () => maybeReadings,
     });
     const onComment = (selection: ActivitySelection) => {
       inspection.select(selection);
@@ -230,8 +232,10 @@ function ActivityDiagram(
       commentCounts: renderedCounts.current,
     });
     /** An update replaces all that the diagram shows, so it gives the readings, none after a failed read, with everything else. */
-    const show = (readings: Pick<ActivityData, "maybeRuntime" | "maybeReadFinished">) =>
+    const show = (readings: Pick<ActivityData, "maybeRuntime" | "maybeReadFinished">) => {
+      maybeReadings = readings.maybeRuntime;
       mounted.update({ ...data, ...readings, commentCounts: latest.current.commentCounts });
+    };
     // The Expo WebView grows with its contents. Limit the canvas independently of that measurement.
     mounted.scroller.style.maxHeight = "min(640px, 75svh)";
     view.current = Option.some(mounted);

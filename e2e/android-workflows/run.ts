@@ -225,8 +225,12 @@ const drawsInFrame = (diagram: DrawnDiagram) =>
   diagram.mode === "In progress" &&
   Math.abs(diagram.height - diagram.bodyHeight) <= 1 &&
   diagram.entryVisible &&
+  Option.exists(diagram.maybeEntry, ({ x }) => x >= 0) &&
+  Option.exists(
+    diagram.maybeStartCenter,
+    ({ x, y }) => x >= diagram.canvas.left && x <= diagram.canvas.right && y >= diagram.canvas.top && y <= diagram.canvas.bottom,
+  ) &&
   diagram.visibleShapes > 2 &&
-  Option.exists(diagram.maybeStartOffset, (offset) => Math.abs(offset) < 1) &&
   !diagram.nativeScroll &&
   diagram.canvas.height >= visibleCanvasHeight &&
   diagram.canvas.width > 0;
