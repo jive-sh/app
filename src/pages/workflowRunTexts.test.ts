@@ -19,8 +19,14 @@ test("a time today shows its clock time, an older one its date, and both how lon
 });
 
 test("figures over every run kept say when they were read, with the date when it wasn't today", () => {
-  expect(keptRunsText({ readAt: now - 3 * 60_000, now })).toBe("Every run the server keeps, as of 7:27 PM");
-  expect(keptRunsText({ readAt: now - 2 * 86_400_000, now })).toBe("Every run the server keeps, as of Dec 6, 7:30 PM");
+  expect(keptRunsText({ partlyCounted: [], readAt: now - 3 * 60_000, now })).toBe("Every run the server keeps, as of 7:27 PM");
+  expect(keptRunsText({ partlyCounted: [], readAt: now - 2 * 86_400_000, now })).toBe("Every run the server keeps, as of Dec 6, 7:30 PM");
+});
+
+test("figures that leave older runs out name the steps they leave them out of", () => {
+  const readAt = now - 3 * 60_000;
+  expect(keptRunsText({ partlyCounted: ["judge"], readAt, now })).toBe("Every run the server keeps, except older runs of judge, as of 7:27 PM");
+  expect(keptRunsText({ partlyCounted: ["draft", "judge"], readAt, now })).toBe("Every run the server keeps, except older runs of draft, judge, as of 7:27 PM");
 });
 
 test("a run line names its step, outcome and start", () => {

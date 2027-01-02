@@ -412,6 +412,27 @@ describe("one workflow", () => {
     await app.close();
   });
 
+  test("says which step's older runs a newer server left out, and counts a task moved to an agent step by hand", async () => {
+    servers.answerWith("workflowView:stepStats", ({ step }) => ({
+      calls: 1,
+      running: 0,
+      failed: 0,
+      endStates: [{ endState: "done", runs: 1 }],
+      filesWritten: 0,
+      tasks: 1,
+      perTask: { wallSeconds: { median: 0 } },
+      cpuSeconds: { own: 1, child: 0, childUnknownRuns: 1 },
+      ...(step === "draftReply" ? { countedSince: NOW - DAY } : {}),
+    }));
+    servers.answer("workflowView:counts", { lines: [{ line: "start", tasks: 2 }], manual: [{ step: "draftReply", tasks: 1 }] });
+    const app = await openAt("&workflow=commentAnswering");
+    // Under where runs stopped and under what they produced.
+    const coverage = "Every run the server keeps, except older runs of draftReply, as of 12:00 PM";
+    expect(app.texts().filter((text) => text === coverage)).toHaveLength(2);
+    expect(app.texts()).toContain("3 queue entries");
+    await app.close();
+  });
+
   test("shows its proposals, one compared with today's", async () => {
     servers.answer("proposals:list", [proposal("pull/2", "Shorter replies"), proposal("mock/later", "Later")]);
     const app = await openWorkflows();

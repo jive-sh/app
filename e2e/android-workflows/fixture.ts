@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { basename, extname, join } from "node:path";
-import { activityOfGraph, finishedActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
+import { activityFinishedOf, activityOfGraph, finishedActivityRuntime, type WorkflowGraph } from "@jive-sh/workflow-platform";
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { deriveOrgSessionToken } from "../../src/convex/orgSessionToken";
 import { today } from "../../src/reviews/skillRefinement";
 import { ABSENT } from "../../src/testDoubles/absent";
 import { Graph } from "../../src/workflowDiagram/graph";
+import { activityNowOf } from "../support/activityReads";
 import { readMessage, type Message, type Query } from "../support/convexMessages";
 import { NO_STATS, stepRunsAt } from "../support/stepAnswers";
 import { memberModels } from "../support/workflowModels";
@@ -99,6 +100,10 @@ function snapshot(definition: WorkflowGraph) {
     { localCounts: "available" },
   );
 }
+/** The reads of a workflow's activity. The light launch's server is from before the first two, and the dark one's plays without the last. */
+const ACTIVITY_READS: ReadonlyArray<string> = ["workflowView:activityNow", "workflowView:activityFinished", "workflowView:activityRuntime"];
+/** Those that say which tasks run now. */
+const TASK_READS: ReadonlySet<string> = new Set(["workflowView:activityNow", "workflowView:activityRuntime"]);
 const comment = { createdAt: now - 3_600_000, reactions: [] };
 const QUESTION = "Should a reply name its sources?";
 const REPLY = "It links each one where it is used.";
@@ -215,7 +220,10 @@ const resolve = (call: Call, source: string): Result => {
   console.log(source, path);
   const maybeOwn = Arr.findFirst(answersAbout, ({ isAsked, own }) => own.has(path) && call.args.slice(0, 1).some((args) => isAsked(args)));
   if (Option.isSome(maybeOwn)) return { status: "success", value: maybeOwn.value.own.get(path) };
-  return answers.has(path) ? { status: "success", value: answers.get(path) } : { status: "error", errorMessage: "No Android fixture answer for " + path };
+  if (answers.has(path)) return { status: "success", value: answers.get(path) };
+  // All that Convex says in production of a read the server lacks.
+  if (ACTIVITY_READS.includes(path)) return { status: "error", errorMessage: "[Request ID: fixture] Server Error" };
+  return { status: "error", errorMessage: "No Android fixture answer for " + path };
 };
 
 /** What a check-in says of the update that runs, none for the code the app was built with, and of its last update check. */
@@ -283,8 +291,8 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
     }
     if (path === "workflowView:workflow") graphReads++;
     if (path === "workflowView:list") memberReads++;
-    if (path === "workflowView:activityRuntime") activityReads++;
     const result = resolve(query, "socket " + state.id);
+    if (TASK_READS.has(path) && result.status === "success") activityReads++;
     return result.status === "success"
       ? { type: "QueryUpdated", ...metadata, value: result.value }
       : { type: "QueryFailed", ...metadata, errorMessage: result.errorMessage };
@@ -419,7 +427,7 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
     },
   });
   console.log("Android fixture PID", process.pid);
-  // Keep the released graph as-is for the first launch. The second has a sub-workflow.
+  // Keep the released graph as-is for the first launch. The second has a sub-workflow, on a server from before the newer reads.
   function configure(appearance: "dark" | "light") {
     const definition =
       appearance === "dark"
@@ -433,7 +441,13 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
     graphReads = activityReads = 0;
     answers.set("accounts:preferences", { appearance, tabStyle: "flat" });
     answers.set("workflowView:workflow", { graph: definition, version: "fixture" });
-    answers.set("workflowView:activityRuntime", snapshot(definition));
+    const whole = snapshot(definition);
+    for (const read of ACTIVITY_READS) answers.delete(read);
+    if (appearance === "light") answers.set("workflowView:activityRuntime", whole);
+    else {
+      answers.set("workflowView:activityNow", activityNowOf(whole));
+      answers.set("workflowView:activityFinished", activityFinishedOf(whole));
+    }
   }
   /** Leaves the next session check unanswered, so the screen can be read while Jive waits for it. */
   function holdSessionCheck() {

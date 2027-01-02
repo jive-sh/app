@@ -1,35 +1,62 @@
 import { expect, test } from "bun:test";
 import { Option } from "effect";
-import { getMostStopped, queuedAgentSteps, runOutputs, type StepRunStats, whereRunsStopped } from "./workflowRuns";
+import { getMostStopped, partlyCountedSteps, queuedAgentSteps, runOutputs, type StepRunStats, whereRunsStopped } from "./workflowRuns";
 import { fileWritesText, getStopReasonsText, medianText, mostStoppedText, runOutputText, runOutputsText, stepStopsText } from "./pages/workflowRunTexts";
 
-const NONE: StepRunStats = { calls: 0, running: 0, failed: 0, endStates: [], filesWritten: 0, tasks: 0, perTask: { wallSeconds: { median: 0 } } };
+const NONE: StepRunStats = {
+  calls: 0,
+  running: 0,
+  failed: 0,
+  endStates: [],
+  filesWritten: 0,
+  tasks: 0,
+  perTask: { wallSeconds: { median: 0 } },
+  maybeCountedSince: Option.none(),
+};
 /** One step's figures, with the ones that aren't given at nothing. */
 const stats = (input: object): StepRunStats => ({ ...NONE, ...input });
 
+const QUEUES: Parameters<typeof queuedAgentSteps>[0] = {
+  steps: [
+    { id: "draft", kind: "agent", endStates: [] },
+    { id: "review", kind: "agent", endStates: [] },
+    { id: "install", kind: "code", endStates: [] },
+  ],
+  lines: [
+    { id: "start", from: { event: "arrived" }, to: { step: "draft" } },
+    { id: "resume", from: { end: "parked" }, to: { step: "draft" } },
+    { id: "install", from: { step: "draft", endState: "done" }, to: { step: "install" } },
+  ],
+};
+const WAITING = [
+  { line: "start", tasks: 2 },
+  { line: "resume", tasks: 3 },
+  { line: "install", tasks: 50 },
+  { line: "unknown", tasks: 70 },
+];
+
 test("agent queues sum incoming line counts, including a consumed end state", () => {
-  expect(
-    queuedAgentSteps(
-      {
-        steps: [
-          { id: "draft", kind: "agent", endStates: [] },
-          { id: "review", kind: "agent", endStates: [] },
-          { id: "install", kind: "code", endStates: [] },
-        ],
-        lines: [
-          { id: "start", from: { event: "arrived" }, to: { step: "draft" } },
-          { id: "resume", from: { end: "parked" }, to: { step: "draft" } },
-          { id: "install", from: { step: "draft", endState: "done" }, to: { step: "install" } },
-        ],
-      },
-      [
-        { line: "start", tasks: 2 },
-        { line: "resume", tasks: 3 },
-        { line: "install", tasks: 50 },
-        { line: "unknown", tasks: 70 },
-      ],
-    ),
-  ).toEqual([{ step: "draft", queued: 5 }]);
+  expect(queuedAgentSteps(QUEUES, { lines: WAITING, maybeManual: Option.none() })).toEqual([{ step: "draft", queued: 5 }]);
+});
+
+test("a task moved by hand to an agent step counts in front of it, and one moved to a code step doesn't", () => {
+  const maybeManual = Option.some([
+    { step: "draft", tasks: 1 },
+    { step: "review", tasks: 4 },
+    { step: "install", tasks: 8 },
+  ]);
+  expect(queuedAgentSteps(QUEUES, { lines: WAITING, maybeManual })).toEqual([
+    { step: "draft", queued: 6 },
+    { step: "review", queued: 4 },
+  ]);
+});
+
+test("a step whose older runs weren't counted is named, and one counted whole isn't", () => {
+  const counted = [
+    { step: "draft", answer: stats({ calls: 12 }) },
+    { step: "judge", answer: stats({ calls: 10_000, maybeCountedSince: Option.some(1) }) },
+  ];
+  expect(partlyCountedSteps(counted)).toEqual(["judge"]);
 });
 
 // draft → judge; judge wins → install, loses → the workflow's end; install done → end "installed", which review takes from.

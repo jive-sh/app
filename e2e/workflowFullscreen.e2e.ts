@@ -6,6 +6,7 @@ import { mkdirSync } from "node:fs";
 import type { Locator, Page } from "playwright";
 import { proposed, today } from "../src/reviews/skillRefinement";
 import { clickInDiagram, panTo, viewportOf } from "./support/activityCanvas";
+import { activityNowOf } from "./support/activityReads";
 import { inBrowser, openWebsiteInBrowser } from "./support/browser";
 import { playServers, type ServerCall, UNREACHABLE } from "./support/playServers";
 import { boxOf, handleOf } from "./support/read";
@@ -61,21 +62,22 @@ const openWorkflow = Effect.fn(function* ({ width, height }: { readonly width: n
       case "workflowView:workflow":
         if (graph === child) await childGraph.promise;
         return { graph, version: "v1" };
-      case "workflowView:activityRuntime": {
-        const { asOf: asked } = call.args;
-        const asOf = typeof asked === "number" ? asked : Date.now();
-        return finishedActivityRuntime(
-          {
-            asOf,
-            workflow: activityOfGraph(graph),
-            queued: [],
-            arrivals: [],
-            attempts: [],
-            completions: [],
-            ...Option.match(Option.fromUndefinedOr(graph.modelGroups), { onNone: () => ({}), onSome: () => ({ modelGroups: memberModels(graph) }) }),
-            running: graph === parent ? [{ id: "task", step: "judge", title: "Compare the replies", since: asOf - 3000 }] : [],
-          },
-          { localCounts: "available" },
+      case "workflowView:activityNow": {
+        const asOf = Date.now();
+        return activityNowOf(
+          finishedActivityRuntime(
+            {
+              asOf,
+              workflow: activityOfGraph(graph),
+              queued: [],
+              arrivals: [],
+              attempts: [],
+              completions: [],
+              ...Option.match(Option.fromUndefinedOr(graph.modelGroups), { onNone: () => ({}), onSome: () => ({ modelGroups: memberModels(graph) }) }),
+              running: graph === parent ? [{ id: "task", step: "judge", title: "Compare the replies", since: asOf - 3000 }] : [],
+            },
+            { localCounts: "available" },
+          ),
         );
       }
       case "workflowView:counts":

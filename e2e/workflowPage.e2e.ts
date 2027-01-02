@@ -11,6 +11,7 @@ import { checkOutcomes, checkEntry, checkLinkedPanes, checkTapKeepsPanes, clickI
 import { proposed, proposedDraft, today } from "../src/reviews/skillRefinement";
 import { JUDGE_STATS, NO_SPEND, NO_STATS, stepRunsAt, type StepStats } from "./support/stepAnswers";
 import { memberModels, withAgentModels } from "./support/workflowModels";
+import { answerActivity } from "./support/activityReads";
 import { fail, playServers, UNREACHABLE } from "./support/playServers";
 import { serveWebsite } from "./support/website";
 import type { WorkflowResourceUse } from "../src/organizationWorkflowView";
@@ -23,6 +24,9 @@ const descriptions = {
   proposed: "Turns one piece of feedback into a skill change that beats today's skill in a judged comparison.",
   draft: "Writes the changed skill and checks every case it names.",
 };
+/** What a page asks of its tasks: a server with the newer reads, and one from before them, which it finds out by asking. */
+const NEWER_READS = ["workflowView:activityFinished", "workflowView:activityNow"];
+const OLDER_READS = ["workflowView:activityNow", "workflowView:activityRuntime"];
 const withoutRetries = ({ retries: _, ...step }: WorkflowGraph["steps"][number]): WorkflowGraph["steps"][number] => step;
 const graphs = {
   today: withAgentModels({
@@ -453,12 +457,17 @@ test.each(views)(
           const spendingUsed = 520;
           /** Whether the organization's spending was ever read. */
           const isSpendingRead = scheme !== "dark";
+          /** The dark page's server is on workflow-platform 7.0: it has one read for the tasks and their history, and says where it leaves older runs out. */
+          const isNewServer = scheme === "light";
+          const isPartlyCounted = !isNewServer;
+          const countedSince = Date.now() - 3 * 24 * 60 * 60_000;
           const runLimitCalls: Array<unknown> = [];
           let canManage = installed;
           let brokenGraph = false;
           let unavailableWorkflowList = false;
           const graphReads = new Set<string>();
           const activityReads = new Set<string>();
+          const activityFunctions = new Set<string>();
           /** The first live snapshot waits for this. */
           let pendingActivity = Promise.resolve();
           let maybeComputeUse = Option.none<WorkflowResourceUse>();
@@ -651,12 +660,15 @@ test.each(views)(
                               ? { graph: graphs.today, version: "v1" }
                               : ABSENT;
                     break;
+                  case "workflowView:activityNow":
+                  case "workflowView:activityFinished":
                   case "workflowView:activityRuntime": {
                     expect(args.sessionToken).toBe(memberToken);
-                    const asOf = Number(args.asOf);
+                    const asOf = called === "workflowView:activityNow" ? Date.now() : Number(args.asOf);
                     expect(Number.isSafeInteger(asOf)).toBe(true);
                     activityReads.add(asked);
-                    if (asked === "computeCheck" && scheme === "dark") return fail("No measurements available");
+                    activityFunctions.add(called);
+                    if (asked === "computeCheck" && called === "workflowView:activityRuntime") return fail("No measurements available");
                     const refinement = asked === "skillRefinement";
                     if (refinement) await pendingActivity;
                     const graph = refinement ? graphs.today : asked === "computeCheck" ? computeCheck : workerCheck;
@@ -665,7 +677,7 @@ test.each(views)(
                     const failedRun = { taskId: "failed", runId: "run-2", endedAt: asOf - 2 * 3_600_000 };
                     const arrivals = "event.arrives>step.calibrate";
                     const judgeQueue = "step.ab.written>step.judge";
-                    value = finishedActivityRuntime(
+                    const whole = finishedActivityRuntime(
                       {
                         workflow: activityOfGraph(graph),
                         asOf,
@@ -736,6 +748,7 @@ test.each(views)(
                       },
                       { localCounts: "available" },
                     );
+                    value = answerActivity({ name: called, isSplit: isNewServer, whole });
                     break;
                   }
                   case "workflowView:counts":
@@ -747,6 +760,7 @@ test.each(views)(
                               { line: "step.classify.classified>step.draft", tasks: 3 },
                               { line: "step.ab.written>step.judge", tasks: 2 },
                             ],
+                            manual: [{ step: "judge", tasks: 2 }],
                           }
                         : counts;
                     break;
@@ -756,13 +770,15 @@ test.each(views)(
                   case "workflowView:stepRuns":
                     value = { page: args.workflow === "skillRefinement" && args.step === "judge" ? stepRuns : [], isDone: true, continueCursor: "" };
                     break;
-                  case "workflowView:stepStats":
+                  case "workflowView:stepStats": {
                     expect(args.since).toBe(0);
-                    value = Option.getOrElse(
+                    const stats = Option.getOrElse(
                       Option.filter(Option.fromUndefinedOr(refinementStats[textArg({ args }, "step")]), () => asked === "skillRefinement"),
                       () => NO_STATS,
                     );
+                    value = isPartlyCounted && stats === JUDGE_STATS ? { ...stats, countedSince } : stats;
                     break;
+                  }
                   case "workflowView:task":
                     value = ABSENT;
                     break;
@@ -1069,6 +1085,8 @@ test.each(views)(
               await judge.getByText("Stopped: ■ no winner in the last round 2 · ✗ failed 1 · ■ no end state 2", { exact: true }).waitFor();
               await judge.getByText("Median 4 min a task", { exact: true }).waitFor();
               await stopped.getByRole("listitem", { name: "draft" }).getByText("0 runs", { exact: true }).waitFor();
+              const coverage = isPartlyCounted ? /^Every run the server keeps, except older runs of judge, as of / : /^Every run the server keeps, as of /;
+              await stopped.getByText(coverage).waitFor();
               await resources.locator("..").evaluate((line) => line.scrollIntoView({ block: "start" }));
               await shot("where-runs-stopped");
               const outputs = workflow.getByRole("group", { name: "What runs produced" });
@@ -1084,13 +1102,15 @@ test.each(views)(
                 .getByText("■ no winner in the last round · 2 runs", { exact: true })
                 .waitFor();
               expect(await outputs.getByRole("listitem").count()).toBe(2);
+              await outputs.getByText(coverage).waitFor();
               await outputs.evaluate((section) => section.scrollIntoView({ block: "center" }));
               await shot("what-runs-produced");
               const agentQueues = workflow.getByRole("group", { name: "Queued for agent steps" });
               if (scheme === "light") {
-                await agentQueues.getByText("5 queue entries", { exact: true }).waitFor();
+                await agentQueues.getByText("7 queue entries", { exact: true }).waitFor();
                 await agentQueues.getByText("3 queued", { exact: true }).waitFor();
-                await agentQueues.getByText("2 queued", { exact: true }).waitFor();
+                // Two on the line into it, and two moved there by hand.
+                await agentQueues.getByText("4 queued", { exact: true }).waitFor();
                 expect(await agentQueues.getByText("Install", { exact: true }).count()).toBe(0);
               } else {
                 await agentQueues.getByText("No entries waiting for agent steps", { exact: true }).waitFor();
@@ -1260,7 +1280,12 @@ test.each(views)(
               await panel.getByText("task-1, try 1", { exact: true }).waitFor();
               await panel.getByText("Can use: nothing.", { exact: true }).waitFor();
               await panel.getByText("2 tasks in this step", { exact: true }).waitFor();
+              if (isNewServer) {
+                await panel.getByText("4 tasks waiting for this step, in the order it takes them", { exact: true }).waitFor();
+                await panel.getByText("2 tasks were moved here by hand and are waiting.", { exact: true }).waitFor();
+              }
               await panel.getByText("Latest finished runs", { exact: true }).waitFor();
+              await panel.getByText(isPartlyCounted ? "Stats, runs that started in the last 3 days" : "Stats, all runs so far", { exact: true }).waitFor();
               // The finished run used the now exhausted account, distinct from the active choice for new tasks.
               await panel.getByText("claude-opus-5-5 via First account", { exact: true }).waitFor();
               await panel.getByText(/Transcript \(judge\.log\)/).waitFor();
@@ -1268,6 +1293,7 @@ test.each(views)(
               await shot("inspection");
               await figures.selectOption("time");
               await workflow.locator(".jive-pie-box h3").filter({ hasText: /time/i }).waitFor();
+              expect(await workflow.getByText(/^Only the newest runs are counted for /).count()).toBe(isPartlyCounted ? 1 : 0);
               await judgeCard.getByText("p99: $0.25").waitFor();
               expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
               await expectDescription(workflow, descriptions.today);
@@ -1526,6 +1552,7 @@ test.each(views)(
               expect(await rows.count()).toBe(2);
             });
           expect(pageErrors).toEqual([]);
+          if (installed) expect([...activityFunctions].sort()).toEqual(isNewServer ? NEWER_READS : OLDER_READS);
           if (installed && width === 390 && scheme === "light")
             yield* inBrowser("keep the picker usable after a workflow render failure and retry", async () => {
               brokenGraph = true;

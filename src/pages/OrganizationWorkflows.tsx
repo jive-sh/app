@@ -36,7 +36,7 @@ import {
   type WorkflowRunLimit,
 } from "../organizationWorkflowView";
 import { useRecentRuns, useStepRunStats } from "../organizationWorkflowRuns";
-import { getMostStopped, runOutputs, whereRunsStopped } from "../workflowRuns";
+import { getMostStopped, partlyCountedSteps, runOutputs, whereRunsStopped } from "../workflowRuns";
 import { useWorkflowCatalog, workflowPrefix } from "../organizationWorkflowsData";
 import { CURRENT_VERSION, currentWorkflow, type WorkflowFocus } from "../place";
 import { pathOfPlace } from "../place/parse";
@@ -1518,7 +1518,7 @@ function WorkflowRunFigures({
       );
     if (stats._tag === "Loading") return <Spinner color="color" self="flex-start" />;
     const stops = whereRunsStopped({ steps, lines: graph.lines, stats: stats.data.steps });
-    const keptRuns = keptRunsText({ readAt: stats.data.readAt, now: Date.now() });
+    const keptRuns = keptRunsText({ partlyCounted: partlyCountedSteps(stats.data.steps), readAt: stats.data.readAt, now: Date.now() });
     return (
       <>
         <Value>{mostStoppedText({ maybeMost: getMostStopped(stops), anyRuns: stops.some(({ runs }) => runs > 0) })}</Value>
@@ -1564,7 +1564,7 @@ function WorkflowRunFigures({
                 </YStack>
               ))}
             </YStack>
-            <Dim>{keptRunsText({ readAt: stats.data.readAt, now: Date.now() })}</Dim>
+            <Dim>{keptRunsText({ partlyCounted: partlyCountedSteps(stats.data.steps), readAt: stats.data.readAt, now: Date.now() })}</Dim>
           </>
         )}
       </>

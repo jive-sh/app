@@ -22,6 +22,8 @@ class Fault {
 export const fail = (message: string): unknown => new Fault(message);
 /** What an older server answers to a function that it doesn't have. */
 export const lacks = (name: string): unknown => fail(`Could not find public function for '${name}'`);
+/** The same in production, where Convex says no more than this of any error. */
+export const LACKS_IN_PRODUCTION: unknown = fail("[Request ID: fixture] Server Error");
 /** What a server answers that can't be reached, or that has no such function. */
 export const UNREACHABLE: unknown = Symbol("unreachable");
 

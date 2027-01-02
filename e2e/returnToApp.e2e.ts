@@ -23,7 +23,7 @@ const readWhileChecking = Effect.fn(function* <A>({
   // The check of a return reads the account once over HTTP. The live subscription is a separate read.
   const check = hold(({ name, subscription }) => name === "accounts:me" && !subscription);
   // Until the check is answered, any redraw comes from the return itself and not from a newer reading.
-  const readings = hold(({ name }) => name === "workflowView:activityRuntime");
+  const readings = hold(({ name }) => name === "workflowView:activityNow");
   return yield* inBrowser("read the page during the session check", async () => {
     try {
       await start();

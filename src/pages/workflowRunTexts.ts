@@ -21,9 +21,22 @@ function clockText({ at, now }: { readonly at: number; readonly now: number }): 
 /** When something happened, then how long ago: `7:04 PM · 3 minutes ago`. */
 export const whenText = ({ at, now }: { readonly at: number; readonly now: number }): string => `${clockText({ at, now })} · ${agoText({ at, now })}`;
 
-/** Figures that cover every run the server keeps, and when they were read: `Every run the server keeps, as of 7:04 PM`. */
-export const keptRunsText = ({ readAt, now }: { readonly readAt: number; readonly now: number }): string =>
-  `Every run the server keeps, as of ${clockText({ at: readAt, now })}`;
+/**
+ * Which runs the figures cover, and when they were read: `Every run the server keeps, as of 7:04 PM`, or with a step that has
+ * more than the server counts, `Every run the server keeps, except older runs of judge, as of 7:04 PM`.
+ */
+export const keptRunsText = ({
+  partlyCounted,
+  readAt,
+  now,
+}: {
+  readonly partlyCounted: ReadonlyArray<string>;
+  readonly readAt: number;
+  readonly now: number;
+}): string => {
+  const leftOut = partlyCounted.length === 0 ? "" : `, except older runs of ${partlyCounted.join(", ")}`;
+  return `Every run the server keeps${leftOut}, as of ${clockText({ at: readAt, now })}`;
+};
 
 /** One run as the page lists it: `judge · ▶ Running · 7:04 PM · 3 minutes ago`. */
 export const runText = ({ run, now }: { readonly run: RecentRun; readonly now: number }): string =>

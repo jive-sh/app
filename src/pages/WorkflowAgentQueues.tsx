@@ -21,7 +21,7 @@ export function WorkflowAgentQueues({
   readonly graph: WorkflowGraph;
 }) {
   const read = useWorkflowCounts(organization, workflow);
-  const steps = hasData(read) ? queuedAgentSteps(graph, read.data.lines) : [];
+  const steps = hasData(read) ? queuedAgentSteps(graph, read.data) : [];
   const total = steps.reduce((sum, { queued }) => sum + queued, 0);
   return (
     <Row role="group" aria-label={heading}>

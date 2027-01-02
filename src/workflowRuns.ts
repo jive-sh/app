@@ -1,15 +1,28 @@
 import type { WorkflowGraph } from "@jive-sh/workflow-platform";
 import { Array as Arr, Option, pipe, Schema } from "effect";
 
-/** Entries on lines entering agent steps, including a line that consumes an end state. */
-export function queuedAgentSteps(graph: Pick<WorkflowGraph, "steps" | "lines">, counts: ReadonlyArray<{ readonly line: string; readonly tasks: number }>) {
+/** The part of `workflowView:counts` the page reads. */
+export const WorkflowCounts = pipe(
+  Schema.Struct({
+    lines: Schema.Array(Schema.Struct({ line: Schema.String, tasks: Schema.Number })),
+    /** Tasks moved by hand to a step with several lines into it, which wait on none of them. A server before 7.3.0 has none. */
+    maybeManual: Schema.OptionFromOptionalKey(Schema.Array(Schema.Struct({ step: Schema.String, tasks: Schema.Number }))),
+  }),
+  Schema.encodeKeys({ maybeManual: "manual" }),
+);
+type WorkflowCounts = typeof WorkflowCounts.Type;
+
+/** Entries waiting for agent steps: on lines entering them, including a line that consumes an end state, and moved there by hand. */
+export function queuedAgentSteps(graph: Pick<WorkflowGraph, "steps" | "lines">, { lines: counts, maybeManual }: WorkflowCounts) {
   const byLine = new Map(counts.map(({ line, tasks }) => [line, tasks]));
   const queuedOn = (line: string) => Option.getOrElse(Option.fromUndefinedOr(byLine.get(line)), () => 0);
+  const manual = Option.getOrElse(maybeManual, () => []);
   return graph.steps
     .filter(({ kind }) => kind === "agent")
     .flatMap(({ id: step }) => {
       const lines = graph.lines.filter(({ to }) => "step" in to && to.step === step);
-      const queued = lines.reduce((sum, { id }) => sum + queuedOn(id), 0);
+      const moved = manual.filter((queue) => queue.step === step);
+      const queued = lines.reduce((sum, { id }) => sum + queuedOn(id), 0) + moved.reduce((sum, { tasks }) => sum + tasks, 0);
       return queued === 0 ? [] : [{ step, queued }];
     });
 }
@@ -48,17 +61,28 @@ export const newestRuns = (input: {
     .slice(0, input.count);
 
 /** The part of `workflowView:stepStats` the page reads for each step. */
-export interface StepRunStats {
-  readonly calls: number;
-  readonly running: number;
-  readonly failed: number;
-  readonly endStates: ReadonlyArray<{ readonly endState: string; readonly runs: number }>;
-  /** File writes reported by the worker, summed across runs. */
-  readonly filesWritten: number;
-  /** Distinct tasks across the step's runs. The median only uses tasks whose runs have all finished. */
-  readonly tasks: number;
-  readonly perTask: { readonly wallSeconds: { readonly median: number } };
-}
+export const StepRunStats = pipe(
+  Schema.Struct({
+    calls: Schema.Number,
+    running: Schema.Number,
+    failed: Schema.Number,
+    endStates: Schema.Array(Schema.Struct({ endState: Schema.String, runs: Schema.Number })),
+    /** File writes reported by the worker, summed across runs. */
+    filesWritten: Schema.Number,
+    /** Distinct tasks across the step's runs. The median only uses tasks whose runs have all finished. */
+    tasks: Schema.Number,
+    perTask: Schema.Struct({ wallSeconds: Schema.Struct({ median: Schema.Number }) }),
+    /** From when the runs counted started, for a step with more than the server counts. A server before 6.7.0 never says. */
+    maybeCountedSince: Schema.OptionFromOptionalKey(Schema.Number),
+  }),
+  Schema.encodeKeys({ maybeCountedSince: "countedSince" }),
+);
+export type StepRunStats = typeof StepRunStats.Type;
+type StatsByStep = ReadonlyArray<{ readonly step: string; readonly answer: StepRunStats }>;
+
+/** The steps whose figures leave their older runs out. */
+export const partlyCountedSteps = (stats: StatsByStep): ReadonlyArray<string> =>
+  stats.filter(({ answer }) => Option.isSome(answer.maybeCountedSince)).map(({ step }) => step);
 
 export interface StepRunOutputs {
   readonly step: string;
@@ -66,8 +90,8 @@ export interface StepRunOutputs {
   readonly filesWritten: number;
 }
 
-/** Recorded outcomes and file writes across the retained runs, with totals from the displayed step rows. */
-export function runOutputs(stats: ReadonlyArray<{ readonly step: string; readonly answer: StepRunStats }>) {
+/** Recorded outcomes and file writes across the counted runs, with totals from the displayed step rows. */
+export function runOutputs(stats: StatsByStep) {
   const steps: StepRunOutputs[] = [];
   let calls = 0;
   let outcomes = 0;
@@ -115,7 +139,7 @@ export interface StepStops {
 export function whereRunsStopped(input: {
   readonly steps: ReadonlyArray<string>;
   readonly lines: ReadonlyArray<RunLine>;
-  readonly stats: ReadonlyArray<{ readonly step: string; readonly answer: StepRunStats }>;
+  readonly stats: StatsByStep;
 }): ReadonlyArray<StepStops> {
   const queues = new Set(input.lines.flatMap(({ from }) => ("end" in from ? [from.end] : [])));
   const goesOn = (step: string, endState: string) =>

@@ -6,7 +6,7 @@ import type { StepRunStats } from "../../src/workflowRuns";
 const MINUTE = 60_000;
 
 /** A step's figures, with what the page and the diagram's panel each read of them. */
-export type StepStats = StepRunStats & StepStatsResult;
+export type StepStats = typeof StepRunStats.Encoded & StepStatsResult;
 export const NO_SPEND: StepStats["spend"] = { fresh: 0, cacheWrite: 0, cacheRead: 0, output: 0, costUsd: 0 };
 export const NO_STATS: StepStats = {
   calls: 0,
