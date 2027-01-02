@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { ConvexError } from "../convex/functions";
 import { ABSENT } from "../testDoubles/absent";
 import { openApp, opened, resetApp, servers, TOKEN } from "../testDoubles/drawnApp";
 import { nothing, refusing, unreachable, walk } from "../testDoubles/walk";
@@ -41,6 +42,30 @@ const GITHUB_OPTION = {
   connect: CONNECT,
   resourcePermissions: [
     { provider: "git-host", resourceType: "repository", label: "Repositories", description: "Read and commit to repositories you can push to." },
+  ],
+};
+const ORGANIZATION_TYPE = { provider: "git-host", resourceType: "organization" };
+const REPOSITORY_TYPE = { provider: "git-host", resourceType: "repository" };
+/** GitHub as a server lists it that takes a choice of permissions. */
+const CHOOSABLE_OPTION = {
+  ...GITHUB_OPTION,
+  resourcePermissions: [
+    {
+      ...ORGANIZATION_TYPE,
+      label: "Organizations",
+      description: "",
+      permissions: ["read"],
+      permissionCapabilities: { read: ["See the organizations you belong to"] },
+      neededFor: [],
+    },
+    {
+      ...REPOSITORY_TYPE,
+      label: "Repositories",
+      description: "",
+      permissions: ["write"],
+      permissionCapabilities: { write: ["Push commits"] },
+      neededFor: ["Organization repository"],
+    },
   ],
 };
 const PENDING_CONNECTION = {
@@ -148,6 +173,114 @@ describe("a new organization", () => {
     expect(app.texts()).toContain("Approve in GitHub");
     expect(app.texts()).toContain(instructions);
     expect(servers.callsOf("pendingGitHostConnections:startSignIn")).toHaveLength(1);
+    await app.close();
+  });
+
+  test("lists the permissions first, with what the organization needs checked, and asks for exactly those once the warning shows", async () => {
+    servers.answer("pendingGitHostConnections:options", [CHOOSABLE_OPTION]);
+    servers.reply("pendingGitHostConnections:startSignIn", async () => WAITING);
+    const app = await openOrganizations();
+    await app.press("Connect GitHub");
+    // Until the warning is read, nobody can sign in past it.
+    expect(app.texts()).toContain("Connect GitHub");
+    expect(app.pressable()).not.toContain("Connect GitHub");
+    servers.answer("pendingGitHostConnections:request", { warning: "Can write every repository you can push to; can manage their webhooks." });
+    await app.settle();
+    const texts = app.texts();
+    expect(texts.slice(texts.indexOf("1. Connect a repository host"), texts.indexOf("Back") + 1)).toEqual([
+      "1. Connect a repository host",
+      "Permissions",
+      "Organizations",
+      "read",
+      "•",
+      "See the organizations you belong to",
+      "✓",
+      "Repositories",
+      "write",
+      "•",
+      "Push commits",
+      "Needed by",
+      "•",
+      "Organization repository",
+      "GitHub will grant",
+      "•",
+      "Can write every repository you can push to;",
+      "•",
+      "can manage their webhooks.",
+      "Connect GitHub",
+      "Back",
+    ]);
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Organizations"[^}]*"checked":false/);
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Repositories"[^}]*"checked":true/);
+    expect(servers.asked).toContainEqual({
+      name: "pendingGitHostConnections:request",
+      args: { sessionToken: TOKEN, system: "github", requested: [REPOSITORY_TYPE] },
+    });
+    expect(servers.callsOf("pendingGitHostConnections:startSignIn")).toEqual([]);
+
+    await app.press("Connect GitHub");
+    expect(app.texts()).toContain("Approve in GitHub");
+    expect(servers.callsOf("pendingGitHostConnections:startSignIn")).toEqual([{ sessionToken: TOKEN, system: "github", requested: [REPOSITORY_TYPE] }]);
+    await app.close();
+  });
+
+  test("can't sign in without what the organization needs, and says so", async () => {
+    const required = "⚠ Creating an organization needs Repositories. Check them to continue.";
+    servers.answer("pendingGitHostConnections:options", [CHOOSABLE_OPTION]);
+    servers.answer("pendingGitHostConnections:request", { warning: "Can write every repository you can push to." });
+    servers.reply("pendingGitHostConnections:startSignIn", async () => WAITING);
+    const app = await openOrganizations();
+    await app.press("Connect GitHub");
+    expect(app.texts()).not.toContain(required);
+    await app.tick("Repositories");
+    expect(app.texts()).toContain(required);
+    expect(app.texts()).not.toContain("GitHub will grant");
+    expect(app.pressable()).not.toContain("Connect GitHub");
+    await app.tick("Organizations");
+    expect(app.texts()).toContain(required);
+    expect(app.pressable()).not.toContain("Connect GitHub");
+    await app.tick("Repositories");
+    expect(app.texts()).not.toContain(required);
+    await app.press("Connect GitHub");
+    const requested = [ORGANIZATION_TYPE, REPOSITORY_TYPE];
+    expect(servers.callsOf("pendingGitHostConnections:startSignIn")).toEqual([{ sessionToken: TOKEN, system: "github", requested }]);
+    // The server has no warning for a choice without what is needed, so it is never asked for one.
+    const warningsAsked = servers.asked.filter(({ name }) => name === "pendingGitHostConnections:request").map(({ args }) => args["requested"]);
+    expect(warningsAsked).toContainEqual(requested);
+    expect(warningsAsked).not.toContainEqual([]);
+    expect(warningsAsked).not.toContainEqual([ORGANIZATION_TYPE]);
+    await app.close();
+  });
+
+  test("says why the server refused the chosen permissions, and why their warning can't be read", async () => {
+    servers.answer("pendingGitHostConnections:options", [CHOOSABLE_OPTION]);
+    servers.answer("pendingGitHostConnections:request", { warning: "Can write every repository you can push to." });
+    servers.reply("pendingGitHostConnections:startSignIn", async () => ({ status: "refused", reason: "Choose what the organization needs." }));
+    const app = await openOrganizations();
+    await app.press("Connect GitHub");
+    await app.press("Connect GitHub");
+    expect(app.texts()).toContain("Couldn’t connect GitHub. Choose what the organization needs. Try again.");
+    expect(app.page()).toMatch(/checkbox \{[^}]*"aria-label":"Repositories"[^}]*"checked":true/);
+    expect(app.pressable()).toContain("Connect GitHub");
+    servers.fail("pendingGitHostConnections:request", new ConvexError("Choose what the organization needs."));
+    await app.settle();
+    expect(app.texts().filter((text) => text.startsWith("Couldn’t load requested permissions."))).toHaveLength(1);
+    expect(app.pressable()).not.toContain("Connect GitHub");
+    await app.close();
+  });
+
+  test.each([
+    { missing: "the permissions' new fields", option: GITHUB_OPTION },
+    { missing: "the warning's query", option: CHOOSABLE_OPTION },
+  ])("signs in at once, with no choice and sending none, on a server without $missing", async ({ option }) => {
+    servers.answer("pendingGitHostConnections:options", [option]);
+    servers.fail("pendingGitHostConnections:request", new Error("Could not find public function for 'pendingGitHostConnections:request'"));
+    servers.reply("pendingGitHostConnections:startSignIn", async () => WAITING);
+    const app = await openOrganizations();
+    await app.press("Connect GitHub");
+    expect(app.texts()).toContain("Approve in GitHub");
+    expect(app.texts()).not.toContain("Permissions");
+    expect(servers.callsOf("pendingGitHostConnections:startSignIn")).toEqual([{ sessionToken: TOKEN, system: "github" }]);
     await app.close();
   });
 

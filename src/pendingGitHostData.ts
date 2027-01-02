@@ -1,12 +1,15 @@
 import { api } from "@jive-sh/server-client";
+import { Option } from "effect";
+import type { RequestedResource } from "./connectorResources";
 import type { WaitingForConnector } from "./connectorSignIn";
-import { makeFunctionReference } from "./convex/functions";
+import { type FunctionArgs, makeFunctionReference } from "./convex/functions";
 import { type LiveRead, useDecodedRead, useLiveQuery, useSessionToken, whenSignedIn } from "./liveQueries";
 import {
   decodePendingConnections,
   decodePendingOptions,
   decodeRepositoriesReply,
   filterWritableRepositories,
+  getSelectableResources,
   isMissingPendingGitHostFunction,
   isValidOrganizationSlug,
   maybeFirstOption,
@@ -24,6 +27,7 @@ import { signedInToken } from "./session";
 
 export {
   filterWritableRepositories,
+  getSelectableResources,
   isMissingPendingGitHostFunction,
   isValidOrganizationSlug,
   maybeFirstOption,
@@ -41,6 +45,18 @@ const listPendingRepositoriesAction = makeFunctionReference<
   { sessionToken: string; pendingConnectionId: string },
   typeof ListRepositoriesReplySchema.Encoded
 >("pendingGitHostConnections:listRepositories");
+
+const requestWarningQuery = makeFunctionReference<
+  "query",
+  { sessionToken: string; system: string; requested: ReadonlyArray<RequestedResource> },
+  { warning: string }
+>("pendingGitHostConnections:request");
+
+type StartSignInArgs = FunctionArgs<typeof api.pendingGitHostConnections.startSignIn>;
+/** The same action with what the person chose, which the installed client doesn't type and an older server refuses. */
+const startChosenSignInAction = makeFunctionReference<"action", StartSignInArgs & { requested: ReadonlyArray<RequestedResource> }, unknown>(
+  "pendingGitHostConnections:startSignIn",
+);
 
 /** Available `git-host` connectors for creating an organization (`pendingGitHostConnections:options`). */
 export const usePendingGitHostOptions = (): LiveRead<ReadonlyArray<GitHostConnectorOption>> =>
@@ -62,17 +78,38 @@ export const usePendingGitHostConnections = (enabled = true): LiveRead<ReadonlyA
   );
 };
 
-/** Sign-in driver for `ConnectorSignIn` backed by `@jive-sh/server`'s `pendingGitHostConnections:*` actions. */
-export function pendingGitHostSignIn(system: string) {
+/** What a sign-in asking for some resources lets the new credential do (`pendingGitHostConnections:request`). Not asked while there are none. */
+export const usePendingGitHostRequestWarning = ({
+  system,
+  maybeRequested,
+}: {
+  readonly system: string;
+  readonly maybeRequested: Option.Option<ReadonlyArray<RequestedResource>>;
+}): LiveRead<{ warning: string }> => {
+  const maybeToken = useSessionToken();
+  return useLiveQuery(
+    requestWarningQuery,
+    Option.match(maybeRequested, {
+      onNone: () => "skip" as const,
+      onSome: (requested) => whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken, system, requested })),
+    }),
+    { cache: false },
+  );
+};
+
+/**
+ * Sign-in driver for `ConnectorSignIn` backed by `@jive-sh/server`'s `pendingGitHostConnections:*` actions. `sendsRequested`
+ * is false for a server that takes no choice, which refuses a call that has one.
+ */
+export function pendingGitHostSignIn({ system, sendsRequested }: { readonly system: string; readonly sendsRequested: boolean }) {
   return {
-    start: async (asked: { readonly inputs: Record<string, string> }) => {
+    start: async ({ inputs, requested }: { readonly inputs: Record<string, string>; readonly requested: ReadonlyArray<RequestedResource> }) => {
       const sessionToken = await signedInToken();
-      const hasInputs = Object.keys(asked.inputs).length > 0;
-      return await server.action(api.pendingGitHostConnections.startSignIn, {
-        sessionToken,
-        system,
-        ...(hasInputs ? { inputs: asked.inputs } : {}),
-      });
+      const hasInputs = Object.keys(inputs).length > 0;
+      const args: StartSignInArgs = { sessionToken, system, ...(hasInputs ? { inputs } : {}) };
+      return sendsRequested
+        ? await server.action(startChosenSignInAction, { ...args, requested })
+        : await server.action(api.pendingGitHostConnections.startSignIn, args);
     },
     poll: async ({ requestId }: WaitingForConnector) => {
       const sessionToken = await signedInToken();

@@ -2,9 +2,11 @@ import { Array as Arr, Option } from "effect";
 import { useMemo, useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { getShownBilling } from "../billingTexts";
+import { defaultCheckedResourceKeys, getRequestedResources, getRequiredResourcesText, type ConnectorResourcePermission } from "../connectorResources";
 import { hasData } from "../liveQueries";
 import {
   filterWritableRepositories,
+  getSelectableResources,
   isMissingPendingGitHostFunction,
   listPendingGitHostRepositories,
   maybeFirstOption,
@@ -14,12 +16,13 @@ import {
   unattachedPendingConnections,
   usePendingGitHostConnections,
   usePendingGitHostOptions,
+  usePendingGitHostRequestWarning,
   type GitHostConnectorOption,
   type PendingRepository,
 } from "../pendingGitHostData";
 import { formatFailure, formatProblem, userError } from "../problem";
 import { createOrganization } from "../session";
-import { Actions, ErrorText, PageButton, SmallButton, Text, TextField } from "../theme/components";
+import { Actions, ErrorText, NotTrustedLabel, PageButton, SmallButton, Text, TextField } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
 import { Dim, Field, Row, RowAction, RowName, RowTop, Segmented, Tag } from "../theme/rows";
 import { WEIGHT_STRONG } from "../theme/shape";
@@ -27,6 +30,7 @@ import { Spinner, XStack, YStack } from "../theme/tamagui";
 import { BillingField, useMyBilling } from "./BillingDetails";
 import { ConnectorSignInWithDriver } from "./ConnectorConnection";
 import { ChoiceField } from "./ConnectorField";
+import { ConnectorPermissions } from "./ConnectorPermissions";
 
 type Hosting = "managed" | "selfHosted";
 
@@ -54,7 +58,7 @@ type RepoFlowStep =
 
 /**
  * "+ New": creates an organization backed by a git repository.
- * 1. Connects a `git-host` account (reusing an existing unattached pending connection or running the shared connector sign-in flow).
+ * 1. Connects a `git-host` account: reuses an existing unattached pending connection, or lists the permissions and runs the shared connector sign-in flow.
  * 2. Lists writable repositories (`canPush: true`) so the person selects their target repository.
  * 3. Configures Organization name (auto-suggested from `<owner>-<repo>`) and `Convex Hosting` (`Managed` / `Self-hosted`), then creates the organization.
  *
@@ -156,9 +160,6 @@ function RepoBackedNewOrganizationForm({
     () => (unattached.length === 1 ? Arr.head(unattached) : Option.none()),
   );
 
-  const activeSystem = Option.match(maybeOption, { onNone: () => "github", onSome: ({ system }) => system });
-  const signInDriver = useMemo(() => pendingGitHostSignIn(activeSystem), [activeSystem]);
-
   const loadRepositories = async (pendingConnectionId: string, maybeAccountName: Option.Option<string>) => {
     setProblem(Option.none());
     setStep({ status: "loadingRepos", pendingConnectionId, maybeAccountName });
@@ -233,20 +234,10 @@ function RepoBackedNewOrganizationForm({
       );
     }
     if (step.signingIn && Option.isSome(maybeOption)) {
-      const option = maybeOption.value;
       return (
         <YStack role="group" aria-label="New organization" px="4" py="3" gap="3">
-          <ConnectorSignInWithDriver
-            driver={signInDriver}
-            name={option.name}
-            declaration={option.connect}
-            requested={option.resourcePermissions.map(({ provider, resourceType }) => ({ provider, resourceType }))}
-            ready
-            maybeInitialInputs={Option.none()}
-            fields={<></>}
-            cancelLabel="Back"
-            startAtOnce={option.connect.inputs.length === 0 && Option.isNone(option.connect.maybeInstructions)}
-            onProgress={() => {}}
+          <GitHostSignIn
+            option={maybeOption.value}
             onCancel={() => {
               setProblem(Option.none());
               setStep({ status: "gitHost", signingIn: false });
@@ -540,6 +531,92 @@ function RepoBackedNewOrganizationForm({
         ))}
       </YStack>
     </YStack>
+  );
+}
+
+interface GitHostSignInProps {
+  readonly option: GitHostConnectorOption;
+  readonly onCancel: () => void;
+  readonly onConnected: (connectionId: string) => void;
+}
+
+/** The sign-in to a Git host, after the list of its permissions where Jive's server takes a choice of them. */
+function GitHostSignIn(props: GitHostSignInProps) {
+  // Read once, so a server updated meanwhile doesn't end a sign-in that waits for approval.
+  const [maybeResourcePermissions] = useState(() => getSelectableResources(props.option));
+  return Option.match(maybeResourcePermissions, {
+    onNone: () => <FixedGitHostSignIn {...props} />,
+    onSome: (resourcePermissions) => <ChosenGitHostSignIn {...props} resourcePermissions={resourcePermissions} />,
+  });
+}
+
+/** Asks for the checked resource types. Those that creating an organization needs start checked, and it can't start without them. */
+function ChosenGitHostSignIn({
+  resourcePermissions,
+  ...props
+}: GitHostSignInProps & { readonly resourcePermissions: ReadonlyArray<ConnectorResourcePermission> }) {
+  const { system, name, connect } = props.option;
+  const driver = useMemo(() => pendingGitHostSignIn({ system, sendsRequested: true }), [system]);
+  const [checked, setChecked] = useState<ReadonlySet<string>>(() => defaultCheckedResourceKeys(resourcePermissions));
+  const maybeRequired = getRequiredResourcesText({ resourcePermissions, checked });
+  // The server has no warning for a choice that it refuses.
+  const maybeRequested = Option.filter(getRequestedResources({ resourcePermissions, checked }), () => Option.isNone(maybeRequired));
+  const warning = usePendingGitHostRequestWarning({ system, maybeRequested });
+  // A server without this query takes no choice, so none is offered.
+  if (warning._tag === "Failed" && isMissingPendingGitHostFunction(warning.error)) return <FixedGitHostSignIn {...props} />;
+  return (
+    <ConnectorSignInWithDriver
+      driver={driver}
+      name={name}
+      declaration={connect}
+      requested={Option.getOrElse(maybeRequested, () => [])}
+      ready={Option.isSome(maybeRequested) && hasData(warning)}
+      maybeInitialInputs={Option.none()}
+      fields={
+        <>
+          <RowName>1. Connect a repository host</RowName>
+          <Dim>Permissions</Dim>
+          <ConnectorPermissions
+            resourcePermissions={resourcePermissions}
+            checked={checked}
+            enabledKeys={new Set()}
+            disabled={false}
+            onChange={setChecked}
+            maybeGrant={Option.map(maybeRequested, () => ({ title: `${name} will grant`, warning, maybeDropped: Option.none() }))}
+          />
+          {drawSome(maybeRequired, (text) => (
+            <NotTrustedLabel fontSize={13}>{`⚠ ${text}`}</NotTrustedLabel>
+          ))}
+        </>
+      }
+      cancelLabel="Back"
+      startAtOnce={false}
+      onProgress={() => {}}
+      onCancel={props.onCancel}
+      onConnected={props.onConnected}
+    />
+  );
+}
+
+/** Asks for what an older server always asks its Git host for, which it doesn't list. */
+function FixedGitHostSignIn({ option, onCancel, onConnected }: GitHostSignInProps) {
+  const { system, name, connect } = option;
+  const driver = useMemo(() => pendingGitHostSignIn({ system, sendsRequested: false }), [system]);
+  return (
+    <ConnectorSignInWithDriver
+      driver={driver}
+      name={name}
+      declaration={connect}
+      requested={[]}
+      ready
+      maybeInitialInputs={Option.none()}
+      fields={<></>}
+      cancelLabel="Back"
+      startAtOnce={connect.inputs.length === 0 && Option.isNone(connect.maybeInstructions)}
+      onProgress={() => {}}
+      onCancel={onCancel}
+      onConnected={onConnected}
+    />
   );
 }
 

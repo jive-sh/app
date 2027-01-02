@@ -186,6 +186,17 @@ export function getUnmetNeedsTexts({ resourcePermissions, needs, checked }: Need
     });
 }
 
+/**
+ * What creating an organization needs of its Git host and isn't checked, without which Jive's server refuses the sign-in:
+ * "Creating an organization needs Repositories. Check them to continue." None while all of it is checked.
+ */
+export function getRequiredResourcesText({ resourcePermissions, checked }: CheckedResources): Option.Option<string> {
+  const unchecked = resourcePermissions
+    .filter((resource) => hasNeededBy(resourceNeededBy(resource)) && !checked.has(resourceKey(resource)))
+    .map(({ label }) => label);
+  return Option.map(joinNames(unchecked), (names) => `Creating an organization needs ${names}. Check them to continue.`);
+}
+
 /** Human-readable `Needed for: <labels>` sub-line for a resource permission, or none when nothing requires it. */
 export function formatNeededFor(neededFor: ReadonlyArray<string>): Option.Option<string> {
   const labels = trimNonEmpty(neededFor);

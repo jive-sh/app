@@ -1,13 +1,24 @@
 import { Option, pipe, Result, Schema } from "effect";
+import type { ConnectorResourcePermission } from "./connectorResources";
 import { ConnectorConnectDeclaration } from "./connectorSignIn";
 import { ConvexServerFault, isFunctionNotFoundMessage } from "./convex/errors";
 
-export const GitHostResourcePermissionSchema = Schema.Struct({
-  provider: Schema.String,
-  resourceType: Schema.String,
-  label: Schema.String,
-  description: Schema.String,
-});
+export const GitHostResourcePermissionSchema = pipe(
+  Schema.Struct({
+    provider: Schema.String,
+    resourceType: Schema.String,
+    label: Schema.String,
+    description: Schema.String,
+    maybePermissions: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
+    maybePermissionCapabilities: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+    maybeNeededFor: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
+  }),
+  Schema.encodeKeys({
+    maybePermissions: "permissions",
+    maybePermissionCapabilities: "permissionCapabilities",
+    maybeNeededFor: "neededFor",
+  }),
+);
 
 export const GitHostOptionSchema = Schema.Struct({
   system: Schema.String,
@@ -74,6 +85,27 @@ export const isMissingPendingGitHostFunction = (cause: unknown): boolean => {
   }
   return cause instanceof Error && MISSING_PENDING_GIT_HOST_PATTERN.test(cause.message);
 };
+
+/**
+ * The resource types a person chooses from before signing in to a Git host. None on an older server, which asks the Git host
+ * for fixed permissions whatever is chosen, and doesn't say what each resource type allows or what needs it.
+ */
+export const getSelectableResources = ({
+  resourcePermissions,
+}: Pick<GitHostConnectorOption, "resourcePermissions">): Option.Option<ReadonlyArray<ConnectorResourcePermission>> =>
+  Option.filter(
+    Option.all(
+      resourcePermissions.map(({ maybePermissions, maybePermissionCapabilities, maybeNeededFor, ...resource }) =>
+        Option.map(Option.all({ permissions: maybePermissions, neededFor: maybeNeededFor }), (declared): ConnectorResourcePermission => ({
+          ...resource,
+          ...declared,
+          permissionCapabilities: Option.getOrElse(maybePermissionCapabilities, () => ({})),
+          maybeNeededBy: Option.none(),
+        })),
+      ),
+    ),
+    (resources) => resources.length > 0,
+  );
 
 /** Returns live, unattached pending connections for the given `git-host` system. */
 export const unattachedPendingConnections = (connections: ReadonlyArray<PendingGitHostConnection>, system: string): ReadonlyArray<PendingGitHostConnection> =>

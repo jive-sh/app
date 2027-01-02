@@ -9,6 +9,7 @@ import {
   formatResourcePermissionsLine,
   getDroppedResourcesText,
   getRequestedResources,
+  getRequiredResourcesText,
   getUnmetNeedsTexts,
   hasNeededBy,
   providerResourceGroups,
@@ -180,4 +181,11 @@ describe("what a workflow being set up needs", () => {
       "Repositories won’t work for triage and nightly, because they aren’t checked.",
     ]);
   });
+});
+
+test("say what creating an organization needs and isn't checked", () => {
+  expect(getRequiredResourcesText({ resourcePermissions, checked: keys(repositories, pages) })).toEqual(Option.none());
+  expect(getRequiredResourcesText({ resourcePermissions, checked: keys(organizations) })).toEqual(
+    Option.some("Creating an organization needs Repositories and Pages sites. Check them to continue."),
+  );
 });
