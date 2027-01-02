@@ -1,9 +1,9 @@
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Equal, Option } from "effect";
 import { Linking } from "react-native";
 import { useRef, useState } from "react";
 import { withoutRestart } from "../appUpdate";
 import { accountStatusLabel } from "../connectorAccountStatus";
-import { accountCanonicalLabel, accountSetupSummary, applyCompletedSetupSteps } from "../connectorFlatSetup";
+import { accountCanonicalLabel, accountIdLabel, accountNameLabel, accountSetupSummary, applyCompletedSetupSteps } from "../connectorFlatSetup";
 import { connectorKinds } from "../connectorKinds";
 import { connectorPackagePrefix, getOfferedSystem } from "../connectorPackages";
 import { enabledResourceGroups, formatResourcePermissionsLine, resourceKey } from "../connectorResources";
@@ -206,13 +206,20 @@ function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<Co
               <Dim>{accounts.length === 0 ? `${state} ›` : "›"}</Dim>
             </XStack>
             {accounts.map((account) => {
-              const maybeType = Option.flatMap(entry.maybeConnector, (connector) => accountType(connector, account));
+              const typeOf = (listed: ConnectorAccount) => Option.flatMap(entry.maybeConnector, (connector) => accountType(connector, listed));
+              const maybeType = typeOf(account);
+              const name = accountNameLabel(account);
+              // Accounts with the same name are told apart by their types, and by their IDs when those are the same too.
+              const namesakes = accounts.filter((other) => other.connectionId !== account.connectionId && accountNameLabel(other) === name);
+              const sharesType = namesakes.some((other) => Equal.equals(typeOf(other), maybeType));
+              const maybeId = Option.filter(Option.some(accountIdLabel(account)), (id) => sharesType && id !== name);
+              const details = namesakes.length === 0 ? [] : Arr.getSomes([maybeType, maybeId]).filter((detail) => detail !== name);
               return (
                 <XStack
                   key={account.connectionId}
                   role="button"
                   tabIndex={0}
-                  aria-label={`Open ${entry.name} ${accountLabel(account)}, ${accountStatusLabel[account.status]}`}
+                  aria-label={[`Open ${entry.name} ${name}`, ...details, accountStatusLabel[account.status]].join(", ")}
                   onPress={() => onOpen({ maybeEntryId, maybeSlug, subView: { _tag: "ViewConnection", connectionId: account.connectionId } })}
                   cursor="pointer"
                   pl="8"
@@ -223,10 +230,13 @@ function ConnectorList({ entries, onOpen }: { readonly entries: ReadonlyArray<Co
                 >
                   <XStack flex={1} minW={0} items="center" gap="1-5">
                     <Text fontSize={15} shrink={1} numberOfLines={1}>
-                      {accountLabel(account)}
+                      {name}
                     </Text>
                     {drawSome(maybeType, (type) => (
                       <Dim fontSize={13} shrink={0} numberOfLines={1}>{`· ${type}`}</Dim>
+                    ))}
+                    {drawSome(maybeId, (id) => (
+                      <Dim fontSize={13} shrink={1} numberOfLines={1}>{`· ${id}`}</Dim>
                     ))}
                   </XStack>
                   <Dim shrink={0}>{accountStatusLabel[account.status]} ›</Dim>

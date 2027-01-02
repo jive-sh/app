@@ -413,6 +413,35 @@ describe("connection types", () => {
     await app.close();
   });
 
+  test("lists accounts by name, tells those with the same name apart, and opens the one pressed by its ID", async () => {
+    const rows = [
+      { row: "Open GitHub owner, Connected", id: "personal.owner", name: "owner", method: personal.id },
+      { row: "Open GitHub app.equal, Connected", id: "app.equal", name: "app.equal", method: installation.id },
+      { row: "Open GitHub app.unnamed, Connected", id: "app.unnamed", name: ABSENT, method: installation.id },
+      { row: "Open GitHub studio, Personal account, Connected", id: "personal.studio", name: "studio", method: personal.id },
+      { row: "Open GitHub studio, Jive GitHub App, Connected", id: "app.studio", name: "studio", method: installation.id },
+      { row: "Open GitHub team, Jive GitHub App, app.1, Connected", id: "app.1", name: "team", method: installation.id },
+      { row: "Open GitHub team, Jive GitHub App, app.2, Connected", id: "app.2", name: "team", method: installation.id },
+    ];
+    const connections = rows.map(({ id, name, method }, index) => account(`github:${index}`, name, { canonicalId: id, method }));
+    listed([{ ...github, connections: [...connections, account("github:bare", ABSENT, { method: personal.id })] }]);
+    const app = await openConnectors();
+    const listedRows = [...rows, { row: "Open GitHub github:bare, Connected", id: "github:bare" }];
+    expect(app.pressable().filter((name) => name.startsWith("Open GitHub "))).toEqual(listedRows.map(({ row }) => row));
+    expect(app.texts()).toContain("owner");
+    expect(app.texts()).not.toContain("personal.owner");
+    expect(app.texts()).toContain("· app.1");
+    expect(app.texts()).toContain("· app.2");
+    expect(app.texts()).not.toContain("· app.studio");
+    for (const { row, id } of listedRows) {
+      await app.press(row);
+      expect(listedRows.filter((other) => app.texts().includes(other.id)).map((other) => other.id)).toEqual([id]);
+      await app.press("Back to GitHub");
+      await app.press("Back to Connectors");
+    }
+    await app.close();
+  });
+
   test.each([
     { name: "new", existing: false },
     { name: "without a recorded method", existing: true },

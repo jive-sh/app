@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
 import {
   accountCanonicalLabel,
+  accountIdLabel,
+  accountNameLabel,
   accountSetupSummary,
   applyCompletedSetupSteps,
   computeFlatStepperState,
@@ -151,6 +153,21 @@ describe("accountCanonicalLabel", () => {
         maybeAccountName: Option.none(),
       }),
     ).toBe("npm:1");
+  });
+});
+
+describe("accountNameLabel and accountIdLabel", () => {
+  const maybeId = Option.some("account.ozyman42");
+  test.each([
+    { title: "a different name", maybeCanonicalId: maybeId, maybeAccountName: Option.some(" ozyman42 "), name: "ozyman42", id: "account.ozyman42" },
+    { title: "a name equal to the ID", maybeCanonicalId: maybeId, maybeAccountName: maybeId, name: "account.ozyman42", id: "account.ozyman42" },
+    { title: "no name", maybeCanonicalId: maybeId, maybeAccountName: Option.none(), name: "account.ozyman42", id: "account.ozyman42" },
+    { title: "a blank name", maybeCanonicalId: maybeId, maybeAccountName: Option.some("   "), name: "account.ozyman42", id: "account.ozyman42" },
+    { title: "neither", maybeCanonicalId: Option.none(), maybeAccountName: Option.none(), name: "npm:1", id: "npm:1" },
+  ])("read $title", ({ maybeCanonicalId, maybeAccountName, name, id }) => {
+    const account = makeAccount({ connectionId: "npm:1", maybeCanonicalId, maybeAccountName });
+    expect(accountNameLabel(account)).toBe(name);
+    expect(accountIdLabel(account)).toBe(id);
   });
 });
 
