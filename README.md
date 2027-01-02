@@ -399,7 +399,7 @@ In light mode it expands the workflow with the model tooltip open, types a comme
 sub-workflow and comes back, all without leaving fullscreen.
 Last, in both modes, it opens a connected account with a setup step to do and a permission whose **Needed for** takes two
 lines, and fails when a row's text leaves the row or runs over another. It then verifies the step and checks that **Setup**
-closes to one line.
+closes to one line. It ends by removing the account's row while a finger holds it, and fails when the next tap does nothing.
 The Apple passkey job checks which credentials the extension offers and verifies the CryptoKit derivation on macOS.
 The Android job runs the Kotlin tests against the same test vector as Swift and JavaScript, then runs
 `e2e/android-workflows/passkeys.ts`, which makes Jive the emulator's passkey
@@ -490,7 +490,10 @@ JavaScript that needs native code an APK lacks would
 crash it, so `package.json` pins every package with native code to the exact version it was built with,
 `src/theme/tamagui.ts` is the only place Tamagui is imported from and never imports its Sheet (which loads
 `react-native-safe-area-context`), and an override keeps `react-native-reanimated` and `react-native-worklets`
-uninstalled. A change of runtime reaches installed phones by itself (`src/appBuildUpdate`): the deploy waits for the new
+uninstalled. `patches/react-native@0.88.0.patch` changes only JavaScript, so it reaches phones as an update: without it, a
+touch whose view is removed under the finger makes the app ignore the next tap
+([react-native#59519](https://github.com/facebook/react-native/issues/59519)). React Native 0.88.2 has the fix (0.88.1 doesn't), so
+moving to it or later deletes the patch and its `patchedDependencies` entry. A change of runtime reaches installed phones by itself (`src/appBuildUpdate`): the deploy waits for the new
 build, verifies the upgrade on an Android emulator, then names it in `/install-links.json`, and each phone still on the
 old runtime takes that file's word on its next launch: it shows only the page asking to update and hands the new APK to
 the browser.
