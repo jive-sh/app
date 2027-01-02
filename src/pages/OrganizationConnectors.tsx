@@ -5,7 +5,7 @@ import { withoutRestart } from "../appUpdate";
 import { accountStatusLabel } from "../connectorAccountStatus";
 import { accountCanonicalLabel, accountSetupSummary, applyCompletedSetupSteps } from "../connectorFlatSetup";
 import { connectorKinds } from "../connectorKinds";
-import { connectorPackagePrefix } from "../connectorPackages";
+import { connectorPackagePrefix, getOfferedSystem } from "../connectorPackages";
 import { enabledResourceGroups, formatResourcePermissionsLine, resourceKey } from "../connectorResources";
 import { accountSignIn, connectionTypeLabel } from "../connectorSignIn";
 import { dataOf, hasData, type LiveRead } from "../liveQueries";
@@ -129,9 +129,9 @@ export function OrganizationConnectors({ organization, maybeConnectorSelection, 
 }
 
 /**
- * Every installed connector, and every published one-per-account-type connector the organization hasn't installed.
- * A package named for a provider kind and a system (`jive-connector-git-host-github`) is the layout before
- * jive-abstract-connector 0.10.0, which one connector per account type replaces, so the tab excludes it.
+ * Every installed connector, and every published one-per-account-type connector the app offers that the organization
+ * hasn't installed. A package named for a provider kind and a system (`jive-connector-git-host-github`) is the layout
+ * before jive-abstract-connector 0.10.0, which one connector per account type replaces, so the tab excludes it.
  */
 function connectorEntries(input: {
   readonly groups: ConnectorGroups;
@@ -146,14 +146,17 @@ function connectorEntries(input: {
     packageName: connectorPackagePrefix + connector.system,
     maybeConnector: Option.some(connector),
   }));
-  const published = input.packages.flatMap(({ name }) => {
-    if (!name.startsWith(connectorPackagePrefix)) return [];
-    const system = name.slice(connectorPackagePrefix.length);
-    const perKind = input.kinds.some((kind) => system.startsWith(kind + "-"));
-    return system === "" || perKind || mounted.some((connector) => connector.system === system)
-      ? []
-      : [{ id: packageEntryId(name), slug: system, name: system, packageName: name, maybeConnector: Option.none() }];
-  });
+  const published = input.packages.flatMap(({ name }) =>
+    Option.match(getOfferedSystem(name), {
+      onNone: () => [],
+      onSome: (system) => {
+        const perKind = input.kinds.some((kind) => system.startsWith(kind + "-"));
+        return perKind || mounted.some((connector) => connector.system === system)
+          ? []
+          : [{ id: packageEntryId(name), slug: system, name: system, packageName: name, maybeConnector: Option.none() }];
+      },
+    }),
+  );
   return [...installed, ...published].sort((a, b) => a.name.localeCompare(b.name));
 }
 

@@ -7,6 +7,21 @@ import { useSameList } from "./liveQueries";
 export const connectorPackagePrefix = "jive-connector-";
 
 /**
+ * Published connectors the app offers to no organization. One that installed such a connector keeps it.
+ * `jive-connector-skill-sync` serves skill-sync, a temporary tool that Jive replaces.
+ */
+const unofferedPackages = new Set([connectorPackagePrefix + "skill-sync"]);
+
+/**
+ * The system a published package connects to, when the app may offer to install it. None for a package that isn't a
+ * connector, and for an unoffered one.
+ */
+export function getOfferedSystem(packageName: string): Option.Option<string> {
+  const system = packageName.slice(connectorPackagePrefix.length);
+  return packageName.startsWith(connectorPackagePrefix) && system !== "" && !unofferedPackages.has(packageName) ? Option.some(system) : Option.none();
+}
+
+/**
  * What npm says of a connector's newest release:
  * - `Read`: its version and the kinds it provides;
  * - `Unpublished`: npm has no such package, so nobody can install it;

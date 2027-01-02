@@ -810,6 +810,21 @@ describe("adding a workflow", () => {
     await app.close();
   });
 
+  test("doesn't offer to install the skill-sync connector, and still signs in to an installed one", async () => {
+    indexConnectors("jira", "skill-sync");
+    publish("skill-sync", "jive-resource-provider-task-board");
+    const app = await openAddConnector();
+    expect(await choicesAmong(app, ["jira", "skill-sync"])).toEqual(["jira"]);
+    expect(npmReads()).toEqual([npmPage("jira")]);
+    installTaskBoards({ ...JIRA, mount: "skill-sync", system: "skill-sync", name: "Skill Sync" });
+    await app.settle();
+    expect(await choicesAmong(app, ["jira", "skill-sync"])).toEqual(["jira", "skill-sync"]);
+    await app.press("Connector");
+    await app.press("skill-sync");
+    expect(app.pressable()).toContain("Connect skill-sync");
+    await app.close();
+  });
+
   test("reads as loading until npm answered for every connector, and cancels what it still waits for when left", async () => {
     const answer = Promise.withResolvers<Response>();
     sites.set(npmPage("linear"), () => answer.promise);

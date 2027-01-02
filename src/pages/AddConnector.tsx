@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Linking } from "react-native";
 import { withoutRestart } from "../appUpdate";
 import { connectorKinds } from "../connectorKinds";
-import { connectorPackagePrefix, useConnectorRecords } from "../connectorPackages";
+import { connectorPackagePrefix, getOfferedSystem, useConnectorRecords } from "../connectorPackages";
 import { useConnectorIndex, type Connector } from "../organizationConnectorsData";
 import { addDependency, useDependencyAdditions, type DependencyCommit, type InstallAvailability } from "../organizationDependenciesData";
 import { formatFailure, userError } from "../problem";
@@ -82,10 +82,12 @@ export function AddConnector({
   );
   // A system installed only for other kinds isn't offered here: the organization has its connector already.
   const installedSystems = new Set(groups.flatMap(({ connectors }) => connectors.map(({ system }) => system)));
-  const published = Option.getOrElse(dataOf(packages), () => []).flatMap(({ name }) => {
-    const system = name.slice(connectorPackagePrefix.length);
-    return name.startsWith(connectorPackagePrefix) && system !== "" && !installedSystems.has(system) ? [{ name, system }] : [];
-  });
+  const published = Option.getOrElse(dataOf(packages), () => []).flatMap(({ name }) =>
+    Option.match(getOfferedSystem(name), {
+      onNone: () => [],
+      onSome: (system) => (installedSystems.has(system) ? [] : [{ name, system }]),
+    }),
+  );
   const records = useConnectorRecords(published.map(({ name }) => name));
   const reads = published.map((item) => ({ ...item, maybeRecord: Option.fromUndefinedOr(records.get(item.name)) }));
   const loading = packages._tag === "Loading" || reads.some(({ maybeRecord }) => Option.isNone(maybeRecord));
