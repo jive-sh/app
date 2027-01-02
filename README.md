@@ -61,7 +61,8 @@ start without a token does it again.
 
 Two limits remain. The installed native passkey module doesn't report a deletion that the phone accepts and then fails to
 write, so the app can't say so either. A browser that starts blocking storage while Jive is open lets the page neither
-read the token nor delete it; it goes with the tab.
+read the token nor delete it. Signing out then fails and says to close the tab, which deletes it. After a reload in such a
+browser the page can't know that anything was kept.
 
 `src/` holds only React Native code; the web
 build is react-native-web. What differs by platform is one interface per concern, with `index.web.ts` for the website

@@ -12,11 +12,14 @@ const getItem = (key: string) => Option.fromNullOr(localStorage.getItem(key));
 
 export const preferenceStorage: PreferenceStorage = {
   async forgetOldCache() {
+    let hasCache = false;
     try {
-      sessionStorage.removeItem(OLD_CACHE_KEY);
+      hasCache = Option.isSome(Option.fromNullOr(sessionStorage.getItem(OLD_CACHE_KEY)));
     } catch {
       /* Storage can be unavailable. */
     }
+    // One that is there and can't be deleted fails the sign-out.
+    if (hasCache) sessionStorage.removeItem(OLD_CACHE_KEY);
   },
   async getLegacy() {
     try {

@@ -7,6 +7,7 @@ import { keystore, refusedWrites, resetPhone, slowKeys, slowWrites } from "./tes
 /** Who may read, replace and end the stored session, and in what order. */
 
 const state = await import("./sessionState");
+const { deviceCredentials } = await import("./device");
 const { getLastPlace, saveLastPlace } = await import("./place/storage");
 
 const TOKEN_KEY = "jive.session.token";
@@ -99,7 +100,7 @@ describe("what a session left on the device", () => {
 describe("a deletion that fails", () => {
   const UNFINISHED = "Some of the last account’s data couldn’t be deleted from this device.";
   /** The app opened again on the same phone: what is stored is still there, and nothing is remembered. */
-  const openAgain = () => state.createSessionState({ limitMs: 1_000 });
+  const openAgain = () => state.createSessionState({ limitMs: 1_000, credentials: deviceCredentials });
   /** Signed in with a page saved, and what each end of the session says about the rest. */
   const signedInOnAPage = async () => {
     await state.rememberSession("first", 5);
@@ -241,7 +242,7 @@ describe("a storage call that doesn't settle in time", () => {
 
   /** A session state of its own, so that no other test waits for what is stuck in it. */
   const signedInAs = async (token: string) => {
-    const session = state.createSessionState({ limitMs: LIMIT_MS });
+    const session = state.createSessionState({ limitMs: LIMIT_MS, credentials: deviceCredentials });
     await session.rememberSession(token, 5);
     return session;
   };
