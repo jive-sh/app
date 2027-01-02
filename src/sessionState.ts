@@ -2,6 +2,8 @@ import { Option, Result } from "effect";
 import { Platform } from "react-native";
 import { deriveOrgMasterKey } from "./convex/orgSessionToken";
 import { deviceCredentials } from "./device";
+import type { DeviceCredentials } from "./device/interface";
+import { ignore } from "./ignore";
 import { passkeyProviderBridge } from "./passkeyProvider";
 import { forgetLastPlace } from "./place/storage";
 import { preferenceStorage } from "./preferenceStorage";
@@ -16,8 +18,6 @@ import { createStorageQueue } from "./storageQueue";
 const STORAGE_LIMIT_MS = 5_000;
 /** How often a deletion is tried at once. After that it is tried again when somebody asks, at the next start and at the next sign-in. */
 const DELETION_TRIES = 3;
-
-const ignore = () => {};
 
 /** Something an ended or replaced session left here may still be here. No other session is stored until it is deleted. */
 export class CleanupUnfinished extends Problem {
@@ -87,12 +87,12 @@ const failIfUnfinished = (maybeUnfinished: Option.Option<CleanupUnfinished>) => 
   if (Option.isSome(maybeUnfinished)) throw maybeUnfinished.value;
 };
 
-export function createSessionState({ limitMs }: { readonly limitMs: number }): SessionState {
+export function createSessionState({ limitMs, credentials }: { readonly limitMs: number; readonly credentials: DeviceCredentials }): SessionState {
   const endListeners = new Set<(maybeUnfinished: Option.Option<CleanupUnfinished>) => void>();
   const changeListeners = new Set<() => void>();
   const { run: change, read, write } = createStorageQueue({ limitMs });
 
-  const getStoredToken = () => read(() => deviceCredentials.getStoredToken());
+  const getStoredToken = () => read(() => credentials.getStoredToken());
   const isStored = async (token: string) => Option.contains(await getStoredToken(), token);
 
   /** Deletes all that a session leaves here but its token. One deletion that fails or is never answered keeps no other from being asked for. */
@@ -102,7 +102,7 @@ export function createSessionState({ limitMs }: { readonly limitMs: number }): S
       () => preferenceStorage.forgetOldCache(),
       () => forgetLastPlace(),
       () => passkeyProviderBridge.clearAll(),
-      () => deviceCredentials.forgetSessionExpiry(),
+      () => credentials.forgetSessionExpiry(),
     ];
     const areDeleted = await write(async () => {
       const outcomes = await Promise.allSettled(deletions.map(tryDeleting));
@@ -116,14 +116,14 @@ export function createSessionState({ limitMs }: { readonly limitMs: number }): S
     rememberSession: (token, expiresAt) =>
       change(async () => {
         if (!(await isStored(token))) failIfUnfinished(await forgetSessionCaches());
-        await write(() => deviceCredentials.storeToken(token));
-        await write(() => deviceCredentials.storeSessionExpiry(expiresAt));
+        await write(() => credentials.storeToken(token));
+        await write(() => credentials.storeSessionExpiry(expiresAt));
         await write(() => passkeyProviderBridge.syncOrgMasterKey(deriveOrgMasterKey(token))).catch(ignore);
       }),
     sessionIsCurrent: (token) => change(() => isStored(token)),
     writeSessionExpiry: (token, expiresAt) =>
       change(async () => {
-        if (await isStored(token)) await write(() => deviceCredentials.storeSessionExpiry(expiresAt));
+        if (await isStored(token)) await write(() => credentials.storeSessionExpiry(expiresAt));
       }),
     runForSession: ({ token, run }) => change(async () => ((await isStored(token)) ? Option.some(await write(run)) : Option.none())),
     readForSession: ({ token, run }) => change(async () => ((await isStored(token)) ? Option.some(await read(run)) : Option.none())),
@@ -136,7 +136,7 @@ export function createSessionState({ limitMs }: { readonly limitMs: number }): S
     endSession: (token) =>
       change(async () => {
         if (!(await isStored(token))) return;
-        const [tokenDeletion] = await Promise.allSettled([write(() => tryDeleting(() => deviceCredentials.forgetToken()))]);
+        const [tokenDeletion] = await Promise.allSettled([write(() => tryDeleting(() => credentials.forgetToken()))]);
         // Also when the token is still here: the session is over, so what it left is of no more use.
         const maybeUnfinished = await forgetSessionCaches();
         if (tokenDeletion.status === "rejected") throw tokenDeletion.reason;
@@ -157,4 +157,4 @@ export const {
   onSessionEnded,
   onSessionChanged,
   endSession,
-} = createSessionState({ limitMs: STORAGE_LIMIT_MS });
+} = createSessionState({ limitMs: STORAGE_LIMIT_MS, credentials: deviceCredentials });

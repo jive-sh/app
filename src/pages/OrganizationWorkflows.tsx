@@ -10,6 +10,7 @@ import type { TamaguiElement } from "@tamagui/core";
 import { withoutRestart } from "../appUpdate";
 import { clipboard } from "../clipboard";
 import { useElementRef } from "../elementRef";
+import { ignore } from "../ignore";
 import { dataOf, hasData, type LiveRead, useLiveQuery, useSameList } from "../liveQueries";
 import { addDependency, useCanInstall, useDependencyAdditions, type DependencyCommit } from "../organizationDependenciesData";
 import { useOrganizationConnectorGroups, type ConnectorGroups } from "../organizationConnectorsData";
@@ -53,7 +54,8 @@ import { WorkflowDiagram, type DiagramPanel, type TappedElement, type WorkflowCo
 import { OVER_DIAGRAM, useEndFullscreen, useEndFullscreenWithPage, useFullscreenDiagram } from "../workflowDiagram/fullscreen";
 import { FullscreenPending } from "../workflowDiagram/FullscreenPending";
 import { AddConnector, CommitLink } from "./AddConnector";
-import { CommentSheet, elementWords, type CommentDrafts } from "./CommentSheet";
+import { CommentSheet, type CommentDrafts } from "./CommentSheet";
+import { elementWords } from "./elementWords";
 import { OrganizationSpendingLimit } from "./OrganizationSpendingLimit";
 import { OrganizationWorkflowPause } from "./OrganizationWorkflowPause";
 import { UNKNOWN } from "./deviceTexts";
@@ -515,7 +517,7 @@ function OpenWorkflow({
       workflow={name}
       version={commentVersionOf(focus.version)}
       element={element}
-      label={elementWords(element)}
+      label={elementWords(element, focus.version === "current" ? maybeRunningGraph : maybeProposedGraph)}
       maybeFocusComment={focus.maybeComment}
       placement={placement}
       drafts={drafts}
@@ -896,7 +898,7 @@ function SubWorkflowAtStep({
         workflow={child}
         version={commentVersionOf(focus.version)}
         element={element}
-        label={elementWords(element)}
+        label={elementWords(element, Option.some(graph))}
         maybeFocusComment={focus.maybeComment}
         placement={isFullscreen ? "over" : wide ? "side" : "sheet"}
         drafts={drafts}
@@ -1324,7 +1326,7 @@ function WorkflowLimits({
             aria-label={`Lower ${workflow}'s ${name} limit`}
             disabled={saving || budgets[budget].limit === 0}
             onPress={() => {
-              change(budget, -1);
+              change(budget, -1).catch(ignore);
             }}
           >
             −
@@ -1334,7 +1336,7 @@ function WorkflowLimits({
             aria-label={`Raise ${workflow}'s ${name} limit`}
             disabled={saving}
             onPress={() => {
-              change(budget, 1);
+              change(budget, 1).catch(ignore);
             }}
           >
             +
@@ -1371,7 +1373,7 @@ function WorkflowRunLimitControls({
 }) {
   const { saving, maybeProblem, save } = useSaving("Couldn’t change the run limit.");
   const setLimit = (maybeNext: Option.Option<number>) => {
-    save(() => setWorkflowRunLimit(organization, { workflow, maybeLimit: maybeNext }));
+    save(() => setWorkflowRunLimit(organization, { workflow, maybeLimit: maybeNext })).catch(ignore);
   };
   const progress = inProgress.toLocaleString("en-US");
   const maximum = Option.match(maybeLimit, { onNone: () => " · No overall limit", onSome: (limit) => " of " + limit.toLocaleString("en-US") });

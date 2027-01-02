@@ -1,7 +1,8 @@
-import { Option, Schema } from "effect";
+import { Effect, Option, pipe, Schema } from "effect";
 import { useEffect, useState } from "react";
 import { Linking } from "react-native";
 import { userError } from "../problem";
+import { readJson } from "../readJson";
 import { ErrorText, Heading, Note, PageButton, Panel } from "../theme/components";
 import { drawSome } from "../theme/drawSome";
 import { QrCode } from "./QrCode";
@@ -24,9 +25,12 @@ function deviceOf(userAgent: string): Device {
 
 /** None for a deploy that wrote no Android link. */
 async function getAndroidInstallUrl(): Promise<Option.Option<string>> {
-  const response = await fetch(INSTALL_LINKS_PATH, { cache: "no-store" });
-  if (!response.ok) return Option.none();
-  return Option.map(Schema.decodeUnknownOption(InstallLinks)(await response.json()), ({ android }) => android.url);
+  const { maybeBody } = await Effect.runPromise(readJson({ url: window.location.origin + INSTALL_LINKS_PATH, cache: "no-store" }));
+  return pipe(
+    maybeBody,
+    Option.flatMap(Schema.decodeUnknownOption(InstallLinks)),
+    Option.map(({ android }) => android.url),
+  );
 }
 
 /**

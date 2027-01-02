@@ -58,7 +58,7 @@ function outcomeText({ event, outcome, ...entry }: HistoryEntry): string {
       return `✕ Refused${by}`;
     case "expired":
       return "– Expired";
-    default:
+    case "pending":
       return "… Waiting";
   }
 }

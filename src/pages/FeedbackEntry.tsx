@@ -1,6 +1,7 @@
 import { Option } from "effect";
 import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
+import { ignore } from "../ignore";
 import { formatFailure } from "../problem";
 import { Text } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
@@ -80,7 +81,7 @@ export function FeedbackEntry({
         ownVote={entry.ownVote}
         pending={pending}
         onVote={(value) => {
-          run("Couldn’t save your vote.", () => vote(value));
+          run("Couldn’t save your vote.", () => vote(value)).catch(ignore);
         }}
       />
       {Option.match(
@@ -94,7 +95,7 @@ export function FeedbackEntry({
                 <RowAction
                   aria-label={"Confirm delete " + kind}
                   onPress={() => {
-                    run(kind === "post" ? "Couldn’t delete this post." : "Couldn’t delete this comment.", remove);
+                    run(kind === "post" ? "Couldn’t delete this post." : "Couldn’t delete this comment.", remove).catch(ignore);
                   }}
                 >
                   Delete

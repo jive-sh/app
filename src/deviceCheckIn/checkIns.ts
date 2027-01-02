@@ -6,6 +6,7 @@ import { finishedChecks } from "../appUpdate";
 import { ANSWER_LIMITS } from "../convex/answerLimits";
 import { fetchWithin } from "../fetchWithin";
 import { isVisible, onForeground } from "../foreground";
+import { ignore } from "../ignore";
 import { isSessionEndedReason } from "../problem";
 import { runningVersion } from "../runningVersion";
 import { endSession, getSessionToken } from "../sessionState";
@@ -51,12 +52,12 @@ export const checkIns = createCheckIns({
  */
 export function useDeviceCheckIn(): void {
   useEffect(() => {
-    checkIns.seen();
+    checkIns.seen().catch(ignore);
     const stopForeground = onForeground(() => {
-      checkIns.seen();
+      checkIns.seen().catch(ignore);
     });
     const stopChecks = finishedChecks.onFinished(() => {
-      checkIns.updateChecked();
+      checkIns.updateChecked().catch(ignore);
     });
     return () => {
       stopForeground();

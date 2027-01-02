@@ -1,7 +1,9 @@
-import { Data, Option, pipe, Schema } from "effect";
+import { Data, Effect, Option, pipe, Schema } from "effect";
 import { useEffect, useState } from "react";
 import { providedKinds } from "./connectorKinds";
+import { ignore } from "./ignore";
 import { useSameList } from "./liveQueries";
+import { readJson } from "./readJson";
 
 /** A connector's package is named after the system it connects to: `jive-connector-<system>`. */
 export const connectorPackagePrefix = "jive-connector-";
@@ -44,10 +46,10 @@ const LIMIT_MS = 15_000;
 
 async function fetchRecord(name: string, signal: AbortSignal): Promise<ConnectorRecord> {
   try {
-    const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}/latest`, { signal });
-    if (response.status === NOT_FOUND) return ConnectorRecord.Unpublished();
-    if (!response.ok) return ConnectorRecord.Unread();
-    return Option.match(Schema.decodeUnknownOption(RegistryEntry)(await response.json()), {
+    const url = `https://registry.npmjs.org/${encodeURIComponent(name)}/latest`;
+    const { status, maybeBody } = await Effect.runPromise(readJson({ url, cache: "default" }), { signal });
+    if (status === NOT_FOUND) return ConnectorRecord.Unpublished();
+    return Option.match(Option.flatMap(maybeBody, Schema.decodeUnknownOption(RegistryEntry)), {
       onNone: () => ConnectorRecord.Unread(),
       onSome: ({ version, maybeDependencies }) =>
         ConnectorRecord.Read({ version, kinds: providedKinds(Option.match(maybeDependencies, { onNone: () => [], onSome: Object.keys })) }),
@@ -70,11 +72,13 @@ function startReading(name: string, tell: (record: ConnectorRecord) => void): ()
     stop();
     tell(ConnectorRecord.Unread());
   }, LIMIT_MS);
-  fetchRecord(name, controller.signal).then((record) => {
-    if (!active) return;
-    clearTimeout(timer);
-    tell(record);
-  });
+  fetchRecord(name, controller.signal)
+    .then((record) => {
+      if (!active) return;
+      clearTimeout(timer);
+      tell(record);
+    })
+    .catch(ignore);
   return stop;
 }
 

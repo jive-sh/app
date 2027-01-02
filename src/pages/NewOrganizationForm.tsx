@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import { getShownBilling } from "../billingTexts";
 import { defaultCheckedResourceKeys, getRequestedResources, getRequiredResourcesText, type ConnectorResourcePermission } from "../connectorResources";
+import { ignore } from "../ignore";
 import { hasData } from "../liveQueries";
 import {
   addRepositories,
@@ -289,7 +290,7 @@ function RepoBackedNewOrganizationForm({
               setStep({ status: "gitHost", signingIn: false });
             }}
             onConnected={(connectionId) => {
-              loadRepositories(connectionId, Option.none());
+              loadRepositories(connectionId, Option.none()).catch(ignore);
             }}
           />
           <RowProblem maybeProblem={maybeProblem} />
@@ -343,7 +344,7 @@ function RepoBackedNewOrganizationForm({
                 emphasis="primary"
                 onPress={() => {
                   const chosen = maybeSelectedConnection.value;
-                  loadRepositories(chosen.id, Option.some(chosen.account.name));
+                  loadRepositories(chosen.id, Option.some(chosen.account.name)).catch(ignore);
                 }}
               >
                 {`Continue with ${maybeSelectedConnection.value.account.name}`}
@@ -396,7 +397,7 @@ function RepoBackedNewOrganizationForm({
               <SmallButton
                 emphasis="primary"
                 onPress={() => {
-                  loadRepositories(step.pendingConnectionId, step.maybeAccountName);
+                  loadRepositories(step.pendingConnectionId, step.maybeAccountName).catch(ignore);
                 }}
               >
                 Retry
@@ -446,7 +447,7 @@ function RepoBackedNewOrganizationForm({
               <SmallButton
                 emphasis="primary"
                 onPress={() => {
-                  loadRepositories(step.pendingConnectionId, Option.some(step.accountName));
+                  loadRepositories(step.pendingConnectionId, Option.some(step.accountName)).catch(ignore);
                 }}
               >
                 Refresh
@@ -514,7 +515,7 @@ function RepoBackedNewOrganizationForm({
             loading={step.loadingMore}
             maybeProblem={step.maybeProblem}
             onLoad={() => {
-              loadMoreRepositories(step);
+              loadMoreRepositories(step).catch(ignore);
             }}
           />
         )}
@@ -584,7 +585,7 @@ function RepoBackedNewOrganizationForm({
             emphasis={waitsForCard ? "secondary" : "primary"}
             disabled={waitsForCard}
             onPress={() => {
-              submit(step);
+              submit(step).catch(ignore);
             }}
           >
             Create
@@ -780,7 +781,7 @@ function LegacyNewOrganizationForm({ onCreated }: { readonly onCreated: (name: s
             emphasis={waitsForCard ? "secondary" : "primary"}
             disabled={waitsForCard}
             onPress={() => {
-              create();
+              create().catch(ignore);
             }}
           >
             Create

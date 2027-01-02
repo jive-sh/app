@@ -8,6 +8,7 @@ import { ABSENT } from "../../src/testDoubles/absent";
 import { Graph } from "../../src/workflowDiagram/graph";
 import { activityNowOf } from "../support/activityReads";
 import { readMessage, type Message, type Query } from "../support/convexMessages";
+import { log } from "../support/log";
 import { NO_STATS, stepRunsAt } from "../support/stepAnswers";
 import { memberModels } from "../support/workflowModels";
 
@@ -217,7 +218,7 @@ const hasOrgSessionToken = (args: ReadonlyArray<unknown>): boolean =>
 
 const resolve = (call: Call, source: string): Result => {
   const path = pathOf(call);
-  console.log(source, path);
+  log(source, path);
   const maybeOwn = Arr.findFirst(answersAbout, ({ isAsked, own }) => own.has(path) && call.args.slice(0, 1).some((args) => isAsked(args)));
   if (Option.isSome(maybeOwn)) return { status: "success", value: maybeOwn.value.own.get(path) };
   if (answers.has(path)) return { status: "success", value: answers.get(path) };
@@ -347,7 +348,7 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
   const answerPosted = async (call: Call): Promise<Result> => {
     const maybePlayed = Option.fromUndefinedOr(functions.get(pathOf(call)));
     if (Option.isNone(maybePlayed)) return resolve(call, "HTTP");
-    console.log("HTTP", pathOf(call));
+    log("HTTP", pathOf(call));
     return { status: "success", value: await maybePlayed.value(Option.getOrElse(Arr.head(call.args), () => ({}))) };
   };
 
@@ -376,7 +377,7 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
         const { maybeUpdate, maybeUpdateCheck } = readCheckIn(await request.json()).running.app;
         maybeRunningUpdate = Option.map(maybeUpdate, ({ id }) => id);
         maybeLastCheck = maybeUpdateCheck;
-        console.log(
+        log(
           "fixture Android check-in",
           Option.getOrElse(maybeRunningUpdate, () => "embedded"),
           Option.getOrElse(maybeLastCheck, () => "not checked"),
@@ -426,7 +427,7 @@ export function startFixture({ pages, functions }: Played = NOTHING_MORE) {
       },
     },
   });
-  console.log("Android fixture PID", process.pid);
+  log("Android fixture PID", process.pid);
   // Keep the released graph as-is for the first launch. The second has a sub-workflow, on a server from before the newer reads.
   function configure(appearance: "dark" | "light") {
     const definition =

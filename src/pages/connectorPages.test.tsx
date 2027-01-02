@@ -1302,7 +1302,7 @@ describe("a connector's passkey", () => {
       get: () => "Bun",
     }));
     Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => "Mozilla/5.0 (Linux; Android 16)" });
-    sites.set("/install-links.json", answer);
+    sites.set("https://jive.sh/install-links.json", answer);
     servers.answer("sessions:passkeyProviders", []);
     const app = await openConnectors();
     platform.OS = "web";

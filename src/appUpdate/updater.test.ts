@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Array as Arr, Option } from "effect";
+import { ignore } from "../ignore";
 import { createHolds, HOLD_KINDS, holds as appHolds, withoutRestart } from "./holds";
 import { createUpdater, getFinishedCheck, getUpdateText, saysNoConnection, type NotOffered, type UpdateStatus, type UpdateSource } from "./updater";
 
@@ -107,7 +108,7 @@ describe("the app updates itself", () => {
     const updater = boot();
     await updater.run();
     world.duringCheck = () => new Promise(() => {});
-    updater.run();
+    updater.run().catch(ignore);
     await updater.runAfterAbsence();
     expect(world.reloads).toEqual(["new"]);
   });

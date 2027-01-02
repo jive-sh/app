@@ -2,6 +2,7 @@ import { api } from "@jive-sh/server-client";
 import { Equal, Option, pipe } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FunctionReturnType } from "./convex/functions";
+import { ignore } from "./ignore";
 import { dataOf, useLiveQuery, whenSignedIn } from "./liveQueries";
 import { preferenceStorage, withLegacyMigration } from "./preferenceStorage";
 import { readPreferences, withDefaults, type PreferenceChange, type Preferences, type StoredPreferences } from "./preferences";
@@ -9,9 +10,8 @@ import { formatFailure, isSessionEnded } from "./problem";
 import { server } from "./server";
 import type { Session } from "./session";
 import { sessionIsCurrent } from "./sessionState";
-import { useStableOption } from "./stableOption";
+import { useStableMaybe } from "./stableMaybe";
 
-const ignore = () => {};
 let migrating = Promise.resolve();
 
 type Answer = FunctionReturnType<typeof api.accounts.preferences>;
@@ -82,13 +82,13 @@ export interface AccountPreferences {
 }
 
 export function useAccountPreferences(maybeSession: Option.Option<Session>): AccountPreferences {
-  const maybeToken = useStableOption(Option.map(maybeSession, ({ token }) => token));
-  const maybeOwner = useStableOption(Option.map(maybeSession, ({ account }) => JSON.stringify([account.createdAt, account.username])));
+  const maybeToken = useStableMaybe(Option.map(maybeSession, ({ token }) => token));
+  const maybeOwner = useStableMaybe(Option.map(maybeSession, ({ account }) => JSON.stringify([account.createdAt, account.username])));
   const query = useLiveQuery(
     api.accounts.preferences,
     whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken })),
   );
-  const maybeAnswer = useStableOption(dataOf(query));
+  const maybeAnswer = useStableMaybe(dataOf(query));
   const [maybeConfirmed, setConfirmed] = useState(Option.none<Confirmed>());
   const [maybeUnsaved, setUnsaved] = useState(Option.none<{ readonly token: string; readonly message: string }>());
   const [chosen, setChosen] = useState<ReadonlyArray<Choice>>([]);
@@ -170,7 +170,7 @@ export function useAccountPreferences(maybeSession: Option.Option<Session>): Acc
         saves.waiting = [...saves.waiting, choice];
         setUnsaved(Option.none());
         setChosen((choices) => [...choices, choice]);
-        if (!saves.isSaving) saveWaiting(saves);
+        if (!saves.isSaving) saveWaiting(saves).catch(ignore);
       },
     });
   }, [maybeToken]);
@@ -181,7 +181,7 @@ export function useAccountPreferences(maybeSession: Option.Option<Session>): Acc
     Option.map(({ answer }) => answer),
   );
   const maybeShown = Option.orElse(maybeAnswer, () => maybePrevious);
-  const maybeProblem = useStableOption(
+  const maybeProblem = useStableMaybe(
     pipe(
       maybeUnsaved,
       Option.filter(({ token }) => Option.contains(maybeToken, token)),

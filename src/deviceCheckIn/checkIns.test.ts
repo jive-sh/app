@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Option } from "effect";
 import { keystore, notifications, resetPhone } from "../testDoubles/phone";
 import { ABSENT } from "../testDoubles/absent";
-import { playJiveServer } from "../testDoubles/jiveServer";
+import { playJiveServer } from "../testDoubles/test/jiveServer";
 import packageJson from "../../package.json";
 
 /** What a phone running an over-the-air update sends to `POST /device-check-in`, and what the reply does here. */

@@ -1,7 +1,7 @@
 import { Option } from "effect";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useStableOption } from "../stableOption";
+import { useStableMaybe } from "../stableMaybe";
 import type { Content } from "../theme/content";
 import { drawSome } from "../theme/drawSome";
 import type { DiagramPanel } from "./interface";
@@ -28,7 +28,7 @@ export function FullscreenOverlay({
   readonly maybePanel: Option.Option<DiagramPanel>;
 }) {
   const open = Option.isSome(maybePanel);
-  const maybeClose = useStableOption(Option.map(maybePanel, ({ close }) => close));
+  const maybeClose = useStableMaybe(Option.map(maybePanel, ({ close }) => close));
   useEffect(() => {
     if (Option.isNone(maybeClose)) return () => {};
     const closeOnEscape = (event: KeyboardEvent) => {

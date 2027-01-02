@@ -3,6 +3,7 @@ import { Option } from "effect";
 import { useState } from "react";
 import { openCardManagement, openCardSetup, useBillingCard } from "../billing";
 import { cardText, type MyBilling } from "../billingTexts";
+import { ignore } from "../ignore";
 import { dataOf, useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { formatFailure, userError } from "../problem";
 import { ErrorText, NotTrustedLabel, PageButton, Text, TrustedLabel } from "../theme/components";
@@ -61,7 +62,7 @@ export function BillingField({ billing }: { readonly billing: MyBilling }) {
         <PageButton
           emphasis={waiting ? "secondary" : "primary"}
           onPress={() => {
-            open(failed ? "Couldn’t open card management." : "Couldn’t open card setup.", failed ? openCardManagement : openCardSetup);
+            open(failed ? "Couldn’t open card management." : "Couldn’t open card setup.", failed ? openCardManagement : openCardSetup).catch(ignore);
           }}
         >
           {waiting ? "Open Stripe again" : failed ? "Update card" : "Add card"}

@@ -1,5 +1,6 @@
 import { Option, pipe } from "effect";
 import { deriveOrgMasterKey } from "../convex/orgSessionToken";
+import { ignore } from "../ignore";
 import type { SessionState } from "../sessionState";
 import { bytesToBase64Url, utf8ToBytes } from "./bytes";
 import type { CachedOrganization, PasskeyProviderBridge, PasskeyProviderStatus, ProviderPasskeyIdentity } from "./interface";
@@ -254,7 +255,6 @@ export function createPasskeyProviderReporter(deps: PasskeyProviderReporterDeps)
   let epoch = 0;
   let maybeLastReported = Option.none<{ readonly sessionToken: string; readonly enabled: boolean }>();
   let pending: Promise<void> = Promise.resolve();
-  const ignore = () => {};
 
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
     const next = pending.then(task);

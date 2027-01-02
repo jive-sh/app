@@ -1,6 +1,7 @@
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { Option } from "effect";
+import { logWarning } from "../support/log";
 
 /** Result of one raw `adb` process invocation. */
 export interface AdbOutput {
@@ -87,7 +88,7 @@ const defaultWriteFile = async (path: string, content: string) => {
 const defaultDependencies: AdbClientDependencies = {
   run: defaultRunner,
   sleep: (milliseconds: number) => Bun.sleep(milliseconds),
-  log: (line: string) => console.error(line),
+  log: logWarning,
   writeFile: defaultWriteFile,
 };
 

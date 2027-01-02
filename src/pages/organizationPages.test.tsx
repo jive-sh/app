@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
-import { classifyConvexError } from "../convex/errors";
+import { classifyConvexError, ConvexServerFault } from "../convex/errors";
 import { ConvexError } from "../convex/functions";
 import { ABSENT } from "../testDoubles/absent";
 import { openApp, opened, resetApp, servers, TOKEN, type DrawnApp } from "../testDoubles/drawnApp";
@@ -618,7 +618,7 @@ describe("Settings and pre-deployed state", () => {
 
   test("shows Repository, Convex Hosting, Server, SSH key with Copy, and Leave/Remove actions", async () => {
     servers.answer("keys:sshPublicKey", { publicKey: SSH_KEY });
-    servers.answer("teams:listMemberships", { teams: [], memberships: [], canManage: false });
+    servers.answer("teams:listMemberships", { teams: [], memberships: [], callerTeams: [], canManage: false });
     servers.reply("organizationMemberships:remove", async () => ABSENT);
     const app = await openOrganizations();
     await app.press("Settings");
@@ -698,9 +698,33 @@ describe("Settings and pre-deployed state", () => {
 });
 
 describe("Teams", () => {
+  const MISSING_TEAMS_FUNCTION = new Error("Could not find public function for 'teams:listMemberships'");
+  const TEAM_USERS = {
+    role: "owner",
+    users: [
+      { accountId: "acc-owner", username: "amber-river-stone", role: "owner", you: true },
+      { accountId: "acc-cedar", username: "cedar", role: "member", you: false },
+      { accountId: "acc-birch", username: "birch", role: "owner", you: false },
+    ],
+  };
+  const ADMIN_TEAM_SUMMARY = { name: "admin", isDefault: false, capabilities: [], passkeys: [], resourceGrants: [] };
+  const ENGINEERING_TEAM_SUMMARY = { name: "engineering", isDefault: false, capabilities: [], passkeys: [], resourceGrants: [] };
+  const EMPTY_TEAMS = { teams: [], memberships: [], callerTeams: [], canManage: true };
+  const POPULATED_TEAMS = {
+    teams: [ADMIN_TEAM_SUMMARY, ENGINEERING_TEAM_SUMMARY],
+    memberships: [
+      { account: "acc-owner", teams: ["admin"] },
+      { account: "acc-cedar", teams: ["engineering"] },
+      { account: "acc-birch", teams: ["admin"] },
+    ],
+    callerTeams: ["admin"],
+    canManage: true,
+  };
+
   test("lets an owner change roles, remove and add", async () => {
     for (const name of ["setRole", "remove", "add"]) servers.reply("organizationMemberships:" + name, async () => ABSENT);
     servers.answer("organizationMemberships:list", { ...OWNER, users: OWNER.users.slice(0, 2) });
+    servers.fail("teams:listMemberships", MISSING_TEAMS_FUNCTION);
     const app = await openOrganizations();
     await walk(app, [
       ["the users", () => app.press("Teams")],
@@ -747,11 +771,13 @@ describe("Teams", () => {
 
   test("shows a member who is in it, and nothing to change", async () => {
     servers.answer("organizationMemberships:list", { ...OWNER, role: "member" });
+    servers.fail("teams:listMemberships", MISSING_TEAMS_FUNCTION);
     const app = await openOrganizations();
     await walk(app, [["a member", () => app.press("Teams")]]);
   });
 
   test("goes back to the organizations when the person leaves", async () => {
+    servers.fail("teams:listMemberships", MISSING_TEAMS_FUNCTION);
     servers.reply("organizationMemberships:remove", async () => ABSENT);
     const app = await openOrganizations();
     await app.press("Teams");
@@ -765,6 +791,291 @@ describe("Teams", () => {
     servers.fail("organizationMemberships:list", new TypeError("Network request failed"));
     const app = await openOrganizations();
     await walk(app, [["out of reach", () => app.press("Teams")]]);
+  });
+
+  test("keeps existing members and Add user out of legacy mode while teams are pending, then updates without a page reload", async () => {
+    servers.answer("organizationMemberships:list", TEAM_USERS);
+    const app = await openOrganizations();
+    await app.press("Teams");
+
+    expect(app.texts()).toContain("amber-river-stone");
+    expect(app.texts()).toContain("cedar");
+    expect(app.texts()).toContain("birch");
+    expect(app.texts()).toContain("Loading organization teams…");
+    expect(app.texts()).toContain("Loading teams…");
+    expect(app.texts()).not.toContain("Make owner");
+    expect(app.texts()).not.toContain("Make member");
+    expect(app.texts()).not.toContain("Role");
+    expect(app.pressable()).not.toContain("Make cedar Owner");
+    expect(app.pressable()).not.toContain("Make birch Member");
+    expect(app.pressable()).not.toContain("Edit teams for cedar");
+    expect(app.pressable()).not.toContain("Remove cedar");
+    expect(app.pressable()).not.toContain("Add");
+    expect(app.page()).not.toContain(`"role":"radiogroup"`);
+    expect(app.page()).toContain(`"aria-disabled":true`);
+
+    servers.answer("teams:listMemberships", POPULATED_TEAMS);
+    await app.settle();
+
+    expect(app.texts()).not.toContain("Loading organization teams…");
+    expect(app.texts()).toContain("admin");
+    expect(app.texts()).toContain("engineering");
+    expect(app.pressable()).toContain("Edit teams for cedar");
+    expect(app.pressable()).toContain("Remove cedar");
+    expect(app.pressable()).toContain("Add");
+    expect(app.pressable()).not.toContain("Make cedar Owner");
+    expect(app.texts()).not.toContain("Role");
+    await app.close();
+  });
+
+  test.each([
+    { name: "network error", error: new TypeError("Network request failed") },
+    {
+      name: "server error",
+      error: new ConvexServerFault({ server: "organization:studio", kind: "serverError", cause: new Error("[Request ID: 0a1b] Server Error") }),
+    },
+  ])("shows failed teams state on $name with Retry recovery without page reload and offers no legacy controls", async ({ error }) => {
+    let attempts = 0;
+    servers.answer("organizationMemberships:list", TEAM_USERS);
+    servers.answerWith("teams:listMemberships", () => {
+      attempts++;
+      return attempts === 1 ? error : POPULATED_TEAMS;
+    });
+    const app = await openOrganizations();
+    await app.press("Teams");
+
+    expect(app.texts()).toContain("amber-river-stone");
+    expect(app.texts()).toContain("cedar");
+    expect(app.texts()).toContain("birch");
+    expect(app.texts().some((text) => text.startsWith("Couldn’t load organization teams."))).toBe(true);
+    expect(app.texts()).toContain("Teams couldn’t be loaded. Retry above before adding a user.");
+    expect(app.texts()).not.toContain("Failed");
+    expect(app.texts()).not.toContain("Make owner");
+    expect(app.texts()).not.toContain("Make member");
+    expect(app.texts()).not.toContain("Role");
+    expect(app.pressable()).toContain("Retry");
+    expect(app.pressable()).not.toContain("Make cedar Owner");
+    expect(app.pressable()).not.toContain("Make birch Member");
+    expect(app.pressable()).not.toContain("Edit teams for cedar");
+    expect(app.pressable()).not.toContain("Remove cedar");
+    expect(app.pressable()).not.toContain("Add");
+
+    await app.press("Retry");
+
+    expect(attempts).toBe(2);
+    expect(app.texts().some((text) => text.startsWith("Couldn’t load organization teams."))).toBe(false);
+    expect(app.pressable()).not.toContain("Retry");
+    expect(app.texts()).toContain("admin");
+    expect(app.texts()).toContain("engineering");
+    expect(app.pressable()).toContain("Edit teams for cedar");
+    expect(app.pressable()).toContain("Add");
+    expect(app.pressable()).not.toContain("Make cedar Owner");
+    expect(app.texts()).not.toContain("Role");
+    await app.close();
+  });
+
+  test("shows unavailable teams error without Retry or legacy controls when the organization has no server", async () => {
+    servers.answer("organizations:list", [BARE]);
+    servers.answer("organizationMemberships:list", TEAM_USERS);
+    const app = await openOrganizations();
+    await app.press("Teams");
+
+    expect(app.texts()).toContain(
+      "Couldn’t load organization teams. This organization doesn’t have a server set up for teams yet. Ask an organization owner to connect a server, or try again later.",
+    );
+    expect(app.texts()).toContain("Connect a server for this organization before adding a user.");
+    expect(app.pressable()).not.toContain("Retry");
+    expect(app.pressable()).not.toContain("Make cedar Owner");
+    expect(app.pressable()).not.toContain("Edit teams for cedar");
+    expect(app.pressable()).not.toContain("Remove cedar");
+    expect(app.pressable()).not.toContain("Add");
+    expect(app.texts()).not.toContain("Role");
+    await app.close();
+  });
+
+  test("shows a valid empty team list without falling back to legacy controls, and lets an owner add or remove members", async () => {
+    servers.answer("organizationMemberships:list", TEAM_USERS);
+    servers.answer("teams:listMemberships", EMPTY_TEAMS);
+    servers.reply("organizationMemberships:add", async () => ({ accountId: "acc-elm", username: "elm" }));
+    servers.reply("teams:removeMember", async () => ABSENT);
+    servers.reply("organizationMemberships:remove", async () => ABSENT);
+    const app = await openOrganizations();
+    await app.press("Teams");
+
+    expect(app.texts()).toContain("No teams are configured in this organization yet.");
+    expect(app.texts()).toContain("No teams");
+    expect(app.texts()).toContain("No teams are configured in this organization yet. New users are added without teams.");
+    expect(app.texts()).not.toContain("Make owner");
+    expect(app.texts()).not.toContain("Make member");
+    expect(app.texts()).not.toContain("Role");
+    expect(app.texts()).not.toContain("Owner");
+    expect(app.texts()).not.toContain("Member");
+    expect(app.pressable()).not.toContain("Make cedar Owner");
+    expect(app.pressable()).not.toContain("Edit teams for cedar");
+    expect(app.pressable()).toContain("Remove cedar");
+    expect(app.pressable()).toContain("Add");
+
+    await app.type("Username", " elm ");
+    await app.press("Add");
+    expect(servers.callsOf("organizationMemberships:add")).toEqual([{ sessionToken: TOKEN, name: "studio", username: "elm", role: "member" }]);
+    expect(servers.callsOf("teams:setMemberTeams")).toEqual([]);
+
+    await app.press("Remove cedar");
+    await app.press("Remove cedar for good");
+    expect(servers.callsOf("teams:removeMember")).toEqual([{ account: "acc-cedar" }]);
+    expect(servers.callsOf("organizationMemberships:remove")).toEqual([{ sessionToken: TOKEN, name: "studio", username: "cedar" }]);
+    await app.close();
+  });
+
+  test("manages populated teams for existing members and Add user while preserving last-admin protection", async () => {
+    servers.answer("organizationMemberships:list", TEAM_USERS);
+    servers.answer("teams:listMemberships", POPULATED_TEAMS);
+    servers.reply("teams:setMemberTeams", async () => ({ account: "acc-cedar", teams: ["admin", "engineering"] }));
+    servers.reply("organizationMemberships:setRole", async () => ABSENT);
+    servers.reply("organizationMemberships:add", async () => ({ accountId: "acc-elm", username: "elm" }));
+    servers.reply("teams:removeMember", async () => {
+      throw new ConvexError({ tag: "LastAdminRefused", message: "An organization keeps at least one member in the admin team." });
+    });
+    const app = await openOrganizations();
+    await app.press("Teams");
+
+    expect(app.texts()).toContain("admin");
+    expect(app.texts()).toContain("engineering");
+    expect(app.texts()).not.toContain("Make owner");
+    expect(app.texts()).not.toContain("Make member");
+    expect(app.texts()).not.toContain("Role");
+    expect(app.texts()).not.toContain("Showing saved teams until this organization’s server responds.");
+
+    await app.press("Edit teams for cedar");
+    await app.tick("admin");
+    await app.press("Save teams for cedar");
+    expect(servers.callsOf("teams:setMemberTeams")).toEqual([{ account: "acc-cedar", teams: ["admin", "engineering"] }]);
+    expect(servers.callsOf("organizationMemberships:setRole")).toEqual([{ sessionToken: TOKEN, name: "studio", username: "cedar", role: "owner" }]);
+
+    await app.type("Username", "elm");
+    await app.tick("engineering");
+    await app.press("Add");
+    expect(servers.callsOf("organizationMemberships:add")).toEqual([{ sessionToken: TOKEN, name: "studio", username: "elm", role: "member" }]);
+    expect(servers.callsOf("teams:setMemberTeams")).toEqual([
+      { account: "acc-cedar", teams: ["admin", "engineering"] },
+      { account: "acc-elm", teams: ["engineering"] },
+    ]);
+
+    await app.press("Remove birch");
+    await app.press("Remove birch for good");
+    expect(app.texts()).toContain(
+      "Couldn’t remove this user. An organization must keep at least one admin. Add another member to the admin team before making this change.",
+    );
+    expect(servers.callsOf("organizationMemberships:remove")).toEqual([]);
+    await app.close();
+  });
+
+  test("keeps saved team data in teams mode with a stale notice during transient outages and recovers live without reload", async () => {
+    servers.answer("organizationMemberships:list", TEAM_USERS);
+    servers.answer("teams:listMemberships", POPULATED_TEAMS);
+    const app = await openOrganizations();
+    await app.press("Teams");
+    expect(app.texts()).not.toContain("Showing saved teams until this organization’s server responds.");
+
+    servers.fail("teams:listMemberships", new TypeError("Network request failed"));
+    await app.settle();
+
+    expect(app.texts()).toContain("Showing saved teams until this organization’s server responds.");
+    expect(app.texts()).toContain("admin");
+    expect(app.texts()).toContain("engineering");
+    expect(app.pressable()).toContain("Edit teams for cedar");
+    expect(app.pressable()).toContain("Add");
+    expect(app.texts()).not.toContain("Make owner");
+    expect(app.texts()).not.toContain("Make member");
+    expect(app.texts()).not.toContain("Role");
+
+    servers.answer("teams:listMemberships", {
+      ...POPULATED_TEAMS,
+      teams: [...POPULATED_TEAMS.teams, { name: "support", isDefault: false, capabilities: [], passkeys: [], resourceGrants: [] }],
+    });
+    await app.settle();
+
+    expect(app.texts()).not.toContain("Showing saved teams until this organization’s server responds.");
+    expect(app.texts()).toContain("support");
+    await app.close();
+  });
+
+  test("supports non-owner manager, read-only member, and owner-without-team-manage views without legacy controls", async () => {
+    servers.answer("organizationMemberships:list", { ...TEAM_USERS, role: "member" });
+    servers.answer("teams:listMemberships", POPULATED_TEAMS);
+    const manager = await openOrganizations();
+    await manager.press("Teams");
+    expect(manager.texts()).toContain("admin");
+    expect(manager.texts()).toContain("engineering");
+    expect(manager.pressable()).toContain("Edit teams for cedar");
+    expect(manager.pressable()).not.toContain("Remove cedar");
+    expect(manager.pressable()).not.toContain("Add");
+    expect(manager.texts()).not.toContain("Username");
+    expect(manager.texts()).not.toContain("Make owner");
+    expect(manager.texts()).not.toContain("Role");
+    await manager.close();
+
+    await resetApp();
+    servers.answer("organizations:list", [STUDIO, BAND, BARE]);
+    servers.answer("organizationMemberships:list", { ...TEAM_USERS, role: "member" });
+    servers.answer("packageIndex:list", []);
+    servers.answer("pendingGitHostConnections:options", [GITHUB_OPTION]);
+    servers.answer("pendingGitHostConnections:list", []);
+    servers.answer("teams:listMemberships", { ...POPULATED_TEAMS, canManage: false });
+    const readOnly = await openOrganizations();
+    await readOnly.press("Teams");
+    expect(readOnly.texts()).toContain("admin");
+    expect(readOnly.texts()).toContain("engineering");
+    expect(readOnly.pressable()).not.toContain("Edit teams for cedar");
+    expect(readOnly.pressable()).not.toContain("Remove cedar");
+    expect(readOnly.pressable()).not.toContain("Add");
+    expect(readOnly.texts()).not.toContain("Username");
+    expect(readOnly.texts()).not.toContain("Make owner");
+    expect(readOnly.texts()).not.toContain("Role");
+    await readOnly.close();
+
+    await resetApp();
+    servers.answer("organizations:list", [STUDIO, BAND, BARE]);
+    servers.answer("organizationMemberships:list", { ...TEAM_USERS, role: "member" });
+    servers.answer("packageIndex:list", []);
+    servers.answer("pendingGitHostConnections:options", [GITHUB_OPTION]);
+    servers.answer("pendingGitHostConnections:list", []);
+    const readOnlyUnresolved = await openOrganizations();
+    await readOnlyUnresolved.press("Teams");
+    expect(readOnlyUnresolved.texts()).toContain("Loading organization teams…");
+    expect(readOnlyUnresolved.texts()).toContain("cedar");
+    expect(readOnlyUnresolved.texts()).not.toContain("Username");
+    expect(readOnlyUnresolved.pressable()).not.toContain("Make cedar Owner");
+    expect(readOnlyUnresolved.pressable()).not.toContain("Add");
+    servers.fail("teams:listMemberships", new TypeError("Network request failed"));
+    await readOnlyUnresolved.settle();
+    expect(readOnlyUnresolved.texts().some((text) => text.startsWith("Couldn’t load organization teams."))).toBe(true);
+    expect(readOnlyUnresolved.pressable()).toContain("Retry");
+    expect(readOnlyUnresolved.texts()).not.toContain("Username");
+    expect(readOnlyUnresolved.pressable()).not.toContain("Make cedar Owner");
+    expect(readOnlyUnresolved.pressable()).not.toContain("Edit teams for cedar");
+    await readOnlyUnresolved.close();
+
+    await resetApp();
+    servers.answer("organizations:list", [STUDIO, BAND, BARE]);
+    servers.answer("organizationMemberships:list", TEAM_USERS);
+    servers.answer("packageIndex:list", []);
+    servers.answer("pendingGitHostConnections:options", [GITHUB_OPTION]);
+    servers.answer("pendingGitHostConnections:list", []);
+    servers.answer("teams:listMemberships", { ...POPULATED_TEAMS, canManage: false });
+    servers.reply("organizationMemberships:add", async () => ({ accountId: "acc-elm", username: "elm" }));
+    const ownerNonManager = await openOrganizations();
+    await ownerNonManager.press("Teams");
+    expect(ownerNonManager.texts()).toContain("Only organization admins can assign teams. New users are added without teams.");
+    expect(ownerNonManager.pressable()).toContain("Remove cedar");
+    expect(ownerNonManager.pressable()).not.toContain("Edit teams for cedar");
+    expect(ownerNonManager.pressable()).not.toContain("Make cedar Owner");
+    expect(ownerNonManager.texts()).not.toContain("Role");
+    await ownerNonManager.type("Username", "elm");
+    await ownerNonManager.press("Add");
+    expect(servers.callsOf("organizationMemberships:add")).toEqual([{ sessionToken: TOKEN, name: "studio", username: "elm", role: "member" }]);
+    expect(servers.callsOf("teams:setMemberTeams")).toEqual([]);
+    await ownerNonManager.close();
   });
 });
 

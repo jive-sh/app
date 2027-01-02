@@ -1,5 +1,5 @@
 import { api } from "@jive-sh/server-client";
-import { Option, Schema } from "effect";
+import { Effect, Option, pipe, Schema } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, Platform } from "react-native";
 import { useHoldRestart } from "../appUpdate";
@@ -18,6 +18,7 @@ import {
   type PasskeySetup,
 } from "../connectorPasskeySetup";
 import { onForeground } from "../foreground";
+import { ignore } from "../ignore";
 import { FIREFOX_STORE_URL, inAppBrowser, type OutsidePageBrowser } from "../inAppBrowser";
 import { useLiveQuery, useSessionToken, whenSignedIn } from "../liveQueries";
 import { completePasskeySetup } from "../organizationConnectorsData";
@@ -25,6 +26,7 @@ import { passkeyProviderBridge } from "../passkeyProvider";
 import type { PasskeyProviderStatus } from "../passkeyProvider/interface";
 import { passkeyProviderReporter } from "../passkeyProvider/reporter";
 import { formatFailure, userError } from "../problem";
+import { readJson } from "../readJson";
 import type { Organization } from "../session";
 import { Actions, SmallButton, Text, TrustedLabel, Value } from "../theme/components";
 import { drawSome, RowProblem } from "../theme/drawSome";
@@ -54,9 +56,12 @@ const isAndroidWebBrowser = (): boolean => Platform.OS === "web" && /Android/i.t
 const readLinks = Schema.decodeUnknownOption(Schema.Struct({ android: Schema.Struct({ url: Schema.String }) }));
 /** Where the Android app installs from, none when the website doesn't say. */
 async function fetchAndroidInstallLink(): Promise<Option.Option<string>> {
-  const response = await fetch(INSTALL_LINKS_PATH, { cache: "no-store" });
-  if (!response.ok) return Option.none();
-  return Option.flatMap(readLinks(await response.json()), ({ android }) => getAndroidInstallUrl(android.url));
+  const { maybeBody } = await Effect.runPromise(readJson({ url: window.location.origin + INSTALL_LINKS_PATH, cache: "no-store" }));
+  return pipe(
+    maybeBody,
+    Option.flatMap(readLinks),
+    Option.flatMap(({ android }) => getAndroidInstallUrl(android.url)),
+  );
 }
 
 /** An outside page, opened by the website in a tab of its own that can't reach back. */
@@ -141,9 +146,9 @@ export function usePasskeyProviderGate({ enabled }: { readonly enabled: boolean 
 
   useEffect(() => {
     if (!enabled || !needsFirefox) return () => {};
-    refreshBrowser();
+    refreshBrowser().catch(ignore);
     const stopForeground = onForeground(() => {
-      refreshBrowser();
+      refreshBrowser().catch(ignore);
     });
     return () => {
       dropBrowserChecks();
@@ -160,7 +165,7 @@ export function usePasskeyProviderGate({ enabled }: { readonly enabled: boolean 
       if (seq !== checkSeq.current) return;
       setProviderStatus(next);
       if (next === "enabled") setProblem(Option.none());
-      if (Option.isSome(maybeToken)) passkeyProviderReporter.reportStatus(maybeToken.value, next);
+      if (Option.isSome(maybeToken)) passkeyProviderReporter.reportStatus(maybeToken.value, next).catch(ignore);
     } finally {
       if (seq === checkSeq.current) setCheckingProvider(false);
     }
@@ -168,9 +173,9 @@ export function usePasskeyProviderGate({ enabled }: { readonly enabled: boolean 
 
   useEffect(() => {
     if (!enabled || !canCheckStatus) return () => {};
-    refreshProviderStatus();
+    refreshProviderStatus().catch(ignore);
     const stopForeground = onForeground(() => {
-      refreshProviderStatus();
+      refreshProviderStatus().catch(ignore);
     });
     return () => {
       dropChecks();
@@ -217,7 +222,7 @@ export function usePasskeyProviderGate({ enabled }: { readonly enabled: boolean 
         setProblem(Option.some(PLAY_STORE_OPEN_PROBLEM));
       }
     };
-    open();
+    open().catch(ignore);
   };
 
   const confirmManual = () => {
@@ -300,7 +305,7 @@ export function PasskeyProviderStep({
                 <SmallButton
                   emphasis={Option.isNone(maybeConfirmLabel) ? "primary" : "secondary"}
                   onPress={() => {
-                    gate.openSettings();
+                    gate.openSettings().catch(ignore);
                   }}
                 >
                   {label}
@@ -311,7 +316,7 @@ export function PasskeyProviderStep({
                   emphasis="secondary"
                   disabled={gate.checkingProvider}
                   onPress={() => {
-                    gate.refreshProviderStatus();
+                    gate.refreshProviderStatus().catch(ignore);
                   }}
                 >
                   {gate.checkingProvider ? "Checking…" : "Check again"}
@@ -394,7 +399,7 @@ export function PasskeyRegisterStep({
         emphasis="primary"
         role="link"
         onPress={() => {
-          openFirefoxPage(href);
+          openFirefoxPage(href).catch(ignore);
         }}
       >
         {view.openLabel}
@@ -490,7 +495,7 @@ export function PasskeyVerifyStep({
           emphasis="primary"
           disabled={verifying}
           onPress={() => {
-            verify();
+            verify().catch(ignore);
           }}
         >
           {verifying ? "Checking…" : view.confirmLabel}

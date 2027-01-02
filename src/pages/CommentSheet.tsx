@@ -4,6 +4,7 @@ import { dataOf } from "../liveQueries";
 import { useEffect, useState, type ComponentRef } from "react";
 import { AccessibilityInfo, Platform, useWindowDimensions, View } from "react-native";
 import { useElementRef } from "../elementRef";
+import { ignore } from "../ignore";
 import { postComment, setReaction, TAGGABLE_AGENTS, useWorkflowComments, type CommentVersion, type WorkflowComment } from "../organizationWorkflowView";
 import { formatFailure } from "../problem";
 import { RevealingScrollView } from "../keyboard/RevealingScrollView";
@@ -21,44 +22,6 @@ const BESIDE = 700;
 
 /** What is typed and not yet sent, by the box it is typed in, so it survives entering or leaving fullscreen. */
 export type CommentDrafts = Map<string, string>;
-
-/** A name in the code's spelling as words: `verifyCase` is "Verify case". */
-const wordsOf = (name: string): string => {
-  const words = name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
-
-/** An element's key in words for its heading: `step:verifyCase` is "Step: Verify case", `end:installed` "End state: installed". */
-export function elementWords(key: string): string {
-  const [kind = "", ...rest] = key.split(":");
-  const id = rest.join(":");
-  const named = wordsOf(id);
-  switch (kind) {
-    case "step":
-      return `Step: ${named}`;
-    case "decision":
-      return `Decision after ${named}`;
-    case "end":
-      return `End state: ${id}`;
-    case "event":
-      return `Start: ${named}`;
-    case "line":
-      return `Line: ${lineWords(id)}`;
-    default:
-      return key;
-  }
-}
-
-/** A line's id (`step.judge.wins>step.install`) in words: "Judge, wins, to Install". */
-function lineWords(id: string): string {
-  const [from = "", to = ""] = id.split(">");
-  const place = (part: string) => {
-    const [kind = "", name = "", ...end] = part.split(".");
-    const named = kind === "end" ? `end state ${[name, ...end].join(".")}` : wordsOf(name);
-    return end.length > 0 && kind === "step" ? `${named}, ${end.join(".")},` : named;
-  };
-  return `${place(from)} to ${place(to)}`;
-}
 
 /** The text after the last "@" being typed, while it may still become an agent's name. */
 const getTagBeingTyped = (text: string): Option.Option<string> => Option.map(Option.fromNullOr(/(?:^|\s)@([a-z0-9_-]*)$/i.exec(text)), ([, tag = ""]) => tag);
@@ -319,7 +282,7 @@ function Composer({
           emphasis="primary"
           disabled={sending || text.trim() === ""}
           onPress={() => {
-            send();
+            send().catch(ignore);
           }}
         >
           {sending ? "Sending" : "Send"}

@@ -3,7 +3,7 @@ import { api } from "@jive-sh/server-client";
 import { Option } from "effect";
 import { keystore, resetPhone } from "./testDoubles/phone";
 import { ABSENT } from "./testDoubles/absent";
-import { playJiveServer, Reply } from "./testDoubles/jiveServer";
+import { playJiveServer, Reply } from "./testDoubles/test/jiveServer";
 
 /** What every call to Jive's server does with the session it carries, whichever page made it. */
 

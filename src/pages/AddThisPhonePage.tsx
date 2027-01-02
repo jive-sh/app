@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { Spinner } from "../theme/tamagui";
 import { useHoldRestart } from "../appUpdate";
+import { ignore } from "../ignore";
 import { addPasskeyHere, claimPhoneLink, loadSignedInAccount, type Account, type PhoneLink } from "../session";
 import { formatProblem } from "../problem";
 import { PageButton, ErrorText, Heading, Note, PageContent, Panel, Subtitle } from "../theme/components";
@@ -57,7 +58,7 @@ export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; r
   );
 
   useEffect(() => {
-    if (Platform.OS !== "web") runFrom("claim");
+    if (Platform.OS !== "web") runFrom("claim").catch(ignore);
   }, [runFrom]);
 
   if (Platform.OS === "web") {
@@ -86,7 +87,7 @@ export function AddThisPhonePage({ link, onDone }: { readonly link: PhoneLink; r
             <PageButton
               emphasis="primary"
               onPress={() => {
-                runFrom(state.step);
+                runFrom(state.step).catch(ignore);
               }}
             >
               Try again

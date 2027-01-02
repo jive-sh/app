@@ -9,7 +9,7 @@ import { currentWorkflow, pathOfPlace } from "../place/parse";
 import { SmallButton, Value } from "../theme/components";
 import type { Content } from "../theme/content";
 import { drawSome } from "../theme/drawSome";
-import { elementWords } from "../pages/CommentSheet";
+import { elementWords } from "../pages/elementWords";
 import { Dim, PageColumn, Row, RowName, Segmented } from "../theme/rows";
 import { XStack, YStack } from "../theme/tamagui";
 import { WorkflowDiagram, type TappedElement } from "../workflowDiagram";
@@ -144,7 +144,8 @@ const NO_COMMENTS: ReadonlyMap<string, number> = new Map();
  * where a member of the organization reads and writes comments and each one goes to the comment-answering workflow.
  */
 function CommentBar({ review, tapped, onClose }: { readonly review: PublicReview; readonly tapped: ReviewSelection; readonly onClose: () => void }) {
-  const { key, label, side, subSteps } = tapped;
+  const { workflow, key, label, side, subSteps } = tapped;
+  const maybeGraph = Option.fromUndefinedOr((side === "today" ? review.today : review.proposed)[workflow]);
   const address = pathOfPlace({
     page: "organization",
     name: review.comments.organization,
@@ -171,7 +172,7 @@ function CommentBar({ review, tapped, onClose }: { readonly review: PublicReview
       items="center"
     >
       <YStack flex={1}>
-        <Value>{elementWords(key)}</Value>
+        <Value>{elementWords(key, maybeGraph)}</Value>
         <Dim>{side === "today" ? "Today" : "Proposed"}</Dim>
       </YStack>
       <SmallButton

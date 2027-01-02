@@ -7,6 +7,7 @@ import { connectorKinds } from "../connectorKinds";
 import { connectorPackagePrefix, getOfferedSystem, useConnectorRecords } from "../connectorPackages";
 import { defaultCheckedResourceKeys, getRequestedResources, getUnmetNeedsTexts, withWorkflowNeeds, type WorkflowNeed } from "../connectorResources";
 import type { SignInOption } from "../connectorSignIn";
+import { ignore } from "../ignore";
 import { useConnectorIndex, useConnectorRequestWarning, type Connector } from "../organizationConnectorsData";
 import { addDependency, useDependencyAdditions, type DependencyCommit, type InstallAvailability } from "../organizationDependenciesData";
 import { formatFailure, userError } from "../problem";
@@ -355,7 +356,7 @@ export function AddConnector({
               emphasis="primary"
               {...(disabled ? { disabled } : {})}
               onPress={() => {
-                add(chosen);
+                add(chosen).catch(ignore);
               }}
             >
               + Install connector

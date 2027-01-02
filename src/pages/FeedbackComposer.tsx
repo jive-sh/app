@@ -1,6 +1,7 @@
 import { Data, Option, pipe } from "effect";
 import { useRef, useState } from "react";
 import { useHoldRestart } from "../appUpdate";
+import { ignore } from "../ignore";
 import { formatFailure } from "../problem";
 import { randomUuid } from "../randomUuid";
 import { TextField } from "../theme/components";
@@ -153,7 +154,7 @@ export function FeedbackComposer({
           {ready && (
             <RowAction
               onPress={() => {
-                submit();
+                submit().catch(ignore);
               }}
             >
               {submitLabel}

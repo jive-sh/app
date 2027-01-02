@@ -2,7 +2,7 @@
   "$schema": "./package.schema.json",
   "name": "@jive-sh/app",
   "description": "Jive's website at jive.sh and its Android app: one Expo app that signs people in with their jive.sh passkey and approves a program's sign-in, on the web or from a phone notification, calling @jive-sh/server through its published client.",
-  "version": "0.94.1",
+  "version": "0.94.2",
   "license": "MIT",
   "private": true,
   "main": "index.ts",
@@ -16,7 +16,7 @@
     "dev": "jive-app-expo dev",
     "start": "expo start --web",
     "test:e2e": "bun run test:browser ./e2e/*.e2e.ts",
-    "test:e2e:remove-servers": "rm -rf .e2e/server e2e/support/connectorServer/.convex e2e/support/connectorServer/.env.local",
+    "test:e2e:remove-servers": "rm -rf .e2e/server test/fixtures/connectorServer/.convex test/fixtures/connectorServer/.env.local",
     "test:browser": "PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers playwright install --only-shell chromium && PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers bun test"
   },
   "dependencies": {

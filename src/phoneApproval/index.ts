@@ -2,6 +2,7 @@ import { Option, pipe, Schema } from "effect";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
+import { ignore } from "../ignore";
 import type { PhoneApproval } from "./interface";
 
 /** The channel `@jive-sh/server` pushes sign-in requests on; Android drops a push naming a channel that does not exist. */
@@ -11,8 +12,6 @@ const SIGN_IN_REQUEST_CHANNEL = "sign-in-requests";
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
 });
-
-const ignore = () => {};
 
 /** Creates the channel. Android changes nothing when it is already there. */
 async function ensureChannel(): Promise<void> {

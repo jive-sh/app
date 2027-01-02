@@ -61,7 +61,8 @@ start without a token does it again.
 
 Two limits remain. The installed native passkey module doesn't report a deletion that the phone accepts and then fails to
 write, so the app can't say so either. A browser that starts blocking storage while Jive is open lets the page neither
-read the token nor delete it; it goes with the tab.
+read the token nor delete it. Signing out then fails and says to close the tab, which deletes it. After a reload in such a
+browser the page can't know that anything was kept.
 
 `src/` holds only React Native code; the web
 build is react-native-web. What differs by platform is one interface per concern, with `index.web.ts` for the website
@@ -466,7 +467,9 @@ person was verified. It also cancels the prompt, turns and locks the phone while
 takes the PIN away. It removes the PIN at the end.
 The test compares the fullscreen canvas with the system bar bounds Android reports. Each launch checks the update ID,
 the first visible step and its connections, **In progress**, **Finished**, **Average**, path selection, fullscreen,
-comments and **Back** in fullscreen, pan, zoom, the key overlay, start and end navigation and scrolling beside the diagram. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
+comments and **Back** in fullscreen, pan, zoom, the key overlay, start and end navigation and scrolling beside the diagram. It also presses
+**Next start** in the same moment as **Expand workflow** and as **Exit fullscreen**, before the app has laid out the other view, and fails when
+the start isn't halfway down the part of the workflow that then shows. GitHub saves screenshots and layout readings in the `android-workflows-412x915`
 artifact. A failure stops deploy planning and deployment.
 
 The pipeline audit runs every browser test against the web export, so a failing one stops the release, and so does one in a

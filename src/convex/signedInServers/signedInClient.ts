@@ -1,5 +1,6 @@
 import { ConvexReactClient } from "convex/react";
 import { Deferred, Effect, Option } from "effect";
+import { ignore } from "../../ignore";
 import type { HeldToken } from "../accessToken";
 import { AccessTokenUnreachable, type TokenDenied } from "../errors";
 
@@ -29,7 +30,7 @@ export const openSessionTokenClient = Effect.fn(function* ({ url, sessionToken }
     (opened) =>
       Effect.sync(() => {
         Deferred.doneUnsafe(ended, Effect.void);
-        opened.close();
+        opened.close().catch(ignore);
       }),
   );
   return { client, maybeSessionToken: Option.some(sessionToken), isTrusted, ended } satisfies SignedInClient;
@@ -106,7 +107,7 @@ export const openSignedInClient = Effect.fn(function* ({
     (opened) =>
       Effect.sync(() => {
         end(Effect.void);
-        opened.close();
+        opened.close().catch(ignore);
       }),
   );
   // Closes a client that couldn't renew in time, before it opens another connection.

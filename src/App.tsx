@@ -7,6 +7,7 @@ import { useAccountPreferences } from "./accountPreferences";
 import { useHoldRestart } from "./appUpdate";
 import { useDeviceCheckIn } from "./deviceCheckIn/checkIns";
 import { onForeground } from "./foreground";
+import { ignore } from "./ignore";
 import { AddThisPhonePage } from "./pages/AddThisPhonePage";
 import { ApproveSignInRequestPage } from "./pages/ApproveSignInRequestPage";
 import { HomePage } from "./pages/HomePage";
@@ -19,7 +20,7 @@ import { recordSessionActivity } from "./server";
 import { loadLiveSession, savedSession, signOut, type Session } from "./session";
 import { CleanupUnfinished, endSession, onSessionEnded } from "./sessionState";
 import { useVisit } from "./signInRequestLink";
-import { useStableOption } from "./stableOption";
+import { useStableMaybe } from "./stableMaybe";
 import { ThemeProvider } from "./theme";
 import { ErrorText, Note, PageButton, PageContent } from "./theme/components";
 import { Spinner, YStack } from "./theme/tamagui";
@@ -86,10 +87,11 @@ export default function App() {
         if (Option.isSome(maybeSaved)) {
           setState((previous) => (previous.status === "starting" ? signedInTo(maybeSaved.value) : previous));
         }
-        refresh();
-      });
+        refresh().catch(ignore);
+      })
+      .catch(ignore);
     const stopForeground = onForeground(() => {
-      refresh();
+      refresh().catch(ignore);
     });
     return () => {
       mounted = false;
@@ -106,7 +108,7 @@ export default function App() {
   const approved = useCallback(
     (keptSession: boolean) => {
       if (keptSession) goHome();
-      else signedIn();
+      else signedIn().catch(ignore);
     },
     [goHome, signedIn],
   );
@@ -130,7 +132,7 @@ export default function App() {
   };
 
   const maybeOpened = state.status === "signedIn" ? Option.some(state.session) : Option.none();
-  const maybeToken = useStableOption(Option.map(maybeOpened, ({ token }) => token));
+  const maybeToken = useStableMaybe(Option.map(maybeOpened, ({ token }) => token));
   const account = useLiveQuery(
     api.accounts.me,
     whenSignedIn(maybeToken, (sessionToken) => ({ sessionToken })),
@@ -168,7 +170,7 @@ export default function App() {
   }, [activity, maybeToken]);
   const preferences = useAccountPreferences(maybeSession);
   // A session the server no longer has is ended, so nothing is synchronized for it.
-  usePasskeyProviderSync(useStableOption(Option.map(maybeSession, (session) => session.token)));
+  usePasskeyProviderSync(useStableMaybe(Option.map(maybeSession, (session) => session.token)));
   const maybeReview = usePublicReview();
   const home = Option.match(maybeSession, {
     onNone: () =>
@@ -183,7 +185,7 @@ export default function App() {
       <HomePage
         account={session.account}
         onLogOut={() => {
-          leave(session);
+          leave(session).catch(ignore);
         }}
       />
     ),
@@ -212,7 +214,7 @@ export default function App() {
               <PageButton
                 emphasis="primary"
                 onPress={() => {
-                  refresh();
+                  refresh().catch(ignore);
                 }}
               >
                 Retry

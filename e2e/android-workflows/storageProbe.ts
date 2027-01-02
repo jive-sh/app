@@ -25,4 +25,4 @@ const synchronous = Effect.runSyncExit(
 );
 const asynchronous = Effect.runSyncExit(Effect.promise(() => SecureStore.getItemAsync("jive.storageProbe")));
 
-console.log("JIVE_STORAGE_PROBE " + JSON.stringify({ synchronous: atOnce(synchronous), asynchronous: atOnce(asynchronous) }));
+Effect.runSync(Effect.log("JIVE_STORAGE_PROBE " + JSON.stringify({ synchronous: atOnce(synchronous), asynchronous: atOnce(asynchronous) })));

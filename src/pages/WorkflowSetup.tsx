@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useHoldRestart } from "../appUpdate";
 import type { WorkflowNeed } from "../connectorResources";
 import { connectorLabel } from "../connectorSignIn";
+import { ignore } from "../ignore";
 import { workflowPrefix, type DeclaredResource, type WorkflowPackage } from "../organizationWorkflowsData";
 import { formatProblem } from "../problem";
 import { Actions, SmallButton, Value } from "../theme/components";
@@ -180,7 +181,7 @@ export function WorkflowSetup({
           emphasis="primary"
           disabled={busy || Option.isSome(maybeBlocked)}
           onPress={() => {
-            install();
+            install().catch(ignore);
           }}
         >
           {busy ? "Adding…" : "Add workflow"}

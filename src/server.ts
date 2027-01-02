@@ -3,6 +3,7 @@ import { Option, Schema } from "effect";
 import { coreCalls, type MutationOptions } from "./convex/coreServer";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "./convex/functions";
 import { isVisible } from "./foreground";
+import { ignore } from "./ignore";
 import { isSessionEnded, isSessionEndedReason } from "./problem";
 import { createSessionRenewal } from "./sessionRenewal";
 import { endSession, sessionIsCurrent, writeSessionExpiry } from "./sessionState";
@@ -15,8 +16,6 @@ export const sessionRenewal = createSessionRenewal({
   end: endSession,
   now: Date.now,
 });
-
-const ignore = () => {};
 
 export function recordSessionActivity(token: string): void {
   sessionRenewal.renew(token, "activity").catch(ignore);

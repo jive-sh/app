@@ -6,6 +6,7 @@ import { withoutRestart } from "./appUpdate/holds";
 import { deviceCredentials } from "./device";
 import { readCreationOptions, readRequestOptions, type CreationOptions, type RequestOptions } from "./device/passkeyOptions";
 import { checkIns } from "./deviceCheckIn/checkIns";
+import { ignore } from "./ignore";
 import { liveData } from "./convex";
 import { JIVE } from "./convex/coreServer";
 import { passkeyProviderReporter } from "./passkeyProvider/reporter";
@@ -114,8 +115,8 @@ async function keepSession({ sessionToken, expiresAt }: OpenedSession): Promise<
   await rememberSession(sessionToken, expiresAt);
   signUp.forget();
   sessionRenewal.opened(sessionToken);
-  checkIns.signedIn();
-  passkeyProviderReporter.checkAndReport(sessionToken);
+  checkIns.signedIn().catch(ignore);
+  passkeyProviderReporter.checkAndReport(sessionToken).catch(ignore);
 }
 
 /** The stored session with the account an earlier launch saved for it, to show before the server has answered. */

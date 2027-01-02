@@ -1,5 +1,6 @@
-import { Array as Arr, Option, pipe, Schema } from "effect";
-import { unwrapConvexErrorData } from "./convex/errors";
+import { Array as Arr, Data, Match, Option, pipe, Schema } from "effect";
+import { ConvexServerFault, unwrapConvexErrorData } from "./convex/errors";
+import type { LiveRead } from "./convex/liveRead";
 import type { Role } from "./organizationUsersData";
 import { Problem, type ErrorDetail } from "./problem";
 
@@ -61,6 +62,49 @@ export type OrganizationTeamResourceGrant = typeof OrganizationTeamResourceGrant
 export type OrganizationTeamSummary = typeof OrganizationTeamSummarySchema.Type;
 export type OrganizationTeamMembership = typeof OrganizationTeamMembershipSchema.Type;
 export type OrganizationTeamMembershipsState = typeof OrganizationTeamMembershipsStateSchema.Type;
+
+const MISSING_TEAMS_FUNCTION_PATTERN = /could not find public function for ['"]teams:listMemberships['"]/i;
+const NAMED_FUNCTION_PATTERN = /for ['"][^'"]+['"]/i;
+
+/**
+ * True only when an older organization Convex server explicitly reports that `teams:listMemberships` does not exist.
+ * Transient outages, network errors, access refusals, decode failures, and missing server configurations return false
+ * so unresolved states never fall back to legacy owner/member controls.
+ */
+export const isMissingTeamsFunction = (cause: unknown): boolean => {
+  if (cause instanceof ConvexServerFault && cause.kind === "functionNotFound") {
+    return cause.cause instanceof Error ? MISSING_TEAMS_FUNCTION_PATTERN.test(cause.cause.message) || !NAMED_FUNCTION_PATTERN.test(cause.cause.message) : true;
+  }
+  return cause instanceof Error && MISSING_TEAMS_FUNCTION_PATTERN.test(cause.message);
+};
+
+/**
+ * Explicit Teams tab mode derived from the organization server's `teams:listMemberships` read:
+ * - `Pending`: no answer yet and no saved copy;
+ * - `Legacy`: confirmed older organization server explicitly missing `teams:listMemberships`;
+ * - `Failed`: read failed without a saved copy for any reason other than a missing Teams function;
+ * - `Ready`: valid Teams-capable server state (empty or populated team list, live or saved copy).
+ */
+export type OrganizationTeamsViewState = Data.TaggedEnum<{
+  Pending: {};
+  Legacy: {};
+  Failed: { readonly error: Error };
+  Ready: { readonly data: OrganizationTeamMembershipsState; readonly isSaved: boolean };
+}>;
+export const OrganizationTeamsViewState = Data.taggedEnum<OrganizationTeamsViewState>();
+
+/** Maps a `LiveRead` of `teams:listMemberships` into its explicit Teams tab state. */
+export const organizationTeamsViewState = (read: LiveRead<OrganizationTeamMembershipsState>): OrganizationTeamsViewState =>
+  pipe(
+    Match.value(read),
+    Match.tag("Loading", (): OrganizationTeamsViewState => OrganizationTeamsViewState.Pending()),
+    Match.tag("Live", ({ data }): OrganizationTeamsViewState => OrganizationTeamsViewState.Ready({ data, isSaved: false })),
+    Match.tag("Saved", ({ data }): OrganizationTeamsViewState => OrganizationTeamsViewState.Ready({ data, isSaved: true })),
+    Match.tag("Failed", ({ error }): OrganizationTeamsViewState =>
+      isMissingTeamsFunction(error) ? OrganizationTeamsViewState.Legacy() : OrganizationTeamsViewState.Failed({ error }),
+    ),
+    Match.exhaustive,
+  );
 
 const LAST_ADMIN_DETAIL: ErrorDetail = {
   why: "An organization must keep at least one admin.",

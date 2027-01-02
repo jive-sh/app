@@ -1,4 +1,5 @@
 import { Option } from "effect";
+import { ignore } from "../ignore";
 import { createTimer } from "../timer";
 import type { Holds } from "./holds";
 import { createUpdater, getFinishedCheck, type UpdateSource, type UpdateStatus } from "./updater";
@@ -65,8 +66,12 @@ export function createAppUpdate<Look>({
         maybeInBackground = Option.none();
         maybeLeftAt = Option.none();
         // The app writes the renewed session on a return. Such a write holds for a moment, and mustn't cost the restart.
-        if (wasAwayLong) holds.waitForWrites(settleMs).then(() => updater.runAfterAbsence());
-        else updater.run();
+        if (wasAwayLong)
+          holds
+            .waitForWrites(settleMs)
+            .then(() => updater.runAfterAbsence())
+            .catch(ignore);
+        else updater.run().catch(ignore);
       }, settleMs);
     };
     if (isAppActive()) cameToFront();

@@ -2,7 +2,7 @@ import "../support/inPage";
 import { Array as Arr, Option, pipe, Schema } from "effect";
 import { Frame, type DrawnDiagram, type Marks, type Point } from "./drawnDiagram";
 
-const { all, along, attribute } = window.inPage;
+const { all, along, attribute, pick } = window.inPage;
 
 const first = <E extends Element>(type: abstract new () => E, selector: string, root: ParentNode): Option.Option<E> => Arr.head(all(type, selector, root));
 const has = (root: ParentNode, selector: string): boolean => all(Element, selector, root).length > 0;
@@ -285,5 +285,11 @@ const jiveDiagram = {
     document: Option.isSome(maybeMarked),
     drawing: Option.exists(getFlow(), (flow) => Option.exists(maybeMarked, (marked) => marked === flow)),
   }),
+  /** Enters or leaves fullscreen and presses Next start at once, before the app has laid out the other view. A tap from outside comes too late for that. */
+  switchToNextStart() {
+    const root = Option.getOrThrowWith(getRoot(), () => new Error("No diagram to switch"));
+    pick(HTMLElement, ":is(button.expand, button.exit-fullscreen):not([hidden])", root).click();
+    pick(HTMLElement, "button.next-start", root).click();
+  },
 };
 Object.assign(window, { jiveDiagram });

@@ -4,7 +4,7 @@ import { CallUnanswered, ConvexNetworkError } from "./convex/errors";
 import { formatFailure } from "./problem";
 import { files, keystore, notifications, passkeyPrompts, resetPhone } from "./testDoubles/phone";
 import { ABSENT } from "./testDoubles/absent";
-import { CREATION_OPTIONS, playJiveServer, Reply } from "./testDoubles/jiveServer";
+import { CREATION_OPTIONS, playJiveServer, Reply } from "./testDoubles/test/jiveServer";
 
 /** Signing in, out and approving, through the app's own code, against a phone and a server played here. */
 

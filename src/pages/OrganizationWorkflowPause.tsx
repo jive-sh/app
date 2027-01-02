@@ -1,5 +1,6 @@
 import { Option } from "effect";
 import { useRef, useState } from "react";
+import { ignore } from "../ignore";
 import type { LiveRead } from "../liveQueries";
 import { setOrganizationWorkflowPause } from "../organizationWorkflowView";
 import { formatFailure } from "../problem";
@@ -62,7 +63,7 @@ export function OrganizationWorkflowPause({
             emphasis={paused ? "primary" : "secondary"}
             disabled={saving}
             onPress={() => {
-              change(!paused);
+              change(!paused).catch(ignore);
             }}
           >
             {saving ? "Saving…" : paused ? "Resume" : "Stop everything"}

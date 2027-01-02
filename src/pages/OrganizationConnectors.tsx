@@ -8,6 +8,7 @@ import { connectorKinds } from "../connectorKinds";
 import { connectorPackagePrefix, getOfferedSystem } from "../connectorPackages";
 import { enabledResourceGroups, formatResourcePermissionsLine, resourceKey } from "../connectorResources";
 import { accountSignIn, connectionTypeLabel } from "../connectorSignIn";
+import { ignore } from "../ignore";
 import { dataOf, hasData, type LiveRead } from "../liveQueries";
 import {
   disconnectConnection,
@@ -804,7 +805,7 @@ function InstallConnector({
                   emphasis="primary"
                   disabled={!availability.available || busy}
                   onPress={() => {
-                    install();
+                    install().catch(ignore);
                   }}
                 >
                   {busy ? "Installing…" : "+ Install connector"}

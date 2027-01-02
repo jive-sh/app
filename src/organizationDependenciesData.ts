@@ -6,7 +6,7 @@ import { hasData, LiveRead, mapRead, useOrganizationQuery } from "./liveQueries"
 import { CONNECTORS_UNAVAILABLE, type ConnectorGroups } from "./organizationConnectorsData";
 import { Problem } from "./problem";
 import type { Organization } from "./session";
-import { useStableOption } from "./stableOption";
+import { useStableMaybe } from "./stableMaybe";
 
 /**
  * Adding a connector or a workflow package to an organization: its own server commits the package to the organization's
@@ -51,7 +51,7 @@ export function useCanInstall({
   readonly enabled: boolean;
 }): InstallAvailability {
   const { name } = organization;
-  const maybeUrl = useStableOption(Option.map(Option.fromUndefinedOr(organization.convexServer), ({ url }) => url));
+  const maybeUrl = useStableMaybe(Option.map(Option.fromUndefinedOr(organization.convexServer), ({ url }) => url));
   const gitHosts = pipe(
     maybeGroups,
     Option.flatMap(({ categories }) => Arr.findFirst(categories, ({ kind }) => kind === "git-host")),
