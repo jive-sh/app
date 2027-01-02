@@ -495,6 +495,20 @@ describe("one workflow", () => {
     expect(servers.callsOf("workflowComments:react")).toEqual([{ comment: "c2", emoji: "👍", on: true }]);
   });
 
+  test("keeps what is typed for one step off another, and has it again on the first", async () => {
+    const app = await openAt("&workflow=commentAnswering");
+    const open = (key: string) => app.tell("diagram", "onElement", { workflow: "commentAnswering", key });
+    await open("step:draftReply");
+    await app.type("New comment", "Half a thought");
+    await open("line:step.draftReply.done>end.posted");
+    expect(app.tree()).not.toContain("Half a thought");
+    await app.type("New comment", "Another one");
+    await open("step:draftReply");
+    expect(app.tree()).toContain(`"value":"Half a thought"`);
+    expect(app.tree()).not.toContain("Another one");
+    await app.close();
+  });
+
   const tapStep = (app: DrawnApp) => app.tell("diagram", "onElement", { workflow: "commentAnswering", key: "step:draftReply" });
 
   test.each([

@@ -158,7 +158,7 @@ export function CommentSheet({
               </>
             ),
           )}
-          <Composer label="New comment" drafts={drafts} draft={draftOf("new")} onSend={post(Option.none())} />
+          <Composer key={draftOf("new")} label="New comment" drafts={drafts} draft={draftOf("new")} onSend={post(Option.none())} />
         </YStack>
       </Scroller>
     </YStack>
