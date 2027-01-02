@@ -119,7 +119,7 @@ test.each(matrix)(
                     value = catalog();
                     break;
                   case "packageIndex:list":
-                    value = publicIndex(args.kind);
+                    value = publicIndex(args["kind"]);
                     break;
                   case "connectors:request":
                     value = { warning: "Can access the selected resources." };

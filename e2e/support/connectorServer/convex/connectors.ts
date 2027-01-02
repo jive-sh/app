@@ -267,7 +267,7 @@ export const startSignIn = action({
     if (args.mount === "github") {
       const maybeMethod = Option.fromUndefinedOr(args.method);
       if (Option.contains(maybeMethod, "jive-app")) {
-        if (!Option.contains(Option.fromUndefinedOr(args.inputs.organization), "fixture-org")) return refused("Wrong organization.");
+        if (!Option.contains(Option.fromUndefinedOr(args.inputs["organization"]), "fixture-org")) return refused("Wrong organization.");
       } else if (!Option.contains(maybeMethod, "personal-account") || Object.keys(args.inputs).length !== 0)
         return refused("Choose the GitHub connection type.");
     }

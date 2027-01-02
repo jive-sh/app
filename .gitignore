@@ -5,6 +5,7 @@ dist
 package.schema.json
 # Generated from package.json by every build (jive-abstract-app-expo).
 eas.json
+expo-public-env.d.ts
 
 # The end-to-end test: the server it clones, its browsers, and HOME for commands run on a laptop
 .e2e

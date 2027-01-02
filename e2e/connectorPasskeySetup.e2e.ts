@@ -120,7 +120,7 @@ test.each([360, 412])(
                     }
                     break;
                   case "packageIndex:list":
-                    value = publicIndex(args.kind);
+                    value = publicIndex(args["kind"]);
                     break;
                   default:
                     return UNREACHABLE;

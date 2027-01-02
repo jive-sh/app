@@ -44,7 +44,7 @@
         "@types/react": "~19.3.0",
         "@types/react-dom": "~19.3.0",
         "eas-cli": "^25.3.0",
-        "jive-abstract-app-expo": "^0.22.0",
+        "jive-abstract-app-expo": "^0.23.0",
         "playwright": "1.65.0",
         "typescript": "~6.0.3",
       },
@@ -1285,17 +1285,17 @@
 
     "jimp-compact": ["jimp-compact@0.16.1", "", {}, "sha512-dZ6Ra7u1G8c4Letq/B5EzAxj4tLFHL+cGtdpR+PVm4yzPDj+lCk+AbivWt1eOM+ikzkowtyV7qSqX6qr3t71Ww=="],
 
-    "jive-abstract-app-expo": ["jive-abstract-app-expo@0.22.0", "", { "dependencies": { "@effect/platform-bun": "^4.0.0", "effective-modules": "0.3.1-effect4", "jive-abstract-library": "0.36.1" }, "optionalDependencies": { "jive-abstract-app-expo-darwin-arm64": "npm:jive-abstract-app-expo@0.22.0-latest-darwin-arm64", "jive-abstract-app-expo-darwin-x64": "npm:jive-abstract-app-expo@0.22.0-latest-darwin-x64", "jive-abstract-app-expo-linux-arm64": "npm:jive-abstract-app-expo@0.22.0-latest-linux-arm64", "jive-abstract-app-expo-linux-x64": "npm:jive-abstract-app-expo@0.22.0-latest-linux-x64", "jive-abstract-app-expo-windows-x64": "npm:jive-abstract-app-expo@0.22.0-latest-windows-x64" }, "peerDependencies": { "eas-cli": "^25.3.0", "effect": "^4.0.0", "typescript": "^5.9.3" }, "hasInstallScript": true, "bin": { "jive-app-expo": "commands/jive-app-expo" } }, "sha512-gqALwkkTTc/R3olW4uW7HDe2tOyhuA+gMSgR4vo0UAOsrsCUxZbZtM/gFxnp4LQTpejeU0cNGJ8fabXyOto4+g=="],
+    "jive-abstract-app-expo": ["jive-abstract-app-expo@0.23.0", "", { "dependencies": { "@effect/platform-bun": "^4.0.0", "effective-modules": "0.3.1-effect4", "jive-abstract-library": "0.36.1" }, "optionalDependencies": { "jive-abstract-app-expo-darwin-arm64": "npm:jive-abstract-app-expo@0.23.0-latest-darwin-arm64", "jive-abstract-app-expo-darwin-x64": "npm:jive-abstract-app-expo@0.23.0-latest-darwin-x64", "jive-abstract-app-expo-linux-arm64": "npm:jive-abstract-app-expo@0.23.0-latest-linux-arm64", "jive-abstract-app-expo-linux-x64": "npm:jive-abstract-app-expo@0.23.0-latest-linux-x64", "jive-abstract-app-expo-windows-x64": "npm:jive-abstract-app-expo@0.23.0-latest-windows-x64" }, "peerDependencies": { "eas-cli": "^25.3.0", "effect": "^4.0.0", "typescript": "^5.9.3" }, "hasInstallScript": true, "bin": { "jive-app-expo": "commands/jive-app-expo" } }, "sha512-35YVlZPOxIHL1yKHW6lClj32ayTONnaEsIsYFIqQI2/59RRwszMVsbkO2SiqoCnsvigQrDc0pt6ZTYgIAJ1kvQ=="],
 
-    "jive-abstract-app-expo-darwin-arm64": ["jive-abstract-app-expo@0.22.0-latest-darwin-arm64", "", { "os": "darwin", "cpu": "arm64" }, "sha512-bhJjYzhoyoW0jOISny8MVoqNqRomsIp9x9pdlmyGgHiuE0km8CXWkLMcSBMMKXMZ1xyOIVWCu77XARHuSzYftQ=="],
+    "jive-abstract-app-expo-darwin-arm64": ["jive-abstract-app-expo@0.23.0-latest-darwin-arm64", "", { "os": "darwin", "cpu": "arm64" }, "sha512-ZFioNXddn6IvNKKwcyxGvASP/eMivAyqiKI5JLKYK4EA3UddcjlaFiFZEBy5RD7hsevIJjn61xQ6tCNqR6kHBg=="],
 
-    "jive-abstract-app-expo-darwin-x64": ["jive-abstract-app-expo@0.22.0-latest-darwin-x64", "", { "os": "darwin", "cpu": "x64" }, "sha512-25vpj1SwPt4wN5A9a9Xh1cLtNGtQWSxbKJW3VL6m7tHU5YSjsMGWyuX3OFeBRpCjEV2fCM4siKJgDd2aoCpJlA=="],
+    "jive-abstract-app-expo-darwin-x64": ["jive-abstract-app-expo@0.23.0-latest-darwin-x64", "", { "os": "darwin", "cpu": "x64" }, "sha512-VsJEnCT2849uaz/RzoVHP2X1SPW8Q5dTYmVO9e4xFxeOprEy0OjLLLVXrSz7nOvudMDzjiEzrxTCyr1dMywvAg=="],
 
-    "jive-abstract-app-expo-linux-arm64": ["jive-abstract-app-expo@0.22.0-latest-linux-arm64", "", { "os": "linux", "cpu": "arm64" }, "sha512-kpHk+0XyqgTplGspJ0KUrHqV767fEPz23650a6egYTbrKquE1/BiqgvT81mUkYf9q5smJGCY6EVVHGjUX5c5Sg=="],
+    "jive-abstract-app-expo-linux-arm64": ["jive-abstract-app-expo@0.23.0-latest-linux-arm64", "", { "os": "linux", "cpu": "arm64" }, "sha512-hKlvJ6/XhoCmt+ruytl8tRwKtx/w8Zec4vFbcLLCW6WgGE7SR2Xawb8N7shB4dULgePOHoAB7gghBwi2jydK/g=="],
 
-    "jive-abstract-app-expo-linux-x64": ["jive-abstract-app-expo@0.22.0-latest-linux-x64", "", { "os": "linux", "cpu": "x64" }, "sha512-sN8LARfshFXXJXrbVxT00/NkfRcgpvLjwYrXaI+pN9Jz1/P4Lku1q8P2mKPBiARXGuOAwVemUA33vtpYLpzn9w=="],
+    "jive-abstract-app-expo-linux-x64": ["jive-abstract-app-expo@0.23.0-latest-linux-x64", "", { "os": "linux", "cpu": "x64" }, "sha512-LhyBxTKXVj+8yf3CI37k7UZyGID8IM22fqsNBVwT1xAQusipeQRiYMjsOsC3LJGwHkSZMXkFGzqSNAJ5U0EXTQ=="],
 
-    "jive-abstract-app-expo-windows-x64": ["jive-abstract-app-expo@0.22.0-latest-windows-x64", "", { "os": "win32", "cpu": "x64" }, "sha512-z7fmIphYk24sLZAlZVCKCtIwoEDbtgl0k53IKLHxhK/sAHir/GpGcrzJa2jiI+pRfchomh7MbZ8pBsm2FZDj6A=="],
+    "jive-abstract-app-expo-windows-x64": ["jive-abstract-app-expo@0.23.0-latest-windows-x64", "", { "os": "win32", "cpu": "x64" }, "sha512-trxL2Dt9KKP59qryHEJcfs1fXJ84wCbssNeBZjCrso3jt6+q0guC5FLu5yYCpPP3DNHKrdt716S1wekWs2y72Q=="],
 
     "jive-abstract-library": ["jive-abstract-library@0.36.1", "", { "dependencies": { "@effect/platform-bun": "^4.0.0", "effective-modules": "0.3.1-effect4", "jsonc-parser": "^3.3.1", "typescript7": "npm:typescript@7.1.2" }, "optionalDependencies": { "jive-abstract-library-darwin-arm64": "npm:jive-abstract-library@0.36.1-latest-darwin-arm64", "jive-abstract-library-darwin-x64": "npm:jive-abstract-library@0.36.1-latest-darwin-x64", "jive-abstract-library-linux-arm64": "npm:jive-abstract-library@0.36.1-latest-linux-arm64", "jive-abstract-library-linux-x64": "npm:jive-abstract-library@0.36.1-latest-linux-x64", "jive-abstract-library-windows-x64": "npm:jive-abstract-library@0.36.1-latest-windows-x64" }, "peerDependencies": { "effect": "^4.0.0", "typescript": "^5.9.3" }, "hasInstallScript": true, "bin": { "jive-library": "commands/jive-library" } }, "sha512-Cehq2Wnx+yxEK5KrZVQE4eyycFUXn7fjnkgwv8i7RPrpBe4MfDrKXteruUhxE4nzV7M0sM2KnakzaddGGosUZw=="],
 

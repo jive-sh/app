@@ -129,7 +129,7 @@ test.each(paths)(
                     value = fixtureGitHubGroup({ maybeConnected: Option.none(), owner: true });
                     break;
                   case "packageIndex:list":
-                    value = publicIndex(args.kind);
+                    value = publicIndex(args["kind"]);
                     break;
                   case "connectors:startSignIn":
                     value = { status: "refused", reason: DEAD_SESSION };

@@ -94,7 +94,7 @@ test.each(views)(
                     break;
                   case "workflows:requirements":
                     value =
-                      connected && args.workflow === "Another workflow"
+                      connected && args["workflow"] === "Another workflow"
                         ? [
                             {
                               name: "source",
@@ -169,16 +169,16 @@ test.each(views)(
                   }
                   case "packageIndex:list":
                     value =
-                      args.kind === "workflow"
+                      args["kind"] === "workflow"
                         ? [{ name: packageName, kind: "workflow", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + packageName }]
-                        : publicIndex(args.kind, indexed);
+                        : publicIndex(args["kind"], indexed);
                     break;
                   case "connectors:request":
                     value = { warning: "Can read and write every repository of the account; can read its organizations." };
                     break;
                   case "connections:start":
                   case "connectors:startSignIn":
-                    requested.push(args.requested);
+                    requested.push(args["requested"]);
                     value = {
                       status: "waiting",
                       requestId: "fixture-request",

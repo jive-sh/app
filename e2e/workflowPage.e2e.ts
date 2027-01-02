@@ -579,7 +579,7 @@ test.each(views)(
                     value = paused;
                     break;
                   case "workflowView:setWorkflowPause":
-                    paused = args.paused === true;
+                    paused = args["paused"] === true;
                     pauseCalls.push(paused);
                     value = ABSENT;
                     break;
@@ -597,13 +597,13 @@ test.each(views)(
                     };
                     break;
                   case "workflowView:setSpendingLimit":
-                    spendingLimit = Number(args.limit);
+                    spendingLimit = Number(args["limit"]);
                     spendingCalls.push(spendingLimit);
                     value = ABSENT;
                     break;
                   case "workflowView:setRunLimit":
                     runLimitCalls.push(args);
-                    if (typeof args.limit === "number") runOverrides.set(asked, args.limit);
+                    if (typeof args["limit"] === "number") runOverrides.set(asked, args["limit"]);
                     else runOverrides.delete(asked);
                     value = ABSENT;
                     break;
@@ -630,7 +630,7 @@ test.each(views)(
                     break;
                   case "workflows:requirements":
                     value =
-                      args.workflow === "computeCheck"
+                      args["workflow"] === "computeCheck"
                         ? [
                             {
                               name: "worker",
@@ -663,8 +663,8 @@ test.each(views)(
                   case "workflowView:activityNow":
                   case "workflowView:activityFinished":
                   case "workflowView:activityRuntime": {
-                    expect(args.sessionToken).toBe(memberToken);
-                    const asOf = called === "workflowView:activityNow" ? Date.now() : Number(args.asOf);
+                    expect(args["sessionToken"]).toBe(memberToken);
+                    const asOf = called === "workflowView:activityNow" ? Date.now() : Number(args["asOf"]);
                     expect(Number.isSafeInteger(asOf)).toBe(true);
                     activityReads.add(asked);
                     activityFunctions.add(called);
@@ -753,7 +753,7 @@ test.each(views)(
                   }
                   case "workflowView:counts":
                     value =
-                      args.workflow === "skillRefinement" && scheme === "light"
+                      args["workflow"] === "skillRefinement" && scheme === "light"
                         ? {
                             ...counts,
                             lines: [
@@ -768,10 +768,10 @@ test.each(views)(
                     value = { page: [], isDone: true, continueCursor: "" };
                     break;
                   case "workflowView:stepRuns":
-                    value = { page: args.workflow === "skillRefinement" && args.step === "judge" ? stepRuns : [], isDone: true, continueCursor: "" };
+                    value = { page: args["workflow"] === "skillRefinement" && args["step"] === "judge" ? stepRuns : [], isDone: true, continueCursor: "" };
                     break;
                   case "workflowView:stepStats": {
-                    expect(args.since).toBe(0);
+                    expect(args["since"]).toBe(0);
                     const stats = Option.getOrElse(
                       Option.filter(Option.fromUndefinedOr(refinementStats[textArg({ args }, "step")]), () => asked === "skillRefinement"),
                       () => NO_STATS,
@@ -784,7 +784,7 @@ test.each(views)(
                     break;
                   case "proposals:list":
                     value =
-                      args.workflow !== "skillRefinement"
+                      args["workflow"] !== "skillRefinement"
                         ? []
                         : [
                             { workflow: "skillRefinement", ref, title: "Proposed skill refinement (mock)", source: "mock", updatedAt: 2 },
@@ -798,13 +798,13 @@ test.each(views)(
                       verifyCaseWorkflow,
                     };
                     const maybeGraph =
-                      args.ref === ref
+                      args["ref"] === ref
                         ? Option.fromUndefinedOr(proposedGraphs[asked])
-                        : args.ref === "main" && asked === "skillRefinement" && !installed
+                        : args["ref"] === "main" && asked === "skillRefinement" && !installed
                           ? Option.some(graphs.today)
                           : Option.none();
                     value = orAbsent(
-                      Option.map(maybeGraph, (graph) => ({ workflow: asked, ref: args.ref, title: graph.name, source: "mock", graph, updatedAt: 1 })),
+                      Option.map(maybeGraph, (graph) => ({ workflow: asked, ref: args["ref"], title: graph.name, source: "mock", graph, updatedAt: 1 })),
                     );
                     break;
                   }

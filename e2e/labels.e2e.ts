@@ -69,7 +69,7 @@ test.each(widths)(
       Effect.scoped(
         Effect.gen(function* () {
           const { origin } = yield* serveWebsite();
-          const engine = process.env.JIVE_LABEL_WEBKIT === "1" ? webkit : chromium;
+          const engine = process.env["JIVE_LABEL_WEBKIT"] === "1" ? webkit : chromium;
           const browser = yield* Effect.acquireRelease(
             inBrowser("launch the browser", () => engine.launch({ headless: true })),
             (browser) => Effect.promise(() => browser.close()),
@@ -189,9 +189,9 @@ test.each(widths)(
                     owner: true,
                   }),
                   "packageIndex:list":
-                    args.kind === "workflow"
+                    args["kind"] === "workflow"
                       ? [{ name: workflow, kind: "workflow", firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + workflow }]
-                      : publicIndex(args.kind),
+                      : publicIndex(args["kind"]),
                   "connections:connectable": { organizations: [organization] },
                   "workflowView:list": [{ name: "An installed workflow", usesAgents: false, usesCode: true, registered: ABSENT }],
                   "workflowView:workflowPause": false,
@@ -276,7 +276,7 @@ test.each(widths)(
                   "workflows:list": [{ name: workflow, npmUrl: "https://www.npmjs.com/package/" + workflow }],
                   "feedback:listPosts": { page: [], isDone: true, continueCursor: "" },
                   "signInRequests:describe":
-                    args.requestId === "expired" || args.requestId === "missing"
+                    args["requestId"] === "expired" || args["requestId"] === "missing"
                       ? ABSENT
                       : {
                           status: "pending",
@@ -285,7 +285,7 @@ test.each(widths)(
                           machine: { name: "Layout laptop", keyName: "fixture-machine-key", trusted: false },
                         },
                   "signInRequests:describeExpired":
-                    args.requestId === "expired"
+                    args["requestId"] === "expired"
                       ? {
                           requestedAt: now,
                           callers: [{ programs: ["launchd", "a-program-with-a-much-longer-name", "jive"] }, { programs: ["zsh", "jive"] }],

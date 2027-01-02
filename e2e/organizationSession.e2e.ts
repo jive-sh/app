@@ -34,7 +34,7 @@ test("signing out discards the owner's organization list and its pending refresh
             playServers(page, {
               origin,
               answer: async ({ name: called, args }) => {
-                const token = args.sessionToken;
+                const token = args["sessionToken"];
                 let value: unknown;
                 switch (called) {
                   case "sessions:renew":
@@ -72,7 +72,7 @@ test("signing out discards the owner's organization list and its pending refresh
                     }
                     break;
                   case "packageIndex:list":
-                    value = publicIndex(args.kind);
+                    value = publicIndex(args["kind"]);
                     break;
                   case "connectors:groups":
                     value = fixtureGitHubGroup({ maybeConnected: accountReaching("private-owner/private-repository"), owner: false });

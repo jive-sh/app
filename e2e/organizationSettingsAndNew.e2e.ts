@@ -223,7 +223,7 @@ test.each(MOBILE_WIDTHS)(
                     return {
                       status: "ok",
                       account: { id: "77", name: "alex-github" },
-                      ...(args.cursor === "page-2"
+                      ...(args["cursor"] === "page-2"
                         ? { repositories: [starterRepository, readonlyRepository] }
                         : { repositories: [readonlyRepository], nextCursor: "page-2" }),
                     };

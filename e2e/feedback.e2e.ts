@@ -144,25 +144,25 @@ test.each(matrix)(
                     break;
                   case "packageIndex:list":
                     value = indexedSections
-                      .filter(({ kind }) => kind === args.kind)
+                      .filter(({ kind }) => kind === args["kind"])
                       .flatMap(({ kind, named, other }) =>
                         [other, named].map((name) => ({ name, kind, firstSeenAt: 0, npmUrl: "https://www.npmjs.com/package/" + name })),
                       );
                     break;
                   case "feedback:listPosts": {
-                    if (args.section === "connectors" && connectorOffline) return UNREACHABLE;
+                    if (args["section"] === "connectors" && connectorOffline) return UNREACHABLE;
                     const items = posts
-                      .filter((item) => item.section === args.section)
+                      .filter((item) => item.section === args["section"])
                       .sort((left, right) => right.score - left.score || right.createdAt - left.createdAt);
                     const { maybeCursor } = readPagination(args).paginationOpts;
                     value =
-                      args.section === "platform" && items.length > 1 && Option.isNone(maybeCursor)
+                      args["section"] === "platform" && items.length > 1 && Option.isNone(maybeCursor)
                         ? { page: items.slice(0, 1), continueCursor: "next-posts", isDone: false }
                         : feeds(Option.contains(maybeCursor, "next-posts") ? items.slice(1) : items);
                     break;
                   }
                   case "feedback:listComments": {
-                    const items = replies.filter((entry) => entry.postId === args.postId);
+                    const items = replies.filter((entry) => entry.postId === args["postId"]);
                     const { maybeCursor, maybeEndCursor } = readPagination(args).paginationOpts;
                     const range = [maybeCursor, maybeEndCursor].map((maybeEnd) => Option.getOrElse(maybeEnd, () => "open")).join(" to ");
                     if (!splitComments || items.length < 2) value = feeds(items);
@@ -186,21 +186,21 @@ test.each(matrix)(
                       section: text("section"),
                       title: text("title"),
                       body: text("body"),
-                      packageName: "packageName" in args ? args.packageName : ABSENT,
+                      packageName: "packageName" in args ? args["packageName"] : ABSENT,
                       score: 0,
                     });
                     value = postId;
                     break;
                   }
                   case "feedback:editPost": {
-                    const named = "packageName" in args ? { packageName: args.packageName } : {};
+                    const named = "packageName" in args ? { packageName: args["packageName"] } : {};
                     packageEdits.push(Object.values(named));
-                    posts = posts.map((entry) => (entry.postId === args.postId ? { ...entry, title: text("title"), body: text("body"), ...named } : entry));
+                    posts = posts.map((entry) => (entry.postId === args["postId"] ? { ...entry, title: text("title"), body: text("body"), ...named } : entry));
                     value = ABSENT;
                     break;
                   }
                   case "feedback:deletePost":
-                    posts = posts.filter((entry) => entry.postId !== args.postId);
+                    posts = posts.filter((entry) => entry.postId !== args["postId"]);
                     value = ABSENT;
                     break;
                   case "feedback:createComment":
@@ -208,18 +208,18 @@ test.each(matrix)(
                     value = "created-comment";
                     break;
                   case "feedback:editComment":
-                    replies = replies.map((entry) => (entry.commentId === args.commentId ? { ...entry, body: text("body") } : entry));
+                    replies = replies.map((entry) => (entry.commentId === args["commentId"] ? { ...entry, body: text("body") } : entry));
                     value = ABSENT;
                     break;
                   case "feedback:deleteComment":
-                    replies = replies.filter((entry) => entry.commentId !== args.commentId);
+                    replies = replies.filter((entry) => entry.commentId !== args["commentId"]);
                     value = ABSENT;
                     break;
                   case "feedback:votePost":
-                    value = vote(posts, ({ postId }) => postId === args.postId, Number(args.vote));
+                    value = vote(posts, ({ postId }) => postId === args["postId"], Number(args["vote"]));
                     break;
                   case "feedback:voteComment":
-                    value = vote(replies, ({ commentId }) => commentId === args.commentId, Number(args.vote));
+                    value = vote(replies, ({ commentId }) => commentId === args["commentId"], Number(args["vote"]));
                     break;
                   default:
                     return UNREACHABLE;
