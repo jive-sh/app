@@ -567,11 +567,26 @@ try {
   await device.reverse("tcp:8765", "tcp:8765");
   fixture.configure("light");
   fixture.answer("keys:listPasskeys", [saved]);
+  fixture.answer("linkedDevices:list", {
+    activeWithinMs: 300_000,
+    devices: [{ deviceId: "current", name: "Fixture phone", kind: "phone", thisDevice: true, signedIn: true, activeNow: true, sessionAdmin: true }],
+  });
   await shell("settings", "put", "secure", "credential_service_primary", SERVICE);
   await shell("settings", "put", "secure", "credential_service", SERVICE);
   await shell("am", "force-stop", APP);
-  await shell("am", "start", "-W", "-n", APP + "/.MainActivity");
-  await wait(20_000);
+  // By its address, since the app otherwise reopens the page that the check before this one ended on.
+  await shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "https://jive.sh/", "-n", APP + "/.MainActivity");
+  // The app gives the system its passkeys as it starts, and this picture is of Sessions.
+  const settled = Date.now() + 20_000;
+  const isSessions = async () => (await onScreen()).some(({ label }) => label === "Log out");
+  while (!(await isSessions())) {
+    if (Date.now() > settled + 20_000) {
+      await capture("app-failure");
+      throw new Error("The app never showed Sessions");
+    }
+    await wait(1_000);
+  }
+  await wait(Math.max(0, settled - Date.now()));
   await capture("app");
   // The emulator's own launcher stops responding now and then, and Android says so over whatever is open.
   await shell("settings", "put", "global", "hide_error_dialogs", "1");
