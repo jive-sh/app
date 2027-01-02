@@ -138,6 +138,8 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
   );
 }
 
+/** The chart is drawn 460 wide. Past that it only grows, until one slice fills a wide page with a circle. */
+const PIE_MAX_WIDTH = 460;
 /** At the foot of a fullscreen diagram, clear of its toolbar. */
 const FULLSCREEN_PATH: CSSProperties = {
   position: "fixed",
@@ -261,7 +263,7 @@ function ActivityDiagram(
       <div ref={host.attach} className="jive-activity" style={{ minWidth: 0, width: "100%" }} />
       <div ref={panel.attach} aria-live="polite" style={{ margin: "0 16px", overflowWrap: "anywhere" }} />
       <select ref={picker.attach} aria-label="Figure" hidden={!live} style={{ alignSelf: "flex-start", margin: "0 16px", fontSize: 15, padding: "6px 8px" }} />
-      <div ref={pie.attach} style={{ padding: "0 16px" }} />
+      <div ref={pie.attach} style={{ maxWidth: PIE_MAX_WIDTH, padding: "0 16px" }} />
     </>
   );
 }

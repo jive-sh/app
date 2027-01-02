@@ -1305,6 +1305,7 @@ test.each(views)(
               await checkMetric();
               const figures = workflow.getByRole("combobox", { name: "Figure" });
               const panel = workflow.locator(".jive-panel");
+              expect((await boxOf(workflow.locator(".jive-pie"))).width).toBeLessThanOrEqual(460);
               await workflow.locator(".jive-slices [data-step=judge]").click();
               await panel.getByText("task-1, try 1", { exact: true }).waitFor();
               await panel.getByText("Can use: nothing.", { exact: true }).waitFor();
