@@ -38,6 +38,12 @@ export const keptRunsText = ({
   return `Every run the server keeps${leftOut}, as of ${clockText({ at: readAt, now })}`;
 };
 
+/** Keep the coverage and time visible while a screen reader announces the refresh. */
+export const keptRunsStatusText = ({ isReading, ...coverage }: Parameters<typeof keptRunsText>[0] & { readonly isReading: boolean }): string => {
+  const text = keptRunsText(coverage);
+  return isReading ? `${text} · Refreshing…` : text;
+};
+
 /** One run as the page lists it: `judge · ▶ Running · 7:04 PM · 3 minutes ago`. */
 export const runText = ({ run, now }: { readonly run: RecentRun; readonly now: number }): string =>
   `${run.step} · ${runOutcomeText(run)} · ${whenText({ at: run.startedAt, now })}`;

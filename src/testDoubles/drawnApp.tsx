@@ -94,8 +94,15 @@ export const pressBack = async (): Promise<boolean> => {
   });
   return isTaken;
 };
+export const announcements: Array<string> = [];
 await mock.module("react-native", () => ({
-  AccessibilityInfo: { addEventListener: () => nothingToRemove, isScreenReaderEnabled: async () => false },
+  AccessibilityInfo: {
+    addEventListener: () => nothingToRemove,
+    isScreenReaderEnabled: async () => false,
+    announceForAccessibility(message: string) {
+      announcements.push(message);
+    },
+  },
   AppState: {
     currentState: "active",
     addEventListener(_: string, listener: (state: string) => void) {
@@ -486,6 +493,7 @@ export async function resetApp(): Promise<void> {
   servers.reset();
   Object.assign(screen, PHONE_SCREEN);
   backListeners.length = 0;
+  announcements.length = 0;
   opened.length = 0;
   diagramCalls.length = 0;
   fetched.length = 0;

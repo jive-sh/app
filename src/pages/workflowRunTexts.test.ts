@@ -1,7 +1,18 @@
 import { expect, test } from "bun:test";
 import { Option } from "effect";
 import { newestRuns } from "../workflowRuns";
-import { endedText, keptRunsText, limitText, runOutcomeText, runText, taskPartsText, taskTotalText, taskTotalsOf, whenText } from "./workflowRunTexts";
+import {
+  endedText,
+  keptRunsStatusText,
+  keptRunsText,
+  limitText,
+  runOutcomeText,
+  runText,
+  taskPartsText,
+  taskTotalText,
+  taskTotalsOf,
+  whenText,
+} from "./workflowRunTexts";
 
 const run = { task: "t", call: 1, status: "ended", maybeEndedAt: Option.none(), maybeEndState: Option.none(), maybeError: Option.none() };
 const now = Date.UTC(2026, 11, 8, 19, 30);
@@ -27,6 +38,13 @@ test("figures that leave older runs out name the steps they leave them out of", 
   const readAt = now - 3 * 60_000;
   expect(keptRunsText({ partlyCounted: ["judge"], readAt, now })).toBe("Every run the server keeps, except older runs of judge, as of 7:27 PM");
   expect(keptRunsText({ partlyCounted: ["draft", "judge"], readAt, now })).toBe("Every run the server keeps, except older runs of draft, judge, as of 7:27 PM");
+});
+
+test("refreshing keeps the time and any steps with incomplete counts in the announcement", () => {
+  const coverage = { partlyCounted: ["judge"], readAt: now - 3 * 60_000, now };
+  const text = "Every run the server keeps, except older runs of judge, as of 7:27 PM";
+  expect(keptRunsStatusText({ ...coverage, isReading: true })).toBe(`${text} · Refreshing…`);
+  expect(keptRunsStatusText({ ...coverage, isReading: false })).toBe(text);
 });
 
 test("a run line names its step, outcome and start", () => {

@@ -3,6 +3,7 @@ import { Option } from "effect";
 import { holds } from "../appUpdate/holds";
 import { ABSENT } from "../testDoubles/absent";
 import {
+  announcements,
   arrival,
   cancelled,
   diagramCalls,
@@ -430,6 +431,36 @@ describe("one workflow", () => {
     const coverage = "Every run the server keeps, except older runs of draftReply, as of 12:00 PM";
     expect(app.texts().filter((text) => text === coverage)).toHaveLength(2);
     expect(app.texts()).toContain("3 queue entries");
+    await app.close();
+  });
+
+  test.each(["android", "ios"])("announces the start and end of a run figures refresh on %s", async (os) => {
+    platform.OS = os;
+    const app = await openAt("&workflow=commentAnswering");
+    expect(announcements).toEqual([]);
+    // The line a screen reader follows: what it says is `aria-live` on the website and Android, and told to iOS.
+    expect(app.page()).toMatch(/text \{"aria-live":"polite","color":"muted-color"[^\n]*\}\n\s*"Every run the server keeps, as of 12:00 PM"/);
+    servers.forget("workflowView:stepStats");
+    await app.press("Refresh run figures");
+    expect(app.texts()).toContain("Every run the server keeps, as of 12:00 PM · Refreshing…");
+    expect(app.texts()).toContain("Refreshing…");
+    const status = "Every run the server keeps, as of 12:00 PM";
+    const refreshing = `${status} · Refreshing…`;
+    expect(announcements).toEqual(os === "ios" ? [refreshing] : []);
+    servers.answer("workflowView:stepStats", {
+      calls: 1,
+      running: 0,
+      failed: 0,
+      endStates: [{ endState: "done", runs: 1 }],
+      filesWritten: 0,
+      tasks: 1,
+      perTask: { wallSeconds: { median: 0 } },
+    });
+    await app.settle();
+    expect(app.texts()).toContain("Every run the server keeps, as of 12:00 PM");
+    expect(app.texts()).not.toContain("Every run the server keeps, as of 12:00 PM · Refreshing…");
+    expect(app.texts()).toContain("■ done · 1 run");
+    expect(announcements).toEqual(os === "ios" ? [refreshing, status] : []);
     await app.close();
   });
 

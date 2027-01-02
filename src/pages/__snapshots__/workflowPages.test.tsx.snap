@@ -320,7 +320,7 @@ exports[`the workflows are chosen from the strip 2`] = `
                             "checkCase"
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                             "0 runs"
-                        text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+                        text {"aria-live":"polite","color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                           "Every run the server keeps, as of 12:00 PM"
                         button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
@@ -994,7 +994,7 @@ exports[`one workflow shows its diagram, tasks, limits, runs and connections: al
                 "checkCase"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "0 runs"
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            text {"aria-live":"polite","color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "Every run the server keeps, as of 12:00 PM"
             button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
@@ -1514,7 +1514,7 @@ exports[`one workflow shows its proposals, one compared with today's: today's 1`
                 "checkCase"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "0 runs"
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            text {"aria-live":"polite","color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "Every run the server keeps, as of 12:00 PM"
             button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
@@ -2057,7 +2057,7 @@ exports[`one workflow is drawn side by side on a wide screen: both 1`] = `
                 "checkCase"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "0 runs"
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            text {"aria-live":"polite","color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "Every run the server keeps, as of 12:00 PM"
             button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
@@ -2658,7 +2658,7 @@ exports[`one workflow has comments on its elements, which are answered and appro
                 "checkCase"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "0 runs"
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            text {"aria-live":"polite","color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "Every run the server keeps, as of 12:00 PM"
             button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
@@ -2915,7 +2915,7 @@ exports[`one workflow opens the workflow of a step, and the one in that: the ste
                 "checkCase"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "0 runs"
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            text {"aria-live":"polite","color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "Every run the server keeps, as of 12:00 PM"
             button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
@@ -3037,8 +3037,7 @@ exports[`one workflow opens the workflow of a step, and the one in that: one tha
 -          y {"aria-label":"Where runs stopped","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
 -            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
 -              "Where runs stopped"
-+          y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
-@ 19
+-            text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -              "No runs kept yet"
 -            y {"aria-label":"readCase","borderColor":"line-color","borderTopWidth":1,"gap":"1","pt":"2","role":"listitem"}
 -              text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
@@ -3050,8 +3049,7 @@ exports[`one workflow opens the workflow of a step, and the one in that: one tha
 -                "checkCase"
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                "0 runs"
-+              "Sub-workflow unavailable"
-@ 21
+-            text {"aria-live":"polite","color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -              "Every run the server keeps, as of 12:00 PM"
 -            button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
 -              text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
@@ -3059,7 +3057,8 @@ exports[`one workflow opens the workflow of a step, and the one in that: one tha
 -          y {"aria-label":"What runs produced","borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3","role":"group"}
 -            text {"color":"color","fontFamily":"body","fontSize":15,"fontWeight":"strong"}
 -              "What runs produced"
--            text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
++          y {"borderBottomWidth":1,"borderColor":"line-color","gap":"2","px":"4","py":"3"}
+@ 19
 -              "No runs kept yet"
 -          x {"flexWrap":"wrap","items":"flex-start"}
 -            y {"flex":1,"minW":"100%"}
@@ -3081,6 +3080,8 @@ exports[`one workflow opens the workflow of a step, and the one in that: one tha
 -                  "7 days · at least 10,000 runs per step"
 -                text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 -                  "Older runs can be pruned after their task ends."
++              "Sub-workflow unavailable"
++            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
 +              "This step is unavailable in the linked version.""
 `;
 
@@ -3481,7 +3482,7 @@ exports[`one workflow fills the screen with its diagram, and keeps doing so in a
                             "checkCase"
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                             "0 runs"
-                        text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+                        text {"aria-live":"polite","color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                           "Every run the server keeps, as of 12:00 PM"
                         button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
@@ -3902,7 +3903,7 @@ exports[`one workflow fills the screen with its diagram, and keeps doing so in a
                             "checkCase"
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                             "0 runs"
-                        text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+                        text {"aria-live":"polite","color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                           "Every run the server keeps, as of 12:00 PM"
                         button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
@@ -4032,7 +4033,7 @@ exports[`one workflow fills the screen with its diagram, and keeps doing so in a
                             "checkCase"
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                             "0 runs"
-                        text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+                        text {"aria-live":"polite","color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                           "Every run the server keeps, as of 12:00 PM"
                         button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
@@ -4157,7 +4158,7 @@ exports[`one workflow fills the screen with its diagram, and keeps doing so in a
                             "checkCase"
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                             "0 runs"
-                        text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+                        text {"aria-live":"polite","color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                           "Every run the server keeps, as of 12:00 PM"
                         button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
                           text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
@@ -4635,7 +4636,7 @@ exports[`one workflow a comment in a proposal opens from its address: a comment 
                 "checkCase"
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
                 "0 runs"
-            text {"color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
+            text {"aria-live":"polite","color":"muted-color","fontFamily":"body","fontSize":14,"fontWeight":"text"}
               "Every run the server keeps, as of 12:00 PM"
             button {"aria-disabled":false,"bg":"transparent","borderColor":"border-color","borderWidth":"border-width","disabled":false,"flexDirection":"column","items":"stretch","maxW":"100%","onPress":"ƒ","px":"3","py":"1-5","role":"button","rounded":"radius-control","size":false}
               text {"color":"color","fontFamily":"body","fontSize":14,"fontWeight":"text","text":"center"}
